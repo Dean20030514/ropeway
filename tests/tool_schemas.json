@@ -523,6 +523,10 @@
      "type": "boolean",
      "default": false
     },
+    "simulate": {
+     "type": "boolean",
+     "default": false
+    },
     "update": {
      "type": "string",
      "enum": [

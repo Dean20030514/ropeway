@@ -175,4 +175,5 @@ def main():
     _ext.finish(args, checks, info, os.path.join(run, f"sim-check-{version}.json"))
 
 
-main()
+if __name__ == "__main__":  # check_simulate_g9.py imports Scene from here
+    main()

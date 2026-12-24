@@ -610,7 +610,8 @@ const bridgeModule = withVersion({
         bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
                           morphs: opts.morphs, activeMorphs: opts.activeMorphs, hd: opts.hd, sliders: opts.sliders,
                           animation: "animation" in opts ? opts.animation : "absent",
-                          simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor,
+                          simulation: "simulation" in opts ? opts.simulation : "absent",
+                          simulate: "simulate" in opts ? opts.simulate : "absent", busyCursor: busyCursor,
                           poseOnly: "poseOnly" in opts ? opts.poseOnly : "absent",
                           slidersOnly: "slidersOnly" in opts ? opts.slidersOnly : "absent",
                           allCameras: "allCameras" in opts ? opts.allCameras : "absent",
@@ -630,7 +631,7 @@ const bridgeModule = withVersion({
             const {bytes, ...row} = o;
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
-                cameras: r.cameras || [], lights: r.lights || []};
+                simulation: r.simulation || null, cameras: r.cameras || [], lights: r.lights || []};
     },
 });
 

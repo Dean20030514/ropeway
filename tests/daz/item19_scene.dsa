@@ -157,28 +157,11 @@
     }
 
     function framesToSimulate(sim) {
-        // "Frames to Simulate" among the properties (public and private) of the engines, their settings and the
-        // simulation elements (tests/daz/probe_dforce.dsa: it is on the engine's property holder)
-        const holders = [];
-        for (let i = 0; i < sim.getNumSimulationEngines(); i++) {
-            const e = sim.getSimulationEngine(i);
-            holders.push(e);
-            try { holders.push(e.getGlobalSimulationSettings()); } catch (x) { /* none */ }
-            try { holders.push(e.getPropertyHolder()); } catch (x) { /* none */ }
-        }
-        sim.getSimulationElementObjects().forEach(function (el) { holders.push(el); });
-        for (let h = 0; h < holders.length; h++) {
-            const el = holders[h];
-            const lists = [["getNumProperties", "getProperty"], ["getNumPrivateProperties", "getPrivateProperty"]];
-            for (let k = 0; el && k < lists.length; k++) {
-                const n = el[lists[k][0]] ? el[lists[k][0]]() : 0;
-                for (let i = 0; i < n; i++) {
-                    const p = el[lists[k][1]](i);
-                    if (/frames\s*to\s*simulate/i.test(String(p.getName()) + " " + String(p.getLabel()))) { return p; }
-                }
-            }
-        }
-        return null;
+        // never by the engine's getPropertyHolder(): that loses the settings (tests/daz/probe_sim_settings.dsa)
+        const settings = sim.getSimulationElementObjects().filter(function (el) {
+            return el.inherits("DzDForceEngineSettings");
+        })[0];
+        return settings ? settings.findProperty("Frames To Simulate") : null;
     }
 
     function simulate(cmd) {

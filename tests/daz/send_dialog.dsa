@@ -71,6 +71,7 @@
             settle();
             looks[name] = { hd: w.hd.enabled, simulation: w.simulation.enabled, cameras: w.cameras.enabled,
                 animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
+                dforce: w.dforce.enabled, ticked: w.dforce.checked,
                 shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
                 radio: [w.whole.checked, w.pose.checked, w.sliders.checked, w.shape.checked] };
         }
@@ -84,6 +85,9 @@
         photo("advanced");
         w.animation.checked = true;
         look("animated");
+        w.dforce.checked = true;
+        look("dforce");
+        w.dforce.checked = false;
         w.pose.checked = true;
         look("pose");
         w.sliders.checked = true;
@@ -101,6 +105,9 @@
         c.starts_simple = !looks.start.more && looks.start.hd && !looks.start.simulation && same(looks.start.radio, [true, false, false, false]);
         c.advanced_opens_and_closes = looks.advanced.more && !looks.whole.more;
         c.animation_frees_simulation = looks.animated.simulation;
+        // root plan item 84: for the whole figure only, not ticked at first; its result goes, whatever the other box says
+        c.dforce_choice = looks.start.dforce && !looks.start.ticked && !looks.dforce.simulation && !looks.pose.dforce
+            && !looks.sliders.dforce && !looks.shape.dforce && looks.whole.dforce;
         c.pose_choice = same(looks.pose.radio, [false, true, false, false]) && !looks.pose.hd && !looks.pose.simulation
             && !looks.pose.cameras && !looks.pose.look && looks.pose.animation && looks.pose.morphs && looks.pose.shape
             && / Pose$/.test(looks.pose.folder);
@@ -113,15 +120,17 @@
             && looks.whole.folder === looks.start.folder;
         w.animation.checked = false;
         w.look.checked = true;
+        w.dforce.checked = true;
         w.folder.text = dir + "/dlg/whole";
         w.poseGroups.forEach(function (g, i) { g.box.checked = i === 0; });
         const options = d.accept();
         out.info.options = options;
         c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && options.replaceLook
-            && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.animation && !options.simulation && options.send;
+            && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.animation
+            && !options.simulation && options.simulate && options.send;
         const again = dialog.saved(dbb, settings, true);
         c.kept = again.folder === dir + "/dlg/Genesis 9 Pose" && same(again.sliders, options.sliders) && again.poseOnly
-            && !again.replaceLook && !again.updateFigure;
+            && !again.replaceLook && !again.updateFigure && !again.simulate;
         out.options = options;
     });
 
@@ -225,6 +234,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 22 && !out.failed.length;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 23 && !out.failed.length;
     h.finish(util, dir, out);
 })();

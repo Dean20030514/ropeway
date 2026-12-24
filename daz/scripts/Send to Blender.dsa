@@ -12,13 +12,14 @@
 // While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
 // behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, poseOnly, allCameras, allLights, updateFigure, replaceLook, send, mailbox, contentDirs } to
-// DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose control and shape
-// groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export
-// the play range frame by frame; simulation (with animation): the shape of every simulated object at every frame (dForce
-// results); replaceLook: Blender takes this scene's environment, exposure, camera and render size also when it has
-// content from Daz Studio already; updateFigure (root plan item 83): Blender gives the figure it already has the
-// shape of this whole package instead of importing it again; poseOnly (plan item 14.2): only the
+// animation, simulation, simulate, poseOnly, allCameras, allLights, updateFigure, replaceLook, send, mailbox,
+// contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
+// control and shape groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out);
+// animation: export the play range frame by frame; simulation: the shape of every simulated object at every frame, or
+// now (dForce results); simulate (root plan item 84): run dForce for that first; replaceLook: Blender takes this scene's
+// environment, exposure, camera and render size also when it has content from Daz Studio already; updateFigure (root plan
+// item 83): Blender gives the figure it already has the shape of this whole package instead of importing it again;
+// poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
 // (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
@@ -97,6 +98,10 @@
         return "Could not tell Blender (" + l.message + ").\n" + manual;
     }
 
+    function ranText(simulation) {
+        return "dForce took " + simulation.seconds + " s; its result stays in this scene (Clear Simulation Data removes it)";
+    }
+
     function report(r, updateFigure) {
         if (!r.ok) {
             MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
@@ -121,6 +126,12 @@
         if (r.animation) {
             lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps"
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));
+        }
+        if (r.simulation && !r.animation) {
+            lines.push("As simulated: " + r.simulation.objects.join(", "));
+        }
+        if (r.simulation && r.simulation.ran) {
+            lines.push(ranText(r.simulation));
         }
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
             + "\n\n" + linkText(r.link, updateFigure)
@@ -162,8 +173,9 @@
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
-            animation: !!opts.animation, simulation: !!opts.simulation, poseOnly: !!opts.poseOnly,
-            slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras, allLights: !!opts.allLights,
+            animation: !!opts.animation, simulation: !!opts.simulation, simulate: !!opts.simulate,
+            poseOnly: !!opts.poseOnly, slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras,
+            allLights: !!opts.allLights,
             contentDirs: opts.contentDirs || null, progress: progress ? progress.at : null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
@@ -184,7 +196,8 @@
     }
     if (link.quietSend(result)) {
         App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + " (" + (result.timings.total / 1000).toFixed(1)
-            + " s, " + result.folder + ")", true);
+            + " s, " + result.folder + ")" + (result.simulation && result.simulation.ran ? ". "
+                + ranText(result.simulation) : ""), true);
         return;
     }
     report(result, !!opts.updateFigure);

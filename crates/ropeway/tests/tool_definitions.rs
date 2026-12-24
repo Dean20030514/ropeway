@@ -482,8 +482,10 @@ fn the_sizes_are_counted_as_before() {
     // descriptions, 140 fewer (31 + 42 + 15 + 15 + 37), 136 fewer in both of blender's
     // Item 73: the product's name in five descriptions and two default folders, and the version notes 0.2.0+ to 0.4.0+
     // out of export_to_blender's, 56 fewer in both of daz's (6 + 9 + 8 + 6 + 26 + 9 - 8), 18 fewer in blender's (9 + 9)
+    // Item 84: export_to_blender's `simulate` and what it does, 58 more in both of daz's after what its answers and the
+    // other sentences say anyway went out
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20486, 17035, 25092, 21373]);
+    assert_eq!(sizes, [20544, 17093, 25092, 21373]);
 }
 
 #[test]

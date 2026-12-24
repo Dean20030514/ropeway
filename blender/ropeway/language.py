@@ -291,6 +291,10 @@ MESSAGES = {
     "{}: simulation cache not played (a geograft is drawn as part of its target)":
         "{0}：不播放模拟缓存（几何嫁接体算作它所在人物的一部分）",
     "{}: simulation cache not played ({#} points for {#} vertices)": "{0}：不播放模拟缓存（缓存 {1} 个点，网格 {2} 个顶点）",
+    "the simulated shape is left out: it belongs to the Daz pose, which is not applied":
+        "没有带上模拟出来的形状：它是 DAZ 那个姿势的，而这次没有套用 DAZ 姿势",
+    "{}: still in the simulated shape sent before, which does not follow the figure: {}":
+        "{0}：下面这些还是之前发来的模拟形状，不跟着人物动：{1}",
     "{}: animated slider parts not worked out: {*}": "{0}：动画滑块带动的部分算不出来：{1}",
     "{}: {} does not inherit its parent's scale, which is not the same on every axis: approximated":
         "{0}：{1} 不继承上级骨骼的缩放，而上级各轴缩放不同：按近似处理",

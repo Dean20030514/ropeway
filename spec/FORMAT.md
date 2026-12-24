@@ -868,6 +868,8 @@ may hold lights or an environment only.
 
 Plan item 10.3: what a simulation does to an object (dForce clothing, dForce mesh hair) cannot be rebuilt from bones
 and morphs, so a `daz_to_blender` package with a timeline can carry the shape Daz Studio shows at every frame instead.
+A package whose timeline is one frame, with caches and no `animation` on any object or camera, is a still (root plan
+item 84): a pose with the clothing as dForce left it.
 
 - `cache/<id>.pc2`, a PC2 point cache, little-endian: a 32-byte header (`POINTCACHE2` and a zero byte; int32 version
   1; int32 `vertex_count`; float32 start frame, `timeline.start_frame`; float32 sampling, 1; int32 `frame_count`), then
@@ -880,15 +882,18 @@ and morphs, so a `daz_to_blender` package with a timeline can carry the shape Da
   `Mesh.vertices`), so that Blender's Mesh Cache modifier plays the file as it is. A fitted figure has its figure's
   world matrix at every frame (measured on Genesis 9's clothing over 90 frames), so its points are in the space of
   its figure's armature.
-- Daz Studio writes a cache, when asked (`exportPackage` option `simulation`, with `animation`), for every exported
-  object that a simulation moves: one with a dForce modifier (`DzDForceModifier`) whose Simulation Object Type is not
-  Static Surface (strand hair and geometry shells excepted). It writes what Daz shows at each frame, whatever the
+- Daz Studio writes a cache, when asked (`exportPackage` option `simulation`, or `simulate`, which runs dForce first;
+  with `animation` the frames of the play range, else a still of the current one), for every exported object that a
+  simulation moves: one with a dForce modifier (`DzDForceModifier`) whose Simulation Object Type is not Static Surface
+  (strand hair and geometry shells excepted). It writes what Daz shows at each frame, whatever the
   simulation covered: in DS 6.26 frames past a simulated range show its last simulated shape, and an object never
   simulated shows the shape the pose gives (its cache then only replaces what the armature would do).
 - Importers play the cache in place of the object's own deformation: Blender puts a Mesh Cache modifier first
   (replacing the vertices, linear between frames, package frame `start_frame + i` shown at the scene frame the
   animation's keys put it on) and turns the object's Armature modifier off. Posing the figure or changing its shape
-  keys no longer moves the object; Subdivision and the other modifiers after it still apply.
+  keys no longer moves the object; Subdivision and the other modifiers after it still apply. A still is shown at every
+  frame of the scene, whose frame rate, frames and actions stay as they are; it belongs to the pose of the package, so
+  an import without that pose leaves it out with a warning.
 
 ## Mailbox
 
@@ -919,7 +924,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `up_axis` | string | yes | `Y` | Up axis of every coordinate. |
 | `objects` | array<ObjectEntry> | yes | | Scene objects. A `daz_to_blender` package has at least one object, camera, light or an environment. |
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
-| `timeline` | Timeline\|null | no | | The frames of the animation the package carries (see "Animation"); absent or null without one. |
+| `timeline` | Timeline\|null | no | | The frames of the animation, or of the caches of a still (see "Animation", "Vertex caches"); absent or null without one. |
 | `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
 | `cameras` | array<Camera> | no | | `daz_to_blender` only: cameras (see "Cameras"); absent: none. |
 | `lights` | array<Light> | no | | `daz_to_blender` only: lights (see "Lights and environment"); absent: none. |

@@ -721,6 +721,7 @@ def _said(p, done, report):
     bound = [f"{o.name} ({m.name})" for o in daz for m in o.modifiers if getattr(m, BINDS.get(m.type, ""), False)]
     if bound:
         report.warn(f"{label}: bound to the shape before, bind them again: {some(sorted(bound))}")
+    importer.warn_drapes(p["rig"], label, report)
 
 
 def update_figures(context, pkg, report, lose_sculpts=False):

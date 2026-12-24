@@ -174,9 +174,6 @@ def key_objects(holders, frames, report):
     return written
 
 
-CACHE_MODIFIER = "Daz Simulation"
-
-
 def play_caches(folder, ordered, made, frames, grafts, report):
     """Plays each object's vertex cache (spec/FORMAT.md "Vertex caches", plan item 10.3): a Mesh Cache modifier first
     in its stack replaces its vertices, the package's frame `start_frame + i` at Blender frame `frames[i]`, linear in
@@ -195,7 +192,7 @@ def play_caches(folder, ordered, made, frames, grafts, report):
             report.warn(f"{rec['label']}: simulation cache not played ({cache['vertex_count']} points for "
                         f"{len(obj.data.vertices)} vertices)")
             continue
-        mod = obj.modifiers.new(CACHE_MODIFIER, "MESH_CACHE")
+        mod = obj.modifiers.new(importer.CACHE_MODIFIER, "MESH_CACHE")
         mod.cache_format = "PC2"
         mod.filepath = os.path.join(os.path.abspath(folder), *cache["file"].split("/"))
         mod.deform_mode = "OVERWRITE"
@@ -211,6 +208,15 @@ def play_caches(folder, ordered, made, frames, grafts, report):
                 m.show_viewport = m.show_render = False
         out.append({"object": obj.name, "frames": cache["frame_count"], "file": cache["file"]})
     return out
+
+
+def is_still(manifest, ordered):
+    """A package without an animation that carries simulated shapes: a timeline of one frame, and nothing but vertex
+    caches for it (root plan item 84)."""
+    timeline = manifest.get("timeline")
+    return timeline is not None and timeline["frame_count"] == 1 and any(r.get("cache") for r in ordered) and \
+        not any(r.get("animation") for r in ordered) and \
+        not any(c.get("animation") for c in manifest.get("cameras") or [])
 
 
 def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True,

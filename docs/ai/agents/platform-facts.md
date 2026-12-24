@@ -655,12 +655,20 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   back exactly. In a scene without dForce items `clearSimulation()` opens no dialog under `-noPrompt`.
 - `engine.simulate(nodes, [], settings)` with a plain object as settings did not come back within three minutes (the
   isolated instance was ended): set the pane's own properties and put them back instead.
-- A still drape can be exported as it is: simulate the current frame, set the play range to that one frame, and export
-  with `animation` and `simulation`: one cache of one frame, no warning.
-- **"Frames To Simulate" is on the engine's `getPropertyHolder()`**, not on the engine, its global settings or the
-  simulation elements (`findProperty("Frames to Simulate")` found nothing). Choices: Current Frame, Animated (Use
-  Timeline Play Range), Animated (Custom); pick by "play range": "Animated (Custom)" simulated about 30 frames and
-  Daz then showed the last simulated shape at every later frame.
+- A still drape can be exported as it is: since root plan item 84 with `simulation` alone (a timeline of one frame, only
+  caches), before with the play range set to that one frame, `animation` and `simulation`.
+- **Never call the dForce engine's `getPropertyHolder()`, nor `getOwner()` of one of its properties: the user's dForce
+  settings are lost.** The script engine takes an object without a reference (`getRefCount()` 0) that a method returns
+  by itself for its own, and once the script lets go, a full garbage collection deletes the engine's
+  `DzDForceEngineSettings`: null from then on in that Daz Studio, with the Simulation Settings pane shown too
+  (`tests/daz/probe_sim_settings.dsa`, 2026-12-24). In the array `App.getSimulationMgr()
+  .getSimulationElementObjects()` gives, the same object is not taken: reading and setting its properties survived every
+  collection. Found by item 84's first live runs (20261224-132734-Simulate, 20261224-133841-Simulate: the settings
+  missing the second time). Iray's `getPropertyHolder()` (`getRefCount()` 1) is safe. `getGlobalSimulationSettings()`
+  gives a copy of the values.
+- "Frames To Simulate" (this case: `findProperty` minds it) is a property of those settings. Choices: Current Frame,
+  Animated (Use Timeline Play Range), Animated (Custom); pick by "play range": "Animated (Custom)" simulated about 30
+  frames and Daz then showed the last simulated shape at every later frame.
 - The clothing's simulation modifier is a `DzDForceModifier` ("dForce Simulation"); its Simulation Object Type is
   Static Surface, Dynamic Surface or Dynamic Surface Add-On (`getSimulationObjectType()` 0, 1, 2). LVA Shirt: Dynamic
   Surface, 10438 vertices; its cached geometry has the base count at either resolution level and shows the simulated
@@ -668,7 +676,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   after simulating keeps the result.
 - The shirt on Genesis 9 took 53 s to simulate the current frame, 45 s for the custom range (about 30 frames) and
   134 s for 60 frames of the play range. On 2026-12-24: the current frame 5.7 to 15.7 s (the first run of a
-  session is the slow one), 10 frames 7.4 s, 30 frames 11.5 to 14.3 s; the shirt drapes up to 6.9 cm from the posed shape.
+  session is the slow one), 10 frames 7.4 s, 30 frames 11.5 to 14.3 s; the shirt drapes up to 6.9 cm from the posed shape,
+  16 cm with a raised thigh under it (20261224-134117-Simulate).
 - **A motion that pushes the arm into the shirt blows the simulation up**: with `l_upperarm` keyed to -50 degrees the
   shirt's vertices ended hundreds of cm away from frame 33 on and simulating took 23 minutes (the cache still matched
   Daz at every frame). `sim_g9.dsa` keys a gentler motion since; `check_sim_g9.py` fails a shirt more than 30 cm from

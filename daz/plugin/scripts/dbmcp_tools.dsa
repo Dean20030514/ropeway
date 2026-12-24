@@ -1670,14 +1670,11 @@
             fail("invalid_arguments", "nothing to export: give nodes, select a figure, prop, camera or light in Daz " +
                  "Studio, or set all_cameras or all_lights");
         }
-        if (args.simulation && !args.animation) {
-            fail("invalid_arguments", "simulation needs animation: true (dForce results go out with the animation)");
-        }
         // update: the figures of the nodes (a fitted item's own figure) and what is fitted to them, as updates of the
         // same figures already in Blender, which finds them by their rest shape (exchange format 0.11)
         var update = args.update;
-        if (update !== undefined && (args.hd || args.simulation)) {
-            fail("invalid_arguments", "an update sends no geometry: hd and simulation do not apply to it");
+        if (update !== undefined && (args.hd || args.simulation || args.simulate)) {
+            fail("invalid_arguments", "an update sends no geometry: hd, simulation and simulate do not apply to it");
         }
         if (update === "sliders" && args.sliders === undefined) {
             fail("invalid_arguments", "update \"sliders\" needs sliders: the slider groups to add to the figure in " +
@@ -1723,6 +1720,7 @@
             r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
                                       activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders,
                                       animation: !!args.animation, simulation: !!args.simulation,
+                                      simulate: !!args.simulate,
                                       poseOnly: update === "pose", slidersOnly: update === "sliders",
                                       allCameras: !!args.all_cameras, allLights: !!args.all_lights});
         } catch (e) {
@@ -1751,6 +1749,14 @@
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
             next: "Blender: import_daz_package with this manifest" + (alone.length ? "; what without_figure lists " +
                   "attaches to its figure only if that figure is already imported in that Blender" : "")});
+        if (r.simulation) {  // the objects that went in the shape dForce gave them
+            out.simulation = record({ran: !!r.simulation.ran, seconds: r.simulation.seconds,
+                                     objects: r.simulation.objects.slice(0, 50).map(function (o) { return clip(o); })});
+            if (r.simulation.ran) {
+                out.simulation.note = "the result stays in the Daz Studio scene until the user clears it (Clear " +
+                    "Simulation Data)";
+            }
+        }
         var cameras = r.cameras || [];  // the cameras among the nodes
         if (cameras.length) {
             out.cameras = cameras.slice(0, 50).map(function (c) {

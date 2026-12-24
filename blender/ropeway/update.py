@@ -191,6 +191,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
             context.scene.frame_set(context.scene.frame_current)
         if control is not None:
             entry["updated"]["rigify"] = _onto_controls(context, rig, control, animated, frames, report)
+        importer.warn_drapes(rig, rec["label"], report)
         out[rec["id"]] = entry
     report.timings["pose"] = round(time.monotonic() - t, 3)
     context.view_layer.update()

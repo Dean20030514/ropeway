@@ -67,7 +67,7 @@ function saved(dbb, settings, poseOnly) {
         hd: settings.getBoolValue("hd", false),
         sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
             .concat(Object.keys(savedKeys(settings, "shapesOn"))), // one the figures do not have is left out
-        animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
+        animation: animation, simulation: animation && settings.getBoolValue("simulation", true), simulate: false,
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
         poseOnly: poseOnly, slidersOnly: false, updateFigure: false, replaceLook: false, send: settings.getBoolValue("send", true) };
@@ -122,6 +122,10 @@ function build(dbb, settings, startPoseOnly) {
     const animBox = checkBox(dlg, "Export the animation of the play range (every frame)",
         settings.getBoolValue("animation", false));
     dlg.addWidget(animBox);
+    // root plan item 84 (dbb_simulate.js); not remembered: it takes long and replaces the simulation in the scene
+    const dforceBox = checkBox(dlg, "Run dForce first and send the clothing as it drapes (seconds for a pose, often minutes "
+        + "for an animation)", false);
+    dlg.addWidget(dforceBox);
     // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
     // environment and tone mapper always go
     const camBox = checkBox(dlg, "Export every camera in the scene, not only the selected ones",
@@ -226,17 +230,19 @@ function build(dbb, settings, startPoseOnly) {
     function follow() {
         const kind = kindNow();
         const whole = kind === "";
-        [camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
+        [dforceBox, camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
         animBox.enabled = whole || kind === "pose";
         // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
         [activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
         shapeGroups.forEach(function (g) { g.box.enabled = kind !== "sliders"; });
-        simBox.enabled = whole && animBox.checked;
+        simBox.enabled = whole && animBox.checked && !dforceBox.checked; // after dForce its result always goes
         // the suggested folder follows; one the user typed stays
         if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
         folderKind = kind;
     }
-    [wholeButton, poseButton, slidersButton, shapeButton, animBox].forEach(function (b) { connect(b, "toggled(bool)", follow); });
+    [wholeButton, poseButton, slidersButton, shapeButton, animBox, dforceBox].forEach(function (b) {
+        connect(b, "toggled(bool)", follow);
+    });
     follow();
 
     function accept() {
@@ -269,15 +275,16 @@ function build(dbb, settings, startPoseOnly) {
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
             animation: animBox.checked && (whole || kind === "pose"), simulation: animBox.checked && simBox.checked && whole,
+            simulate: dforceBox.checked && whole,
             allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
             poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape",
             replaceLook: lookBox.checked && whole, send: sendBox.checked };
     }
 
     return { dlg: dlg, accept: accept, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
-        shape: shapeButton, animation: animBox, cameras: camBox, lights: lightBox, poseGroups: poseGroups, shapeGroups: shapeGroups,
-        send: sendBox, advanced: advanced, more: more, hd: hdBox, simulation: simBox, look: lookBox, active: activeBox,
-        morphs: morphEdit, folder: folderEdit } };
+        shape: shapeButton, animation: animBox, dforce: dforceBox, cameras: camBox, lights: lightBox,
+        poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
+        simulation: simBox, look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }
 
 function openProgress() {

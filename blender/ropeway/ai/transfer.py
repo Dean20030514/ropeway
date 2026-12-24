@@ -188,6 +188,8 @@ def import_daz_package(call):
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}
+    if report.get("simulated"):  # simulated clothing in a pose, without an animation
+        out["simulated"] = [tools.clip(s["object"]) for s in report["simulated"][:MAX_ROWS]]
     out.update(updated(report))
     return tools.reply(out)
 

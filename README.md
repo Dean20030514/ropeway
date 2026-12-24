@@ -31,7 +31,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 - 表情和身体的姿势控制（如 Smile、Blink）在 Blender 里做成能拨的滑块；Genesis 9 另有 ARKit 52 个面捕名字。
 - Geograft 和隐藏面、外壳头发和描边、dForce 生成头发和 Strand-Based Hair、HD 形变（多级精度修改器）。
 - 相机、灯光和 Iray 环境（HDRI 球幕、太阳和天空、曝光）。
-- 时间轴动画逐帧带过去；dForce 的模拟结果作为网格缓存播放。
+- 时间轴动画逐帧带过去；dForce 的模拟结果作为网格缓存播放，一个姿势也行，发送时可以先替你跑一次模拟。
 - 可选加一副 Rigify 控制骨架，并把 DAZ 带来的动画转到控制器上继续编辑。
 
 **Blender → DAZ**（Blender 里“发送到 DAZ”，DAZ 里 `File > Send To > Load from Blender...`）
@@ -71,7 +71,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
-| `export_to_blender` | 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果；只给衣服时单独送，到 Blender 挂到已导入的人物上；`update` 只送姿势或补滑杆组，更新 Blender 里已有的同一人物。 |
+| `export_to_blender` | 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果（可以先跑模拟）；只给衣服时单独送，到 Blender 挂到已导入的人物上；`update` 只送姿势或补滑杆组，更新 Blender 里已有的同一人物。 |
 | `load_from_blender` | 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
 | `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
 | `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |

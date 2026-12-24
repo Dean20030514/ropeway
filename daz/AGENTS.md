@@ -22,6 +22,9 @@ conventions and the shared decisions are there. Paths are from the repository ro
 - `setBusyCursor()` is a slot of the script's `DzScriptContext` (as are progress and undo, per `dzscriptcontext.h`): a
   busy cursor a tool set was gone when the tool returned (measured 2026-12-05), so a live check of the busy cursor needs
   a running script that holds it (`tests/daz/item2_scene.dsa`, mode `cursor`).
+- Never call the dForce engine's `getPropertyHolder()` or `getOwner()` of a property of its settings: the script engine
+  then deletes the user's dForce settings until Daz restarts. `dbb_simulate.js` shows the safe way (measured 2026-12-24,
+  `platform-facts.md` "Daz: dForce simulation").
 - The user's Daz has DAZ汉化 installed, and isolated instances use its `.qm` for `tr()` (not its runtime plugin): property
   labels, enum texts and part of the UI are Chinese in tests and in real use alike. Find nodes and properties by
   `getName()` and enum values by index, never by label or UI text, and return the name next to the label.
@@ -43,10 +46,10 @@ conventions and the shared decisions are there. Paths are from the repository ro
 in the content directories, or the folder `ROPEWAY_SCRIPTS`, older name `DBB_SCRIPTS`, names). Renaming one of these,
 or changing its parameters or its result's structure, changes the tools in the same commit (user decision 2026-12-06):
 
-- `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly,
-  slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with `id`,
-  `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with
-  `id`, `label`, `animated`, `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the
+- `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, simulate,
+  poseOnly, slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with
+  `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `simulation`
+  with `ran`, `seconds`, `objects` (labels), `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the
   tools leave out, returned false before a file was written); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.

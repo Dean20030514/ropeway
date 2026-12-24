@@ -1,0 +1,264 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 84 acceptance, Daz side: dForce run before an export (dbb_export.js `simulate`, dbb_simulate.js), on
+// Genesis 9 and the LVA Shirt of "dForce Leather Viking Armor for Genesis 9" (read only):
+//   pkg-none       before the shirt is there: nothing to simulate, so a warning and an export as always;
+//   pkg-posed      the figure in a pose, no simulation (negative control: the shirt as the pose gives it);
+//   pkg-still      the same with simulate; pkg-asis: with simulation only, right after it (the same cache);
+//   pkg-blown      with simulateLimitCm so small that the drape counts as blown up: nothing exported;
+//   pkg-action     Send to Blender.dsa (no dialog) with simulate, the progress window open around it;
+//   pkg-anim       a motion over 30 frames of the play range, simulate and animation; pkg-anim-blown likewise.
+// Around each: every dForce setting, the time, the ranges, the selection, the primary selection, every key of the family
+// and its levels of detail, and the undo history are as before ("same"); what Daz shows at each frame is in
+// truth/<name>-<f>.json ({ vertices: { id: [x, y, z, ...] } }: cached base-resolution geometry, world space, cm).
+// Last: dbb_simulate.js REPEAT times in a row in one session, and dForce's settings are still there.
+// For tests/blender/check_simulate_g9.py.
+// Run: cargo xtask daz-run transfer --script tests\daz\simulate_g9.dsa --instance Simulate --timeout 3000
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dforce = require(job.dazScripts + "/dbb_simulate.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
+    const LAST = 29, CURRENT = 12, STEP = 160, REPEAT = 10; // 30 fps
+    const out = { ok: false, errors: {}, timings: {}, exports: {}, same: {}, info: {} };
+    const step = h.stepper(out);
+    const T = function (f) { return f * STEP; };
+    const family = [];
+    let fig = null;
+    let shirt = null;
+
+    function lodOf(node) {
+        const s = node.getObject().getCurrentShape();
+        return s.getLODControl ? s.getLODControl() : null;
+    }
+
+    // never by the engine's getPropertyHolder(): that loses the settings (probe_sim_settings.dsa)
+    function settings() {
+        return App.getSimulationMgr().getSimulationElementObjects().filter(function (el) {
+            return el.inherits("DzDForceEngineSettings");
+        })[0];
+    }
+
+    // ---- what an export has to leave as it was
+    function snapshot() {
+        const snap = {};
+        const engine = App.getSimulationMgr().getActiveSimulationEngine();
+        const holder = settings();
+        for (let i = 0; i < holder.getNumProperties(); i++) {
+            const p = holder.getProperty(i);
+            snap["setting:" + p.getName()] = [p.getValue ? p.getValue() : null, p.getNumKeys ? p.getNumKeys() : null];
+        }
+        snap.engine = String(engine.className());
+        snap.time = Scene.getTime();
+        [["play", Scene.getPlayRange()], ["anim", Scene.getAnimRange()]].forEach(function (r) {
+            snap[r[0]] = [r[1].start, r[1].end];
+        });
+        snap.selected = Scene.getSelectedNodeList().map(function (n) { return String(n.getName()); });
+        snap.primary = Scene.getPrimarySelection() ? String(Scene.getPrimarySelection().getName()) : null;
+        snap.undo = [String(UndoStack.getUndoCaption()), UndoStack.hasItems()];
+        snap.nodes = Scene.getNumNodes();
+        function keys(owner, p) {
+            const n = p && p.getNumKeys ? p.getNumKeys() : 0;
+            if (n < 2 && !(n === 1 && p.getKeyTime(0) !== 0)) { return; }
+            const list = [];
+            for (let i = 0; i < n; i++) { list.push([p.getKeyTime(i), p.getKeyValue(i)]); }
+            snap["keys:" + owner + ":" + p.getName()] = list;
+        }
+        function element(label, el) {
+            const n = el && el.getNumProperties ? el.getNumProperties() : 0;
+            for (let i = 0; i < n; i++) { keys(label, el.getProperty(i)); }
+        }
+        family.forEach(function (node) {
+            const name = String(node.getName());
+            element(name, node);
+            node.getAllBones().forEach(function (b) {
+                element(name + "/" + b.getName(), b);
+                snap["pose:" + name + "/" + b.getName()] = [b.getXRotControl().getValue(), b.getYRotControl().getValue(),
+                    b.getZRotControl().getValue()];
+            });
+            const lod = lodOf(node);
+            if (lod) { snap["lod:" + name] = [lod.getValue(), lod.getNumKeys()]; }
+        });
+        return snap;
+    }
+
+    // ---- what Daz shows
+    function baseCached(node) {
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = o.getCurrentShape().getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    function truth(name, frames, whole) {
+        // every member at base resolution, set at frame 0 (at another time Daz keys the level)
+        const now = Scene.getTime();
+        Scene.setTime(0);
+        const lods = family.map(function (n) { const c = lodOf(n); return [c, c ? c.getValue() : 0]; });
+        lods.forEach(function (l) { if (l[0] && l[1] !== 0) { l[0].setValue(0); } });
+        processEvents();
+        try {
+            frames.forEach(function (f) {
+                Scene.setTime(T(f));
+                processEvents();
+                const nodes = whole.indexOf(f) >= 0 ? family : [shirt];
+                dbb.writeText(dir + "/truth/" + name + "-" + f + ".json", "{\"vertices\":{" + nodes.map(function (n) {
+                    return JSON.stringify(String(n.getName())) + ":" + baseCached(n);
+                }).join(",") + "}}");
+            });
+        } finally {
+            Scene.setTime(0);
+            lods.forEach(function (l) { if (l[0] && l[0].getValue() !== l[1]) { l[0].setValue(l[1]); } });
+            processEvents();
+            Scene.setTime(now);
+        }
+    }
+
+    // ---- one export, with what it changed
+    function exported(name, options, run) {
+        return step("export_" + name, function () {
+            const before = snapshot();
+            const opts = { folder: dir + "/pkg-" + name, nodes: [fig] };
+            Object.keys(options).forEach(function (k) { opts[k] = options[k]; });
+            const t = Date.now();
+            const r = run ? run(opts) : dbb.exportPackage(opts);
+            const ms = Date.now() - t;
+            const after = snapshot();
+            const changed = Object.keys(before).concat(Object.keys(after)).filter(function (k, i, all) {
+                return all.indexOf(k) === i && JSON.stringify(before[k]) !== JSON.stringify(after[k]);
+            });
+            out.same[name] = changed.slice(0, 20).map(function (k) { return [k, before[k], after[k]]; });
+            out.exports[name] = r ? { ok: r.ok, ms: ms, timings: r.timings, warnings: r.warnings.slice(0, 30),
+                objects: r.objects.map(function (o) { return o.id; }), animation: r.animation || null,
+                simulation: r.simulation || null, written: new DzDir(dir + "/pkg-" + name).exists() } : null;
+            return r;
+        });
+    }
+
+    step("figure", function () {
+        new DzDir(dir).mkpath(dir + "/truth");
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        family.push(fig);
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                family.push(n);
+            }
+        }
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    });
+    exported("none", { simulate: true });
+
+    step("shirt", function () {
+        const known = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && n.inherits("DzFigure")) { shirt = n; }
+        }
+        family.push(shirt);
+        out.info.shirt = { id: String(shirt.getName()), label: String(shirt.getLabel()) };
+        out.info.family = family.map(function (n) { return String(n.getName()); });
+        out.info.simulated = family.filter(dforce.moves).map(function (n) { return String(n.getName()); });
+    });
+    if (!shirt) { h.finish(dbb, dir, out, {}); return; }
+
+    // ---- a pose
+    step("pose", function () {
+        const b = function (name) { return fig.findBone(name); };
+        Scene.setTime(0);
+        b("l_upperarm").getZRotControl().setValue(-20);
+        b("r_upperarm").getZRotControl().setValue(25);
+        b("spine2").getXRotControl().setValue(12);
+        b("l_thigh").getXRotControl().setValue(-30);
+        // the choice the exports have to put back
+        const frames = settings().findProperty("Frames To Simulate");
+        out.info.framesChoices = [];
+        for (let i = 0; i < frames.getNumItems(); i++) { out.info.framesChoices.push(String(frames.getItem(i))); }
+        frames.setValue(2);
+        processEvents();
+    });
+    exported("posed", {});
+    step("truth_posed", function () { truth("posed", [0], [0]); });
+    exported("still", { simulate: true });
+    step("truth_still", function () { truth("still", [0], [0]); });
+    exported("asis", { simulation: true });
+    exported("blown", { simulate: true, simulateLimitCm: 0.01 });
+    exported("action", { simulate: true }, function (opts) {
+        startProgress("Send to Blender", 100, true, true); // as the dialog's send has it open (dbb_dialog.js openProgress)
+        out.info.progressOpen = !!progressIsActive();
+        try {
+            const s = new DzScript();
+            if (!s.loadFromFile(job.dazScripts + "/Send to Blender.dsa")) { throw new Error("could not load the action"); }
+            out.info.actionRan = String(s.execute([{ folder: opts.folder, simulate: true }]));
+            out.info.progressCancelled = !!progressIsCancelled();
+        } finally { finishProgress(); }
+        return { ok: new DzFileInfo(opts.folder + "/manifest.json").exists(), timings: {}, warnings: [], objects: [] };
+    });
+    step("truth_action", function () { truth("action", [0], []); });
+
+    // ---- a motion (tests/daz/sim_g9.dsa's, gentle)
+    step("animate", function () {
+        Scene.setTimeStep(STEP);
+        Scene.setAnimRange(new DzTimeRange(T(0), T(LAST)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(LAST)));
+        const b = function (name) { return fig.findBone(name); };
+        [[b("l_upperarm").getZRotControl(), [[0, 0], [15, -20], [LAST, 10]]],
+            [b("r_upperarm").getZRotControl(), [[0, 0], [15, 20], [LAST, 0]]],
+            [b("spine2").getXRotControl(), [[0, 0], [15, 10], [LAST, -5]]],
+            [b("l_thigh").getXRotControl(), [[0, 0], [LAST, 0]]],
+            [fig.getXPosControl(), [[0, 0], [LAST, 30]]]]
+            .forEach(function (k) { k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); }); });
+        Scene.setTime(T(CURRENT));
+        processEvents();
+    });
+    exported("anim-blown", { simulate: true, animation: true, simulateLimitCm: 0.01 });
+    exported("anim", { simulate: true, animation: true });
+    step("truth_anim", function () {
+        const all = [];
+        for (let f = 0; f <= LAST; f++) { all.push(f); }
+        truth("anim", all, [0, CURRENT, LAST]);
+    });
+    out.info.timeline = { first: 0, last: LAST, current: CURRENT, whole: [0, CURRENT, LAST] };
+
+    // ---- again and again in one session
+    step("repeat", function () {
+        out.info.repeat = [];
+        const change = function (p, v) { p.setValue(v); };
+        Scene.setTime(0);
+        for (let i = 0; i < REPEAT; i++) {
+            const r = dforce.run(family, { animation: false, change: change, settle: function () { processEvents(); } });
+            out.info.repeat.push([r.state, r.seconds]);
+            if (typeof collectGarbage === "function") { collectGarbage(); }
+            else if (typeof gc === "function") { gc(); }
+            dbb.writeText(dir + "/partial.json", dbb.asciiJson(out, true));
+        }
+    });
+
+    const E = out.exports;
+    out.ok = h.noErrors(out) && ["none", "posed", "still", "asis", "action", "anim"].every(function (k) {
+        return E[k] && E[k].ok;
+    }) && ["blown", "anim-blown"].every(function (k) { return E[k] && !E[k].ok && !E[k].written; })
+        && Object.keys(out.same).every(function (k) { return out.same[k].length === 0; })
+        && out.info.repeat.length === REPEAT && out.info.repeat.every(function (r) { return r[0] === "done"; });
+    h.finish(dbb, dir, out, {});
+})();

@@ -743,7 +743,7 @@
     {
       "name": "export_to_blender",
       "title": "Export Daz nodes for Blender",
-      "description": "Export nodes (default: selected) with their fitted clothing and hair as a Ropeway package for the Blender server's import_daz_package. Returns its manifest path. Morphs are baked at their values; morphs (names or labels) and active_morphs (all not at 0) also become shape keys; hd adds the HD shape (large); sliders keeps pose control groups adjustable ('all', 'Head/Expressions') and shape groups ('/Actor/Head/Face', not in 'all'); animation adds the play range per frame, simulation its dForce results. Clothing without its figure goes alone and attaches to that figure in Blender. folder: new or empty, outside content directories (default: under Ropeway/exports in the documents folder). update 'pose' sends only the pose, slider values and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it. Cameras and lights among the nodes go too, all_cameras and all_lights add every one in the scene. Takes 10-30 s. Needs Ropeway's Daz scripts installed.",
+      "description": "Export nodes (default: selected) with their fitted clothing and hair as a Ropeway package for the Blender server's import_daz_package. Morphs are baked at their values; morphs (names or labels) and active_morphs (all not at 0) also become shape keys; hd adds the HD shape (large); sliders keeps pose control groups adjustable ('all', 'Head/Expressions') and shape groups ('/Actor/Head/Face', not in 'all'); animation adds the play range per frame, simulation clothing as dForce left it; simulate runs dForce first (seconds to minutes; nothing stops it, Daz Studio answers no call meanwhile). Clothing without its figure goes alone and attaches to that figure in Blender. folder: new or empty, outside content directories (default: under Ropeway/exports in the documents folder). update 'pose' sends only the pose, slider values and animation to the figure already in Blender, 'sliders' adds the sliders groups to it. Cameras and lights among the nodes go too, all_cameras and all_lights add all in the scene.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -794,6 +794,10 @@
             "default": false
           },
           "simulation": {
+            "type": "boolean",
+            "default": false
+          },
+          "simulate": {
             "type": "boolean",
             "default": false
           },

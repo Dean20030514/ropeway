@@ -69,6 +69,7 @@ class Report:
         self.scene = {}  # scene settings the import changed: name -> [before, after]
         self.sliders = {}  # root figure id -> {"sliders", "helper_bones"}
         self.animation = None  # what animation.import_animation keyed (None: the package has none, or not asked)
+        self.simulated = []  # without an animation, animation.play_caches' [{object, frames, file}] (root plan item 84)
         self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
         self.cameras = {}  # Camera record id -> what cameras.build_cameras made (plan item 19.1)
         self.lights = {}  # Light record id -> what lighting.build_lights made (plan item 19.2)
@@ -88,6 +89,7 @@ class Report:
             "scene": self.scene,
             "sliders": self.sliders,
             "animation": self.animation,
+            "simulated": self.simulated,
             "cameras": self.cameras,
             "lights": self.lights,
         }
@@ -1078,6 +1080,17 @@ def deformed_meshes(rig):
         m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
 
 
+CACHE_MODIFIER = "Daz Simulation"  # the Mesh Cache modifier that shows what dForce made (animation.play_caches)
+
+
+def warn_drapes(rig, label, report):
+    """After an update of the figure of `rig`: what it wears that still shows the simulated shape it came with."""
+    names = sorted(o.name for o in deformed_meshes(rig) if any(
+        m.type == "MESH_CACHE" and m.name.startswith(CACHE_MODIFIER) and m.show_viewport for m in o.modifiers))
+    if names:
+        report.warn(f"{label}: still in the simulated shape sent before, which does not follow the figure: {some(names)}")
+
+
 def limits_rig(obj):
     """The Daz armature whose limits `obj` shows (daz_rig), or None when it has no limits."""
     return daz_rig(obj, lambda o: limits_state(o) is not None)
@@ -1669,7 +1682,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         attached[rec["id"]] = (mesh_obj, rig)
     camera_recs = pkg.manifest.get("cameras") or []
     light_recs = pkg.manifest.get("lights") or []
-    animated = animation and pkg.manifest.get("timeline") is not None and (any(
+    from . import animation as anim  # it imports this module
+    still = anim.is_still(pkg.manifest, ordered)  # simulated clothing in a pose, no animation: no keys, no timeline
+    animated = animation and not still and pkg.manifest.get("timeline") is not None and (any(
         r.get("animation") or r.get("cache") for r in ordered) or any(c.get("animation") for c in camera_recs))
     if animated and not apply_daz_pose:
         report.warn("the Daz pose is applied: the animation starts from it")
@@ -1886,8 +1901,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     new_rigs = {r["id"]: rigs[r["id"]] for r in roots}  # a figure already in the scene keeps its sliders' values
     for rig in new_rigs.values():
         set_slider_values(rig)
+    if still and apply_daz_pose:
+        report.simulated = anim.play_caches(folder, ordered, made, [float(context.scene.frame_current)], grafts, report)
+    elif still:
+        report.warn("the simulated shape is left out: it belongs to the Daz pose, which is not applied")
     if animated:
-        from . import animation as anim  # it imports this module
         t = time.monotonic()
         report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, new_rigs, made, family,
                                                  roots, report, set_timeline, folder=folder, grafts=grafts,

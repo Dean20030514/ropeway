@@ -10,6 +10,9 @@ cache in which every vertex wobbles around its rest place by up to 0.6 cm, a sha
 simulation would. At every frame Blender's evaluated vertices are compared with what Daz shows (the cache's points
 carried by the figure's world matrix); half way between frames the cache is interpolated linearly; then re-timed to a
 24 fps scene; negative controls: the cache off (the armature on again) and the cache one frame late.
+Root plan item 84: a package with one simulated pose and no animation (a timeline of one frame) shows that shape at every
+frame of the scene, whose frames, frame rate and actions stay as they are; without the Daz pose it is left out; a pose
+sent afterwards says that the simulated shape does not follow.
 """
 
 import os
@@ -25,6 +28,7 @@ from _checks import evaluated_vertices, max_error  # noqa: E402
 from dbb_format import animation, package  # noqa: E402
 
 TOL_CM = 1e-4
+STILL = 12
 
 
 def import_cached(importer, tmp, **kw):
@@ -33,6 +37,17 @@ def import_cached(importer, tmp, **kw):
     synth.write_cube_cache(tmp, manifest, objects)
     report = importer.import_package(tmp, bpy.context, **kw)
     return manifest, report
+
+
+def import_still(importer, tmp, **kw):
+    """The cube figure as frame STILL poses it, with that frame of its cache and no animation."""
+    manifest, objects = synth.cube_posed_package(float(STILL))
+    manifest["timeline"] = {"fps": 30.0, "start_frame": STILL, "frame_count": 1, "current_frame": STILL}
+    manifest, objects = synth.add_cube_cache(manifest, objects)
+    package.write_package(tmp, manifest, objects)
+    synth.write_cube_cache(tmp, manifest, objects)
+    report = importer.import_package(tmp, bpy.context, **kw)
+    return report, bpy.data.objects[report["objects"]["CubeFigure"]["object"]]
 
 
 def frame_error(mesh, f, blender_frame):
@@ -126,6 +141,57 @@ def main():
         checks["animation_off"] = r3["animation"] is None and \
             not [m for m in mesh3.modifiers if m.type == "MESH_CACHE"] and \
             all(m.show_viewport for m in mesh3.modifiers if m.type == "ARMATURE")
+
+    # one simulated pose, no animation
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = _ext.install()
+    scene = bpy.context.scene
+    scene.render.fps, scene.frame_start, scene.frame_end = 24, 5, 90
+    scene.frame_set(33)
+    before = (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
+    with tempfile.TemporaryDirectory() as tmp:
+        report, mesh = import_still(importer, tmp, animation=False)  # the drape is no animation: it comes all the same
+        after = (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
+        info["still"] = {"warnings": report["warnings"], "simulated": report["simulated"], "scene": [before, after],
+                         "actions": [a.name for a in bpy.data.actions]}
+        checks["still_reported"] = report["animation"] is None and \
+            [s["object"] for s in report["simulated"]] == [mesh.name] and \
+            not [w for w in report["warnings"] if "cap_base.png" not in w]
+        checks["still_scene_untouched"] = not bpy.data.actions and before == after
+        errors = {}
+        for f in (33, -40, 0, 1, STILL, STILL + 1, 500):
+            scene.frame_set(f)
+            errors[f] = max_error(evaluated_vertices(mesh), synth.cube_cache_world_points(STILL))
+        info["still_error_cm"] = errors
+        checks["still_at_every_frame"] = max(errors.values()) < TOL_CM
+        mesh.modifiers[0].show_viewport = False
+        for m in mesh.modifiers:
+            if m.type == "ARMATURE":
+                m.show_viewport = True
+        bpy.context.view_layer.update()
+        info["negative_still_off_cm"] = max_error(evaluated_vertices(mesh), synth.cube_cache_world_points(STILL))
+        checks["negative_still_off"] = info["negative_still_off_cm"] > 100 * TOL_CM
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = _ext.install()
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tmp2:
+        _, mesh = import_still(importer, tmp)
+        package.write_package(tmp2, *synth.pose_update_package(*synth.cube_posed_package(3)))
+        r = importer.import_package(tmp2, bpy.context)
+        info["pose_after_still"] = r["warnings"]
+        checks["pose_after_still_told"] = [w for w in r["warnings"] if "does not follow the figure" in w
+                                           and mesh.name in w] != []
+        mesh.modifiers[0].show_viewport = False  # turned off by the user: nothing to tell
+        r = importer.import_package(tmp2, bpy.context)
+        checks["nothing_told_when_off"] = not [w for w in r["warnings"] if "does not follow the figure" in w]
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = _ext.install()
+    with tempfile.TemporaryDirectory() as tmp:
+        report, mesh = import_still(importer, tmp, apply_daz_pose=False)
+        checks["still_without_the_pose"] = not report["simulated"] and mesh.modifiers[0].type != "MESH_CACHE" and \
+            all(m.show_viewport for m in mesh.modifiers if m.type == "ARMATURE") and \
+            [w for w in report["warnings"] if "simulated shape is left out" in w] != []
 
     _ext.finish(args, checks, info)
 

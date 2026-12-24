@@ -34,11 +34,12 @@
 //!   b. not attachable (rule B13): the shirt sent alone again into that Blender, now without Genesis 9: it comes in on
 //!      its own, without attached_to, with the transfer's warning (recorded); one undo takes it back;
 //!   c. simulation (rule D11): sim_g9.dsa's gentle motion keyed on Genesis 9 (30 fps), dForce over a play range of 30
-//!      frames; export_to_blender (and send_to_blender) with simulation but no animation is invalid_arguments and writes
-//!      nothing; send_to_blender with animation and simulation: animation.caches >= 1 and the shirt's cache in the
-//!      package, the shirt plays it in Blender (Mesh Cache first, armature off) with Daz Studio's simulated shape at two
-//!      frames within 0.001 cm and away from its rest shape (as tests/blender/check_sim_g9.py
-//!      checks); Daz Studio's keys, time, undo history and simulation are as they were;
+//!      frames; export_to_blender with update and simulation or simulate is invalid_arguments and writes nothing;
+//!      send_to_blender with animation and simulation: animation.caches >= 1 and the shirt's cache in the package, the
+//!      shirt plays it in Blender (Mesh Cache first, armature off) with Daz Studio's simulated shape at two frames
+//!      within 0.001 cm and away from its rest shape (as tests/blender/check_sim_g9.py checks); Daz Studio's keys,
+//!      time, undo history and simulation are as they were. Then with simulate (root plan item 84) the tool runs dForce
+//!      itself: for the pose Daz Studio shows, whose shirt every frame in Blender shows, and for the play range;
 //!   d. the user's Blender profile folder and the system temp folder's quit.blend are as they were; Blenders and Daz
 //!      Studios this run did not start are listed before and after: a change there (other sessions) is a note, not a
 //!      failure.
@@ -70,7 +71,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The check: two Blenders, six sends, a dForce simulation of up to SIMULATE_SECONDS.
+/// The check: two Blenders, nine sends, three of them simulating first, a dForce simulation of up to SIMULATE_SECONDS.
 const THEN_SECONDS: u32 = 3600;
 const SIMULATE_SECONDS: u32 = 900;
 // tests/daz/sim_g9.dsa: the dForce LVA Shirt of "dForce Leather Viking Armor for Genesis 9"
@@ -426,10 +427,10 @@ fn sent(c: &mut DazCheck, side: &Side, call: &Called, what: &str, expected: &Val
 type StepFn = fn(&mut DazCheck, &mut S19) -> Step;
 
 pub fn check_main(args: Vec<String>) -> u8 {
-    let steps: [(&str, StepFn); 11] = [("start", start), ("load_figure", load_figure), ("send_figure", send_figure),
+    let steps: [(&str, StepFn); 12] = [("start", start), ("load_figure", load_figure), ("send_figure", send_figure),
         ("load_shirt", load_shirt), ("export_shirt_alone", export_shirt_alone), ("attach", attach),
-        ("not_attachable", not_attachable), ("simulate", simulate), ("refuse_simulation_alone", refuse_simulation_alone),
-        ("send_simulation", send_simulation), ("quit_blenders", quit_blenders)];
+        ("not_attachable", not_attachable), ("simulate", simulate), ("refuse_in_update", refuse_in_update),
+        ("send_simulation", send_simulation), ("send_simulating", send_simulating), ("quit_blenders", quit_blenders)];
     run_steps_with(&args, "19", S19::new, |c, s| {
         for (name, step) in steps {
             if let Some(what) = outcome(|| step(c, s)) {
@@ -675,37 +676,27 @@ fn simulate(c: &mut DazCheck, s: &mut S19) -> Step {
         && (truthy(&get(&sim, "by_text")) || list(&get(&sim, "items")).len() == 3), sim)
 }
 
-/// c: simulation without animation is refused before anything is written.
-fn refuse_simulation_alone(c: &mut DazCheck, s: &mut S19) -> Step {
+/// c: an update sends no geometry: simulation and simulate with one are refused before anything is written.
+fn refuse_in_update(c: &mut DazCheck, _s: &mut S19) -> Step {
     let before = op(c, "state", json!({}))?;
     let mut wrong = Vec::new();
-    for (k, extra) in [json!({}), json!({"animation": false})].into_iter().enumerate() {
+    for (k, name) in ["simulation", "simulate"].into_iter().enumerate() {
         let folder = folder(c, &format!("pkg-refused-{}", k + 1));
-        let mut args = extra.as_object().cloned().unwrap_or_default();
-        args.insert("nodes".into(), json!([FIGURE_NODE]));
-        args.insert("simulation".into(), json!(true));
-        args.insert("folder".into(), json!(folder));
-        let call = c.called("export_to_blender", Value::Object(args), 90.0);
+        let mut args = json!({"nodes": [FIGURE_NODE], "update": "pose", "folder": folder});
+        args[name] = json!(true);
+        let call = c.called("export_to_blender", args, 90.0);
         let written = Path::new(&folder).exists();
         if !(is_error(&call.r) && call.text.contains("invalid_arguments")
-            && call.text.contains("simulation needs animation") && !written)
+            && call.text.contains("sends no geometry") && !written)
         {
-            wrong.push(json!({"args": extra, "got": clip(&call.text, 300), "written": written}));
+            wrong.push(json!({"option": name, "got": clip(&call.text, 300), "written": written}));
         }
     }
-    let side = &s.sides[0];
-    let b0 = state_on(side.client());
-    let folder = folder(c, "pkg-refused-send");
-    let call = long_on(c, None, "daz", "send_to_blender",
-        json!({"export": {"nodes": [FIGURE_NODE], "simulation": true, "folder": folder}, "blender_pid": side.inst.pid()}));
-    let b1 = state_on(side.client());
     let after = op(c, "state", json!({}))?;
     let (u0, u1) = (get(&before, "undo_caption"), get(&after, "undo_caption"));
-    c.check(&format!("export_to_blender with simulation but without animation is invalid_arguments and writes nothing; \
-        send_to_blender with it sends nothing to {} (rule D11; the sends below are the negative control)", side.label),
-        wrong.is_empty() && is_error(&call.r) && call.text.contains("simulation needs animation")
-            && !Path::new(&folder).exists() && py_eq(&b1, &b0) && py_eq(&u1, &u0),
-        json!({"wrong": wrong, "send": clip(&call.text, 300), "blender": first(diff(&b0, &b1, ""), 5), "undo": [u0, u1]}));
+    c.check("export_to_blender with update and simulation or simulate is invalid_arguments and writes nothing (rule \
+        D11; the sends below are the negative control)", wrong.is_empty() && py_eq(&u1, &u0),
+        json!({"wrong": wrong, "undo": [u0, u1]}));
     Ok(())
 }
 
@@ -787,35 +778,119 @@ fn send_simulation(c: &mut DazCheck, s: &mut S19) -> Step {
 fn compare_cache(c: &mut DazCheck, side: &Side, name: &Value, truth_rows: &[Value], animation: &Value) {
     // the Blender frame of package frame 0 (set_timeline: the same)
     let start = get(animation, "first").as_f64().map_or(0, |f| f as i64);
-    let pairs: Vec<Value> = truth_rows.iter().map(|r| {
-        let file = side.inst.folder.join(format!("eval-{}.json", py_str(at(r, "frame"))));
-        json!([start + at(r, "frame").as_i64().unwrap_or(0), file.display().to_string()])
+    let at_frames: Vec<(i64, &Value)> =
+        truth_rows.iter().map(|r| (start + at(r, "frame").as_i64().unwrap_or(0), r)).collect();
+    let shown = shown_against(c, side, name, &at_frames, "eval");
+    let frames = get(&shown.got, "frames");
+    let moved = get(&get(&frames, &(start + PLAY_LAST).to_string()), "moved_from_rest_cm").as_f64().unwrap_or(0.0);
+    let record = &mut c.data["simulation"][&side.label];
+    record["blender"] = shown.got;
+    record["errors_cm"] = shown.errors.clone();
+    c.check(&format!("{}: the shirt plays its cache (Mesh Cache first, its armature off, no other object with one) \
+        with Daz Studio's simulated shape at frames {TRUTH_FRAMES:?} within {TOL_CM} cm (the transfer's \
+        tests/blender/check_sim_g9.py)", side.label), shown.ok, shown.errors);
+    c.check(&format!("{}: at frame {PLAY_LAST} the cached shirt is away from its rest shape (more than {MOVED_CM} cm \
+        somewhere)", side.label), moved > MOVED_CM, json!({"moved_cm": moved}));
+}
+
+/// What `shown_against` measured: Blender's answer, the errors in cm by Blender frame, and whether the object plays its
+/// cache (Mesh Cache first, its armature off) within TOL_CM.
+struct Shown {
+    got: Value,
+    errors: Value,
+    ok: bool,
+}
+
+/// The object `name` in Blender at each of the Blender frames, against the row of Daz Studio's cached geometry.
+fn shown_against(c: &DazCheck, side: &Side, name: &Value, at_frames: &[(i64, &Value)], tag: &str) -> Shown {
+    let pairs: Vec<Value> = at_frames.iter().map(|(f, _)| {
+        json!([f, side.inst.folder.join(format!("{tag}-{f}.json")).display().to_string()])
     }).collect();
     let code = SIM_EVAL.replace("@OBJECT@", &py_repr(name)).replace("@FRAMES@", &py_repr(&json!(pairs)));
     let got = py_on(side.client(), &code);
     let mut errors = Map::new();
-    let mut worst = Vec::new();
-    for (row, pair) in truth_rows.iter().zip(&pairs) {
+    let mut within = !pairs.is_empty();
+    for ((f, row), pair) in at_frames.iter().zip(&pairs) {
         let err = max_error(&load_json(Path::new(&py_str(nth(pair, 1)))), &load_json(&c.run.join(py_str(at(row, "file")))));
-        errors.insert(py_str(at(row, "frame")), json!(err));
-        worst.push(err);
+        errors.insert(f.to_string(), json!(err));
+        within &= err <= TOL_CM;
     }
     let mods = list(at(&got, "modifiers"));
-    let armature_off = mods.iter().filter(|m| *nth(m, 1) == "ARMATURE").all(|m| !truthy(nth(m, 2)) && !truthy(nth(m, 3)));
-    let frames = get(&got, "frames");
-    let moved = get(&get(&frames, &(start + PLAY_LAST).to_string()), "moved_from_rest_cm").as_f64().unwrap_or(0.0);
-    let others = at(&got, "others_with_cache").clone();
-    let record = &mut c.data["simulation"][&side.label];
-    record["blender"] = got;
-    record["errors_cm"] = Value::Object(errors.clone());
-    c.check(&format!("{}: the shirt plays its cache (Mesh Cache first, its armature off, no other object with one) \
-        with Daz Studio's simulated shape at frames {TRUTH_FRAMES:?} within {TOL_CM} cm (the transfer's \
-        tests/blender/check_sim_g9.py)", side.label),
-        mods.first().is_some_and(|m| *nth(m, 1) == "MESH_CACHE") && armature_off && !truthy(&others)
-            && worst.iter().all(|e| *e <= TOL_CM),
-        json!({"errors_cm": errors, "modifiers": mods, "others_with_cache": others}));
-    c.check(&format!("{}: at frame {PLAY_LAST} the cached shirt is away from its rest shape (more than {MOVED_CM} cm \
-        somewhere)", side.label), moved > MOVED_CM, json!({"moved_cm": moved}));
+    let ok = within && mods.first().is_some_and(|m| *nth(m, 1) == "MESH_CACHE")
+        && mods.iter().filter(|m| *nth(m, 1) == "ARMATURE").all(|m| !truthy(nth(m, 2)) && !truthy(nth(m, 3)))
+        && !truthy(at(&got, "others_with_cache"));
+    Shown { got, errors: Value::Object(errors), ok }
+}
+
+/// c: simulate (root plan item 84): dForce run by the tool, for the pose Daz Studio shows (every Blender) and for the
+/// play range (the last Blender). Each send leaves another figure in Blender: the shirt is the one the send names.
+fn send_simulating(c: &mut DazCheck, s: &mut S19) -> Step {
+    let shirt_id = at(&s.shirt, "id").clone();
+    let (s0, keys0) = (op(c, "state", json!({}))?, op(c, "keys", json!({"id": s.g9}))?);
+    c.data.insert("simulate_tool".into(), json!({}));
+    each(c, s, "simulating before the send", |c, s, k| {
+        let last = k + 1 == s.sides.len();
+        for animated in [false, true].into_iter().filter(|a| !a || last) {
+            let side = &s.sides[k];
+            let label = side.label.clone();
+            let what = if animated { "the play range" } else { "a pose" };
+            let tag = if animated { "range" } else { "pose" };
+            // only the shirt of this send is to have a cache
+            py_on(side.client(), "for _o in list(D.objects):\n    D.objects.remove(_o)\nTrue");
+            let folder = folder(c, &format!("pkg-simulate-{tag}-{}", side.inst.version));
+            let mut export = json!({"nodes": [FIGURE_NODE], "simulate": true, "folder": folder});
+            if animated {
+                export["animation"] = json!(true);
+            }
+            let call = send(c, side, export, &format!("simulate, {tag}"));
+            let (e, i) = sent(c, side, &call, &format!("Genesis 9 with its shirt, simulating {what}"), &s.expected)?;
+            let sim = or_empty(get(&e, "simulation"));
+            let sid = s.shirt_id_in(&e);
+            let cache = package_cache(Path::new(&folder), &sid);
+            let count = if animated { SIM_FRAMES } else { 1 };
+            let rows = list(&get(&op(c, "cached", json!({"id": shirt_id, "tag": format!("simulate-{tag}-{k}"),
+                "frames": if animated { json!(TRUTH_FRAMES) } else { json!([CURRENT]) }}))?, "rows"));
+            c.check(&format!("{label}: simulate ran dForce for {what}: the shirt named in simulation with the seconds \
+                and the note, a cache of {count} frames, animation {} (rule D11)", if animated { "given" } else { "null" }),
+                truthy(&get(&sim, "ran")) && get(&sim, "seconds").as_f64().is_some_and(|x| x > 0.0)
+                    && !list(&get(&sim, "objects")).is_empty() && truthy(&get(&sim, "note"))
+                    && py_eq(&get(&get(&cache, "cache"), "frame_count"), &json!(count))
+                    && truthy(&get(&e, "animation")) == animated,
+                json!({"simulation": sim, "cache": cache, "animation": get(&e, "animation"), "warnings": get(&e, "warnings")}));
+            let shirts = meshes_of(&list(&get(&i, "objects")), &sid);
+            let name = if shirts.len() == 1 { get(&shirts[0], "name") } else { Value::Null };
+            let told = if animated {
+                list(&get(&or_empty(get(&i, "animation")), "caches")).iter().any(|x| py_eq(&get(x, "object"), &name))
+            } else {
+                list(&get(&i, "simulated")).iter().any(|x| py_eq(x, &name)) && !truthy(&get(&i, "animation"))
+            };
+            c.check(&format!("{label}: the import says the shirt came as dForce left it (rule B13)"),
+                truthy(&name) && told, json!({"shirt": name, "simulated": get(&i, "simulated")}));
+            if rows.is_empty() || !truthy(&name) {
+                continue;
+            }
+            // a still is shown at every frame of the scene
+            let at_frames: Vec<(i64, &Value)> = if animated {
+                rows.iter().map(|r| (at(r, "frame").as_i64().unwrap_or(0), r)).collect()
+            } else {
+                [-5, 1, CURRENT, 250].into_iter().map(|f| (f, &rows[0])).collect()
+            };
+            let shown = shown_against(c, &s.sides[k], &name, &at_frames, &format!("simulate-{tag}"));
+            c.check(&format!("{label}: the shirt shows what Daz Studio simulated for {what} within {TOL_CM} cm at Blender \
+                frames {:?}", at_frames.iter().map(|(f, _)| *f).collect::<Vec<_>>()), shown.ok, shown.errors.clone());
+            c.data["simulate_tool"][format!("{tag}, {label}")] = json!({"seconds": call.seconds, "simulation": sim,
+                "errors_cm": shown.errors});
+        }
+        Ok(())
+    });
+    let (s1, keys1) = (op(c, "state", json!({}))?, op(c, "keys", json!({"id": s.g9}))?);
+    let same = |k: &str| py_eq(&get(&keys0, k), &get(&keys1, k));
+    let (u0, u1) = (get(&s0, "undo_caption"), get(&s1, "undo_caption"));
+    c.check("simulating left every key, the current time, the play range and the undo history as they were (rule D11)",
+        same("keyed") && same("time") && same("play") && same("anim") && py_eq(&u1, &u0),
+        json!({"time": [get(&keys0, "time"), get(&keys1, "time")], "play": [get(&keys0, "play"), get(&keys1, "play")],
+            "undo": [u0, u1]}));
+    Ok(())
 }
 
 fn quit_blenders(c: &mut DazCheck, s: &mut S19) -> Step {

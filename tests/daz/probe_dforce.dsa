@@ -11,7 +11,8 @@
 // simulating and whether what the simulation adds changes from frame to frame, whether the shirt's world matrix is the
 // figure's, and what reading the cached mesh costs; last, what clearSimulation() leaves.
 // Findings (DS 6.26): the modifier is a DzDForceModifier (Simulation Object Type: Static Surface, Dynamic Surface,
-// Dynamic Surface Add-On); "Frames To Simulate" sits on the dForce engine's getPropertyHolder() (Current Frame,
+// Dynamic Surface Add-On); "Frames To Simulate" sits on the dForce engine's getPropertyHolder() (never use that
+// outside a probe: probe_sim_settings.dsa; the DzDForceEngineSettings among the simulation elements is the same) (Current Frame,
 // Animated (Use Timeline Play Range), Animated (Custom)); the cached mesh holds the simulated shape at base resolution
 // (10438 vertices at either level), about 30 ms a frame; clearSimulation() gives the posed shirt back exactly.
 // Run 20261207-031357-DForce searched by findProperty and simulated the current frame only; run 20261207-032053-DForce2

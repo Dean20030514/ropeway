@@ -1473,16 +1473,18 @@ fn test_export_to_blender() {
           [format!("{out}/pkg"), ["Genesis9"], ["Smile"], false, false, ["/Pose Controls/Head/Expressions"], true]);
     assert_eq!(export.k("animation"), &Value::Bool(false)); // assertIs(..., False)
     assert_eq!(export.k("simulation"), &Value::Bool(false)); // assertIs(..., False)
+    assert_eq!(export.k("simulate"), &Value::Bool(false));
     same!(json!([export.k("poseOnly"), export.k("slidersOnly"), export.k("allCameras"), export.k("allLights")]),
           [false, false, false, false]);
     not_in!("update", r);
     not_in!("cameras", r); // none went out
     not_in!("lights", r);
+    not_in!("simulation", r); // nothing went as dForce left it
     same!(r.k("without_figure"), []); // the figure went out with its shirt
     same!(json!([got.k("cursor"), got.k("undo")]), [["set", "clear"], []]);
 
-    // animation: asked for, it is passed on and the exporter's summary comes back; simulation (with animation)
-    // is passed on too and the summary counts the vertex caches (Ferry plan item 10.3)
+    // animation: asked for, it is passed on and the exporter's summary comes back; simulation is passed on too and the
+    // summary counts the vertex caches (Ferry plan item 10.3)
     let anim = dict(&bridge, json!({"result": dict(bridge.k("result"), json!({"animation": {"fps": 30, "frames": 31, "objects": 2,
                                                                                           "caches": 1, "extra": 1}}))}));
     let got = t.ok("export_to_blender", json!({"folder": format!("{out}/anim"), "animation": true, "simulation": true}),
@@ -1491,6 +1493,32 @@ fn test_export_to_blender() {
           [["require", null, null], ["exportPackage", true, true]]);
     same!(parse(got.k("out").k("content").i(0).k("text")).k("animation"),
           {"fps": 30, "frames": 31, "objects": 2, "caches": 1});
+
+    // rule D11 (root plan item 84): simulation without animation is a still of the pose; simulate runs dForce first, and
+    // the result says what went as dForce left it, how long it took and that it stays in the scene
+    for (args, ran, note) in [(json!({"simulation": true}), false, false), (json!({"simulate": true}), true, true),
+                              (json!({"simulate": true, "animation": true}), true, true)] {
+        let still = dict(&bridge, json!({"result": dict(bridge.k("result"), json!({"simulation": {"ran": ran,
+            "seconds": if ran { 6.5 } else { 0.0 }, "objects": ["LVA Shirt"], "extra": 1}}))}));
+        let folder = json!({"folder": format!("{out}/still{ran}{}", args.get("animation").is_some())});
+        let got = t.ok("export_to_blender", dict(&args, folder), kw().with(&dict(&base, json!({"bridge": still}))));
+        let call = got.k("bridge").i(1);
+        same_msg!(args; json!([call.k("animation"), call.k("simulation"), call.k("simulate"), call.k("busyCursor")]),
+                  [args.get("animation").is_some(), args.get("simulation").is_some(), ran, true]);
+        let told = parse(got.k("out").k("content").i(0).k("text"));
+        let sim = told.k("simulation");
+        same_msg!(args; json!([sim.k("ran"), sim.k("objects")]), [ran, ["LVA Shirt"]]);
+        assert_eq!(sim.k("seconds").as_f64(), Some(if ran { 6.5 } else { 0.0 }));
+        not_in!("extra", sim, args);
+        assert_eq!(sim.get("note").is_some_and(|n| n.as_str().unwrap().contains("Clear Simulation Data")), note, "{args}");
+    }
+    // ... and when the simulation fails nothing was exported, with the reason
+    let failed = dict(&bridge, json!({"result": {"ok": false, "objects": [], "warnings":
+        ["the dForce simulation blew up: LVA Shirt is 312 cm from its pose (more than 30 cm)"]}}));
+    let got = t.run_tool("export_to_blender", json!({"folder": format!("{out}/blown"), "simulate": true}),
+                         kw().with(&dict(&base, json!({"bridge": failed}))));
+    assert_eq!(got.k("out").k("error").k("code"), "failed");
+    is_in!("nothing was exported: the dForce simulation blew up: LVA Shirt", got.k("out").k("error").k("message"));
 
     // rule D11: the cameras the exporter wrote (Ferry plan item 19.1) are listed
     let cams = dict(&bridge, json!({"result": dict(bridge.k("result"), json!({"cameras": [{"id": "Camera_1", "label": "Camera 1",
@@ -1540,8 +1568,7 @@ fn test_export_to_blender() {
                           (json!({"folder": "pkg"}), "absolute path"),
                           (json!({"folder": format!("{out}/../pkg")}), "'..'"),
                           (json!({"folder": format!("{lib}/pkg")}), "content directory"),
-                          (json!({"nodes": ["Nope"]}), "no node"), (json!({"sliders": ["Face"]}), "Head/Expressions, Hands"),
-                          (json!({"simulation": true}), "simulation needs animation")] {
+                          (json!({"nodes": ["Nope"]}), "no node"), (json!({"sliders": ["Face"]}), "Head/Expressions, Hands")] {
         let got = t.run_tool("export_to_blender", args.clone(), kw().with(&base));
         same_msg!(args; got.k("out").k("error").k("code"), "invalid_arguments");
         is_in!(words, got.k("out").k("error").k("message"), args);
@@ -1634,6 +1661,7 @@ fn test_export_to_blender_update() {
                           (json!({"update": "sliders", "sliders": ["all"], "animation": true}), "sends no animation"),
                           (json!({"update": "pose", "hd": true}), "sends no geometry"),
                           (json!({"update": "pose", "animation": true, "simulation": true}), "sends no geometry"),
+                          (json!({"update": "pose", "simulate": true}), "simulation and simulate do not apply"),
                           (json!({"update": "pose", "all_cameras": true}), "sends no cameras"),
                           (json!({"update": "pose", "all_lights": true}), "sends no lights")] {
         let got = t.run_tool("export_to_blender", dict(&args, json!({"folder": format!("{out}/refused")})), kw().with(&base));

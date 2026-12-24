@@ -8,12 +8,16 @@
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
-//                       simulation: false, poseOnly: false, slidersOnly: false, allCameras: false, allLights: false })
+//                       simulation: false, simulate: false, poseOnly: false, slidersOnly: false, allCameras: false,
+//                       allLights: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
-// animation: { fps, frames, objects, caches } or null, cameras: [{ id, label, animated }], lights: [{ id, label }] }.
+// animation: { fps, frames, objects, caches } or null, simulation: { ran, seconds, objects: [label] } or null, cameras:
+// [{ id, label, animated }], lights: [{ id, label }] }.
 // animation: the play range
-// frame by frame (spec/FORMAT.md "Animation"); simulation (with animation): the shape of every simulated object at
-// every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
+// frame by frame (spec/FORMAT.md "Animation"); simulation: the shape Daz shows of every object a simulation moves, at
+// every frame or, without animation, as it is now ("Vertex caches"); simulate (root plan item 84): run dForce for it
+// first (dbb_simulate.js), which nothing can stop: nothing is exported when that fails, and with nothing to simulate
+// the export goes on as without it. Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
 // allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
 // nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
 // updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, spec/FORMAT.md "Lights
@@ -39,6 +43,7 @@ const FORMAT_VERSION = "0.12";
 // ---------------------------------------------------------------- files
 
 const util = require("./dbb_util.js");
+const dforce = require("./dbb_simulate.js");
 const asciiJson = util.asciiJson;
 const writeText = util.writeText;
 const readText = util.readText;
@@ -2504,29 +2509,57 @@ function animatedProperties(element, into) {
 
 const CACHE_DIR = "cache";
 const CACHE_HEADER_BYTES = 32;
-// dForce's simulation modifier (DSON "studio/modifier/dynamic_simulation") is a DzDForceModifier; its Simulation Object
-// Type is Static Surface (0: collides, never moves), Dynamic Surface (1) or Dynamic Surface Add-On (2)
-// (tests/daz/probe_dforce.dsa, DS 6.26)
-const SIMULATION_MODIFIER = "DzDForceModifier";
-
-function isSimulated(node) {
-    // a node a dForce simulation moves: its object carries a dForce modifier that is not a static surface
-    const obj = node.getObject ? node.getObject() : null;
-    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
-        const m = obj.getModifier(i);
-        if (m.inherits(SIMULATION_MODIFIER) && (!m.getSimulationObjectType || m.getSimulationObjectType() !== 0)) {
-            return true;
-        }
-    }
-    return false;
-}
 
 function cachePlan(node, frameCount) {
-    // reading a node's base mesh at every frame: { node, obj, lod, n, data, failed }
+    // reading a node's base mesh at every frame: { key, label, node, obj, lod, n, data, failed }
     const geo = geometryOf(node);
     const n = geo.mesh.getNumVertices();
-    return { node: node, obj: geo.obj, lod: geo.shape.getLODControl ? geo.shape.getLODControl() : null, n: n,
+    return { key: nodeKey(node), label: String(node.getLabel()), node: node, obj: geo.obj,
+        lod: geo.shape.getLODControl ? geo.shape.getLODControl() : null, n: n,
         data: new Float32Array(frameCount * n * 3), failed: null };
+}
+
+function readCaches(caches, warnings, read) {
+    // read() with the objects of caches (cachePlan()) at base resolution (the simulated cage: Mesh.vertices' count), set
+    // at the current time; the key Daz may add there goes with finishKeys. Returns node key -> the plans read whole
+    caches.forEach(function (c) { c.lodWas = c.lod ? rawValue(c.lod) : null; });
+    try {
+        caches.forEach(function (c) {
+            if (c.lod && c.lodWas !== 0) { change(c.lod, 0); }
+        });
+        if (caches.length) { settle(); }
+        read();
+    } finally {
+        caches.forEach(function (c) {
+            if (c.lod && c.lodWas !== 0 && c.lodWas !== null) { change(c.lod, c.lodWas); }
+        });
+        if (caches.length) { settle(); }
+    }
+    const byKey = {};
+    caches.forEach(function (c) {
+        if (c.failed) {
+            warnings.push(c.label + ": simulation results not exported (" + c.failed + ")");
+        } else {
+            byKey[c.key] = c;
+        }
+    });
+    return byKey;
+}
+
+function stillCaches(nodes, warnings) {
+    // the shape of the simulated nodes now, as sampleAnimation() gives it: a timeline of the one frame, nothing animated;
+    // null when none could be read
+    const caches = nodes.map(function (n) { return cachePlan(n, 1); });
+    const byKey = readCaches(caches, warnings, function () {
+        caches.forEach(function (c) { readCacheFrame(c, 0, restWorldMatrix(c.node)); });
+    });
+    if (!Object.keys(byKey).length) {
+        return null;
+    }
+    const timeline = timelineOf().timeline;
+    timeline.start_frame = timeline.current_frame = Math.max(0, timeline.current_frame);
+    timeline.frame_count = 1;
+    return { timeline: timeline, byKey: {}, caches: byKey, cameras: {}, still: true };
 }
 
 function readCacheFrame(c, i, world) {
@@ -2997,44 +3030,27 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
     const frames = plans.map(function () { return []; });
     const cameraStill = cameras.map(function (c) { return cameraFrame(c.node); });
     const cameraFrames = cameras.map(function () { return []; });
-    // simulated objects at base resolution (the simulated cage: Mesh.vertices' count), set at the current time; the
-    // key Daz may add there goes with finishKeys
     const caches = [];
     plans.forEach(function (plan, k) {
         if (cacheKeys && cacheKeys[plan.key]) {
             const c = cachePlan(plan.node, tl.frame_count);
             c.k = k;
-            c.lodWas = c.lod ? rawValue(c.lod) : null;
             caches.push(c);
         }
     });
-    try {
-        caches.forEach(function (c) {
-            if (c.lod && c.lodWas !== 0) { change(c.lod, 0); }
-        });
-        if (caches.length) { settle(); }
-        for (let i = 0; i < tl.frame_count; i++) {
-            if (atFrame && i % 10 === 0) { atFrame(i, tl.frame_count); }
-            Scene.setTime((tl.start_frame + i) * timing.step);
-            plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
-            cameras.forEach(function (c, k) { cameraFrames[k].push(cameraFrame(c.node)); });
-            caches.forEach(function (c) {
-                if (!c.failed) { readCacheFrame(c, i, frames[c.k][i].world); }
-            });
-        }
-    } finally {
-        Scene.setTime(now);
-        caches.forEach(function (c) {
-            if (c.lod && c.lodWas !== 0 && c.lodWas !== null) { change(c.lod, c.lodWas); }
-        });
-        if (caches.length) { settle(); }
-    }
-    const cacheByKey = {};
-    caches.forEach(function (c) {
-        if (c.failed) {
-            warnings.push(plans[c.k].label + ": simulation results not exported (" + c.failed + ")");
-        } else {
-            cacheByKey[plans[c.k].key] = c;
+    const cacheByKey = readCaches(caches, warnings, function () {
+        try {
+            for (let i = 0; i < tl.frame_count; i++) {
+                if (atFrame && i % 10 === 0) { atFrame(i, tl.frame_count); }
+                Scene.setTime((tl.start_frame + i) * timing.step);
+                plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
+                cameras.forEach(function (c, k) { cameraFrames[k].push(cameraFrame(c.node)); });
+                caches.forEach(function (c) {
+                    if (!c.failed) { readCacheFrame(c, i, frames[c.k][i].world); }
+                });
+            }
+        } finally {
+            Scene.setTime(now); // before the resolution goes back: a value set at another time makes a key there
         }
     });
 
@@ -3281,6 +3297,24 @@ function exportPackageNow(opts) {
         return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
             + (update ? "" : ", a prop, a camera or a light")]), timings: timings };
     }
+    // the objects a simulation moves (an update has no vertices to move), which dForce is run for when asked to
+    const movable = update ? [] : entries.filter(function (e) {
+        return !e.reference && !isStrands(e.node) && !e.node.inherits("DzGeometryShellNode") && dforce.moves(e.node);
+    }).map(function (e) { return e.node; });
+    let simulated = null;
+    if (opts.simulate && !update) {
+        stage("Simulating dForce", 0);
+        const ran = dforce.run(movable, { animation: !!opts.animation, limitCm: opts.simulateLimitCm, settle: settle });
+        timings.simulation = Math.round(ran.seconds * 1000);
+        if (ran.state === "failed") {
+            return { ok: false, folder: folder, objects: [], warnings: warnings.concat([ran.message]), timings: timings };
+        }
+        if (ran.state === "none") {
+            warnings.push(ran.message);
+        } else {
+            simulated = ran;
+        }
+    }
     // objects first: their ids do not change with cameras and lights
     assignIds(entries.concat(cameraEntries).concat(lightEntries));
     // a camera's or light's parent: the id of an exported object (not a reference to one), else null
@@ -3477,17 +3511,11 @@ function exportPackageNow(opts) {
     // values changed above were set back at the current time, and Daz keys a property changed at a time other than
     // 0 even when it had no keys (4 keys left on a keyed control, 377 controls of Genesis 9 keyed at frame 7 in
     // tests/daz/anim_g9.dsa), so the keys are put back first
-    // with opts.simulation, the shape of every simulated object at every frame (spec/FORMAT.md "Vertex caches")
+    // with opts.simulation, or after opts.simulate, the shape of every object a simulation moves too (spec/FORMAT.md
+    // "Vertex caches"): at every frame, or without the animation as it is now
+    const cached = opts.simulation || simulated ? movable : [];
     const cacheKeys = {};
-    if (opts.simulation && !opts.animation && !update) {
-        warnings.push("simulation results are exported with the animation only");
-    } else if (opts.simulation && !update) { // an update has no vertices to move
-        entries.forEach(function (e) {
-            if (!e.reference && !e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
-                cacheKeys[nodeKey(e.node)] = true;
-            }
-        });
-    }
+    cached.forEach(function (n) { cacheKeys[nodeKey(n)] = true; });
     let anim = null;
     if (opts.animation && slidersOnly) {
         warnings.push("sliders only: the animation is not exported");
@@ -3507,6 +3535,8 @@ function exportPackageNow(opts) {
             }
         });
         timings.animation = Date.now() - t;
+    } else if (cached.length) {
+        anim = stillCaches(cached, warnings);
     }
 
     stage("Writing the package", 0.65);
@@ -3691,8 +3721,10 @@ function exportPackageNow(opts) {
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
-        animation: anim ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
-            objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null };
+        animation: anim && !anim.still ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
+            objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null,
+        simulation: anim && Object.keys(anim.caches).length ? { ran: !!simulated, seconds: simulated ? simulated.seconds : 0,
+            objects: Object.keys(anim.caches).map(function (k) { return anim.caches[k].label; }) } : null };
 }
 
 module.exports = {

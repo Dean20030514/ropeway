@@ -388,14 +388,20 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   is not a pose control group, and the unknown name's message then lists the shape groups too. A shape group with
   `update` `sliders` (shape groups cannot be added to a figure already in Blender; the exporter refuses it too, as
   nothing exported) is `invalid_arguments`, before anything is written. `animation` (default false) has the exporter
-  add the play range frame by frame (exchange format 0.10, its "Animation"); `simulation` (default false, with
-  `animation` only, else `invalid_arguments`) adds what dForce simulated as vertex caches (Ferry plan item 10.3).
+  add the play range frame by frame (exchange format 0.10, its "Animation"). `simulation` (default false) adds the
+  shape Daz Studio shows of every object dForce moves as vertex caches (Ferry plan item 10.3): at every frame with
+  `animation`, else as it is now (root plan item 84). `simulate` (default false) runs dForce first, with the scene's own
+  settings, for the current frame or, with `animation`, the play range, and then sends as `simulation` does, set or not.
+  Nothing can stop it once it runs, and Daz Studio answers no other call until it is over (its presence goes on, M6).
+  When dForce fails, the user cancels it in Daz Studio's progress window, or an object ends up more than 30 cm from its
+  pose, the call is `failed` with the reason and no package is written; with nothing to simulate the export goes on as
+  without it, with a warning.
   `update` (plan item 25) has the exporter write updates of figures already imported in Blender (exchange format 0.11,
   its "Pose updates" and "Slider updates"; Ferry plan items 14.2 and 14.3), for the nodes' figures (a fitted item's
   own figure) and what is fitted to them: `pose` (`poseOnly`) their pose, slider values, transform and, with
   `animation`, animation; `sliders` (`slidersOnly`) the slider groups `sliders` names, added to them. Blender finds
-  each figure by its rest shape (B13). Before anything is written, `update` with `hd` or `simulation` (an update sends
-  no geometry), and `sliders` without `sliders` or with `animation`, are `invalid_arguments`. An update names no
+  each figure by its rest shape (B13). Before anything is written, `update` with `hd`, `simulation` or `simulate` (an update
+  sends no geometry), and `sliders` without `sliders` or with `animation`, are `invalid_arguments`. An update names no
   `without_figure`, its default folder is `<label>-<update>-<yyyymmdd-hhmmss>`, and its result adds `update` and a
   next step saying it updates the same figures already imported in Blender. `folder` must be an absolute path without
   `..` of a new folder in an existing one, or of an empty folder, outside the content directories: a file or a folder
@@ -403,14 +409,17 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `Ropeway/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's label, at most 60
   characters; `-2` and on when taken). The export runs under a busy cursor, during which the plugin starts nothing of
   its own while the exporter lets events through. The scene is left as it was and nothing goes into the undo history
-  (the exporter puts back what it changes), with one exception that comes from Daz Studio: while the exporter poses
+  (the exporter puts back what it changes), with two exceptions: what `simulate` simulated stays in the scene, where
+  Daz Studio's Clear Simulation Data removes it and Undo does not, and, from Daz Studio, while the exporter poses
   the figure, its auto-follow adds the figure's corrective morphs, at value 0, to fitted items that lacked them (54
   modifiers for Genesis 9 with a shirt; the same as the transfer's own export adds, measured 2026-12-06). The result
   gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the package's format version and the
   transfer's version, up to 50 objects (id, type, label, vertices, shape keys, HD level) and their total, the slider
   group keys, up to 50 of the nodes that went alone with the figure each is fitted to (`without_figure`; the next step
   then says they attach only to a figure already imported in Blender), the animation (frame rate, frames, animated
-  objects, vertex caches; null without it), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
+  objects, vertex caches; null without it), the labels of up to 50 objects that went as dForce left them (`simulation`,
+  only when there are some, with whether this call ran dForce, for how many seconds, and then a note that the result
+  stays in the scene), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
   to 50, only when there are some), the lights it wrote (`lights`: id, label; up to 50, only when there are some), up
   to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in the
   exporter is `failed` naming the folder, which may hold what it wrote.
@@ -798,7 +807,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   attached to a figure already in the scene, Ferry plan item 12.4, its `attached_to`: that figure's mesh and armature;
   meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
-  animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the scene
+  animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the
+  objects that came in as dForce left them without an animation (`simulated`, only when there are some), the scene
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
   and the undo step's name (none in background mode, which has no undo history); for a package of updates also
   `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it

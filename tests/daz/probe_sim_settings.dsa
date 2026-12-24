@@ -1,0 +1,218 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 84 probe: who keeps dForce's settings (DzDForceEngine.getPropertyHolder()) alive. A script that let go
+// of them found null there later (run 20261224-132734-Simulate). No Daz content but for "export".
+// job.mode, one per Daz (the settings do not come back once they are gone):
+//   "drop"   get them, let go, collect garbage;
+//   "hold"   get them and keep the reference while collecting;
+//   "warm"   simulate() on the empty scene first (error 98), then as "drop";
+//   "pane"   the Simulation Settings pane shown first, then as "quiet";
+//   "export" get them, let go, load Genesis 9 (read only) and export it, looking at every stage;
+//   "quiet"  get them in a function of its own, then press the collector harder; "read" the same, reading every property;
+//   "global" getGlobalSimulationSettings() only, "elements" the manager's getSimulationElementObjects() only, "owner" those,
+//            asking a property of them for its getOwner(), "preset" the settings saved as Daz Studio's preset file, changed and loaded; then press, then get them.
+// Then, whatever is left: simulate() on the empty scene, and the settings after it. Last the same as "quiet" for
+// Iray's getPropertyHolder().
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_sim_settings.dsa --instance SimSettings --job <job.json>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, mode: job.mode, errors: {}, timings: {}, rows: [] };
+    const step = h.stepper(out);
+
+    function mgr() { return App.getSimulationMgr(); }
+    function dforce() { return mgr().getActiveSimulationEngine(); }
+    function iray() { return App.getRenderMgr().getActiveRenderer(); }
+
+    function add(r) {
+        out.rows.push(r);
+        dbb.writeText(dir + "/partial.json", dbb.asciiJson(out, true)); // kept if Daz dies
+    }
+
+    function row(what, holder) {
+        const r = { what: what, there: !!holder, cls: null, refs: null, properties: null, frames: null };
+        if (holder) {
+            r.cls = String(holder.className());
+            r.refs = holder.getRefCount();
+            r.properties = holder.getNumProperties();
+            const p = holder.findProperty("Frames To Simulate");
+            r.frames = p ? p.getValue() : null;
+        }
+        add(r);
+    }
+
+    // keeps a lot for a while (what survives long enough is looked at by the collector's full pass only), then lets go
+    function press() {
+        for (let k = 0; k < 6; k++) {
+            const a = [];
+            for (let i = 0; i < 3000000; i++) { a.push({ i: i }); }
+            a.length = 0;
+            processEvents();
+        }
+    }
+    function touch(all) { // as a function of its own: nothing of it stays on the stack
+        const s = dforce().getPropertyHolder();
+        const seen = [];
+        for (let i = 0; all && i < s.getNumProperties(); i++) { seen.push(String(s.getProperty(i).getName())); }
+        add({ what: "touched", there: !!s, refs: s.getRefCount(), seen: seen });
+    }
+
+    function plain(map) {
+        const r = {};
+        for (const k in map) { if (typeof map[k] !== "function") { r[k] = String(map[k]); } }
+        return r;
+    }
+    function globals(what) { add({ what: what, map: plain(dforce().getGlobalSimulationSettings()) }); }
+    function elements() {
+        return mgr().getSimulationElementObjects().map(function (o) { return [String(o.className()), o.getRefCount()]; });
+    }
+
+    function setInElements(value) {
+        mgr().getSimulationElementObjects().forEach(function (o) {
+            const p = o.inherits("DzDForceEngineSettings") ? o.findProperty("Frames To Simulate") : null;
+            if (p) { p.setValue(value); }
+        });
+    }
+
+    // Daz Studio's own simulation settings presets: saved, changed and loaded, then the first one loaded again
+    function preset() {
+        const options = new DzFileIOSettings();
+        options.setBoolValue("CompressOutput", false);
+        options.setBoolValue("RunSilent", true);
+        const caption = String(UndoStack.getUndoCaption());
+        const error = new DzSimulationSettingsAssetFilter().doSave(options, dir + "/settings.duf", dir);
+        const text = dbb.readText ? dbb.readText(dir + "/settings.duf") : read(dir + "/settings.duf");
+        add({ what: "saved", code: Number(error.valueOf()), length: text.length });
+        globals("before");
+        const changed = JSON.parse(text);
+        add({ what: "frames in the preset", changed: setFrames(changed, 1) });
+        dbb.writeText(dir + "/changed.duf", JSON.stringify(changed, null, "\t"));
+        add({ what: "load", ok: App.getContentMgr().openFile(dir + "/changed.duf", true) });
+        processEvents();
+        globals("changed");
+        add({ what: "load", ok: App.getContentMgr().openFile(dir + "/settings.duf", true) });
+        processEvents();
+        globals("put back");
+        add({ what: "undo", captions: [caption, String(UndoStack.getUndoCaption())] });
+    }
+    function read(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { return ""; }
+        const t = f.read();
+        f.close();
+        return String(t);
+    }
+    function setFrames(value, to) { // every channel "Frames To Simulate" in the preset
+        let n = 0;
+        if (value && typeof value === "object") {
+            if (value.id === "Frames To Simulate" || value.name === "Frames To Simulate") {
+                value.value = to;
+                if (value.current_value !== undefined) { value.current_value = to; }
+                n++;
+            }
+            Object.keys(value).forEach(function (k) { n += setFrames(value[k], to); });
+        }
+        return n;
+    }
+
+    // allocates and lets go of a lot, with the program's own events between
+    function collect() {
+        for (let k = 0; k < 40; k++) {
+            const a = [];
+            for (let i = 0; i < 200000; i++) { a.push({ i: i, s: "x" + i }); }
+            a.length = 0;
+            processEvents();
+        }
+        if (typeof gc === "function") { gc(); }
+        processEvents();
+    }
+
+    step("probe", function () {
+        out.gc = typeof gc;
+        let kept = null;
+        if (job.mode === "warm") { add({ what: "simulate", code: Number(mgr().simulate().valueOf()) }); }
+        if (job.mode === "pane") {
+            const pane = MainWindow.getPaneMgr().findPane("DzSimulationSettingsPane");
+            add({ what: "pane", there: !!pane });
+            if (pane && pane.showPane) { pane.showPane(); processEvents(); }
+            touch(false);
+            press();
+            row("after pressing", dforce().getPropertyHolder());
+        }
+        if (job.mode === "global") {
+            globals("global");
+            globals("again");
+            press();
+            row("after pressing", dforce().getPropertyHolder());
+        } else if (job.mode === "elements") {
+            add({ what: "elements", classes: elements() });
+            press();
+            add({ what: "elements after pressing", classes: elements() });
+            [1, 0].forEach(function (value) {
+                setInElements(value);
+                press();
+                globals("elements set to " + value + ", after pressing");
+            });
+        } else if (job.mode === "owner") {
+            (function () {
+                const el = mgr().getSimulationElementObjects().filter(function (o) {
+                    return o.inherits("DzDForceEngineSettings");
+                })[0];
+                add({ what: "owner", id: el.findProperty("Frames To Simulate").getOwner().elementID });
+            })();
+            press();
+            add({ what: "elements after pressing", classes: elements() });
+        } else if (job.mode === "preset") {
+            preset();
+            press();
+            globals("after pressing");
+            row("after pressing", dforce().getPropertyHolder());
+        } else if (job.mode === "quiet" || job.mode === "read") {
+            touch(job.mode === "read");
+            press();
+            row("after pressing", dforce().getPropertyHolder());
+        } else {
+            const s = dforce().getPropertyHolder();
+            row("first", s);
+            if (job.mode === "export") {
+                App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf",
+                    false);
+                processEvents();
+                row("after loading", dforce().getPropertyHolder());
+                let was = "";
+                dbb.exportPackage({ folder: dir + "/pkg", nodes: [Scene.findNode("Genesis9")], progress: function (text) {
+                    if (text !== was) { row(text, dforce().getPropertyHolder()); was = text; }
+                    return true;
+                } });
+                row("after the export", dforce().getPropertyHolder());
+            }
+            if (job.mode === "hold") { kept = s; }
+        }
+        collect();
+        row("after collecting", dforce().getPropertyHolder());
+        if (kept) {
+            row("the reference kept", kept);
+            kept = null;
+            collect();
+            row("after letting go", dforce().getPropertyHolder());
+        }
+    });
+    step("simulate", function () {
+        add({ what: "simulate", code: Number(mgr().simulate().valueOf()) });
+        row("after simulating", dforce().getPropertyHolder());
+        collect();
+        row("after collecting again", dforce().getPropertyHolder());
+    });
+    step("iray", function () {
+        (function () { row("iray", iray().getPropertyHolder()); })();
+        press();
+        row("iray after pressing", iray().getPropertyHolder());
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, {});
+})();

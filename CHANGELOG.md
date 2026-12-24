@@ -55,7 +55,8 @@
 - Blender 的 `run_blender_python` 执行的代码载入了文件（回到启动文件、恢复出厂设置、打开别的文件）时，结果里会说明：现在开的是哪个文件、之前没保存的改动是否因此丢了、不能撤销。Blender 载入文件时不会问，没保存的改动直接丢掉；恢复出厂设置还会关掉 Ropeway 扩展，结果里会提醒到 Blender 的偏好设置里重新启用。这类代码照样执行，不会被拦。
 - 安装自检（`ropeway.exe` 菜单里的 3，或 `ropeway status`）：只读，逐项打 ✓ 或 ✗，每个 ✗ 下面写怎么修，有问题时退出码为 1。查装着的 `ropeway.exe` 是否和发布包里的相同、能不能运行；每个客户端的 `daz`、`blender` 有没有登记、是不是本项目、登记的服务器文件在不在、参数对不对；每个 Blender 的扩展装了、启用了、版本对不对；DAZ 插件在不在、是否相同、有没有被 Windows 拦下（读 Windows 的代码完整性日志，插件放进去以后有拦下它的记录就打 ✗，并按拦它的是智能应用控制还是别的应用控制策略给出修法；只用样例测过，没在开着智能应用控制的电脑上试过）；DAZ 脚本在不在、是否相同，DAZ 的日志里有没有载入插件；现在有没有在监听的 DAZ 和 Blender；有没有没清理完的旧版；开着 Windows 智能应用控制时提醒。服务器报“没有找到正在监听的 DAZ Studio/Blender”时会告诉你运行它。
 - 后台运行的 Blender（没有窗口）也能用 `capture_viewport` 看 3D 视图：按那个视图自己的角度、着色和叠加层直接画出来，没有标题栏和操作手柄。着色是“渲染”而引擎是 Cycles 时画不出来，改画材质预览并在结果里说明。`frame_camera` 在后台也会让视图看向相机。要有能用的显卡。
-- `export_to_blender` 加 `simulation`：和 `animation` 一起用时，把 dForce 布料模拟的结果当顶点缓存送到 Blender。
+- 送出前先跑 dForce：DAZ 的 `Send to Blender...` 对话框加 “Run dForce first …”，发过去的衣服就是垂好的样子。摆好的一个姿势也能这样发，不用再做成动画。模拟失败、被你取消，或者衣服飞了（离姿势超过 30 cm），就不发送并说明原因。见《安装与使用》2.1 节。
+- `export_to_blender` 加 `simulation`（把 dForce 已经模拟好的形状当顶点缓存送到 Blender，和 `animation` 一起用时带每一帧，否则只带现在这一帧）和 `simulate`（先跑 dForce 再送；开始以后停不了，这段时间 DAZ 不回应别的调用）。
 - `export_to_blender`（以及 `send_to_blender` 的 `export`）加 `update`：`"pose"` 只送姿势、滑杆值和动画，`"sliders"` 只给人物补上 `sliders` 指定的滑杆组，都更新 Blender 里已经导入的同一个人物，不再整个重送。`import_daz_package` 的结果用 `updated` 列出更新了哪个人物、改了什么。
 - 只送衣服或头发、不带它穿在的人物时，`export_to_blender` 的结果列出它和对应的人物；送到已经导入了这个人物的 Blender 里，它会挂到那个人物的骨架上，`import_daz_package` 的结果里标出 `attached_to`。
 - `export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender` 的结果都带互传的版本；`send_to_blender`、`send_to_daz` 两边版本不同时会提醒用同一个发布包把两边一起装好。

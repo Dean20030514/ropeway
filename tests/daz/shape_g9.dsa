@@ -23,6 +23,8 @@
 //                  controller and 7 other shape sliders of pkg-shape's, the rest as SEND) and at each the whole family
 //                  as pkg-v<i>, what "Send to Blender" gives at that shape. At v0 also 12.4's pkg-attach-v0 (the shirt
 //                  alone), 14.3's pkg-topup-v0 and pkg-full-v0, 14.2's pkg-pose-v0 (POSE only) and truth-pose-v0.json;
+//                  With job.baked (root plan item 83) also pkg-baked (at SEND) and pkg-baked-v<i>: no group ticked, the
+//                  shape baked in, as the dialog starts;
 //                  back at SEND, pkg-pose-sent and pkg-attach-sent, which a figure with v0 applied in Blender refuses.
 //                  The shapes go into result.json info.shapes.
 //   mode "back" (plan item 21.2 acceptance 2): for each combination file tests/blender/apply_shape_g9.py wrote (job
@@ -187,6 +189,7 @@
         const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
         if (!shirt) { finish(); return; }
         exportTo("pkg-shape", [fig], keys);
+        if (job.baked) { exportTo("pkg-baked", [fig], []); }
         const count = job.count || 5;
         const shapes = step("shapes", function () { return randomShapes(dir + "/pkg-shape", job.seed || 20261212, count); })
             || [];
@@ -206,6 +209,7 @@
                 processEvents();
             });
             exportTo("pkg-v" + i, [fig], keys);
+            if (job.baked) { exportTo("pkg-baked-v" + i, [fig], []); }
             if (i === 0) {
                 exportTo("pkg-attach-v0", [shirt], keys);
                 if (topup) {

@@ -18,7 +18,7 @@ import time
 
 import bpy
 
-from . import exporter, importer, rollback
+from . import exporter, importer, resend, rollback
 from .ai import tools
 from .dbb_format import mailbox
 from .language import some
@@ -29,7 +29,7 @@ UNSENT_S = 24 * 3600.0
 
 UNDO_NAME = "Import from Daz Studio"
 
-_state = {"last": "", "warnings": []}
+_state = {"last": "", "warnings": [], "unsure": None}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s"}
@@ -64,24 +64,37 @@ def last_warnings():
     return list(_state["warnings"])
 
 
+def unsure():
+    """The request last_message() is about when it only failed for what an update would lose (resend.Unsure): the
+    sidebar's Update Anyway goes on with it. None after another message."""
+    return _state["unsure"]
+
+
 def last_sent():
     """What the last send_to_daz sent and got: {"request", "state", "text", "reply"} ({} before the first)."""
     return dict(_sent)
 
 
-def _note(text, warnings=()):
-    _state.update(last=text, warnings=list(warnings))
+def _note(text, warnings=(), unsure=None):
+    _state.update(last=text, warnings=list(warnings), unsure=unsure)
     for line in (text, *warnings):
         print(f"Ropeway: {line}")
 
 
 # ---------------------------------------------------------------- receiving
 
-def import_request(request):
+def note_unsure(manifest, error):
+    """File > Import could not update a figure (`error`, rollback.Failed): when it could with what was sculpted lost,
+    the sidebar offers that."""
+    if isinstance(error.__cause__, resend.Unsure):
+        _note(str(error), unsure={"manifest": manifest, "options": {"update_figure": True}})
+
+
+def import_request(request, lose_sculpts=False):
     """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's world,
     exposure, camera and render size become the package's when the scene has nothing from Daz Studio yet, or when the
-    request says so. Returns what the reply says: (ok, message, warnings)."""
-    warnings = []
+    request says so. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message, warnings)."""
+    warnings, unsure_of = [], None
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
@@ -91,7 +104,8 @@ def import_request(request):
                 rollback.Snapshot(bpy.context), folder, bpy.context,
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
                 animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
-                set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)))
+                set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)),
+                update_figure=bool(opts.get("update_figure", False)), lose_sculpts=lose_sculpts)
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -99,16 +113,19 @@ def import_request(request):
         what, labels = importer.what_imported(result), some(made, 3)
         ok = True
         message = {"pose": f"Blender posed {what}: {labels}",
-                   "sliders": f"Blender added sliders to {what}: {labels}"}.get(
+                   "sliders": f"Blender added sliders to {what}: {labels}",
+                   "shape": f"Blender updated the shape of {labels}"}.get(
             result.get("update"), f"Blender imported {what}: {labels}")
         warnings = [str(w) for w in result["warnings"]]
     except rollback.Failed as e:
         ok, message = False, f"Blender could not import it: {e}"
+        if isinstance(e.__cause__, resend.Unsure):
+            unsure_of = request
         if not e.clean:  # what stayed can be undone
             tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    _note(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings)
+    _note(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings, unsure_of)
     return ok, message, warnings
 
 

@@ -123,6 +123,13 @@ TRANSLATIONS = {
         "两端版本不同：请用同一个 Ropeway 发布包重装两端",
     "Import Daz Package...": "导入 DAZ 交换包...",
     "Import Sent Package": "导入发来的包",
+    "Update Figures in the Scene": "更新场景里已有的人物",
+    ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
+     "Blender, instead of importing them again (the options above do not matter then)"):
+        "把场景里已有人物的身材换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时上面的选项不起作用）",
+    "Update Anyway": "照样更新",
+    "Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay":
+        "照样更新人物，直接雕在基型上的改动会丢；形态键、材质和动画都保留",
     "Import the last package Daz Studio sent while this Blender was closed, busy or not listening":
         "导入 DAZ Studio 最近一次发来、而当时 Blender 没开、正忙或没在接收的交换包",
     "Send with Options...": "带选项发送...",
@@ -400,6 +407,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Set World and Exposure", default=True,
         description="Light the scene with the package's Iray environment as its world, and give it the exposure of "
                     "Iray's tone mapping")
+    update_figure: BoolProperty(
+        name="Update Figures in the Scene", default=False, options={"SKIP_SAVE"},
+        description="Give the figures already in the scene the shape they have in this package and keep what was done "
+                    "to them in Blender, instead of importing them again (the options above do not matter then)")
 
     def execute(self, context):
         path = self.filepath
@@ -408,8 +419,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
             result = rollback.import_package(rollback.Snapshot(context), folder, context,
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
                                              animation=self.animation, set_timeline=self.set_timeline,
-                                             set_camera=self.set_camera, set_world=self.set_world)
+                                             set_camera=self.set_camera, set_world=self.set_world,
+                                             update_figure=self.update_figure)
         except rollback.Failed as e:  # said in the UI instead of a traceback
+            link.note_unsure(os.path.join(folder, "manifest.json"), e)
             _say(self, "ERROR", str(e))
             return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
@@ -419,7 +432,8 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         link.forget_unsent(link.mailbox_root(), os.path.join(folder, "manifest.json"))
         what, seconds = importer.what_imported(result), result["timings"]["total"]
         done = {"pose": f"Posed {what} in {seconds:.1f} s",
-                "sliders": f"Added sliders to {what} in {seconds:.1f} s"}.get(
+                "sliders": f"Added sliders to {what} in {seconds:.1f} s",
+                "shape": f"Updated the shape of {what} in {seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
         _say(self, "INFO", done, result["warnings"][:20])
         return {"FINISHED"}
@@ -442,6 +456,26 @@ class DBB_OT_import_sent(bpy.types.Operator):
         _say(self, "INFO" if ok else "ERROR", message, warnings[:20])
         if ok:
             link.forget_unsent(root, found[0]["manifest"])
+        return {"FINISHED"} if ok else {"CANCELLED"}
+
+
+class DBB_OT_update_anyway(bpy.types.Operator):
+    """Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay"""
+
+    bl_idname = "import_scene.dbb_update_anyway"
+    bl_label = "Update Anyway"
+    bl_options = {"REGISTER"}  # link.import_request adds the undo step
+
+    @classmethod
+    def poll(cls, context):
+        return link.unsure() is not None
+
+    def execute(self, context):
+        request = link.unsure()
+        ok, message, warnings = link.import_request(request, lose_sculpts=True)
+        _say(self, "INFO" if ok else "ERROR", message, warnings[:20])
+        if ok:
+            link.forget_unsent(link.mailbox_root(), request["manifest"])
         return {"FINISHED"} if ok else {"CANCELLED"}
 
 
@@ -885,6 +919,8 @@ class DBB_PT_link(bpy.types.Panel):
                             icon="CON_ROTLIMIT", depress=on)
         if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
             draw_text(layout, context, link.last_message())
+        if link.unsure() is not None:  # root plan item 83
+            layout.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
         warnings = link.last_warnings()  # what the package came in with (plan item 75)
         if warnings:
             col = layout.column(align=True)
@@ -1427,7 +1463,7 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
 
 
-CLASSES = (DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+CLASSES = (DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,

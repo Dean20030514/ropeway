@@ -15,12 +15,15 @@
 
 const POSE_SUFFIX = " Pose";
 const SLIDERS_SUFFIX = " Sliders";
+const SHAPE_SUFFIX = " Shape";
 const MOST_ROWS = 9; // a longer list of groups scrolls
 
-// kind: "" the whole object, "pose" a pose update, "sliders" a slider update
+// kind: "" the whole object, "pose" a pose update, "sliders" a slider update, "shape" the whole object for the figure
+// already in Blender (root plan item 83)
 function cleanName(text, kind) {
     const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
-    return (s || "Scene") + (kind === "sliders" ? SLIDERS_SUFFIX : (kind === "pose" ? POSE_SUFFIX : ""));
+    return (s || "Scene") + (kind === "sliders" ? SLIDERS_SUFFIX : (kind === "pose" ? POSE_SUFFIX
+        : (kind === "shape" ? SHAPE_SUFFIX : "")));
 }
 
 function selectedName(kind) {
@@ -67,7 +70,7 @@ function saved(dbb, settings, poseOnly) {
         animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
-        poseOnly: poseOnly, slidersOnly: false, replaceLook: false, send: settings.getBoolValue("send", true) };
+        poseOnly: poseOnly, slidersOnly: false, updateFigure: false, replaceLook: false, send: settings.getBoolValue("send", true) };
 }
 
 function build(dbb, settings, startPoseOnly) {
@@ -106,9 +109,13 @@ function build(dbb, settings, startPoseOnly) {
     // not remembered: each top-up is chosen anew
     const slidersButton = radio(2, "Add the ticked pose controls to the figure already in Blender (tick only the groups "
         + "it does not have yet; they must have been at 0 when it was sent)", false);
+    // root plan item 83: a whole package whose shape the figure in Blender takes (its import option update_figure); not
+    // remembered either
+    const shapeButton = radio(3, "Update the shape of the figure already in Blender (what was done to it there stays; "
+        + "keep the morphs and controls below as they were for it)", false);
     dlg.addWidget(whatBox);
     function kindNow() {
-        return slidersButton.checked ? "sliders" : (poseButton.checked ? "pose" : "");
+        return slidersButton.checked ? "sliders" : (poseButton.checked ? "pose" : (shapeButton.checked ? "shape" : ""));
     }
 
     // ---- the usual options
@@ -220,15 +227,16 @@ function build(dbb, settings, startPoseOnly) {
         const kind = kindNow();
         const whole = kind === "";
         [camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
+        animBox.enabled = whole || kind === "pose";
         // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
-        [animBox, activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
+        [activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
         shapeGroups.forEach(function (g) { g.box.enabled = kind !== "sliders"; });
         simBox.enabled = whole && animBox.checked;
         // the suggested folder follows; one the user typed stays
         if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
         folderKind = kind;
     }
-    [wholeButton, poseButton, slidersButton, animBox].forEach(function (b) { connect(b, "toggled(bool)", follow); });
+    [wholeButton, poseButton, slidersButton, shapeButton, animBox].forEach(function (b) { connect(b, "toggled(bool)", follow); });
     follow();
 
     function accept() {
@@ -260,14 +268,14 @@ function build(dbb, settings, startPoseOnly) {
         }
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
-            animation: animBox.checked && !slidersOnly, simulation: animBox.checked && simBox.checked && whole,
+            animation: animBox.checked && (whole || kind === "pose"), simulation: animBox.checked && simBox.checked && whole,
             allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
-            poseOnly: kind === "pose", slidersOnly: slidersOnly, replaceLook: lookBox.checked && whole,
-            send: sendBox.checked };
+            poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape",
+            replaceLook: lookBox.checked && whole, send: sendBox.checked };
     }
 
     return { dlg: dlg, accept: accept, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
-        animation: animBox, cameras: camBox, lights: lightBox, poseGroups: poseGroups, shapeGroups: shapeGroups,
+        shape: shapeButton, animation: animBox, cameras: camBox, lights: lightBox, poseGroups: poseGroups, shapeGroups: shapeGroups,
         send: sendBox, advanced: advanced, more: more, hd: hdBox, simulation: simBox, look: lookBox, active: activeBox,
         morphs: morphEdit, folder: folderEdit } };
 }

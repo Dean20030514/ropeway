@@ -128,8 +128,10 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M18 Package transfers.** `import_package`: the receiver brings in the package whose `manifest.json` the request
   names, as its manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
-  `subdivision`, `animation`, `set_timeline`, `set_camera`, `set_world`; Daz Studio: `morphs`, `pose`); receivers
-  ignore options they do not know. Without `set_camera` and `set_world` Blender makes the package's camera, render size,
+  `subdivision`, `animation`, `set_timeline`, `set_camera`, `set_world`, `update_figure`; Daz Studio: `morphs`, `pose`);
+  receivers ignore options they do not know. `update_figure` (false when left out; the dialog's "Update the shape")
+  gives the figures already in the scene the shape of a whole package instead of importing it (`FORMAT.md` "Shape
+  updates"). Without `set_camera` and `set_world` Blender makes the package's camera, render size,
   world and exposure the scene's only while the scene has nothing from Daz Studio (no object with `dbb_id`,
   `dbb_camera` or `dbb_light`): the first package sets them, later ones leave them to the user (user decision
   2026-12-24). Send to Blender gives both as true when its user ticked that. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be

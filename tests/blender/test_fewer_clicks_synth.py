@@ -13,7 +13,10 @@
    dialog anyway), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
 4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to;
 5. the content directory goes into the preferences only when the user chose another one in the dialog;
-6. the AI Assistants panel starts closed.
+6. the AI Assistants panel starts closed;
+7. a figure sent again (root plan item 83) is updated by the request that says so and by File > Import when it is ticked;
+   when that would lose a sculpt on the Basis the sidebar offers Update Anyway, until there is another message; one that
+   fails half-way says so.
 
 Run: cargo xtask blender-run --version all tests/blender/test_fewer_clicks_synth.py
 No Daz content involved (crates/dbb-synth); the mailbox is a temporary folder.
@@ -236,6 +239,80 @@ def buttons(tmp, checks, info):
     checks["ai_panel_closed"] = "DEFAULT_CLOSED" in module("ai.panel").DBMCP_PT_panel.bl_options
 
 
+def sent_again(tmp, checks, info):
+    """Root plan item 83: Daz's "Update the shape", by its request, by File > Import, and Update Anyway."""
+    os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
+    importer = fresh()
+    link, resend, sent, rollback = (module(n) for n in ("link", "resend", "sent", "rollback"))
+    first = write(tmp, "first", synth.cube_figure_package())
+
+    def grown(name, by):
+        made = synth.cube_figure_package()
+        for v in made[1]["CubeFigure"]["mesh"]["vertices"]:
+            v[1] += by
+        return write(tmp, name, made)
+
+    r = importer.import_package(os.path.dirname(first), bpy.context)
+    cube = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    objects = len(bpy.data.objects)
+
+    def height():
+        return max(v.co.z for v in cube.data.vertices)
+
+    def anyway():
+        return "import_scene.dbb_update_anyway" in panel().buttons, bpy.ops.import_scene.dbb_update_anyway.poll()
+
+    was = height()
+    ok, message, warnings = link.import_request({"manifest": grown("up5", 5.0), "options": {"update_figure": True}})
+    info["sent_again"] = [ok, message, warnings]
+    checks["request_updates"] = ok and message == f"Blender updated the shape of {cube.name}" and \
+        abs(height() - was - 0.05) < 1e-6 and len(bpy.data.objects) == objects and anyway() == (False, False)
+    ok, _message, _warnings = link.import_request({"manifest": grown("again", 5.0), "options": {}})
+    checks["request_without_it_imports"] = ok and len(bpy.data.objects) > objects
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = _ext.install()
+    r = importer.import_package(os.path.dirname(first), bpy.context)
+    cube = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    r = bpy.ops.import_scene.dbb_package(filepath=grown("up7", 7.0), update_figure=True)
+    checks["file_import_updates"] = r == {"FINISHED"} and abs(height() - was - 0.07) < 1e-6 and \
+        len(bpy.data.objects) == objects
+
+    # from an older version of Ropeway, and its package is gone
+    def older():
+        if sent.REST in cube.data:
+            del cube.data[sent.REST]
+        cube["dbb_package"] = os.path.join(tmp, "gone")
+
+    older()
+    ok, message, _warnings = link.import_request({"manifest": grown("up2", 2.0), "options": {"update_figure": True}})
+    info["older"] = message
+    checks["older_asks"] = not ok and "Update Anyway" in message and message.endswith("nothing was changed") and \
+        abs(height() - was - 0.07) < 1e-6 and anyway() == (True, True)
+    r = bpy.ops.import_scene.dbb_update_anyway()
+    checks["anyway_updates"] = r == {"FINISHED"} and abs(height() - was - 0.02) < 1e-6 and anyway() == (False, False)
+    older()
+    try:
+        bpy.ops.import_scene.dbb_package(filepath=grown("up3", 3.0), update_figure=True)
+        info["older_file_import"] = "no error"
+    except RuntimeError as e:
+        info["older_file_import"] = str(e)
+    checks["older_file_import_asks"] = "Update Anyway" in info["older_file_import"] and anyway() == (True, True)
+    ok, _message, _warnings = link.import_request({"manifest": os.path.join(tmp, "none", "manifest.json"), "options": {}})
+    checks["another_message_takes_it_away"] = not ok and anyway() == (False, False)
+
+    # a failure half-way: the figure may be partly changed, and Blender says so
+    real = resend._said
+    resend._said = lambda *_: 1 / 0
+    try:
+        rollback.import_package(rollback.Snapshot(bpy.context), os.path.dirname(first), bpy.context, update_figure=True,
+                                lose_sculpts=True)
+    except rollback.Failed as e:
+        info["half_way"] = [str(e), e.clean]
+        checks["half_way_said"] = "may be partly changed" in str(e) and not e.clean
+    finally:
+        resend._said = real
+
+
 def rigify(tmp, checks, info):
     package_dir = os.path.dirname(write(tmp, "person", synth.person_package()))
     for case in ("along", "left", "still"):
@@ -302,7 +379,7 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(prefix="dbb-clicks-") as tmp:
         os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
-        for part in (first_package_only, sent_not_taken, buttons, rigify, preference):
+        for part in (first_package_only, sent_not_taken, buttons, sent_again, rigify, preference):
             part(tmp, checks, info)
     _ext.finish(_ext.script_args(), checks, info)
 

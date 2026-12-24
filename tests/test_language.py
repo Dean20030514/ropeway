@@ -47,7 +47,7 @@ def untranslated(sample):
 
 # ---------------------------------------------------------------- the extension's messages
 
-SHOWN_BY = {"warn", "report", "ui", "draw_text", "_say", "_note", "_settle", "_popup", "poll_message_set"}
+SHOWN_BY = {"warn", "refuse", "report", "ui", "draw_text", "_say", "_note", "_settle", "_popup", "poll_message_set"}
 LISTS = {"warnings", "problems", "out"}
 
 

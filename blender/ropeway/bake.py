@@ -15,7 +15,9 @@ calculation is dbb_format.bake's):
   displacement from);
 - both are taken with every bone at rest and the shape keys as they were imported (Daz morphs at their imported
   values, other shape keys at 0: those become morphs). Driven shape keys (correctives) take their rest values through
-  their drivers.
+  their drivers;
+- against Daz's HD shape, a figure that got another rest shape since (updated from Daz, Apply Shape to Rest Pose) is
+  measured in the one that HD shape came with (sent.HD_REST, on a copy of the mesh).
 """
 
 import os
@@ -24,7 +26,7 @@ import time
 import bpy
 import numpy as np
 
-from . import hdshape
+from . import hdshape, sent, shapes
 from .dbb_format import bake as B
 from .dbb_format import hd, package, subd
 
@@ -153,6 +155,18 @@ def _subdivided_reference(context, obj, mod, level):
     return points
 
 
+def _mesh_as_sent(obj):
+    """A copy of the mesh of `obj` in the rest shape its Daz HD shape came with, on `obj` for now; returns the mesh to
+    put back, or None when it still has that shape."""
+    was, now = sent.rest(obj.data, sent.HD_REST), sent.rest(obj.data)
+    if was is None or now is None:
+        return None
+    own = obj.data
+    obj.data = own.copy()
+    shapes.move_mesh(obj, was.astype(np.float64) - now)
+    return own
+
+
 # ------------------------------------------------------------------ bake
 
 def daz_material_name(mat, index):
@@ -187,6 +201,7 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
         reference = None
         kind = "subdivision"
     saved_pose = hdshape._rest_pose(rig)
+    own_mesh = _mesh_as_sent(obj) if kind == "daz_hd" else None
     saved_keys = _shape_key_values(obj)
     shown = [m.show_viewport for m in obj.modifiers]
     levels = mod.levels
@@ -203,6 +218,9 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
             m.show_viewport = s
         for kb, v in saved_keys:
             kb.value = v
+        if own_mesh is not None:
+            copy, obj.data = obj.data, own_mesh
+            bpy.data.meshes.remove(copy)
         hdshape._put_back_pose(saved_pose)
         context.view_layer.update()
     if reference.shape != points.shape:

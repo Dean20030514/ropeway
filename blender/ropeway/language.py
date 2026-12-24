@@ -164,6 +164,7 @@ MESSAGES = {
     "Imported {*} in {#} s": "已导入{0}，用时 {1} 秒",
     "Posed {*} in {#} s": "已给{0}摆好姿势，用时 {1} 秒",
     "Added sliders to {*} in {#} s": "已给{0}补上滑块，用时 {1} 秒",
+    "Updated the shape of {*} in {#} s": "已更新{0}的身材，用时 {1} 秒",
     "{#} objects": " {0} 个物体",
     "{#} cameras": " {0} 台相机",
     "{#} lights": " {0} 盏灯",
@@ -227,6 +228,7 @@ MESSAGES = {
     # ---- one-click send (link.py)
     "Blender posed {*}: {}": "Blender 已给{0}摆好姿势：{1}",
     "Blender added sliders to {*}: {}": "Blender 已给{0}补上滑块：{1}",
+    "Blender updated the shape of {}": "Blender 已更新身材：{0}",
     "Blender imported {*}: {}": "Blender 已导入{0}：{1}",
     "Blender could not import it: {*}": "Blender 导入不了：{0}",
     "Sent from Daz Studio at {}, not imported yet: {}": "DAZ Studio 在 {0} 发来，还没有导入：{1}",
@@ -338,6 +340,44 @@ MESSAGES = {
     "{}: {} has no bone {}": "{0}：{1} 没有骨骼 {2}",
     "{}: no control {}": "{0}：没有控制项 {1}",
     "{}: no control {} for {}": "{0}：没有 {2} 要用的控制项 {1}",
+
+    # ---- figures sent again in another shape (resend.py)
+    "the package has no figure to update: clothing goes with its figure": "包里没有要更新的人物：服装要和它的人物一起发送",
+    "the package updates one figure twice": "包里有两份对同一个人物的更新",
+    "{*}, so there is nothing to update: send the whole figure": "{0}，所以没有可更新的：请发送整个人物",
+    "{#} figures {} are in this scene: select the one to update": "场景里有 {0} 个 {1}：请选中要更新的那一个",
+    "{} is linked from another file": "{0} 是从别的文件链接来的",
+    "another object uses the same data as {} or {}: make it single-user first":
+        "还有别的物体和 {0} 或 {1} 共用同一份数据：请先让它成为独立用户",
+    "the package lacks its sliders {}: tick the same groups in Daz Studio":
+        "包里缺少它的滑块 {0}：请在 DAZ Studio 里勾选同样的滑块组",
+    "it came from an older version of Ropeway, and the package it came in ({}) is gone or was written again since, so "
+    "what was sculpted on the Basis of {} cannot be kept (shape keys can). Update Anyway in Blender's sidebar goes on "
+    "without it":
+        "它是旧版 Ropeway 导入的，当时的交换包（{0}）已经不在，或者后来被重新写过，所以直接雕在 {1} 的基准形状（Basis）上的"
+        "改动保不住（形态键不受影响）。点 Blender 侧栏里的“照样更新”可以不管它继续",
+    "{}: not updated ({*})": "{0}：没有更新（{1}）",
+    "it is not on the figure in this scene, or has another mesh": "场景里的人物身上没有它，或者它的网格不同",
+    "{} has {#} vertices, its Daz mesh {#}": "{0} 有 {1} 个顶点，它的 DAZ 网格有 {2} 个",
+    "the faces or the vertex order of {} are not those of its Daz mesh": "{0} 的面或顶点顺序和它的 DAZ 网格不一样",
+    "its bones are not those of {}: {}": "它的骨骼和 {0} 的不一样：{1}",
+    "bones have other axes, parents or rotation orders in Daz Studio now: {}":
+        "这些骨骼的轴向、上级或旋转顺序在 DAZ Studio 里变了：{0}",
+    "{} has a shape key of your own named like a morph Daz Studio sends now: rename {}":
+        "{0} 上你自己的形态键和 DAZ Studio 这次发来的形变重名：请给 {1} 改名",
+    "the package lacks its morphs {}: send it with the morphs it was sent with before":
+        "包里缺少它的形变 {0}：请带上以前发送时的那些形变",
+    "the package has none of its corrective morphs: send it with them": "包里没有它的矫正形变：请带上它们发送",
+    "{} is not in this view layer": "{0} 不在当前视图层里",
+    "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的身材滑块保持原值：{1}",
+    "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
+    "{}: morphs this shape does not use any more are at 0: {}": "{0}：新身材不再用到的形变已设为 0：{1}",
+    "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新身材：{1}",
+    "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新身材：{1}",
+    "{}: bound to the shape before, bind them again: {}": "{0}：绑定的是原来的身材，请重新绑定：{1}",
+    "only the shape is updated; left out: {}": "这次只更新身材，没有导入：{0}",
+    "the shape you set in Blender was not applied to the rest pose again: {*}": "你在 Blender 里调的身材没能重新应用：{0}",
+    "{} was made again without {}": "{0} 已重新生成，但少了 {1}",
 
     # ---- the controls' formulas (formula.rs, sliders.rs, drivers.rs)
     "unknown control {}": "控制项 {0} 不存在",

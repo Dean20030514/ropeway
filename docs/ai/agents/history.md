@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–82 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–83 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -941,6 +941,40 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - Blender 5.4：`render_image` 不会坏（按名字取的写法特意留着），这次只记进规格，等 5.4 出测试版再跑测试。
 
 验收：重放测试；真的 Codex 里等到结果、取消后假程序收到停止。
+
+### 83. 重发改过的人物，不丢 Blender 里做的改动（新1，第一批：体形）（2026-12-24 完成）
+
+- 新模块 `blender/ropeway/resend.py`（就地更新）和 `sent.py`（随 .blend 存下 DAZ 送来的静止形状、形变校验和、骨骼缩放）。入口是 `importer.import_package(update_figure=True)`；请求里的选项叫 `update_figure`（`spec/MAILBOX.md` M18，`spec/FORMAT.md` “Shape updates”）。交换包格式没变，仍是 0.12。
+- DAZ 对话框第四个选择 “Update the shape of the figure already in Blender (what was done to it there stays; keep the morphs and controls below as they were for it)”，不记住；动画、HD、相机、灯光、照明那几项关掉；写到 ` Shape` 文件夹。没有 Blender 接手时，手动导入的提示多一句 “tick Update Figures in the Scene, ”。这两句是给 `DAZ汉化` 的新文字。
+- Blender：文件 > 导入 的选项“更新场景里已有的人物”；旧人物分不清雕刻时侧栏出现“照样更新”。AI 工具没有加参数（用户只要对话框里选）。
+- 实现时对规划做的两处细化：
+  - 新体形不再用到的个别修正形变不算“少了原有的形变”：设为 0 并在提示里列出（体形一变，DAZ 用到的修正形变本来就会变）。普通形变、表情形变或全部修正形变缺了才拒绝。
+  - DAZ 改了骨骼缩放、四肢又在 IK 时，IK 控制器按静止时的差值挪，是近似；在 FK 时是准的。
+- 用户自己加在 Rigify 控制骨架上的骨头，重新生成后不在了，提示里列出（和“应用身材”一样，早就如此）。
+- 顺带修好：在 Basis 上雕过以后发姿势、补滑块、单独送衣服被误判；`importer.order_constraints` 把用户加的约束挪到我们的前面；应用过身材（或更新过）的人物烘 HD 细节时把身材变化也烘进去。
+- 范围外的两处发现，没有动，记进了规划的候选：人物有骨骼缩放时，“添加 Rigify 控制骨架”会改变姿势（R1）；DAZ 里挂在骨头上的道具只挂在骨架物体上（P1；验收里“绑在骨头上的道具”指用户在 Blender 里绑的）。
+- 检查：`cargo xtask check` 退出 0；47 个 Blender 测试脚本在 5.2 和 5.3 上都过；Genesis 9 实测见 `platform-facts.md` 和 `acceptance-transfer.md` 的第 83 项。
+
+原来的范围和验收（从规划挪来）：
+
+实测过现状：整个重发从不更新，总是另造一整套，用户加的形态键、修改器和改过的材质都不在新人物上。
+
+- 导入时存下“DAZ 送来的静止形状”。以后按人物的身份（资产、顶点数、拓扑、骨骼名）认，不靠形状碰巧一样。
+- DAZ 的发送对话框加一种“更新 Blender 里已有的人物”（一键发送照旧，不自动更新，BA），发到单独的文件夹，不碰原来的包。
+- Blender 就地更新体形：静止网格、每个形态键、骨骼、驱动器、Rigify、跟着的衣服。用户加的形态键、在 Basis 上雕的改动、权重、修改器、约束、材质、动作、集合都留着；世界、曝光、相机不动。
+- 绑在骨头上的道具跟着骨头走。没有存过静止形状的旧人物：先从原来的包里读；读不到就警告“在 Basis 上雕的改动会丢”，用户选了继续才做。
+- 动手前先全部检查，不合适就拒绝并说明原因：拓扑改过、少了原有的滑块或形变、骨架隐藏、场景里有两个而没选中。
+- 顺带修好：在 Basis 上雕过之后，发姿势、补滑块、单独送衣服被误判成“在 DAZ 里改过”。
+- 结果里写明更新了什么、留了什么、跳过了什么；一步撤销全部退回。
+- 第二批（材质：DAZ 改了而用户没改的才更新）、第三批（衣服、头发、HD 的增减）这次不做，做完第一批再起草。
+
+验收：
+
+1. 合成人物：更新后的静止网格和骨骼，与同一形状重新导入的相差小于 1e-4 cm，随便摆姿势小于 2e-4 cm；形状来回四次回到原样；存盘重开后也一样。
+2. 上面列的用户改动，更新前后逐项相同（形态键的增量、权重、修改器、材质节点）。物体、网格、材质的个数不变，没有 `.001`。
+3. 更新后再发姿势、补滑块、单独送衣服都能接上。每种拒绝之后场景完全不变。
+4. 负向对照：不存静止形状、只改参考键、不动骨骼、不改身高比例，各超出限度 100 倍以上。
+5. Genesis 9 的五种随机体形，在 5.2 和 5.3 里：静止骨骼 0.001 cm，摆姿势后的顶点 0.02 cm；隔离 DAZ 走一遍对话框，原来的包一个字节没变。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

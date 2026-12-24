@@ -173,8 +173,15 @@ def main():
         err, _, _ = error(past)
         info["negative_after_centre_cm"] = err
         checks["negative_after_centre"] = err > 100 * TOL_CM
-        importer.order_constraints(pb)
+        importer.order_constraints(pb, (LIMIT,))
         checks["order_restored"] = ours(pb) == info["upper_constraints"]
+        # the user's constraint stays after ours when one of ours is made again
+        pb.constraints.new("COPY_LOCATION").name = "Mine"
+        pb.constraints["Mine"].mute = True
+        pb.constraints.remove(pb.constraints[LIMIT])
+        importer.add_limits(arm, fig, {"upper"})
+        checks["user_constraint_stays_last"] = [c.name for c in pb.constraints] == info["upper_constraints"] + ["Mine"]
+        pb.constraints.remove(pb.constraints["Mine"])
 
         # limits off in Blender and in Daz
         importer.set_limits(arm, False)

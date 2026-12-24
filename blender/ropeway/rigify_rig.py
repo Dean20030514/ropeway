@@ -815,6 +815,21 @@ def _curves(id_data):
     return list(bag.fcurves) if bag else []
 
 
+def all_curves(id_data):
+    """The F-curves of `id_data`'s action and of the actions its NLA strips play, for its slots."""
+    ad = getattr(id_data, "animation_data", None)
+    used = [(ad.action, ad.action_slot)] if ad is not None else []
+    used += [(s.action, s.action_slot) for t in (ad.nla_tracks if ad is not None else []) for s in t.strips]
+    out, seen = [], set()
+    for action, slot in used:
+        if action is None or slot is None or (action, slot.handle) in seen:
+            continue
+        seen.add((action, slot.handle))
+        bag = anim_utils.action_get_channelbag_for_slot(action, slot)
+        out += list(bag.fcurves) if bag else []
+    return out
+
+
 def _bone_of(data_path):
     return data_path.split('"')[1] if data_path.startswith('pose.bones["') else None
 

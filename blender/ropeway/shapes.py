@@ -30,7 +30,7 @@ alone: match_pose) and locks the shape again. One undo step (the operator) takes
 import bpy
 import numpy as np
 
-from . import importer, rigify_rig
+from . import importer, rigify_rig, sent
 from .dbb_format import axes, formula, pose, sliders
 
 
@@ -107,6 +107,22 @@ def _twist_axis(bone):
     return importer.bone_frame(bone)[3]
 
 
+def new_bases(k, chain, values, done):
+    """Morph name -> (old, new) base of the morphs of the kept formulas `k` (`chain`: with those of the figures it is
+    fitted to) at the rest values `values` (`_rest_values`); `done`: the same of the figures before it, by id."""
+    out = {}
+    for m in k["morphs"]:
+        if "base" not in m:
+            continue
+        if m["control"]:
+            new = values.get(m["control"])
+        else:  # it follows the key of the same name of the figure it is fitted to, with that key's base
+            new = next((done[t["id"]][m["name"]][1] for t in chain[1:] if m["name"] in done.get(t["id"], {})), None)
+        if new is not None:
+            out[m["name"]] = (float(m["base"]), float(new))
+    return out
+
+
 def plan(rig):
     """What applying the shape of `rig` changes, worked out without changing anything: a dict with "members"
     ([(mesh object, kept formulas)]), "by_id", "shape" (the shape slider values now), "bones" (bone name -> its record
@@ -147,18 +163,7 @@ def plan(rig):
 
     bases = {}
     for _o, k in members:
-        chain = importer._fitted_chain(k, by_id)
-        mine = bases[k["id"]] = {}
-        for m in k["morphs"]:
-            if "base" not in m:
-                continue
-            if m["control"]:
-                new = values[k["id"]].get(m["control"])
-            else:  # it follows the key of the same name of the figure it is fitted to, with that key's base
-                new = next((bases[t["id"]][m["name"]][1] for t in chain[1:]
-                            if m["name"] in bases.get(t["id"], {})), None)
-            if new is not None:
-                mine[m["name"]] = (float(m["base"]), float(new))
+        bases[k["id"]] = new_bases(k, importer._fitted_chain(k, by_id), values[k["id"]], bases)
     return {"members": members, "by_id": by_id, "shape": shape, "bones": bones, "owner": owner, "bases": bases}
 
 
@@ -183,11 +188,23 @@ def shift_rest(obj, bases):
         shift = (new - old) * delta if shift is None else shift + (new - old) * delta
     if shift is None or not shift.any():
         return 0.0
-    for kb in keys.key_blocks:
-        kb.points.foreach_set("co", (_coords(kb) + shift).astype(np.float32))
-    obj.data.vertices.foreach_set("co", _coords(keys.reference_key).astype(np.float32))
-    obj.data.update()
+    move_mesh(obj, shift)
+    was = sent.rest(obj.data)
+    if was is not None:  # what Daz would send at this shape
+        sent.change_rest(obj, was + shift, was)
     return float(np.abs(shift).max()) / axes.DAZ_TO_BLENDER_SCALE
+
+
+def move_mesh(obj, shift):
+    """Add `shift` (flat, Blender metres) to the mesh of `obj` and to every shape key: each keeps its delta."""
+    me, keys = obj.data, obj.data.shape_keys
+    if keys is None:
+        me.vertices.foreach_set("co", (importer.rest_coords(me) + shift).astype(np.float32))
+    else:
+        for kb in keys.key_blocks:
+            kb.points.foreach_set("co", (_coords(kb) + shift).astype(np.float32))
+        me.vertices.foreach_set("co", importer.rest_coords(me))
+    me.update()
 
 
 def _bone_children(rig):
@@ -215,6 +232,19 @@ def _keep_children(view_layer, held):
         o.matrix_parent_inverse = now.inverted() @ before @ inverse
 
 
+def move_skeleton(k, bones, owner):
+    """The new records `bones` (name -> Bone) in the skeleton of the kept formulas `k`: those of the record that owns
+    the bone, and a fitted figure's copy where its centre was the owner's. `owner`: bone name -> (record id, centre
+    before)."""
+    for b in k["skeleton"]:
+        new = bones.get(b["name"])
+        if new is None:
+            continue
+        oid, was = owner[b["name"]]
+        if oid == k["id"] or max(abs(float(x) - y) for x, y in zip(b["center"], was)) <= importer.FIT_TOLERANCE_CM:
+            b["center"], b["end"] = list(new["center"]), list(new["end"])
+
+
 def _edit(ebs, bones):
     for name, bone in bones.items():
         eb = ebs.get(name)
@@ -227,12 +257,14 @@ def _edit(ebs, bones):
                 importer.place_helper(helper, eb, role)
 
 
-def _scale_curves(rig, k):
-    """Scale the keys of the armature object's scale F-curves by `k` (an animated figure's world, as imported)."""
+def scale_curves(rig, factors, path="scale"):
+    """Scale the keys of the F-curves of `rig` on the scale `path` by `factors` (x, y, z): the armature object's, an
+    animated figure's world as imported, or a bone's. Returns how many curves."""
     n = 0
-    for fc in rigify_rig._curves(rig):
-        if fc.data_path != "scale":
+    for fc in rigify_rig.all_curves(rig):
+        if fc.data_path != path:
             continue
+        k = factors[fc.array_index]
         for kp in fc.keyframe_points:
             kp.co[1] *= k
             kp.handle_left[1] *= k
@@ -310,15 +342,7 @@ def _apply(context, rig, p):
     # figure's), bases, the shape sliders' own values
     shape = p["shape"]
     for _o, k in p["members"]:
-        for b in k["skeleton"]:
-            new = p["bones"].get(b["name"])
-            if new is None:
-                continue
-            oid, was = p["owner"][b["name"]]
-            same = oid == k["id"] or max(abs(float(x) - y) for x, y in zip(
-                b["center"], was)) <= importer.FIT_TOLERANCE_CM
-            if same:
-                b["center"], b["end"] = list(new["center"]), list(new["end"])
+        move_skeleton(k, p["bones"], p["owner"])
         for m in k["morphs"]:
             if m["name"] in p["bases"][k["id"]]:
                 m["base"] = p["bases"][k["id"]][m["name"]][1]
@@ -344,7 +368,10 @@ def _apply(context, rig, p):
     if old_scale and new_scale and float(new_scale) != float(old_scale):
         k = float(new_scale) / float(old_scale)
         rig.scale = rig.scale * k
-        _scale_curves(rig, k)
+        scale_curves(rig, (k, k, k))
+        noted = sent.scales(rig)
+        if noted is not None:
+            sent.put_scales(rig, [v * k for v in noted["figure"]], noted["bones"])
         figure_scale = [float(old_scale), float(new_scale)]
     rig.update_tag()
     view_layer.update()

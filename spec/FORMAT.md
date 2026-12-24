@@ -296,6 +296,35 @@ with the clothing fitted to them, without sending the figures again.
   the moved vertices differ from `update_of`'s samples and the reader refuses. A bone channel a new slider adds to
   keeps what was put into the pose then.
 
+## Shape updates
+
+Root plan item 83: a whole export can give the figures it holds their shape in the reader's scene, instead of coming in
+as new objects. The package is an ordinary one; the reader is told so (`MAILBOX.md` M18's option `update_figure`, or a box
+in File > Import).
+
+- The reader keeps, with each mesh it imports, the rest shape Daz sent (`Mesh.vertices`), a checksum of every morph's
+  deltas, and with the armature the scales Daz gave the figure and its bones. What differs from them later is the
+  user's: a sculpt on the reference shape, a shape key rewritten. A figure is also recognized by the rest shape kept
+  ("Fitted to a figure not in the package"), so a sculpt does not make the reader refuse a later update or clothing.
+- The figure is the one with the same name, `asset_url` and vertex count, whatever its shape: the only one in the scene,
+  or the selected one. Before anything changes the reader refuses, saying why, when there is none or several; when its
+  mesh has other faces or another vertex order, its bones other names, parents, axes or rotation orders; when the package
+  lacks a slider the figure has, a `shape` or `expression` morph it was imported with, or every `corrective` one; when a
+  new morph has the name of a shape key of the user's; when its data is linked or shared, or its armature is hidden. A
+  fitted figure that does not match is left out with a warning.
+- Then, in place: the vertices of the reference shape and of every shape key move by the change of the rest shape; the
+  morphs of the package replace the deltas the user has not changed, new ones are added, one the user deleted stays away,
+  one the package has no longer is at 0; rest bones, helper bones, drivers, formulas, slider defaults, scales and
+  volumes are those an import of the package gives. Weights, modifiers, materials, constraints, actions, collections,
+  shape keys and bones of the user's stay, and so do slider and shape key values the user has moved. The pose stays:
+  Daz's is not taken. A Rigify control rig of the reader's is generated again at the new joints with the user's
+  channels, constraints, properties, drivers and animation on it.
+- Not taken: materials, UVs, weights, HD detail, props, geografts, shells, strands, cameras, lights, world and exposure;
+  the reader names the objects it left out.
+- A figure from a reader that did not keep the rest shape is measured against the package it was imported from, when that
+  is still there and unchanged. Without it a sculpt on the reference shape cannot be told from Daz's shape: the reader
+  refuses, and goes on without the sculpt only when the user says so.
+
 ## Shells
 
 A geometry shell (Daz `DzGeometryShellNode`: shaved hair, make-up and tattoo layers, toon outlines) has no geometry of

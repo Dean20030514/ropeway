@@ -12,12 +12,13 @@
 // While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
 // behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, poseOnly, allCameras, allLights, replaceLook, send, mailbox, contentDirs } to
+// animation, simulation, poseOnly, allCameras, allLights, updateFigure, replaceLook, send, mailbox, contentDirs } to
 // DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose control and shape
 // groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export
 // the play range frame by frame; simulation (with animation): the shape of every simulated object at every frame (dForce
 // results); replaceLook: Blender takes this scene's environment, exposure, camera and render size also when it has
-// content from Daz Studio already; poseOnly (plan item 14.2): only the
+// content from Daz Studio already; updateFigure (root plan item 83): Blender gives the figure it already has the
+// shape of this whole package instead of importing it again; poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
 // (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
@@ -51,7 +52,8 @@
                 return { state: "cancelled" };
             }
             // without these Blender takes the world, exposure, camera and render size from the first package only (M18)
-            const options = opts.replaceLook ? { set_world: true, set_camera: true } : {};
+            const options = opts.updateFigure ? { update_figure: true }
+                : (opts.replaceLook ? { set_world: true, set_camera: true } : {});
             return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", options, 0, 0,
                 progress ? function (claimed) {
                     return !progress.at(claimed ? "Blender is importing the package" : "Waiting for Blender",
@@ -62,10 +64,11 @@
         }
     }
 
-    function linkText(l) {
+    function linkText(l, updateFigure) {
         const manual = l && l.kept
             ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
-            : "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
+            : "In Blender: File > Import > Daz Exchange Package, " + (updateFigure ? "tick Update Figures in the Scene, " : "")
+                + "then pick manifest.json.";
         if (!l) {
             return manual;
         }
@@ -94,7 +97,7 @@
         return "Could not tell Blender (" + l.message + ").\n" + manual;
     }
 
-    function report(r) {
+    function report(r, updateFigure) {
         if (!r.ok) {
             MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
             return;
@@ -120,7 +123,7 @@
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));
         }
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
-            + "\n\n" + linkText(r.link)
+            + "\n\n" + linkText(r.link, updateFigure)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
@@ -184,5 +187,5 @@
             + " s, " + result.folder + ")", true);
         return;
     }
-    report(result);
+    report(result, !!opts.updateFigure);
 })();

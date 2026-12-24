@@ -1413,6 +1413,18 @@ the fastest of three imports into an empty scene:
   lists while reading), so the step does not raise the peak. Nothing in the add-on lowers it short of making the
   import not undoable.
 
+## Blender: a figure changed in place (Blender 5.2.6 and 5.3.1, root plan item 83, `tests/blender/test_resend*_synth.py`)
+
+- A bytes custom property that is there already is cut at its first zero byte when it is assigned again (`me["x"] =
+  b"..."`): a new one is whole, saved and opened again too. Delete it first, then assign (`sent.put_rest`).
+- Generating a Rigify rig again leaves one armature data-block without users each time (Rigify's own copy of the human
+  metarig); a file loses it when it is saved.
+- Rigify's neck bends between its neck and head controls: when Daz scales a neck bone while the neck is bent, the updated
+  rig turns it by up to 2 degrees from where it was (a rotation matrix element 0.03 apart); scaled bones of limbs, head
+  and hands at FK stay within 1e-4. With every control at rest it is exact.
+- `bpy.ops` operators and Rigify's generate need the armature selectable and in the view layer; a data-block's
+  `user_remap` also turns constraints and drivers of a copy that point at itself back to the original.
+
 ## Zip files: what checks a CRC (Blender 5.2.6 and 5.3.1, Python 3.15, plan item 25.1)
 
 - `blender --command extension validate <zip>` reads only `blender_manifest.toml` from a zip: a wrong CRC-32 there

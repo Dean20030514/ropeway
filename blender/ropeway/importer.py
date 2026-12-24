@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import cameras, hair, hdshape, lighting, shading
+from . import cameras, hair, hdshape, lighting, sent, shading
 from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
 from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
 from .language import some
@@ -201,11 +201,15 @@ def put_shape_key(obj, mo, basis):
     kb.slider_min, kb.slider_max = lo, hi
     if made:
         kb.value = float(mo["value"])  # since Blender 5.0 a new key starts at 1.0
-    # value: what the morph was imported at, the shape a displacement bake measures from (bake.py)
-    meta = {"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
+    return kb, made, morph_meta(mo, len(kb.points))
+
+
+def morph_meta(mo, count):
+    """The entry for the Morph record `mo` in obj["dbb_morphs"] of a mesh with `count` vertices. "value": what it was
+    sent at, the shape a displacement bake measures from (bake.py); "sent": a checksum of its deltas (sent.py)."""
+    return {"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
             "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or "",
-            "value": float(mo["value"])}
-    return kb, made, meta
+            "value": float(mo["value"]), "sent": sent.checksum(count, mo)}
 
 
 def add_shape_keys(obj, rec, rest=None):
@@ -444,10 +448,10 @@ def _drive_from(target_obj, obj, rec, only=None):
 
 # ------------------------------------------------------------------ fitted to a figure already in Blender
 
-def _rest_coords(me):
-    """Flat rest coordinates (Blender metres) of a mesh: its reference shape key's when it has shape keys."""
+def rest_coords(me):
+    """Flat rest coordinates (float32, Blender metres) of a mesh: its reference shape key's when it has shape keys."""
     pts = me.shape_keys.reference_key.points if me.shape_keys else me.vertices
-    flat = [0.0] * (3 * len(pts))
+    flat = np.empty(3 * len(pts), dtype=np.float32)
     pts.foreach_get("co", flat)
     return flat
 
@@ -498,8 +502,9 @@ def _corrective_shift(mesh_obj):
 
 def _fit_problem(mesh_obj, rig, fitted):
     """None when `mesh_obj` and `rig` are the figure `fitted` (Object.fitted_to) names: its bone centres and rest-shape
-    samples within FIT_TOLERANCE_CM, its rest shape as imported or as a package exported without its shape groups
-    measures it (`_corrective_shift`); else what differs."""
+    samples within FIT_TOLERANCE_CM, its rest shape as Daz sent it (sent.py: what was sculpted on the Basis since is
+    the user's) or as a package exported without its shape groups measures it (`_corrective_shift`); else what
+    differs."""
     bones = rig.data.bones
     for name, c in fitted["centers"].items():
         bone = bones.get(name)
@@ -507,7 +512,9 @@ def _fit_problem(mesh_obj, rig, fitted):
             return f"no bone {name}"
         if max(abs(a - b) for a, b in zip(bone["dbb_center"], c)) > FIT_TOLERANCE_CM:
             return f"joint {name} moved"
-    co = _rest_coords(mesh_obj.data)
+    co = sent.rest(mesh_obj.data)
+    if co is None:  # imported before it was kept
+        co = rest_coords(mesh_obj.data)
     tol = FIT_TOLERANCE_CM * axes.DAZ_TO_BLENDER_SCALE
     want = [(i, axes.point_to_blender((x, y, z))) for i, x, y, z in fitted["samples"]]
 
@@ -521,15 +528,14 @@ def _fit_problem(mesh_obj, rig, fitted):
     return None if shift is not None and fits(shift) else "another rest shape"
 
 
-def find_fitted_figure(context, fitted):
-    """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (spec/FORMAT.md
-    "Fitted to a figure not in the package"), else (None, None, why not)."""
+def named_figures(context, label, name, asset_url, vertex_count=None):
+    """([(figure mesh, armature)], None) of the figures of the scene from the Daz figure `name` of the asset `asset_url`
+    (with `vertex_count`: whose meshes have that many vertices, as sent and now), else ([], why there is none)."""
     named, foreign = [], None
     for obj in context.scene.objects:
-        if obj.type != "MESH" or obj.get("dbb_name") != fitted["name"] \
-                or (obj.get("dbb_asset_url") or "") != (fitted["asset_url"] or "") \
-                or obj.get("dbb_vertex_count") != fitted["vertex_count"] \
-                or len(obj.data.vertices) != fitted["vertex_count"]:
+        if obj.type != "MESH" or obj.get("dbb_name") != name or (obj.get("dbb_asset_url") or "") != (asset_url or ""):
+            continue
+        if vertex_count is not None and not obj.get("dbb_vertex_count") == vertex_count == len(obj.data.vertices):
             continue
         rig = _figure_rig(obj)
         if rig is not None:
@@ -537,11 +543,20 @@ def find_fitted_figure(context, fitted):
         elif foreign is None:  # deformed by a rig Rigify generated (it marks its data with rig_id), not by Ropeway's
             foreign = next((m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None
                             and m.object.type == "ARMATURE" and "rig_id" in m.object.data), None)
+    if named:
+        return named, None
+    if foreign is not None:
+        return [], (f"{label} in this scene is deformed by the Rigify rig {foreign.name}, not by its Daz bones (a "
+                    f"Rigify rig not made by Ropeway)")
+    return [], f"no {label} from Daz Studio in this scene"
+
+
+def find_fitted_figure(context, fitted):
+    """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (spec/FORMAT.md
+    "Fitted to a figure not in the package"), else (None, None, why not)."""
+    named, why = named_figures(context, fitted["label"], fitted["name"], fitted["asset_url"], fitted["vertex_count"])
     if not named:
-        if foreign is not None:
-            return None, None, (f"{fitted['label']} in this scene is deformed by the Rigify rig {foreign.name}, not by "
-                                f"its Daz bones (a Rigify rig not made by Ropeway)")
-        return None, None, f"no {fitted['label']} from Daz Studio in this scene"
+        return None, None, why
     fits, why = [], None
     for obj, rig in named:
         problem = _fit_problem(obj, rig, fitted)
@@ -557,13 +572,18 @@ def find_fitted_figure(context, fitted):
         return None, None, (f"{fitted['label']} in this scene has another shape ({why}): changed in Daz Studio since, "
                             f"or exported with other morphs")
     if len(fits) > 1:
-        active = context.view_layer.objects.active
-        chosen = [f for f in fits if f[0].select_get() or f[1].select_get() or active in f]
+        chosen = selected_figures(context, fits)
         if len(chosen) != 1:
             return None, None, f"{len(fits)} figures {fitted['label']} fit: select the one to attach to"
         fits = chosen
     obj, rig = fits[0]  # Ropeway's Rigify rig only poses the Daz bones, which still deform the figure (plan item 14.1)
     return obj, rig, None
+
+
+def selected_figures(context, figures):
+    """Those of `figures` ((figure mesh, armature) pairs) the user has selected or active."""
+    active = context.view_layer.objects.active
+    return [f for f in figures if f[0].select_get() or f[1].select_get() or active in f]
 
 
 def attached_root(rig, mesh_obj, rid):
@@ -964,7 +984,7 @@ SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the 
 helper_name = sliders.helper_name  # the helper bone that carries a bone's slider parts
 
 LIMITS_CONSTRAINT = "DBB Limits"  # the Limit Rotation constraint with a bone's Daz limits (plan item 17.3)
-# Ropeway's constraints at the end of a Daz bone's stack (after Rigify's), in this order: the slider parts, then the
+# Ropeway's constraints on a Daz bone (after Rigify's; what the user adds later goes after them), in this order: the slider parts, then the
 # limits (Daz clamps what the user dialled plus what formulas add), then the moved joint centre (a clamp after it
 # would keep the translation of the unclamped turn about the moved centre), then on a root bone the figure's scale
 # (about the armature's origin, as Daz scales the figure node)
@@ -973,9 +993,15 @@ OUR_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", f
                f"{SLIDER_CONSTRAINT} Figure")
 
 
-def order_constraints(pb):
-    """Ropeway's constraints of a pose bone last, in OUR_ORDER."""
-    for name in OUR_ORDER:
+def order_constraints(pb, made):
+    """Ropeway's constraints of a pose bone last, in OUR_ORDER, but those of the user stay after those they were after.
+    `made`: the names of the ones just added; without any, nothing moves."""
+    if not made:
+        return
+    names = [c.name for c in pb.constraints]
+    old = [i for i, n in enumerate(names) if n in OUR_ORDER and n not in made]
+    after = [n for n in names[old[-1]:] if n not in OUR_ORDER] if old else []
+    for name in (*OUR_ORDER, *after):
         i = pb.constraints.find(name)
         if i >= 0:
             pb.constraints.move(i, len(pb.constraints) - 1)
@@ -1002,7 +1028,8 @@ def add_limits(rig, rec, names=None):
             if c is not None:
                 pb.constraints.remove(c)
             continue
-        if c is None:
+        made = c is None
+        if made:
             c = pb.constraints.new("LIMIT_ROTATION")
             c.name = LIMITS_CONSTRAINT
         c.owner_space = "LOCAL"
@@ -1020,7 +1047,7 @@ def add_limits(rig, rec, names=None):
             setattr(c, f"min_{a}", lo / DEG)
             setattr(c, f"max_{a}", hi / DEG)
         c.mute = off
-        order_constraints(pb)
+        order_constraints(pb, (LIMITS_CONSTRAINT,) if made else ())
         count += 1
     return count
 
@@ -1171,17 +1198,22 @@ def figure_deform(rig):
 def place_figure(rig, rec):
     """The armature object at the world matrix of the figure record `rec` (a pose update). When the figure's scale is
     driven (its "figure" helper, `add_correctives`), its own scale is `rec`'s divided by what the scale channel gives
-    in `rec` and times what it gave when sent first: the shape stays Blender's (spec/FORMAT.md "Pose updates")."""
+    in `rec` and times what it gave when sent first: the shape stays Blender's (spec/FORMAT.md "Pose updates").
+    Returns the figure's scale put on it (x, y, z, in the world)."""
     rig.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
-    sent = rig.get(FIGURE_SCALE_SENT)
+    scale = figure_scale(rec)
+    sent_scale = rig.get(FIGURE_SCALE_SENT)
     cid = next((s["control"] for s in rec.get("scale_channels", []) if s["bone"] is None), None)
-    if sent and cid:
+    if sent_scale and cid:
         try:
             now = control_values(rec).get(cid)
         except formula.FormulaError:
             now = None
         if now:
-            rig.scale = rig.scale * (float(sent) / float(now))
+            k = float(sent_scale) / float(now)
+            rig.scale = rig.scale * k
+            scale = tuple(v * k for v in scale)
+    return scale
 
 
 def set_slider_values(rig):
@@ -1314,11 +1346,13 @@ def add_slider_helpers(context, rig, recs):
                        ("COPY_TRANSFORMS", "pivot-", "Centre Back", {"mix_mode": "AFTER_FULL"})]
         if name in roles.fig:
             wanted.append(("ARMATURE", "figure", "Figure", {}))
+        made = []
         for kind, role, label, settings in wanted:
             if pb.constraints.get(f"{SLIDER_CONSTRAINT} {label}") is not None:
                 continue
             c = pb.constraints.new(kind)
             c.name = f"{SLIDER_CONSTRAINT} {label}"
+            made.append(c.name)
             if kind == "ARMATURE":  # the helper's move (pose times rest inverse), applied to the bone as posed
                 t = c.targets.new()
                 t.target, t.subtarget, t.weight = rig, helper_name(pb.name, role), 1.0
@@ -1327,7 +1361,7 @@ def add_slider_helpers(context, rig, recs):
             c.owner_space = c.target_space = "LOCAL"
             for k, v in settings.items():
                 setattr(c, k, v)
-        order_constraints(pb)  # last, in this order, whatever order they came in
+        order_constraints(pb, made)
     return len(names)
 
 
@@ -1407,6 +1441,17 @@ def control_values(rec, chain=None, roots=None):
     return sliders.control_values(chain or [rec], roots)
 
 
+def helper_scales(rig, rec, values, chain=None):
+    """Bone name -> what its scale helper gives at the control values `values` (`owned_scale_helpers`, `chain` as
+    `_fitted_chain` gives it), for the bones of `rig` that have one."""
+    owned = owned_scale_helpers(rig, chain or [rec])
+    need = {cid for f, d in owned.values() for cid in f + d} - set(values)
+    if need:  # the scales of the figure it is fitted to
+        values = dict(values, **control_values(rec, chain, roots=sorted(need)))
+    return {name: sliders.helper_scale(entry, values) for name, entry in owned.items()
+            if name in rig.pose.bones and helper_name(name, "offset") in rig.pose.bones}
+
+
 def apply_user_channels(rig, rec, values, chain=None):
     """After apply_pose: the bones with slider parts keep only the user's part on their own channels (the package's
     channels minus what the sliders add); the helpers add the rest. `values`: control values (`control_values`). A
@@ -1415,14 +1460,9 @@ def apply_user_channels(rig, rec, values, chain=None):
     scale divided by what the helper gives at `values`, so that it shows the scale sent there (plan item 21.1)."""
     offsets = {k: v for k, v in sliders.channel_offsets(rec.get("offset_channels", []), values).items()
                if helper_name(k[0], "offset") in rig.pose.bones}
-    owned = owned_scale_helpers(rig, chain or [rec])
-    need = {cid for f, d in owned.values() for cid in f + d} - set(values)
-    if need:  # the scales of the figure it is fitted to
-        values = dict(values, **control_values(rec, chain, roots=sorted(need)))
-    for name, entry in owned.items():
-        pb = rig.pose.bones.get(name)
-        if pb is not None and helper_name(name, "offset") in rig.pose.bones:
-            pb.scale = pb.scale / sliders.helper_scale(entry, values)
+    for name, by in helper_scales(rig, rec, values, chain).items():
+        pb = rig.pose.bones[name]
+        pb.scale = pb.scale / by
     names = {b for b, _ in offsets} | {p["bone"] for p in rec.get("driven_pivots", [])
                                        if p.get("point", "center") == "center"}
     skeleton = {b["name"]: b for b in rec["skeleton"]}
@@ -1440,6 +1480,50 @@ def apply_user_channels(rig, rec, values, chain=None):
         tmap = translation_map(skeleton[name])
         pb.rotation_euler = euler
         pb.location = [sum(tmap[i][k] * tr[k] for k in range(3)) for i in range(3)]
+
+
+def figure_scale(rec):
+    """The scale (x, y, z) of the figure record `rec` in the world, along Blender's axes."""
+    return tuple(Matrix(axes.matrix_to_blender(rec["world_matrix"])).to_scale())
+
+
+def shape_scales(rig, family, objects, values):
+    """Bone name -> the scale (x, y, z along its axes in Blender) that the records of `family` (a figure and those
+    fitted to it) give its own channel: BonePose's scales, divided by the parent's where the bone does not inherit
+    scale (Blender's bones all do) and by what its scale helper adds (`apply_user_channels`). `values`: record id ->
+    `control_values`, None for one that could not be evaluated."""
+    bones, posed = {}, {}
+    for frec in family:
+        for b in frec["skeleton"]:
+            bones.setdefault(b["name"], b)
+        for p in frec["pose"]:
+            posed.setdefault(p["bone"], p)
+
+    def passed(name):  # the scale a bone passes on to its children
+        out = 1.0
+        while name in posed:
+            p = posed[name]
+            out *= float(p["general_scale"]) * abs(math.prod(p["scale"])) ** (1.0 / 3.0)
+            if not bones[name]["inherits_scale"]:
+                break
+            name = bones[name]["parent"]
+        return out
+
+    out = {}
+    for name, p in posed.items():
+        b = bones[name]
+        k = float(p["general_scale"]) / (1.0 if b["inherits_scale"] else passed(b["parent"]) or 1.0)
+        scale = [1.0, 1.0, 1.0]
+        for a, (idx, _sign) in channel_map(b).items():
+            scale[idx] = k * float(p["scale"]["xyz".index(a)])
+        out[name] = scale
+    for frec in family:
+        if values.get(frec["id"]) is None:
+            continue
+        for name, by in helper_scales(rig, frec, values[frec["id"]], _fitted_chain(frec, objects)).items():
+            if name in out:
+                out[name] = [v / by for v in out[name]]
+    return out
 
 
 def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, rebuild=False):
@@ -1517,7 +1601,7 @@ def what_imported(result):
 
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                   set_camera=True, set_world=True):
+                   set_camera=True, set_world=True, update_figure=False, lose_sculpts=False):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
@@ -1529,7 +1613,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     `animation`: key the package's animation when it has one (spec/FORMAT.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
     frame (else the keys are re-timed to the scene's frame rate). A package of pose updates (spec/FORMAT.md "Pose
-    updates") poses the figures already in the scene instead (update.apply_updates; its result has "update")."""
+    updates") poses the figures already in the scene instead (update.apply_updates; its result has "update").
+
+    `update_figure`: the figures of a whole package give their shape to those already in the scene instead of coming in
+    (resend.update_figures; the options above do not matter then); `lose_sculpts`: also when what was sculpted on their
+    Basis cannot be told from Daz's shape."""
     t0 = time.monotonic()
     report = Report(folder)
     pkg = package.read_package(folder, buffers=True)  # the arrays as read, for foreach_set (plan item 29.2)
@@ -1542,6 +1630,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     if any(r.get("update") for r in ordered):  # plan items 14.2, 14.3: the pose or sliders of figures in the scene
         from . import update  # it imports this module
         return update.apply_updates(context, pkg, report, animation, set_timeline)
+    if update_figure:  # root plan item 83
+        from . import resend  # it imports this module
+        return resend.update_figures(context, pkg, report, lose_sculpts)
     # plan item 12.4: a figure fitted to a figure already in the scene follows it as if both had come in this package
     # (its record then names a stand-in for that figure as its conform_target); else it comes in on its own
     attached = {}  # record id -> (figure mesh, armature)
@@ -1630,6 +1721,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             obj = build_mesh_object(rec, rec["label"] + (" Mesh" if root is rec else ""), into, report, images,
                                     rest)
             add_shape_keys(obj, rec, rest)
+            sent.put_rest(obj.data, arrays.blender_points(rest if rest is not None else rec["mesh"]["vertices"]))
             add_vertex_groups(obj, rec["skin"]["weights"])
             mod = obj.modifiers.new("Armature", "ARMATURE")
             mod.object = rig
@@ -1752,6 +1844,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
                 if values[frec["id"]] is not None:
                     apply_user_channels(rig, frec, values[frec["id"]], _fitted_chain(frec, objects))
+        sent.put_scales(rig, figure_scale(rec), shape_scales(rig, family[rec["id"]], objects, values))
     if apply_daz_pose:
         for rid, (_mesh, rig) in attached.items():
             root = objects[ATTACHED_ROOT + rig.name]

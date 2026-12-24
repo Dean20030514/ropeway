@@ -15,6 +15,7 @@ Checks:
 - the bake measures at rest with the shape keys as imported: a Daz morph turned up and a new shape key on change
   nothing, and the pose, shape key values and modifiers are put back; the pose channels exactly (a user's pose with
   values a matrix does not give back bit for bit), after the export and after hdshape.reshape;
+- a figure that Daz sent again in another shape (its base mesh moved by up to a centimetre) bakes the same;
 - without an HD shape (a Multires modifier of the user's own): an unsculpted modifier bakes to nothing (Blender's
   subdivision reference matches Multires), the bump comes out.
 Negative controls: with Blender's subdivision as the reference on the HD import, Daz's bump and shape reach the maps;
@@ -261,6 +262,30 @@ def main():
             bake._shape_key_values = key_values
         info["negative_shape_keys_max_cm"] = neg_keys["max_cm"]
         checks["negative_shape_keys"] = neg_keys["max_cm"] > 1.0
+
+        # the figure sent again in another shape (root plan item 83): measured where Daz's HD shape came in
+        before = bake.bake(ctx, cube, arm, SIZE)
+        manifest3, objects3 = synth.cube_figure_package()
+        rng = random.Random(83)
+        for v in objects3["CubeFigure"]["mesh"]["vertices"]:
+            v[:] = [x + rng.uniform(-1.0, 1.0) for x in v]
+        pkg3 = os.path.join(tmp, "pkg3")
+        package.write_package(pkg3, manifest3, objects3)
+        r3 = importer.import_package(pkg3, ctx, update_figure=True)
+        rest, meshes = [v.co.copy() for v in cube.data.vertices], len(bpy.data.meshes)
+        again = bake.bake(ctx, cube, arm, SIZE)
+        info["updated"] = {"warnings": r3["warnings"], "max_cm": [before["max_cm"], again["max_cm"]]}
+        checks["updated_bakes_the_same"] = r3.get("update") == "shape" and \
+            [m["material"] for m in again["maps"]] == [m["material"] for m in before["maps"]] == ["Skin"] and \
+            abs(again["max_cm"] - before["max_cm"]) < 1e-3
+        checks["updated_put_back"] = [v.co for v in cube.data.vertices] == rest and len(bpy.data.meshes) == meshes
+        sent = importer.sent
+        noted = bytes(cube.data[sent.HD_REST])
+        del cube.data[sent.HD_REST]
+        neg_shape = bake.bake(ctx, cube, arm, SIZE)
+        cube.data[sent.HD_REST] = noted
+        info["negative_updated_max_cm"] = neg_shape["max_cm"]
+        checks["negative_updated"] = neg_shape["max_cm"] - before["max_cm"] > 0.1
 
         # a Multires modifier of the user's own (no HD shape): Blender's subdivision is the reference
         manifest2, objects2 = synth.cube_figure_package()

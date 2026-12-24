@@ -21,7 +21,7 @@ import time
 import bpy
 import numpy as np
 
-from . import importer, rigify_rig
+from . import importer, rigify_rig, sent
 from .dbb_format import arkit, formula, sliders
 from .dbb_format.sliders import merge_controls, merge_formulas
 from .dbb_format import animation as A
@@ -83,11 +83,12 @@ def _set_sliders(rig, family, report):
     return done
 
 
-def _pose(rig, mesh_obj, rec, family, objects, report):
+def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale):
     """The figure's bones and the bones the figures fitted to it add take the update's pose, as an import poses them
     (importer.apply_pose, then the user's part on bones with slider parts); the driven channels are driven anew, as
     their controls hold the user's own part (Genesis 9's twist bones, eyelids, pectorals); the limits are Daz's now
-    (importer.add_limits). Returns how many bones."""
+    (importer.add_limits), and so are the scales the figure has from its shape (sent.py; `figure_scale` the figure's
+    own). Returns how many bones."""
     world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
     order = [b["name"] for b in rec["skeleton"]]
     centers = {}
@@ -117,14 +118,16 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
     for frec in family[1:]:
         importer.add_limits(rig, frec, own.get(frec["id"], set()) - set(moved))
     importer.apply_pose(rig, rec, world, keep)
+    values = {}
     for frec in family:
         chain = importer._fitted_chain(frec, objects)
         try:
-            values = importer.control_values(frec, chain)
+            values[frec["id"]] = importer.control_values(frec, chain)
         except formula.FormulaError as e:
             report.warn(f"{frec['label']}: controls not evaluated: {e}")
             continue
-        importer.apply_user_channels(rig, frec, values, chain)
+        importer.apply_user_channels(rig, frec, values[frec["id"]], chain)
+    sent.put_scales(rig, figure_scale, importer.shape_scales(rig, family, objects, values))
     if rec.get("driven_channels"):  # a fitted figure has none (spec/FORMAT.md "Controls")
         importer.add_correctives(rig, mesh_obj, rec, report, importer._fitted_chain(rec, objects), driven_only=True)
     return len(keep)
@@ -168,9 +171,9 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         aside += [_set_aside(o.data.shape_keys, f"{o.name}'s shape keys", report) for o in importer.deformed_meshes(rig)
                   if o.data.shape_keys is not None]
         entry["updated"]["set_aside"] = [n for n in aside if n]
-        importer.place_figure(rig, rec)
+        figure_scale = importer.place_figure(rig, rec)
         entry["updated"]["sliders"] = _set_sliders(rig, family, report)
-        entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report)
+        entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report, figure_scale)
         _keep_pose(rig, mesh_obj, family)
         context.view_layer.update()
         if animated:

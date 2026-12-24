@@ -34,11 +34,11 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 - 时间轴动画逐帧带过去；dForce 的模拟结果作为网格缓存播放。
 - 可选加一副 Rigify 控制骨架，并把 DAZ 带来的动画转到控制器上继续编辑。
 
-**Blender → DAZ**（Blender 里“发送到 Daz”，DAZ 里 `File > Send To > Load from Blender...`）
+**Blender → DAZ**（Blender 里“发送到 DAZ”，DAZ 里 `File > Send To > Load from Blender...`）
 
 - 在 Blender 里雕刻的形状回到 DAZ 变成带滑块的形变；摆好的姿势变成姿势预设。
 - 在 Blender 里做的衣服回到 DAZ 成为能贴合、能存成资产的衣服。
-- 多级精度上的雕刻细节烘成法线或置换贴图，接到 DAZ 的材质上。
+- 多级精度上的雕刻细节烘成置换贴图，接到 DAZ 的材质上。
 - 相机的位置、焦距和景深，可带动画。
 - Blender 里的动画（原生骨骼、Rigify、经约束带动的骨架、ARKit 面捕）逐帧回到 DAZ 的时间轴。
 
@@ -106,7 +106,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `delete_objects` | 删除物体（默认连同子物体）。 |
 | `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
 
-会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)第 6 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
+会改场景的工具每次调用都可以一步撤销；覆盖文件、删除和应用修改器分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)第 6 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
 
 ## 数据和隐私
 

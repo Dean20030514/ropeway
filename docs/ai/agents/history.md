@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–80 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–81 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -905,6 +905,24 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 6. 一键发送只在场景里还没有 DAZ 送来的内容时，才换 Blender 场景的世界、曝光、相机和渲染尺寸；之后不再动它们，要换就用“带选项发送”或导入对话框（AY，改 2026-12-09 的默认）。
 
 验收：合成测试；界面两个版本各截图；隔离 DAZ 一次，对话框的每种选择导出的包和现在的相同，取消后不留下半个包。
+
+### 81. 安装程序和文档（简3）（2026-12-24 完成）
+
+- 安装程序（`crates\installer`）：确认之后发现 DAZ Studio 或 Blender 开着时问一次，按回车等进程真的退出再接着做，还开着就再问；输入 s 跳过用到它的部分。不替用户关程序；`--yes` 和没有控制台时照旧跳过。菜单里的“检查”做完回到菜单，这时直接按回车是退出。
+- 找 Blender：除了 `C:\Program Files\Blender Foundation`，还看 Windows 里登记为 .blend 打开程序的和 Steam 的。微软商店版认得出来，安装、卸载和检查都写明怎么办；没有做支持，本机没有商店版，两种办法都没实测。
+- 标签名：安装程序里 4 处写错的改了（启用在“插件”，安装和卸载在“获取扩展”）。
+- 《安装与使用》：改掉不对的说法；长段落拆开，实测数字集中到 7.2 节；追加衣服、只发姿势、补发滑块组各有一节（2.6–2.8）；按第 79、80 项的新界面重写了 2.1、2.2、2.4、5 节。指南里的每个“中文（English）”用一次性脚本和扩展的译文表对过（剩下的几处不是 Ropeway 的标签）。
+- 顺带查出的错误说法：默认位置写成 `文档\Ropeway`。DAZ 端实测是 `文档\DAZ 3D\Studio6\Ropeway`（`App.getDocumentsPath()`），Blender 端的渲染在 .blend 旁边、发给 DAZ 的包在导入的包旁边的 `to-daz`。指南和更新日志都改了。
+- 测试：安装程序 86 个单元测试（关掉后继续、一直不关、跳过、没有控制台都有），每条新的都试过去掉改动会失败；`cargo xtask accept install --no-daz` 退出码 0。
+
+原来的范围和验收（从规划挪来）：
+
+1. DAZ 或 Blender 开着时，确认之后问一次：关掉后按回车接着装，输入 s 跳过。等到进程真的退出，不替用户关。`--yes` 和没有控制台时照旧跳过。
+2. 检查完回到菜单。
+3. 找得到注册表里登记过的和 Steam 的 Blender。商店版：认得出来，说清楚怎么手动装扩展或换用官网版；不做完整支持，因为本机没有商店版，做了也没法实测。
+4. 改掉文档里 7 处不对的说法和安装程序里 4 处写错的标签名；《安装与使用》里混着测量数字的长段落拆开，数字挪到第 7 节；“追加衣服”“只发姿势”各有自己的标题。
+
+验收：安装程序的单元测试（关掉后继续、一直不关、跳过、没有控制台）；`cargo xtask accept install --no-daz`；文档里的每个菜单名和程序里的一致。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

@@ -131,7 +131,7 @@ fn check_client(env: &Env, report: &mut Report, client: Client, wanted: bool) {
         if found.iter().any(|(_, servers)| NAMES.iter().any(|n| servers.get(*n).is_some_and(is_ours))) {
             report.fail(
                 format!("{}：登记着 AI 服务器，但它没有安装", client.label()),
-                format!("{INSTALL}；不用 AI 助手就选“卸载”，再选“只装互传”"),
+                format!("{INSTALL}；不用 AI 助手就选“卸载”，再选“只装 DAZ Studio 和 Blender 之间的互传”"),
             );
         }
         return;
@@ -167,13 +167,20 @@ struct Loaded {
     path: PathBuf,
 }
 
-/// Each Blender from 5.2 on; whether the extension loaded in one of them, and their compiled modules.
-fn check_blenders(env: &Env, report: &mut Report, blenders: &Blenders, version: &str) -> (bool, Vec<Loaded>) {
+/// Each Blender from 5.2 on; whether the extension loaded in one of them, and their compiled modules. `store`: the
+/// Microsoft Store's, which cannot be asked.
+fn check_blenders(
+    env: &Env,
+    report: &mut Report,
+    blenders: &Blenders,
+    store: &str,
+    version: &str,
+) -> (bool, Vec<Loaded>) {
     if let Err(why) = env.blender_redirected() {
         report.add(Kind::Skip, format!("Blender：{}", why.text()), &[]);
         return (false, Vec::new());
     }
-    if blenders.is_empty() {
+    if blenders.is_empty() && store.is_empty() {
         report.add(Kind::Note, "Blender：没找到 5.2 或更新的版本（装在别处时用 --blender 指定 blender.exe）", &[]);
     }
     let (mut any, mut modules) = (false, Vec::new());
@@ -208,7 +215,7 @@ fn check_extension(report: &mut Report, label: &str, s: &State, version: &str) {
     if !s.enabled {
         return report.fail(
             format!("{label}：扩展已安装，没有启用"),
-            format!("在 Blender 的 编辑 > 偏好设置 > 扩展 里启用 Ropeway，或者{CLOSE_AND_INSTALL}"),
+            format!("在 Blender 的 编辑 > 偏好设置 > 插件 里启用 Ropeway，或者{CLOSE_AND_INSTALL}"),
         );
     }
     if !s.loaded {
@@ -225,7 +232,7 @@ fn check_extension(report: &mut Report, label: &str, s: &State, version: &str) {
         };
         return report.fail(
             format!("{label}：{what}"),
-            format!("{CLOSE_AND_INSTALL}，会把它换掉；或者在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载 {old}"),
+            format!("{CLOSE_AND_INSTALL}，会把它换掉；或者在 Blender 的 编辑 > 偏好设置 > 获取扩展 里卸载 {old}"),
         );
     }
     if s.version != version {
@@ -606,7 +613,9 @@ pub fn status(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i3
     }
     let version = version.unwrap_or_else(|| VERSION.to_string());
     let blenders = blender::find(env, &args.blender, &blender::recorded(env));
-    let (extension, mut files) = check_blenders(env, report, &blenders, &version);
+    let store = blender::store(env, &args.blender);
+    let (extension, mut files) = check_blenders(env, report, &blenders, &store, &version);
+    blender::store_note(report, &store, package);
     check_scripts(env, report, package, &record);
     let dll = check_plugin(env, report, package);
     let plugin = check_daz_log(env, report, dll.as_deref());

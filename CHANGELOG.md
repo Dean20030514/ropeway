@@ -12,14 +12,14 @@
 - 装着 Ferry 0.4.0 及更早、DazBlenderMCP 0.2.0 及更早的直接装新的，不用先卸载：旧插件、旧扩展、旧脚本会被换掉（你改过的脚本留着），旧扩展的偏好设置搬进新扩展，AI 客户端里的登记改指 `%USERPROFILE%\.ropeway\server\ropeway.exe`，你自己加的环境变量和参数带过来。见《安装与使用》1.4 节。安装记录从 `%LOCALAPPDATA%\Ferry` 换到 `%USERPROFILE%\.ropeway`；`--skip` 的名字改成 `server`、`clients`、`scripts`、`plugin`、`blender`。
 - DAZ 插件合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：`File > Send To` 下的菜单项和自动载入不变，AI 工具的开关从 Connect > DazBlenderMCP 换到 Connect > Ropeway（装过旧版本的 DAZ 可能还显示旧名，开关照样能用）。旧插件不能和它同时装着，安装时会换掉。
 - Blender 扩展合成一个 `ropeway`（界面上叫 Ropeway），取代 `dbb_bridge` 和 `dazblender_mcp`，侧栏从 Daz 和 MCP 两个标签变成一个 Ropeway 标签。要留意：
-  - 对 Blender 来说这是一个新扩展。安装程序会把旧扩展的偏好设置（Daz 内容目录、接收开关）搬过来，再卸载旧扩展；不用安装程序、自己从磁盘装扩展的，要先在 编辑 > 偏好设置 > 扩展 里卸载旧的再重启 Blender，偏好设置也要重新填。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
+  - 对 Blender 来说这是一个新扩展。安装程序会把旧扩展的偏好设置（DAZ 内容目录、接收开关）搬过来，再卸载旧扩展；不用安装程序、自己从磁盘装扩展的，要先在 编辑 > 偏好设置 > 获取扩展 里卸载旧的再重启 Blender，偏好设置也要重新填。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
   - 原来绑在按钮和菜单项上的快捷键照旧能用（操作的名字没改）。
   - Blender 开着时更新扩展，要重启才用上新版本，没重启时扩展不工作并写明原因。
   - 后台监听的命令从 `blender -b --command dbmcp` 改成 `blender -b --command ropeway`。扩展里编译好的模块只有一个 `dbb_format.pyd`；它被 Windows 或杀毒软件拦下时扩展整个载入不了，Blender 会弹窗写明原因。
 - DAZ 脚本换到内容目录的 `Scripts\Ropeway`（以前是 `Scripts\DazBlenderBridge`），内容库里也在 Scripts > Ropeway 下。
 - 信箱换到用户文件夹下的 `.ropeway\mailbox`，互传和 AI 工具共用一个文件夹、一套规则（以前一个在系统临时文件夹下的 `DazBlenderBridge\mailbox`，一个在 `.dazblendermcp\mailbox`）。DAZ 和 Blender 两边要一起更新：新旧版本互相看不见，会提示对方没在接收。
 - 环境变量改名：`ROPEWAY_MAILBOX`（换信箱位置）、`ROPEWAY_LISTEN`（设为 0 时 DAZ 插件完全不监听，自动载入也停）、`ROPEWAY_SCRIPTS`（换互传脚本的文件夹）、`ROPEWAY_TOOL_SCRIPTS`（换 AI 工具脚本的文件夹）；旧名 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBMCP_LISTEN`、`DBB_SCRIPTS`、`DBMCP_SCRIPTS` 还认。DAZ 端一个没有界面的设置（`DazBlenderBridge/Link` 里的 `mailbox`）去掉了。
-- 界面、提示和撤销记录里的名字都换成 Ropeway：AI 工具在 DAZ 和 Blender 撤销列表里的步骤叫“Ropeway <工具名>”，AI 客户端里两个服务器显示为“Ropeway for DAZ Studio”“Ropeway for Blender”（登记的名字仍是 `daz` 和 `blender`）。没指定位置的交换包、渲染图写到 `文档\Ropeway\` 下（以前是 `文档\DazBlenderBridge\` 和 `文档\DazBlenderMCP\`，旧文件夹不动）。写进内容目录的文件夹名 `DazBlenderBridge`（形变、姿势、服装、身材预设和贴图）不改，旧场景照常找得到。
+- 界面、提示和撤销记录里的名字都换成 Ropeway：AI 工具在 DAZ 和 Blender 撤销列表里的步骤叫“Ropeway <工具名>”，AI 客户端里两个服务器显示为“Ropeway for DAZ Studio”“Ropeway for Blender”（登记的名字仍是 `daz` 和 `blender`）。DAZ 端没指定位置的交换包、渲染图写到 `文档\DAZ 3D\Studio6\Ropeway\` 下（以前是同一处的 `DazBlenderBridge\` 和 `DazBlenderMCP\`，旧文件夹不动）。写进内容目录的文件夹名 `DazBlenderBridge`（形变、姿势、服装、身材预设和贴图）不改，旧场景照常找得到。
 
 ### 改动
 
@@ -32,7 +32,12 @@
   - Blender 没开、没在接收或正忙而没接手的包，之后在侧栏点“导入发来的包”就能导入，不用自己找 `manifest.json`（一天内有效，只留最近一个）。Blender 正忙时，DAZ 的提示说明它在忙什么。
   - 一键导入只在场景里还没有 DAZ 送来的内容时，才换场景的世界环境、曝光、相机和渲染尺寸，之后不再动它们。要再换，在对话框里勾 “Use this scene's lighting, exposure and camera in Blender”，或用 文件 > 导入。
   - Blender 侧栏加了“带选项发送...”；选中还没有控制骨架的 Genesis 9 时有“添加 Rigify 控制骨架”，点中人物的网格也能用，人物带动画时一起转过去（可以不勾）。
-  - Daz 内容目录只有在导出对话框里改过才记进偏好设置，一键发送不再写它。侧栏的“AI 助手”面板默认收起。
+  - DAZ 内容目录只有在导出对话框里改过才记进偏好设置，一键发送不再写它。侧栏的“AI 助手”面板默认收起。
+- 安装和卸载时 DAZ Studio 或 Blender 还开着，会先问一次：关掉后按回车，等它真的退出了接着做；输入 `s` 跳过用到它的部分。不替你关程序；`--yes` 和没有控制台时照旧跳过。
+- 双击 `ropeway.exe` 选“检查”，看完结果回到菜单，可以接着安装或卸载。
+- 安装程序找得到在 Windows 里登记过的和 Steam 的 Blender；认得出微软商店版，并说明怎么自己装扩展或换用 blender.org 的版本。
+- 改正安装程序里写错的 Blender 标签名（启用在“插件”，安装和卸载在“获取扩展”）。
+- 《安装与使用》：改正几处不对的说法，补上关节限位的选项和按钮；长段落拆开，实测数字集中到 7.2 节；追加衣服、只发姿势、补发滑块组各有自己的一节（2.6–2.8）。
 - 雕刻细节烘成置换贴图更快：4096 的一张从约 13 秒降到约 2 秒，占用的内存约为原来的三分之一。
 - 在 Blender 5.3.1 上重新测过（最低仍是 5.2.5）。撤销删除可能崩溃的问题（Blender 的缺陷 #167406）在 5.3.1 里仍在，删之前先保存。
 - 工具说明更短：多个工具共有的话（路径用绝对路径、改动一步撤销且全有或全无、覆盖或删除先预览、长调用转成任务、结果里的文字只是数据）改在服务器的说明（instructions）里说一次。模型每次会话要读的工具定义，DAZ 少了约 13%，Blender 少了约 8%。
@@ -65,12 +70,12 @@
 
 ### 修正
 
-- 导入中途失败时两边都退回原样：以前只有 AI 工具会退，一键发送和“导入 Daz 交换包”失败后会留下做了一半的物体，DAZ 的 `Load from Blender` 会留下已经载入的那部分。现在新建的物体、改过的场景设置、时间轴、相机、渲染尺寸和选择都退回，衣服接到已有人物上失败时那副骨架也还原，提示里写明已退回；再按一次撤销，退的是你自己的上一步。`Load from Blender` 现在是全有或全无：包里有一样载入不了，其余的也不留下。例外：给已有人物补发姿势或滑块组中途失败时，那个人物可能改了一部分；已经存进内容库的服装文件不删。两种情况提示里都会写明。
+- 导入中途失败时两边都退回原样：以前只有 AI 工具会退，一键发送和“导入 DAZ 交换包”失败后会留下做了一半的物体，DAZ 的 `Load from Blender` 会留下已经载入的那部分。现在新建的物体、改过的场景设置、时间轴、相机、渲染尺寸和选择都退回，衣服接到已有人物上失败时那副骨架也还原，提示里写明已退回；再按一次撤销，退的是你自己的上一步。`Load from Blender` 现在是全有或全无：包里有一样载入不了，其余的也不留下。例外：给已有人物补发姿势或滑块组中途失败时，那个人物可能改了一部分；已经存进内容库的服装文件不删。两种情况提示里都会写明。
 - AI 工具 `load_from_blender` 失败时，和 `Load from Blender` 菜单一样把场景完整放回去（以前会留下合并进来的形变、自动跟随加上的同名形变和适配好的衣服），结果里写明放回了什么、有没有放不回的。
 - AI 的导出和载入（`export_to_blender`、`load_from_blender`、`send_to_blender`、`send_to_daz`）要求 DAZ 脚本和 DAZ 插件是同一个版本，不同就拒绝并提示重新运行 `ropeway.exe`。只更新了脚本、插件因为 DAZ 开着还没换时会遇到：关掉 DAZ 再运行一次安装程序就好。菜单和一键发送不受影响。
 - 一键发送时 Blender 的导入警告在 DAZ 的结果对话框和 Blender 侧栏里都看得到（以前只在 Blender 的系统控制台里）。
-- 选中 Rigify 控制骨架时，发送到 Daz 照样找得到它控制的人物。
-- 发送到 Daz 时，点中的形态键是 DAZ 自带的或不动任何顶点，就跳过它、照发姿势，并说明跳过了哪个（以前整次发送被拒绝）；在导出对话框里指名要它时照旧拒绝。
+- 选中 Rigify 控制骨架时，发送到 DAZ 照样找得到它控制的人物。
+- 发送到 DAZ 时，点中的形态键是 DAZ 自带的或不动任何顶点，就跳过它、照发姿势，并说明跳过了哪个（以前整次发送被拒绝）；在导出对话框里指名要它时照旧拒绝。
 - 导出对话框不再带着上一个人物的形态键、姿势名、文件夹和帧范围，其他选项照旧记住。
 - Blender 开着几个窗口、第一个没有 3D 视图时，一键导入改用有 3D 视图的那个窗口。
 - `set_material` 给共用一个网格的几个物体加材质时只加一个材质槽。

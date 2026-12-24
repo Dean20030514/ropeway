@@ -222,7 +222,13 @@ mod imp {
 
     /// Names of the subkeys of HKCU\<key> (empty when it cannot be read).
     pub fn subkeys(key: &str) -> Vec<String> {
-        let Some(handle) = open(HKEY_CURRENT_USER, key) else { return Vec::new() };
+        subkeys_in(false, key)
+    }
+
+    /// Names of the subkeys of `key` under HKCU (`machine` false) or HKLM (empty when it cannot be read).
+    pub fn subkeys_in(machine: bool, key: &str) -> Vec<String> {
+        let hive = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let Some(handle) = open(hive, key) else { return Vec::new() };
         let mut names = Vec::new();
         let mut buf = vec![0u16; 256];
         for index in 0.. {
@@ -632,6 +638,10 @@ mod stand_in {
     }
 
     pub fn subkeys(_key: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    pub fn subkeys_in(_machine: bool, _key: &str) -> Vec<String> {
         Vec::new()
     }
 

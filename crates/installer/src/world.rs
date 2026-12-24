@@ -14,6 +14,15 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Daz Studio's settings (the user's real ones), read only.
 const DAZ_KEY: &str = r"Software\DAZ\Studio6";
+/// Where a Blender registers itself, for all users (HKLM) or this one (HKCU): `blender.<X.Y>\shell\open\command`.
+const CLASSES: &str = r"Software\Classes";
+/// Steam's settings: `SteamPath`, its folder.
+const STEAM_KEY: &str = r"Software\Valve\Steam";
+/// The packages from the Microsoft Store that are installed for this user, a key each, and how Blender's names start
+/// (`BlenderFoundation.Blender_5.3.1.0_x64__<publisher>`, `BlenderFoundation.Blender5.2LTS_...`).
+const STORE_KEY: &str =
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+pub const STORE_BLENDER: &str = "BlenderFoundation.Blender";
 /// Smart App Control's state: HKLM\<this> VerifiedAndReputablePolicyState, 0 off, 1 on, 2 evaluation (as Microsoft's
 /// "Test your app with Smart App Control" names it).
 const SAC_KEY: &str = r"SYSTEM\CurrentControlSet\Control\CI\Policy";
@@ -58,6 +67,14 @@ pub trait World {
     fn elevate(&self, args: &[String]) -> Result<Option<u32>, u32>;
     /// Asks `prompt` on the console: the answer ("n" at the end of input), or None when nobody can answer there.
     fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String>;
+    /// Waits `time` before a program is looked for again.
+    fn pause(&self, time: Duration);
+    /// The commands that open a .blend file, as the Blenders registered them: `"<folder>\blender-launcher.exe" "%1"`.
+    fn blender_commands(&self) -> Vec<String>;
+    /// Steam's folder.
+    fn steam(&self) -> Option<PathBuf>;
+    /// The full names of the Blender packages from the Microsoft Store.
+    fn store_blenders(&self) -> Vec<String>;
     /// Smart App Control's state (0 off, 1 on, 2 evaluation), or None when it cannot be read.
     fn smart_app_control(&self) -> Option<u32>;
     /// The newest block events (3077) of Code Integrity as XML, newest first; Err(Windows error code) when the log
@@ -66,7 +83,8 @@ pub trait World {
 }
 
 /// The real world. With `sandbox` (--home) it reads nothing of the user's real setup: no Daz Studio settings, no
-/// Claude desktop process, no Smart App Control state, no Code Integrity events, only what the --test-* options give.
+/// Claude desktop process, no registered, Steam or Store Blender, no Smart App Control state, no Code Integrity events,
+/// only what the --test-* options give.
 #[derive(Debug, Default)]
 pub struct System {
     pub sandbox: bool,
@@ -128,6 +146,40 @@ impl World for System {
             Ok(0) | Err(_) => Some("n".into()),
             Ok(_) => Some(line),
         }
+    }
+
+    fn pause(&self, time: Duration) {
+        std::thread::sleep(time);
+    }
+
+    fn blender_commands(&self) -> Vec<String> {
+        if self.sandbox {
+            return Vec::new();
+        }
+        let command = |machine: bool, class: &str| {
+            let values = win::registry_values(machine, &format!(r"{CLASSES}\{class}\shell\open\command"));
+            values.into_iter().find_map(|(name, value)| match value {
+                win::RegValue::Text(text) if name.is_empty() => Some(text), // the key's default value
+                _ => None,
+            })
+        };
+        let classes = |machine: bool| win::subkeys_in(machine, CLASSES).into_iter().map(move |class| (machine, class));
+        let blenders = [false, true].into_iter().flat_map(classes).filter(|(_, class)| class.starts_with("blender."));
+        blenders.filter_map(|(machine, class)| command(machine, &class)).collect()
+    }
+
+    fn steam(&self) -> Option<PathBuf> {
+        if self.sandbox {
+            return None;
+        }
+        win::registry_text(STEAM_KEY).get("SteamPath").filter(|p| !p.is_empty()).map(|p| crate::env::normpath(p).into())
+    }
+
+    fn store_blenders(&self) -> Vec<String> {
+        if self.sandbox {
+            return Vec::new();
+        }
+        win::subkeys(STORE_KEY).into_iter().filter(|name| name.starts_with(STORE_BLENDER)).collect()
     }
 
     fn smart_app_control(&self) -> Option<u32> {

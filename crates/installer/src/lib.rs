@@ -15,7 +15,8 @@
 //! - `blender`: the extension `ropeway`, into every Blender from 5.2 on (blender.rs)
 //!
 //! Each part takes over from Ferry (to 0.4.0) and DazBlenderMCP (to 0.2.0); when all have, their own files go (old.rs).
-//! A Daz step is skipped while Daz Studio runs, the Blender step while Blender runs. What was installed is recorded in
+//! A Daz step needs Daz Studio closed, the Blender step Blender: a user who can answer is asked to close them, nothing
+//! here ever does, and the steps of one that still runs are skipped. What was installed is recorded in
 //! `%USERPROFILE%\.ropeway\install.json`. `status` (status.rs) is read only.
 //!
 //! Tests pass --home <folder>: every step must then be redirected too (--content-dir, --daz-plugins,
@@ -41,7 +42,7 @@ pub(crate) use dazblender_mailbox::{mailbox, text};
 
 use blender::Blenders;
 use clients::{CLIENTS, Client};
-use env::{Env, abspath, show};
+use env::{BLENDER, DAZ_STUDIO, Env, Program, abspath, show};
 use old::PRODUCTS;
 use report::{Kind, Report};
 use serde_json::json;
@@ -274,6 +275,50 @@ fn go_ahead(env: &Env, args: &Args, report: &mut Report) -> bool {
     yes
 }
 
+/// How often a program that is ending is looked for again, and how many times before the user is asked again: Daz
+/// Studio goes on for a while after its window has gone.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
+const LOOKS: usize = 20;
+
+/// Asks, when someone can answer, to close those of `programs` that run, and waits until they have ended. What the user
+/// leaves open ("s"), and what nobody can be asked to close, stays open: the steps that need it closed skip themselves.
+fn wait_closed(env: &Env, args: &Args, report: &mut Report, programs: &[Program]) {
+    if args.yes {
+        return;
+    }
+    let open = || {
+        let running = env.world.processes();
+        let open = programs.iter().filter(|(image, _)| running.contains(*image)).map(|(_, name)| *name);
+        open.collect::<Vec<_>>().join(" 和 ")
+    };
+    let (mut names, mut state) = (open(), "正开着");
+    while !names.is_empty() {
+        let prompt = format!("{names} {state}。保存好、全部关掉后按回车继续；输入 s 跳过用到它的步骤：");
+        let Some(answer) = env.world.ask(report.out, &prompt) else { return };
+        if ["s", "n"].contains(&answer.trim().to_lowercase().as_str()) {
+            return; // "n": the end of input
+        }
+        names = open();
+        if !names.is_empty() {
+            report.say(&format!("正在等 {names} 退出（窗口关掉后，它可能还要收尾一会儿）……"));
+        }
+        for _ in 0..LOOKS {
+            if names.is_empty() {
+                break;
+            }
+            env.world.pause(LOOK_EVERY);
+            names = open();
+        }
+        state = "还没有退出";
+    }
+}
+
+/// The programs the Daz steps and the Blender step among `args` need closed; `blender`: there is a Blender to change.
+fn needs_closed(args: &Args, blender: bool) -> Vec<Program> {
+    let daz = args.has("scripts") || args.has("plugin");
+    [daz.then_some(DAZ_STUDIO), (blender && args.has("blender")).then_some(BLENDER)].into_iter().flatten().collect()
+}
+
 /// The lines that say what of Ferry and DazBlenderMCP is here and will go.
 fn announce_old(env: &Env, report: &mut Report) {
     for product in PRODUCTS {
@@ -302,6 +347,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     }
     let blenders =
         if args.has("blender") { blender::find(env, &args.blender, &blender::recorded(env)) } else { Vec::new() };
+    let store = if args.has("blender") { blender::store(env, &args.blender) } else { String::new() };
     let (here, absent): (Vec<Client>, Vec<Client>) = args.clients().into_iter().partition(|c| c.detect(env));
     if args.has("scripts") {
         report.say("  DAZ 脚本：复制进 DAZ Studio 的内容目录（Scripts\\Ropeway）");
@@ -311,6 +357,9 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     }
     if args.has("blender") {
         report.say(&format!("  Blender 扩展装到：{}", versions(&blenders)));
+        if !store.is_empty() {
+            report.say(&format!("  微软商店版的 {store}：要自己装扩展，做法见最后"));
+        }
     }
     if args.has("server") {
         report.say(&format!("  给 AI 助手用的服务器装到：{}", show(&env.installed_exe())));
@@ -323,6 +372,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     if !go_ahead(env, args, report) {
         return 1;
     }
+    wait_closed(env, args, report, &needs_closed(args, !blenders.is_empty()));
     let mut record = env.read_record();
     if args.has("server") {
         if !report.step("AI 服务器", server::install(env)) {
@@ -362,7 +412,13 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
         report.step("DAZ 插件", daz::install_plugin(env, package, &mut record));
     }
     if args.has("blender") {
-        report.step("Blender 扩展", blender::install(env, package, &blenders, &mut record));
+        let done = if blenders.is_empty() && !store.is_empty() {
+            report::skipped("只有微软商店版的 Blender，安装程序运行不了它：扩展要自己装，装好后不用再运行一次")
+        } else {
+            blender::install(env, package, &blenders, &mut record)
+        };
+        report.step("Blender 扩展", done);
+        blender::store_note(report, &store, package);
     }
     record.insert("version".into(), json!(VERSION));
     let (y, mo, d, h, mi, s) = win::local_time();
@@ -401,6 +457,7 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
     if !go_ahead(env, args, report) {
         return 1;
     }
+    wait_closed(env, args, report, &needs_closed(args, true));
     let mut record = env.read_record();
     for client in here {
         report.step(&format!("从 {} 移除登记", client.label()), client.uninstall(env));
@@ -425,6 +482,11 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
     if args.has("blender") {
         let blenders = blender::find(env, &args.blender, &blender::recorded(env));
         report.step("Blender 扩展", blender::uninstall(env, &blenders, &mut record));
+        let store = blender::store(env, &args.blender);
+        if !store.is_empty() {
+            let how = "自己装过扩展的话，在它的 编辑 > 偏好设置 > 获取扩展 里卸载 Ropeway";
+            report.add(Kind::Note, format!("微软商店版的 {store}：安装程序运行不了它。{how}"), &[]);
+        }
     }
     clean_old(env, report);
     if args.all_parts() && report.count(Kind::Fail) + report.count(Kind::Skip) == 0 {
@@ -506,11 +568,11 @@ const MENU: &str = "
   0  退出
 ";
 
-/// The command a choice in the menu stands for; None: leave.
+/// The command a number in the menu stands for; None: leave.
 fn choice(answer: &str) -> Result<Option<Args>, ()> {
     let action = |action| Args { action, ..Args::default() };
-    match answer.trim() {
-        "" | "1" => Ok(Some(action(Action::Install))),
+    match answer {
+        "1" => Ok(Some(action(Action::Install))),
         "2" => {
             let skip = AI_PARTS.iter().map(|p| p.to_string()).collect();
             Ok(Some(Args { skip, ..action(Action::Install) }))
@@ -522,25 +584,34 @@ fn choice(answer: &str) -> Result<Option<Args>, ()> {
     }
 }
 
-/// What a double click opens: asks what to do, does it with `run`, and keeps the window open until Enter.
+/// What a double click opens: asks what to do, does it with `run`, and keeps the window open until Enter. After a check
+/// the menu comes back, to install or repair what it found; Enter alone then leaves, so that it starts nothing.
 pub fn menu_with(world: &dyn World, out: &mut dyn Write, run: &mut dyn FnMut(&Args, &mut dyn Write) -> i32) -> i32 {
     let _ = writeln!(out, "Ropeway {VERSION}{MENU}");
-    let args = loop {
-        let Some(answer) = world.ask(out, "输入数字后按回车（直接按回车是 1）：") else { return 1 };
-        match choice(&answer) {
-            Ok(Some(args)) => break args,
-            Ok(None) => return 0,
+    let mut checked = None; // the last check's exit code
+    loop {
+        let enter = if checked.is_some() { "0" } else { "1" };
+        let Some(answer) = world.ask(out, &format!("输入数字后按回车（直接按回车是 {enter}）：")) else { return 1 };
+        let answer = answer.trim();
+        let args = match choice(if answer.is_empty() { enter } else { answer }) {
+            Ok(Some(args)) => args,
+            Ok(None) => return checked.unwrap_or(0),
             Err(()) => {
-                let _ = writeln!(out, "没有这一项：{}", answer.trim());
+                let _ = writeln!(out, "没有这一项：{answer}");
+                continue;
             }
+        };
+        let _ = writeln!(out);
+        // whatever happens in it, the window stays open for the user to read
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&args, out)));
+        let code = done.unwrap_or(1);
+        if args.action != Action::Status {
+            world.ask(out, "\n按回车键关闭这个窗口。");
+            return code;
         }
-    };
-    let _ = writeln!(out);
-    // whatever happens in it, the window stays open for the user to read
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&args, out)));
-    let code = done.unwrap_or(1);
-    world.ask(out, "\n按回车键关闭这个窗口。");
-    code
+        let _ = writeln!(out, "{MENU}");
+        checked = Some(code);
+    }
 }
 
 /// [`menu_with`] for this process.

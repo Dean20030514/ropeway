@@ -73,6 +73,8 @@ pub struct Fake {
     /// Daz Studio starts once the process list has been looked at this many times (while a UAC prompt is up)
     pub daz_after: Cell<Option<usize>>,
     pub looks: Cell<usize>,
+    /// a running program has ended once the process list has been looked at this many times
+    pub closed_after: RefCell<BTreeMap<&'static str, usize>>,
     /// how a hidden command run as administrator ends; None: a test must never get that far
     pub elevation: Cell<Option<Result<Option<u32>, u32>>>,
     pub sac: Cell<Option<u32>>,
@@ -84,6 +86,10 @@ pub struct Fake {
     pub old_stays: Cell<bool>,
     /// Daz Studio's settings
     pub settings: RefCell<BTreeMap<String, String>>,
+    /// the commands Blenders registered to open a .blend file, Steam's folder and the Store's Blender packages
+    pub registered: RefCell<Vec<String>>,
+    pub steam: RefCell<Option<PathBuf>>,
+    pub store: RefCell<Vec<String>>,
 }
 
 impl Default for Fake {
@@ -96,6 +102,7 @@ impl Default for Fake {
             answers: RefCell::default(),
             daz_after: Cell::new(None),
             looks: Cell::new(0),
+            closed_after: RefCell::default(),
             elevation: Cell::new(None),
             sac: Cell::new(Some(0)),
             ci_events: RefCell::new(Ok(Vec::new())),
@@ -103,6 +110,9 @@ impl Default for Fake {
             ext_blocked: Cell::new(false),
             old_stays: Cell::new(false),
             settings: RefCell::default(),
+            registered: RefCell::default(),
+            steam: RefCell::default(),
+            store: RefCell::default(),
         }
     }
 }
@@ -275,6 +285,7 @@ impl World for Fake {
         let looks = self.looks.get();
         self.looks.set(looks + 1);
         let mut running = self.running.borrow().clone();
+        running.retain(|name| self.closed_after.borrow().get(name.as_str()).is_none_or(|n| looks < *n));
         if self.daz_after.get().is_some_and(|n| looks >= n) {
             running.insert("dazstudio.exe".into());
         }
@@ -313,6 +324,20 @@ impl World for Fake {
         }
         let _ = write!(out, "{prompt}");
         Some(answers.remove(0))
+    }
+
+    fn pause(&self, _time: Duration) {}
+
+    fn blender_commands(&self) -> Vec<String> {
+        self.registered.borrow().clone()
+    }
+
+    fn steam(&self) -> Option<PathBuf> {
+        self.steam.borrow().clone()
+    }
+
+    fn store_blenders(&self) -> Vec<String> {
+        self.store.borrow().clone()
     }
 
     fn smart_app_control(&self) -> Option<u32> {
@@ -483,6 +508,7 @@ fn test_mode_reads_nothing_real() {
     assert_eq!(daz::content_dirs(&env), Vec::<PathBuf>::new());
     assert_eq!((world.smart_app_control(), world.desktop_started()), (None, None));
     assert_eq!((world.daz_settings().len(), world.code_integrity_blocks()), (0, Ok(Vec::new())));
+    assert_eq!((world.blender_commands().len(), world.steam(), world.store_blenders().len()), (0, None, 0));
     for folder in [env.local(), env.roaming(), env.temp(), env.data(), env.mailbox_root()] {
         assert!(folder.starts_with(&home.0), "{}", folder.display());
     }
@@ -992,6 +1018,7 @@ fn an_old_extension_that_stays_is_a_failure() {
     let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("✗ Blender 扩展：没有完成。Blender 5.2 的旧扩展 Ferry 没删掉"), "{out}");
+    assert!(out.contains("在 Blender 的 编辑 > 偏好设置 > 获取扩展 里卸载它"), "{out}");
     assert!(env.local().join("Ferry").is_dir() && env.home.join(".dazblendermcp").is_dir());
 }
 
@@ -1030,6 +1057,117 @@ fn no_at_the_prompt_changes_nothing() {
     // nobody to ask (a script runs it): it goes on, as the installers it replaced did
     assert_eq!(run(&env, &["uninstall"]).0, 0);
     assert!(!env.data().exists());
+}
+
+const DAZ_EXE: &str = "dazstudio.exe";
+const BLENDER_EXE: &str = "blender.exe";
+/// In every question to close a program.
+const CLOSE_IT: &str = "全部关掉后按回车继续；";
+
+/// Runs `argv` with `typed` at the prompts while `open` run; `closed`: the programs that end, and after how many looks
+/// at the process list. (what it printed, how often it asked to close something)
+fn while_open(
+    c: &Case,
+    argv: &[&str],
+    open: &[&str],
+    closed: &[(&'static str, usize)],
+    typed: &[&str],
+) -> (String, usize) {
+    c.world.set_running(open);
+    c.world.looks.set(0);
+    *c.world.closed_after.borrow_mut() = closed.iter().copied().collect();
+    answers(c, typed);
+    let (code, out) = run(&c.env(&ALL), argv);
+    assert_eq!(code, 0, "{out}");
+    assert!(c.world.answers.borrow().is_empty(), "an answer was not asked for\n{out}");
+    let asked = out.matches(CLOSE_IT).count();
+    (out, asked)
+}
+
+#[test]
+fn a_program_that_is_closed_is_waited_for() {
+    // closed before Enter, and a process that is still there for some looks after its window has gone
+    for after in [1, 5] {
+        for command in ["install", "uninstall"] {
+            let c = Case::new();
+            if command == "uninstall" {
+                assert_eq!(run(&c.env(&ALL), &INSTALL_IT).0, 0);
+            }
+            let closed = [(DAZ_EXE, after), (BLENDER_EXE, after)];
+            let (out, asked) = while_open(&c, &[command], &[DAZ_EXE, BLENDER_EXE], &closed, &["", ""]);
+            assert_eq!(asked, 1, "{out}");
+            assert!(out.contains("DAZ Studio 和 Blender 正开着") && !out.contains("跳过。"), "{out}");
+            assert_eq!(out.contains("正在等 DAZ Studio 和 Blender 退出"), after == 5, "{out}");
+            assert_eq!(files_under(&c.plugins()).len(), usize::from(command == "install"), "{out}");
+            assert_eq!(c.profile("5.3").enabled().len(), usize::from(command == "install"), "{out}");
+        }
+    }
+}
+
+/// It asks again as long as a program runs, and never closes it itself.
+#[test]
+fn a_program_that_stays_open_is_asked_for_again_and_never_closed() {
+    let c = Case::new();
+    let open = [DAZ_EXE, BLENDER_EXE];
+    let (out, asked) = while_open(&c, &["install"], &open, &[], &["", "", "", "s"]);
+    assert_eq!(asked, 3, "{out}");
+    assert_eq!(out.matches("DAZ Studio 和 Blender 还没有退出").count(), 2, "{out}");
+    assert!(out.contains("– DAZ 脚本：跳过") && out.contains("– DAZ 插件：跳过"), "{out}");
+    assert!(out.contains("– Blender 扩展：跳过") && out.contains("有 3 步跳过"), "{out}");
+    // all it ran is the copy of the server it had just made
+    let ran = c.world.commands.borrow().clone();
+    assert!(ran.iter().all(|command| command[1..] == ["--version"]), "{ran:?}");
+    // one of the two closed: only the other is asked for again
+    let c = Case::new();
+    let (out, asked) = while_open(&c, &["install"], &open, &[(DAZ_EXE, 1)], &["", "", "S"]);
+    assert_eq!((asked, out.matches("\nBlender 还没有退出").count()), (2, 1), "{out}");
+    assert!(out.contains("✓ DAZ 插件") && out.contains("– Blender 扩展：跳过"), "{out}");
+}
+
+#[test]
+fn a_program_left_open_skips_its_steps() {
+    for (program, name, stays) in [(DAZ_EXE, "DAZ Studio", "✓ Blender 扩展"), (BLENDER_EXE, "Blender", "✓ DAZ 插件")] {
+        // "s", and the end of input, which nobody can follow with another answer
+        for answer in ["s", "n"] {
+            let c = Case::new();
+            let (out, asked) = while_open(&c, &["install"], &[program], &[], &["", answer]);
+            assert_eq!(asked, 1, "{out}");
+            assert!(out.contains(&format!("{name} 正开着。")) && out.contains(stays), "{out}");
+            assert!(out.contains("：跳过。") && !out.contains("退出（"), "{out}"); // nothing is waited for
+        }
+    }
+}
+
+#[test]
+fn nobody_is_asked_to_close_a_program_no_step_needs_closed() {
+    let open = [DAZ_EXE, BLENDER_EXE];
+    // nobody can answer (no console), or --yes says not to ask
+    for argv in [&["install"][..], &["uninstall"], &INSTALL_IT, &REMOVE_IT] {
+        let c = Case::new();
+        c.world.set_running(&open);
+        answers(&c, if argv.contains(&"--yes") { &["not asked for"] } else { &[] });
+        let (code, out) = run(&c.env(&ALL), argv);
+        assert!(code == 0 && out.contains("：跳过。") && !out.contains(CLOSE_IT), "{out}");
+        assert_eq!(c.world.answers.borrow().len(), usize::from(argv.contains(&"--yes")));
+    }
+    let c = Case::new();
+    let (out, asked) = while_open(&c, &["install", "--skip", "scripts,plugin,blender"], &open, &[], &[""]);
+    assert_eq!(asked, 0, "{out}");
+    // there is no Blender to install into: the one that runs is another's (an older one, or the Store's)
+    let env = c.env(&ALL);
+    for v in VERSIONS {
+        fs::remove_dir_all(env.program_files.join("Blender Foundation").join(format!("Blender {v}"))).unwrap();
+    }
+    c.world.set_running(&[BLENDER_EXE]);
+    answers(&c, &["", "not asked for"]);
+    let (code, out) = run(&env, &["install"]);
+    assert!(code == 0 && !out.contains(CLOSE_IT) && out.contains("跳过。没有找到 Blender 5.2"), "{out}");
+    assert_eq!(c.world.answers.borrow().len(), 1);
+    // a no at the first question ends it there
+    c.world.set_running(&open);
+    answers(&c, &["n"]);
+    let (code, out) = run(&c.env(&ALL), &["install"]);
+    assert!(code == 1 && !out.contains(CLOSE_IT), "{out}");
 }
 
 /// Explorer unpacks only the program when it is opened inside the zip.
@@ -1073,14 +1211,13 @@ fn the_menu_runs_what_is_chosen_and_waits() {
         ("", Action::Install, true),
         ("1", Action::Install, true),
         ("2", Action::Install, false),
-        ("3", Action::Status, true),
         ("4", Action::Uninstall, true),
     ] {
         let (code, out, ran) = menu(&[choice, ""], Ok(0));
         assert_eq!((code, ran), (0, vec![(action, ai)]), "{choice}");
         assert!(out.contains("it ran\n") && out.ends_with(WAIT), "{out}");
     }
-    let (code, out, ran) = menu(&["7", "x", "3", ""], Ok(1));
+    let (code, out, ran) = menu(&["7", "x", "4", ""], Ok(1));
     assert_eq!((code, ran.len()), (1, 1));
     assert!(out.contains("没有这一项：7") && out.contains("没有这一项：x"), "{out}");
     let (code, out, ran) = menu(&["0"], Ok(0)); // leaving waits for nothing
@@ -1088,6 +1225,23 @@ fn the_menu_runs_what_is_chosen_and_waits() {
     // a crash leaves the window open too
     let (code, out, _) = menu(&["1", ""], Err("a bug"));
     assert!(code == 1 && out.ends_with(WAIT), "{out}");
+}
+
+#[test]
+fn the_menu_comes_back_after_a_check() {
+    let shown = |out: &str| out.matches(MENU).count();
+    let (check, install) = ((Action::Status, true), (Action::Install, true));
+    // Enter then closes the window, as it did when the check was the end: it must not start an install
+    let (code, out, ran) = menu(&["3", ""], Ok(1));
+    assert_eq!((code, shown(&out), ran), (1, 2, vec![check]), "{out}");
+    assert!(out.contains("直接按回车是 1") && out.ends_with("直接按回车是 0）："), "{out}");
+    let (code, out, ran) = menu(&["3", "9", "3", "0"], Ok(0));
+    assert_eq!((code, shown(&out), ran), (0, 3, vec![check, check]), "{out}");
+    let (code, out, ran) = menu(&["3", "1", ""], Ok(0));
+    assert_eq!((code, shown(&out), ran), (0, 2, vec![check, install]), "{out}");
+    // after a crash in it too
+    let (code, out, _) = menu(&["3", "0"], Err("a bug"));
+    assert_eq!((code, shown(&out)), (1, 2), "{out}");
 }
 
 // ---- as administrator -----------------------------------------------------------------------------------------------
@@ -1176,6 +1330,96 @@ fn one_blender_per_version_from_5_2_on() {
     // one a record names, and only the ones given
     assert_eq!(names(&[], std::slice::from_ref(&recorded))[2], ((5, 4), "Portable".to_string()));
     assert_eq!(names(std::slice::from_ref(&recorded), &[]), [((5, 4), "Portable".to_string())]);
+}
+
+/// A folder with a Blender `version` in it; its blender.exe.
+fn blender_in(folder: &Path, version: &str) -> PathBuf {
+    fs::create_dir_all(folder.join(version)).unwrap();
+    write(&folder.join("blender.exe"), "x");
+    folder.join("blender.exe")
+}
+
+#[test]
+fn blenders_registered_with_windows_and_steams_are_found() {
+    let world = Fake::default();
+    let home = Tmp(temp("elsewhere"));
+    let env = home_env(&world, &home.0);
+    let installed = blender_in(&env.program_files.join("Blender Foundation").join("Blender 5.2"), "5.2");
+    // as text: a path that kept Steam's doubled backslashes would still equal the right one
+    let found = |given: &[String]| -> Vec<String> { find(&env, given, &[]).iter().map(|(_, exe)| show(exe)).collect() };
+    let shown = |exes: &[&Path]| -> Vec<String> { exes.iter().map(|exe| show(exe)).collect() };
+    assert_eq!(found(&[]), shown(&[&installed]));
+    // Blender registers its launcher, beside blender.exe
+    let command = |exe: &Path| format!("\"{}\" \"%1\"", show(&exe.with_file_name("blender-launcher.exe")));
+    let portable = blender_in(&home.0.join("my tools").join("blender-5.3.1"), "5.3");
+    let (second, old) = (blender_in(&home.0.join("second"), "5.2"), blender_in(&home.0.join("old"), "4.5"));
+    let gone = home.0.join("gone").join("blender.exe");
+    *world.registered.borrow_mut() = [&gone, &second, &old, &portable].map(|exe| command(exe)).to_vec();
+    world.registered.borrow_mut().extend(["".into(), "\"".into(), "blender-launcher.exe %1".into()]);
+    assert_eq!(found(&[]), shown(&[&installed, &portable])); // 5.2 once: the one under Program Files
+    // Steam's own library and the others its list names (two backslashes for one, as Steam writes it)
+    let (steam, games) = (home.0.join("steam"), home.0.join("games on D"));
+    let in_library = |library: &Path| library.join("steamapps").join("common").join("Blender");
+    *world.steam.borrow_mut() = Some(steam.clone());
+    let own = blender_in(&in_library(&steam), "5.4");
+    assert_eq!(found(&[]), shown(&[&installed, &portable, &own]));
+    let other = blender_in(&in_library(&games), "5.5");
+    let listed = |path: &Path| {
+        let path = show(path).replace('\\', "\\\\");
+        format!("\t{{\n\t\t\"path\"\t\t\"{path}\"\n\t\t\"label\"\t\t\"\"\n\t}}\n")
+    };
+    let list = format!("\"libraryfolders\"\n{{\n\t\"0\"\n{}\t\"1\"\n{}}}\n", listed(&steam), listed(&games));
+    write(&steam.join("steamapps").join("libraryfolders.vdf"), list);
+    assert_eq!(found(&[]), shown(&[&installed, &portable, &own, &other]));
+    assert_eq!(found(&[show(&portable)]), shown(&[&portable])); // only the ones given
+}
+
+/// The Store's Blender cannot be started from outside, so nothing is installed into it: it is named, with what to do.
+#[test]
+fn the_stores_blender_is_named_with_what_to_do() {
+    const STORE: [&str; 3] = [
+        "BlenderFoundation.Blender_5.3.1.0_x64__ppwjx1n5r4v9t",
+        "BlenderFoundation.Blender5.2LTS_5.2.6.0_x64__ppwjx1n5r4v9t",
+        "BlenderFoundation.Blender4.5LTS_4.5.9.0_x64__ppwjx1n5r4v9t",
+    ];
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let by_hand = |out: &str| {
+        let zip = show(&c.pkg.join("blender").join(format!("{EXT_ID}-{VERSION}.zip")));
+        assert!(out.contains("获取扩展") && out.contains("从磁盘安装") && out.contains(&zip), "{out}");
+        assert!(out.contains("blender.org"), "{out}");
+    };
+    // none here, none spoken of
+    assert!(!run(&env, &INSTALL_IT).1.contains("商店"));
+    // beside a normal one, which is installed into
+    *c.world.store.borrow_mut() = STORE.map(String::from).to_vec();
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("✓ Blender 扩展") && out.contains("! 微软商店版的 Blender 5.2、Blender 5.3："), "{out}");
+    by_hand(&out);
+    let out = run(&env, &["status"]).1;
+    assert!(out.contains("! 微软商店版的 Blender 5.2、Blender 5.3："), "{out}");
+    by_hand(&out);
+    let out = run(&env, &REMOVE_IT).1;
+    assert!(out.contains("! 微软商店版的 Blender 5.2、Blender 5.3：") && !out.contains("从磁盘安装"), "{out}");
+    // the only one
+    fs::remove_dir_all(env.program_files.join("Blender Foundation")).unwrap();
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("– Blender 扩展：跳过。只有微软商店版") && !out.contains("装好 Blender 后"), "{out}");
+    by_hand(&out);
+    let out = run(&env, &["status"]).1;
+    assert!(out.contains("! 微软商店版的 Blender") && !out.contains("没找到 5.2 或更新的版本"), "{out}");
+    // the blender.exe or the launcher of one named with --blender is not started either
+    c.world.store.borrow_mut().clear();
+    let apps = c.root().join("WindowsApps");
+    let inside = blender_in(&apps.join(STORE[0]).join("Blender"), "5.3");
+    for (exe, name) in [(inside, "Blender 5.3"), (apps.join("blender-launcher.exe"), "Blender")] {
+        c.world.commands.borrow_mut().clear();
+        let (code, out) = run(&env, &["install", "--yes", "--skip", "server", "--blender", &show(&exe)]);
+        assert!(code == 0 && out.contains(&format!("! 微软商店版的 {name}：")), "{out}");
+        assert!(c.world.commands.borrow().is_empty(), "{out}");
+    }
 }
 
 #[test]

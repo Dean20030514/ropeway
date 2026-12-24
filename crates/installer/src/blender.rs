@@ -6,11 +6,11 @@
 //! step runs in a background Blender of its own, which loads and saves the user's preferences.
 
 use crate::env::{Env, add_listed, listed, show};
-use crate::report::{At, Refused, Step, refused, skipped};
+use crate::report::{At, Kind, Refused, Report, Step, refused, skipped};
 use crate::text;
-use crate::world::{Ran, STATE};
+use crate::world::{Ran, STATE, STORE_BLENDER};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -94,8 +94,70 @@ fn version_of(exe: &Path) -> Option<Version> {
         .max()
 }
 
+/// The blender.exe beside the launcher that `command` starts (`World::blender_commands`).
+fn registered_exe(command: &str) -> Option<PathBuf> {
+    let launcher = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => command.split_whitespace().next(),
+    };
+    Some(Path::new(launcher?).with_file_name("blender.exe"))
+}
+
+/// The blender.exe in each of Steam's libraries: its own folder, and the ones `libraryfolders.vdf` lists, a line
+/// `"path"  "<folder>"` each, with two backslashes for one.
+fn steam_exes(steam: &Path) -> Vec<PathBuf> {
+    let list = fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
+    let path = |line: &str| {
+        let value = line.trim().strip_prefix("\"path\"")?.trim().strip_prefix('"')?.strip_suffix('"')?;
+        Some(PathBuf::from(value.replace("\\\\", "\\")))
+    };
+    let libraries = [steam.to_path_buf()].into_iter().chain(list.lines().filter_map(path));
+    libraries.map(|l| l.join("steamapps").join("common").join("Blender").join("blender.exe")).collect()
+}
+
+/// Whether `path` is in the folder Windows keeps the Microsoft Store's programs in: starting one there is refused.
+fn in_store(path: &str) -> bool {
+    path.split(['/', '\\']).any(|part| part.eq_ignore_ascii_case("WindowsApps"))
+}
+
+/// The version in the full name of a Blender package from the Microsoft Store, or in a path with it.
+fn store_version(name: &str) -> Option<Version> {
+    let package = name.split(['/', '\\']).find(|part| part.starts_with(STORE_BLENDER))?;
+    let mut numbers = package.split('_').nth(1)?.split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+}
+
+/// The names of the Blenders from the Microsoft Store, from 5.2 on: the ones `given`, else the installed ones. We can
+/// neither start one nor read what it prints, so nothing is installed into it; [`store_note`] says what to do.
+pub fn store(env: &Env, given: &[String]) -> String {
+    let versions: BTreeSet<Option<Version>> = if given.is_empty() {
+        env.world.store_blenders().iter().filter_map(|name| store_version(name)).map(Some).collect()
+    } else {
+        given.iter().filter(|path| in_store(path)).map(|path| store_version(path)).collect()
+    };
+    let new = versions.into_iter().filter(|v| v.is_none_or(|v| v >= MIN_VERSION));
+    new.map(|v| v.map_or("Blender".to_string(), label)).collect::<Vec<_>>().join("、")
+}
+
+/// The line about the Store's Blenders `names` ([`store`]), when there are any, and what to do about them.
+pub fn store_note(report: &mut Report, names: &str, package: &Path) {
+    if names.is_empty() {
+        return;
+    }
+    let zip = package_zip(package).map_or(format!("发布包里的 blender\\{EXT_ID}-<版本>.zip"), |zip| show(&zip));
+    report.add(
+        Kind::Note,
+        format!("微软商店版的 {names}：安装程序运行不了它，也检查不了；扩展要自己装。两种办法选一种："),
+        &[
+            format!("在它的 编辑 > 偏好设置 > 获取扩展 里，点右上角的下拉箭头 > 从磁盘安装...，选 {zip}"),
+            "换成从 blender.org 下载的 Blender，再运行一次安装程序".to_string(),
+        ],
+    );
+}
+
 /// [(version, blender.exe)], one per version from 5.2 on (a version has one profile): the ones `given`, else those
-/// under Program Files and the `recorded` ones. A version found twice keeps the one in the folder named "Blender X.Y".
+/// under Program Files, the ones registered with Windows, Steam's and the `recorded` ones; never one from the Microsoft
+/// Store. A version found twice keeps the one in the folder named "Blender X.Y".
 pub fn find(env: &Env, given: &[String], recorded: &[String]) -> Blenders {
     let mut exes: Vec<PathBuf> = given.iter().map(PathBuf::from).collect();
     if given.is_empty() {
@@ -106,9 +168,12 @@ pub fn find(env: &Env, given: &[String], recorded: &[String]) -> Blenders {
             .map(|e| root.join(e.file_name()).join("blender.exe"))
             .collect();
         exes.sort();
+        exes.extend(env.world.blender_commands().iter().filter_map(|command| registered_exe(command)));
+        exes.extend(env.world.steam().iter().flat_map(|steam| steam_exes(steam)));
         exes.extend(recorded.iter().map(PathBuf::from));
         exes.retain(|exe| exe.is_file());
     }
+    exes.retain(|exe| !in_store(&show(exe)));
     let mut found: BTreeMap<Version, PathBuf> = BTreeMap::new();
     for exe in exes {
         let Some(v) = version_of(&exe).filter(|v| *v >= MIN_VERSION) else { continue };
@@ -266,7 +331,7 @@ fn remove_old(env: &Env, v: Version, exe: &Path, old: &[Old]) -> Step<(State, St
         return Ok((now, said));
     }
     refused(format!(
-        "{} 的旧扩展 {} 没删掉（{said}）：在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载它，再运行一次",
+        "{} 的旧扩展 {} 没删掉（{said}）：在 Blender 的 编辑 > 偏好设置 > 获取扩展 里卸载它，再运行一次",
         label(v),
         names(&now.old)
     ))

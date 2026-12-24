@@ -175,7 +175,10 @@ fn the_ai_side_left_out_is_not_a_problem() {
     Client::Codex.install(&env, &entries, &mut serde_json::Map::new()).unwrap();
     let (code, out) = status(&c, &env);
     assert_eq!(code, 1, "{out}");
-    assert!(line(&out, "✗ Codex：登记着 AI 服务器，但它没有安装").1.contains("只装互传"), "{out}");
+    let fix = line(&out, "✗ Codex：登记着 AI 服务器，但它没有安装").1;
+    let labels: Vec<&str> = fix.split('“').skip(1).filter_map(|t| t.split('”').next()).collect();
+    assert_eq!(labels, ["安装", "卸载", "只装 DAZ Studio 和 Blender 之间的互传"], "{out}");
+    assert!(labels.iter().all(|label| MENU.contains(&format!("  {label}"))), "as the menu names them\n{fix}");
 }
 
 #[test]
@@ -291,7 +294,9 @@ fn a_blender_extension() {
     c.profile("5.2").enable(OURS, false);
     write(&c.profile("5.3").extension("user_default", EXT_ID).join("blender_manifest.toml"), "0.4.9");
     let out = status(&c, &env).1;
-    line(&out, "✗ Blender 5.2：扩展已安装，没有启用");
+    // the names of the tabs in Blender's preferences: an extension is enabled among the add-ons
+    let fix = line(&out, "✗ Blender 5.2：扩展已安装，没有启用").1;
+    assert!(fix.contains("编辑 > 偏好设置 > 插件 里启用 Ropeway"), "{out}");
     line(&out, "✗ Blender 5.3：扩展是 0.4.9，应该是 0.5.0");
 }
 
@@ -308,7 +313,7 @@ fn what_is_left_of_the_old_versions() {
     assert_eq!(code, 1, "{out}");
     let (what, fix) = line(&out, "✗ Blender 5.2：");
     assert!(what.ends_with("旧扩展 Ferry 还启用着，Ropeway 扩展在它停用前不工作"), "{out}");
-    assert!(fix.starts_with(FIX) && fix.ends_with("里卸载 Ferry"), "{out}");
+    assert!(fix.starts_with(FIX) && fix.ends_with("编辑 > 偏好设置 > 获取扩展 里卸载 Ferry"), "{out}");
     assert!(line(&out, "✗ Blender 5.3：").0.ends_with("旧扩展 DazBlenderMCP 还装着"), "{out}");
     let what = format!("还有旧插件 {}，不能和 dsp_Ropeway.dll 同时装着", OLD_DLLS[1]);
     assert!(line(&out, "✗ DAZ 插件：").0.ends_with(&what), "{out}");

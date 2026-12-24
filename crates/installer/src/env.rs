@@ -33,6 +33,11 @@ const VARS: [&str; 12] = [
     "USERPROFILE",
 ];
 
+/// A program a step needs closed: (its image name, the name the user knows).
+pub type Program = (&'static str, &'static str);
+pub const DAZ_STUDIO: Program = ("dazstudio.exe", "DAZ Studio");
+pub const BLENDER: Program = ("blender.exe", "Blender");
+
 /// Where things are: tests redirect every part that reaches outside.
 pub struct Env<'w> {
     pub world: &'w dyn World,
@@ -189,14 +194,14 @@ impl<'w> Env<'w> {
     }
 
     pub fn daz_closed(&self) -> Step<()> {
-        if self.world.processes().contains("dazstudio.exe") {
+        if self.world.processes().contains(DAZ_STUDIO.0) {
             return skipped("DAZ Studio 正开着（它锁住了插件文件夹里的 DLL）：关掉所有 DAZ Studio 后再运行一次");
         }
         Ok(())
     }
 
     pub fn blender_closed(&self) -> Step<()> {
-        if self.world.processes().contains("blender.exe") {
+        if self.world.processes().contains(BLENDER.0) {
             return skipped("Blender 正开着（它退出时会写回偏好设置）：关掉所有 Blender 后再运行一次");
         }
         Ok(())

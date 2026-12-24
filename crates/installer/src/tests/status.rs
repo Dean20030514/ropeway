@@ -172,7 +172,7 @@ fn the_ai_side_left_out_is_not_a_problem() {
     line(&out, "– AI 服务器：没有装（只装了互传）");
     assert!(!out.contains("Codex"), "{out}");
     let entries = clients::entries(&env);
-    Client::Codex.install(&env, &entries).unwrap();
+    Client::Codex.install(&env, &entries, &mut serde_json::Map::new()).unwrap();
     let (code, out) = status(&c, &env);
     assert_eq!(code, 1, "{out}");
     assert!(line(&out, "✗ Codex：登记着 AI 服务器，但它没有安装").1.contains("只装互传"), "{out}");

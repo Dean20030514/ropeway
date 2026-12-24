@@ -519,6 +519,10 @@ pub fn desktop_configs(env: &Env) -> Option<(PathBuf, Vec<PathBuf>)> {
     Some((chosen, others))
 }
 
+/// The install record's key for when `install` last changed the desktop app's registrations, in Unix seconds. The file's
+/// own time does not tell: the app rewrites it for its preferences, also seconds after it starts.
+const DESKTOP_REGISTERED: &str = "desktop_registered";
+
 const DESKTOP_RESTART: &str = "完全退出 Claude 桌面版（也退出任务栏通知区域里它的图标）再打开";
 
 /// The keys of an entry the installer sets in a JSON configuration.
@@ -889,7 +893,7 @@ impl Client {
     }
 
     /// Register the entries; returns notes for the user.
-    pub fn install(self, env: &Env, entries: &Entries) -> Step<Vec<String>> {
+    pub fn install(self, env: &Env, entries: &Entries, record: &mut Map<String, Value>) -> Step<Vec<String>> {
         if self == Client::Claude {
             return claude_install(env, entries);
         }
@@ -908,6 +912,10 @@ impl Client {
             let before = text.as_deref().filter(|t| !t.is_empty()).map(|t| self.read_servers(t)).unwrap_or_default();
             let new = self.transform(text.as_deref(), &entries)?;
             let backup = write_text(env, &path, text.as_deref(), &new, bom)?;
+            if self == Client::Desktop && self.read_servers(&new) != before {
+                let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+                record.insert(DESKTOP_REGISTERED.to_string(), json!(now.as_secs()));
+            }
             let replaced: Vec<&str> = entries
                 .iter()
                 .map(|(n, _)| n.as_str())
@@ -972,8 +980,9 @@ impl Client {
                 .iter()
                 .map(|p| format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它）", show(p)))
                 .collect();
-            if let (Some(started), Some(changed)) = (env.world.desktop_started(), modified(&chosen))
-                && changed > started
+            let changed = env.read_record().get(DESKTOP_REGISTERED).and_then(Value::as_u64);
+            if let (Some(started), Some(changed)) = (env.world.desktop_started(), changed)
+                && SystemTime::UNIX_EPOCH + Duration::from_secs(changed) > started
             {
                 notes.push(format!(
                     "Claude 桌面版是在 {} 改动之前打开的：{DESKTOP_RESTART}后才会用上现在的登记",
@@ -1400,23 +1409,35 @@ model = \"gpt-6-mini\"
         fs::create_dir_all(&folder).unwrap();
         let config = folder.join(DESKTOP_CONFIG);
         set_file(&config, 5_000);
-        let changed = modified(&config).unwrap();
-        let minute = Duration::from_secs(60);
+        let (now, minute) = (SystemTime::now(), Duration::from_secs(60));
         let with = |started: Option<SystemTime>, check: &dyn Fn(&Env)| {
             let world = Fake { desktop: started, ..Fake::default() };
             check(&crate::tests::home_env(&world, &home));
         };
-        for (started, said) in [(None, false), (Some(changed - minute), true), (Some(changed + minute), false)] {
-            with(started, &|env| {
-                let (found, notes) = Client::Desktop.registered(env).unwrap();
-                assert_eq!(found.len(), 1);
-                assert_eq!(notes.iter().any(|n| n.contains("改动之前打开的")), said, "{started:?}");
-            });
-        }
-        with(Some(changed), &|env| {
-            let notes = Client::Desktop.install(env, &ours()).unwrap();
+        let said = |env: &Env| {
+            let (found, notes) = Client::Desktop.registered(env).unwrap();
+            assert_eq!(found.len(), 1);
+            notes.iter().any(|n| n.contains("改动之前打开的"))
+        };
+        with(Some(now - minute), &|env| assert!(!said(env))); // no record of ours: nothing to compare with
+        with(Some(now - minute), &|env| {
+            let mut record = Map::new();
+            let notes = Client::Desktop.install(env, &ours(), &mut record).unwrap();
             assert!(notes.last().unwrap().starts_with("Claude 桌面版开着"), "{notes:?}");
+            env.write_record(&record).unwrap();
+            // the same registrations again: the app has them, whenever it started
+            let mut again = Map::new();
+            Client::Desktop.install(env, &ours(), &mut again).unwrap();
+            assert!(again.is_empty(), "{again:?}");
         });
+        // the app's own later write of the file changes nothing
+        for later in [Duration::ZERO, 2 * minute] {
+            let file = fs::File::options().write(true).open(&config).unwrap();
+            file.set_modified(now + later).unwrap();
+            for (started, expected) in [(None, false), (Some(now - minute), true), (Some(now + minute), false)] {
+                with(started, &|env| assert_eq!(said(env), expected, "{started:?} {later:?}"));
+            }
+        }
         with(None, &|env| assert_eq!(Client::Desktop.uninstall(env).unwrap(), vec![show(&config)]));
         fs::remove_dir_all(home).unwrap();
     }

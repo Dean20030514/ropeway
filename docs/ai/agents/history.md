@@ -745,6 +745,11 @@
   - 隔离的 DAZ 加新 DLL：`accept menu`，`accept link --plugin`，`accept link --quick --plugin`，`accept quick-dialog`，`accept link-camera`，`accept daz` 的 2、4a、5a、5b、5c、5d、9b、11、12、13、19、22、25、29d、33、34、51（5b、5d 先跑 `accept blender` 的同名项，5.2 和 5.3），全过；5b 之后的几条在真实环境换好、验收完之后跑。
 - 没有跑：`accept install` 不带 `--no-daz` 的其余四段；`accept blender` 的其他项（扩展的代码从第 73 项起没有变）；用额度的几个检查（`accept blender 11-claude`、`claude-code-check`、`codex-lease-check`、`tool-choice-check`）；Claude 桌面版、dsh 里的实际调用（登记在，要重开才读）；CI（没有推送）。
 - 以后要注意：`Scripts\Ropeway` 装着的时候，`accept menu`、`accept link --installed` 和不带 `--no-daz` 的 `accept install` 会拒绝运行（隔离实例和用户的 DAZ 共用内容目录，分不清测的是哪一份）。
+- 换装之后发现的误报（2026-12-24，规划外的小修，用户在对话里选“修掉误报”）：
+  - 现象：用户重开 Claude 桌面版之后，`status` 仍说它是在配置“改动之前打开的”。桌面版 07:23:51 启动，它的 `claude_desktop_config.json` 07:23:57 又被改写（只有 `preferences` 和我们的登记跟换装前的备份不同），而 `status` 比的是这个文件的修改时间。mcp 第 28 项已经量到桌面版会自己重写这个文件，当时只核对了不会盖掉登记。
+  - 改法：`install` 真的改动了桌面版的登记时，把时间记进 `install.json` 的 `desktop_registered`（Unix 秒），`status` 拿它和桌面版的启动时间比；登记没有变就不更新，没有这一项（以前装的、手工登记的）就不提示。
+  - 测试：`claude_desktop_open_is_told_to_restart` 加了“桌面版启动后自己改写了文件”一段，在旧代码上先变红；单元测试 `desktop_opened_before_the_change_is_said` 改成按安装记录判断。
+  - 真实环境里的 `ropeway.exe` 没有换，那条误报会一直在，直到下次更新。
 
 原来的范围和验收（从规划挪来）：
 

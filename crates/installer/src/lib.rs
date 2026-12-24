@@ -333,7 +333,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     let entries = clients::entries(env);
     let mut done = Vec::new();
     for client in here {
-        if report.step(&format!("登记到 {}", client.label()), client.install(env, &entries)) {
+        if report.step(&format!("登记到 {}", client.label()), client.install(env, &entries, &mut record)) {
             done.push(client.key().to_string());
         }
     }

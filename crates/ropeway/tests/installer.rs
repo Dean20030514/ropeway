@@ -870,6 +870,10 @@ fn claude_desktop_open_is_told_to_restart() {
     assert!(out.contains("! 另有一份 Claude 桌面版的配置"), "{out}"); // the package's older one
     let (_, out, _) = t.status(&["--test-desktop", &(now_s() as i64 + 3600).to_string()]);
     assert!(!out.contains("改动之前打开的"), "{out}"); // opened after the change
+    // the desktop app rewrites this file for its own preferences too, seconds after it starts: no change of ours
+    utime(&t.desktop, now_s() + 7200.0);
+    let (_, out, _) = t.status(&["--test-desktop", &(now_s() as i64 + 3600).to_string()]);
+    assert!(!out.contains("改动之前打开的"), "{out}");
     let (code, shown) = t.action("uninstall", &["--clients", "claude-desktop", "--test-desktop", &started]);
     assert_eq!(code, 0, "{shown}");
     assert!(t.out.contains("后才会去掉"), "{}", t.out);

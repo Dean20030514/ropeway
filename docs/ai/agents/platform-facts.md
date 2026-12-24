@@ -634,8 +634,21 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 
 ## Daz: dForce simulation (DS 6.26, plan item 10.3, `tests/daz/probe_dforce.dsa`, `tests/daz/sim_g9.dsa`)
 
-- `App.getSimulationMgr()` is a `DzSimulationMgr`: `simulate()` (returns at once; poll `isSimulating()` with
-  `processEvents()`), `clearSimulation()`, `getSimulationEngine(i)` (one: `DzDForceEngine`, "dForce").
+- `App.getSimulationMgr()` is a `DzSimulationMgr`: `simulate()`, `clearSimulation()`, `isSimulating()`,
+  `getSimulationEngine(i)` (one: `DzDForceEngine`, "dForce").
+- **`simulate()` returns when the simulation is over** (corrected 2026-12-24: it was noted here as returning at once).
+  Its `DzError` has `valueOf()` 0 for success and 98 when the scene has nothing to simulate (236 ms, no dialog, the reason
+  in the signal `simulationError(QString)`); `simulationFinished(bool)` comes too.
+- While it runs no `DzTimer` of the script fires. The preparation (about 5.7 s) sends nothing at all; the main phase sends
+  `Scene.timeChanged(DzTime)` several times a frame, and a handler connected to it runs: it can count frames and report.
+- **A script cannot stop it**: `cancelProgress()` and `cancelBackgroundProgress()` called from that handler changed
+  nothing (`progressIsActive()` is false, `backgroundProgressIsActive()` true); both runs went to the end with 0.
+- Simulating is no undo step: undoing the hold around it leaves the draped shape; `clearSimulation()` gives the posed one
+  back exactly. In a scene without dForce items `clearSimulation()` opens no dialog under `-noPrompt`.
+- `engine.simulate(nodes, [], settings)` with a plain object as settings did not come back within three minutes (the
+  isolated instance was ended): set the pane's own properties and put them back instead.
+- A still drape can be exported as it is: simulate the current frame, set the play range to that one frame, and export
+  with `animation` and `simulation`: one cache of one frame, no warning.
 - **"Frames To Simulate" is on the engine's `getPropertyHolder()`**, not on the engine, its global settings or the
   simulation elements (`findProperty("Frames to Simulate")` found nothing). Choices: Current Frame, Animated (Use
   Timeline Play Range), Animated (Custom); pick by "play range": "Animated (Custom)" simulated about 30 frames and
@@ -646,7 +659,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   shape, read in about 30 ms a frame. `clearSimulation()` gives the posed shirt back exactly; switching the level
   after simulating keeps the result.
 - The shirt on Genesis 9 took 53 s to simulate the current frame, 45 s for the custom range (about 30 frames) and
-  134 s for 60 frames of the play range.
+  134 s for 60 frames of the play range. On 2026-12-24: the current frame 5.7 to 15.7 s (the first run of a
+  session is the slow one), 10 frames 7.4 s, 30 frames 11.5 to 14.3 s; the shirt drapes up to 6.9 cm from the posed shape.
 - **A motion that pushes the arm into the shirt blows the simulation up**: with `l_upperarm` keyed to -50 degrees the
   shirt's vertices ended hundreds of cm away from frame 33 on and simulating took 23 minutes (the cache still matched
   Daz at every frame). `sim_g9.dsa` keys a gentler motion since; `check_sim_g9.py` fails a shirt more than 30 cm from
@@ -654,6 +668,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Reading the shirt at every frame for the cache cost 4.6 s over 60 frames in the export (the animation step 4.9 s
   with it, 0.25 s without).
 - Runs: probes 20261207-031357-DForce (current frame only) and 20261207-032053-DForce2 (custom range);
+  20261224-080957-SimSmooth, 20261224-081622-SimTwo and
+  20261224-081835-SimThree (scripts in `work/audit-20261224`, not committed);
   `sim_g9.dsa` 20261207-032413-Sim (blown up), 20261207-035222-Sim2 (passing).
 
 ## Rigify and Daz animation (Blender 5.2.5 and 5.3.0, plan items 10.4 and 14.2, `tests/blender/check_rigify_anim_g9.py`)

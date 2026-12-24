@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–74 项） | 规划第 N 项、root plan item N；答复按字母（AI–AV） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–74 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -927,6 +927,14 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 
 - 16.1–16.4 已在本机完成（2026-12-08，5e6a861、cc9bfa0、05d54da、4dd1899）：CI、仓库文件、0.3.0 发布说明和发布包、源文件许可头。
 - 剩下（不在验收内；用户要求发布时再做，“已答复”第 38 条；当天须是推送日，每步经用户确认）：建 GitHub 仓库 `ferry-3d`（不可变发布由用户在仓库设置里打开）；推送 main（提交已是 GitHub noreply 地址）和两个标签：`v0.3.0` 打在第 17 项第一处代码改动之前的提交 a12ed97，`v0.4.0` 打在发布提交 e410500（0.4.0 的发布包由它打出；之后的提交有代码改动，属于下一个版本）；各建草稿 Release（`gh release create --draft --verify-tag`）传发布包，核对附件名和摘要，先发布 v0.3.0（`--latest=false`）再发布 v0.4.0（`--latest`），用 `gh api repos/<owner>/ferry-3d/releases/latest` 核对；看第一次 CI 运行。不可变发布下标签不能重用，附件错了只能出新版本。原定 2026-12-10，用户当天选了先做第 19.3、20、21.0 项，改到 2026-12-20（“已答复”第 28 条），2026-12-16 又改为等用户要求（第 38 条）；改成两个版本是第 24 项定的（原文在 `history.md`）。到时若已有更新的版本，发哪几个版本再问。到时还要：`THIRD-PARTY-NOTICES.md` 写明插件 DLL 也编进了 Rust 标准库（第 28 项遗留）；第 29 项起发布包要带 Linux 的 `_core.abi3.so`，怎么编那时再定。
+
+## 已答复（2026-12-24，第 75–86 项）
+
+- AW（本轮做什么）：候选里除 AI2、B7、HD 以外的 12 项都选了：修1、精1、语1、精2；简1、简2、简3、维护；新1、AI1、新2、B3。提交方式：“每项一次（推荐）”，不推送。选“精2”时选项里写明要改 2026-12-17 “Python 接口的名字不变”的裁决。
+- AX（范围和验收的草稿）：“照做，但那两段也换 Rust”。草稿建议把 `ai\edit.py` 解析属性路径、`ai\transfer.py` 选导出种类两小段（约 60 行）留在 Python，因为换了更长、又没有计算；用户选了也换。没选的：照草稿做；先只做 75–81。
+- AY（一键发送换掉 Blender 场景的世界、曝光和相机，2026-12-09 定的默认）：“只在第一次换（推荐）”。场景里还没有 DAZ 送来的内容时才换。没选的：照旧每次都换；从不换。
+- AZ（`crates\daz-run`、`crates\zip` 并进 `xtask`，要改 `ci.yml` 里的两个包名）：“可以改（推荐）”。
+- BA（第 83 项“更新 Blender 里已有的人物”怎么触发）：“对话框里单独选（推荐）”。没选的：一键发送认出同一个人物就自动更新。
 
 ## 已答复（2026-12-23，第 74 项）
 

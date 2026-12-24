@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Measurements shared by the Blender test scripts: what Blender evaluates, in Daz space (cm, Y up)."""
@@ -133,7 +133,7 @@ def random_rigify_pose(rig, seed, amplitude):
     bpy.context.view_layer.update()
 
 
-# Ferry's Rigify rig on a Daz armature (rigify_rig, passed in as `rr`: the extension's module): plan items 10.4, 21.2b
+# Ropeway's Rigify rig on a Daz armature (rigify_rig, passed in as `rr`: the extension's module): plan items 10.4, 21.2b
 # and 26.1. The limbs by their Daz bones (upper, lower, end); a limb its Daz bones bend less than STRAIGHT_DEG is held
 # straight, where Blender's IK solver stops short; 26.1's limits on the joints at IK (platform-facts.md "Rigify and Daz
 # animation")
@@ -175,7 +175,7 @@ def switch_all(rig, rr, value):
 
 
 class OwnPose:
-    """A context manager: inside it the Daz armature `arm` shows its bones' own keys (Ferry's Rigify constraints muted,
+    """A context manager: inside it the Daz armature `arm` shows its bones' own keys (Ropeway's Rigify constraints muted,
     the curves the conversion muted playing: transfer_animation's mute_native). `muted` lists those curves; `items` the
     constraints and curves it toggles. Collected once, so it can be entered again."""
 

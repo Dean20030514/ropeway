@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
@@ -19,11 +19,11 @@ serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtr
 flate2 = "1.1.11"
 # content search: junctions; a double click: the console. Windows calls of our own (crates/win, root plan item 57),
 # through which windows-sys comes in.
-win = { package = "dazblender-win", path = "../../crates/win" }
+win = { package = "dazblender-win", path = "../win" }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
-dazblender-mailbox = { path = "../../crates/mailbox" }
+dazblender-mailbox = { path = "../mailbox" }
 # `ropeway install|uninstall|status` and the double-click menu (root plan item 72)
-installer = { package = "dazblender-installer", path = "../../crates/installer" }
+installer = { package = "dazblender-installer", path = "../installer" }
 
 # The black-box tests read the local clock from Windows themselves (tests/installer.rs), apart from the code they test.
 [dev-dependencies]

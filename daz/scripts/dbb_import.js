@@ -1,11 +1,10 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // "Blender to Daz" loader: brings the morphs, shape presets, pose presets, displacement maps, clothing and cameras of
-// a blender_to_daz package (format/SPEC.md, format 0.12) into the current scene.
+// a blender_to_daz package (spec/FORMAT.md, format 0.12) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, shape: true, pose: true, maps: true,
 //                       clothing: true, cameras: true, camera: true })
@@ -38,7 +37,7 @@
 // - a pose preset sets raw channel values: what ERC adds (Genesis 9's eye convergence) comes on top, and locked
 //   channels do not change. The preset's channel values are what Blender showed, so every channel is then set so that
 //   Daz shows that value (locked channels are unlocked for it and locked again), its raw value from before the preset
-//   kept when that shows it (channels the pose drives). Its modifier values (the sliders, format/SPEC.md "Sliders")
+//   kept when that shows it (channels the pose drives). Its modifier values (the sliders, spec/FORMAT.md "Sliders")
 //   are own values, as in Daz's own expression presets, and are set first.
 "use strict";
 
@@ -78,7 +77,7 @@ function fileUrl(path) {
 function readManifest(path) {
     const m = readJson(path);
     if (!m || m.format !== FORMAT) {
-        throw new Error(path + " is not a DazBlenderBridge exchange package");
+        throw new Error(path + " is not a Ropeway exchange package");
     }
     if (m.format_version !== FORMAT_VERSION) {
         throw new Error(path + " has format " + m.format_version + "; this script reads " + FORMAT_VERSION
@@ -167,7 +166,7 @@ function selectOnly(node) {
 // ---------------------------------------------------------------- morphs
 
 function ferryMorph(m, data, path) {
-    // whether m, a morph named like the one in the morph file `data` (at `path`), is one Ferry loaded before (plan item
+    // whether m, a morph named like the one in the morph file `data` (at `path`), is one Ropeway loaded before (plan item
     // 39). Loaded from a morph file: that file, or one at the same place under any content directory (the asset id
     // "/data/.../Morphs/DazBlenderBridge/<name>.dsf", or a file URL ending in it). Otherwise Daz names it "#<name>" (its
     // deltas were replaced in this scene) or "<scene>.duf#<name>" (a scene saved with it): then it is in that file's
@@ -352,7 +351,7 @@ function heldNear(prop, want) {
 
 function applyPose(fig, asset, warnings) {
     // Daz loads the preset as a double click does: its values become the own values, and Daz adds what formulas give.
-    // Then every channel must show what Blender showed (format/SPEC.md "DSON assets written by Blender to Daz"):
+    // Then every channel must show what Blender showed (spec/FORMAT.md "DSON assets written by Blender to Daz"):
     // `asset.shown` where formulas add to the own value, else the preset's value. Only a channel that shows something
     // else (a formula Blender evaluates otherwise, a figure changed since it was sent, a limit) gets another own value.
     const duf = readJson(asset.path);
@@ -442,11 +441,11 @@ function applyShape(fig, asset, warnings) {
 const TICKS_PER_SECOND = 4800;
 
 function setTimeline(timeline, warnings) {
-    // Daz Studio's frame rate, animation range and play range from the package's timeline (format/SPEC.md
+    // Daz Studio's frame rate, animation range and play range from the package's timeline (spec/FORMAT.md
     // "Animation"). Daz keeps the play range within the animation range, also while undoing, which replays these
     // changes backwards: the animation range first takes in both the old and the new ranges, then the play range is
     // set, then the animation range, so the old play range comes back inside the old animation range (setting the
-    // animation range first left the undone play range cut to the new one; reported by DazBlenderMCP 2026-12-07)
+    // animation range first left the undone play range cut to the new one; reported by the AI side 2026-12-07)
     const exact = TICKS_PER_SECOND / timeline.fps;
     const step = Math.max(1, Math.round(exact));
     if (Math.abs(exact - step) > 1e-6) {
@@ -628,7 +627,7 @@ const DISPLACEMENT = ["Displacement Strength", "Minimum Displacement", "Maximum 
 const MAX_SUBD_DISPLACEMENT = 12;
 
 function loadDisplacement(fig, asset, warnings) {
-    // format/SPEC.md "Displacement maps": the map goes on the material's Iray Uber displacement (gamma 1, strength 1),
+    // spec/FORMAT.md "Displacement maps": the map goes on the material's Iray Uber displacement (gamma 1, strength 1),
     // with its range and enough SubD Displacement Level for the render to reach the level it was baked at
     const shape = fig.getObject().getCurrentShape();
     let mat = null;
@@ -679,7 +678,7 @@ function loadDisplacement(fig, asset, warnings) {
 
 // ---------------------------------------------------------------- clothing
 
-// AssetEntry.projection -> the end of a projection template folder's name (format/SPEC.md "Clothing")
+// AssetEntry.projection -> the end of a projection template folder's name (spec/FORMAT.md "Clothing")
 const TEMPLATE_KINDS = {
     bodysuit_loose: "Bodysuit Loose", bodysuit_tight: "Bodysuit Tight", dress_loose: "Dress Loose",
     dress_tight: "Dress Tight", footwear: "Footwear", long_gloves: "Long Gloves",
@@ -799,7 +798,7 @@ function smoother(node) {
 }
 
 function smoothingOf(node) {
-    // what the item's smoothing modifier holds, as a Smoothing record plus the channels Ferry leaves alone
+    // what the item's smoothing modifier holds, as a Smoothing record plus the channels Ropeway leaves alone
     const m = smoother(node);
     if (!m) {
         return null;
@@ -818,7 +817,7 @@ function smoothingOf(node) {
 }
 
 function smoothClothing(item, fig, s, warnings) {
-    // format/SPEC.md "Clothing": the mesh smoothing modifier as Daz's own clothing has it, Interactive Update off
+    // spec/FORMAT.md "Clothing": the mesh smoothing modifier as Daz's own clothing has it, Interactive Update off
     // (Iray renders the smoothing anyway; tests/daz/probe_smoothing.dsa)
     let m = smoother(item);
     if (!m) {
@@ -848,7 +847,7 @@ function smoothClothing(item, fig, s, warnings) {
 }
 
 function setContentType(item, type, warnings) {
-    // format/SPEC.md "Clothing": the node's presentation type, which a saved wearable keeps
+    // spec/FORMAT.md "Clothing": the node's presentation type, which a saved wearable keeps
     let pres = item.getPresentation();
     if (!pres) {
         pres = new DzPresentation();
@@ -888,7 +887,7 @@ function saveClothing(item, asset, author, warnings) {
 }
 
 function fitClothing(fig, asset, warnings) {
-    // format/SPEC.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
+    // spec/FORMAT.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
     // back, and save it when asked
     if (!new DzFileInfo(asset.path).exists()) {
         throw new Error("the clothing file " + asset.path + " is missing");
@@ -986,7 +985,7 @@ function fitClothing(fig, asset, warnings) {
 }
 
 function loadClothing(fig, asset, warnings) {
-    // Not undoable: nothing of this step is recorded (format/SPEC.md "Clothing"). Daz Studio 6.26's Transfer Utility
+    // Not undoable: nothing of this step is recorded (spec/FORMAT.md "Clothing"). Daz Studio 6.26's Transfer Utility
     // drops every undo item the enclosing hold recorded before it, so a recorded load undid into the unfitted prop
     // back at the scene root and the figure in its rest pose, and left what was recorded earlier in the same hold
     // (the package's morphs and pose, the caller's own changes) in place; its redo loses the fitted figure's bones.
@@ -1000,7 +999,7 @@ function loadClothing(fig, asset, warnings) {
     }
 }
 
-// ---------------------------------------------------------------- cameras (plan item 19.3, format/SPEC.md "Cameras")
+// ---------------------------------------------------------------- cameras (plan item 19.3, spec/FORMAT.md "Cameras")
 
 // Camera record fields by property name (tests/daz/probe_cameras.dsa: names, not labels; "Depth of Field" is the focal
 // distance, "Aperature" the F/Stop, the boolean "DOF" turns depth of field on). Daz keys only the second list.
@@ -1187,7 +1186,7 @@ function expected(rec, i) {
 }
 
 function loadCamera(rec, timeline, range, warnings) {
-    // One Camera record onto the scene's camera of its name, else a new one (format/SPEC.md "Cameras", Blender to
+    // One Camera record onto the scene's camera of its name, else a new one (spec/FORMAT.md "Cameras", Blender to
     // Daz). An animated record keys the camera at every frame of the timeline (its transform channels, Focal Length,
     // Focal Distance and F/Stop; one value where it does not change), replacing the keys these had; the parent's motion
     // is taken out at every frame. The camera's own Pixel Size gets the render size when it has Local Dimensions.
@@ -1316,7 +1315,7 @@ function loadPackage(opts) {
     const packageDir = dbb.folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
-    // pose presets and cameras with a key per frame (format/SPEC.md "Animation")
+    // pose presets and cameras with a key per frame (spec/FORMAT.md "Animation")
     const timeline = manifest.timeline || null;
     let range = null;
     let failed = 0;
@@ -1328,7 +1327,7 @@ function loadPackage(opts) {
         }
     };
     try {
-        // the shape before the pose: the pose's own values are for the shape Blender has (format/SPEC.md "Sliders")
+        // the shape before the pose: the pose's own values are for the shape Blender has (spec/FORMAT.md "Sliders")
         ["morph", "shape", "pose", "displacement", "clothing"].forEach(function (type) {
             if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)
                 || (type === "shape" && opts.shape === false) || (type === "displacement" && opts.maps === false)
@@ -1420,5 +1419,5 @@ module.exports = {
     smoothingOf: smoothingOf, // and what it holds
     smoothClothing: smoothClothing, // for tests: the smoothing a fitted item gets
     PLUGIN_VERSION: "0.5.0",
-    FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (DazBlenderMCP checks it)
+    FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (the AI tools check it)
 };

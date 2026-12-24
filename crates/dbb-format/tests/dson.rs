@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! DSON morph assets, pose and shape presets and clothing props (`dson`), checked against the shapes of files Daz
-//! Studio ships (format/SPEC.md; was tests/test_dson.py, plan item 29.3). The shapes here come from such files: change
+//! Studio ships (spec/FORMAT.md; was tests/test_dson.py, plan item 29.3). The shapes here come from such files: change
 //! them only after looking at those files again (read only, never copied into the repository). dbb-synth's
 //! figure and manifest come from `common/samples.rs`.
 
@@ -21,7 +21,7 @@ use std::path::{MAIN_SEPARATOR, PathBuf};
 
 const G9_GEOMETRY: &str = "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1";
 
-// Key sets seen in Genesis 9 morph assets and pose presets that Daz Studio ships (2026-12-04, SPEC.md).
+// Key sets seen in Genesis 9 morph assets and pose presets that Daz Studio ships (2026-12-04, FORMAT.md).
 const DSF_TOP: &[&str] = &["file_version", "asset_info", "modifier_library", "scene"];
 const ASSET_INFO: &[&str] = &["id", "type", "contributor", "revision", "modified"];
 const MODIFIER: &[&str] = &["id", "name", "parent", "presentation", "channel", "group", "morph"];
@@ -406,7 +406,7 @@ fn shape_bad_input() {
     dson_error(shape_duf(&one("Tall", Value::Float(f64::NAN))));
 }
 
-// ------------------------------------------------------------------ AnimatedPoseTest: plan item 10.2 (format/SPEC.md
+// ------------------------------------------------------------------ AnimatedPoseTest: plan item 10.2 (spec/FORMAT.md
 // "Animation"): one key per frame at frame / fps, one key for a constant
 
 fn frames(count: i64, start: i64) -> Vec<Value> {
@@ -506,7 +506,7 @@ fn shown_values() {
     assert!(D::shown_values(&own, &own).unwrap().is_empty());
 }
 
-// ------------------------------------------------------------------ PropTest: clothing props (format/SPEC.md "DSON
+// ------------------------------------------------------------------ PropTest: clothing props (spec/FORMAT.md "DSON
 // assets written by Blender to Daz", static prop): the shape of scene files Daz Studio saves with a prop inside, as
 // loaded in Daz Studio 6.26 by tests/daz/probe_clothing.dsa
 

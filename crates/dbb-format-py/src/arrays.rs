@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.arrays`: the array file of an Object (format/SPEC.md "Array files"), and its arrays as the buffers
+//! `dbb_format.arrays`: the array file of an Object (spec/FORMAT.md "Array files"), and its arrays as the buffers
 //! Blender's `foreach_set` copies whole (plan item 29.2).
 
 use crate::value::{arr_to_py, to_py, to_value};
@@ -255,7 +255,7 @@ fn key_coordinates<'py>(py: Python<'py>, basis: &Bound<'py, PyAny>, deltas: &Bou
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "arrays")?;
-    m.add("__doc__", "The array file of an Object: its large arrays in binary (format/SPEC.md \"Array files\"), and those \
+    m.add("__doc__", "The array file of an Object: its large arrays in binary (spec/FORMAT.md \"Array files\"), and those \
                       arrays as the buffers Blender copies whole.")?;
     m.add("SUFFIX", A::SUFFIX)?;
     m.add("ALIGN", A::ALIGN)?;

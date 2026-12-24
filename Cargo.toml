@@ -1,35 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-# One Cargo workspace for both sides (root plan item 56), with one Cargo.lock; cargo builds into target\
-# (.cargo\config.toml, which also has the `cargo xtask` alias). Commands name their packages (-p), never --workspace,
-# which would unify the other side's dependency features.
-# - mcp\ (DazBlenderMCP): the MCP server, ropeway.exe (package ropeway), with the installer (crates\installer) built in.
-# - bridge\ (Ferry): the exchange format library, the Blender extension's compiled
-#   module (dbb-format-py: dbb_format, the format and the mailbox) and the test data made with the library (dbb-synth,
-#   never shipped).
-# - xtask\: the development tools of both sides (root plan item 68.2), never shipped.
-# - crates\: code both sides share (root plan item 57), packages dazblender-*: SHA-256 (dazblender-sha256), zip archives
-#   (dazblender-zip), the Windows calls (dazblender-win), the isolated Daz Studio driver behind `cargo
-#   xtask daz-run` (dazblender-daz-run), the mailbox (dazblender-mailbox, root plan item 69) and its C interface for
-#   the Daz Studio plugin (dazblender-mailbox-c, a static library the DLL links), the installer in ropeway.exe
-#   (dazblender-installer, root plan item 72, Windows only). They use only what both
-#   sides allow (serde_json, flate2, windows-sys) and build where Ferry's code does (Windows, Linux).
+# One Cargo workspace (root plan item 56), with one Cargo.lock; cargo builds into target\ (.cargo\config.toml, which also
+# has the `cargo xtask` alias). Commands name their packages (-p), never --workspace, which would unify the dependency
+# features of one package into another's.
+# - crates\ropeway: ropeway.exe, the MCP server, with the installer (crates\installer, Windows only) built in.
+# - crates\dbb-format: the exchange format library; dbb-format-py: the Blender extension's compiled module dbb_format
+#   (the format and the mailbox); dbb-synth: the test data made with the library, never shipped.
+# - crates\mailbox: the mailbox; mailbox-c: its C interface for the Daz Studio plugin (a static library the DLL links).
+# - crates\sha256, zip, win (the Windows calls) and daz-run (the isolated Daz Studio driver behind `cargo xtask daz-run`):
+#   what these and xtask share.
+# - xtask\: the development tools, never shipped.
+# From outside the repository they use serde_json, flate2 and windows-sys, dbb-format-py also PyO3. All but ropeway and the
+# installer build on Linux too.
 [workspace]
 members = [
     "xtask",
-    "mcp/rust",
-    "crates/installer",
-    "bridge/crates/dbb-format", "bridge/crates/dbb-format-py", "bridge/crates/dbb-synth",
-    "crates/sha256", "crates/zip", "crates/win", "crates/daz-run", "crates/mailbox", "crates/mailbox-c",
+    "crates/ropeway", "crates/installer",
+    "crates/dbb-format", "crates/dbb-format-py", "crates/dbb-synth",
+    "crates/mailbox", "crates/mailbox-c", "crates/sha256", "crates/zip", "crates/win", "crates/daz-run",
 ]
 resolver = "3"
 
-# Ferry and the Blender extension's module build with the default release profile. DazBlenderMCP's release build
-# (ropeway.exe) uses this one, its release profile before the workspace: `--profile mcp-release`, into target\mcp-release
-# (root plan item 56).
+# The Blender extension's module and the Daz Studio plugin's library build with the default release profile, ropeway.exe
+# with this one: `--profile mcp-release`, into target\mcp-release.
 [profile.mcp-release]
 inherits = "release"
 opt-level = 3

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The generators by name, for the tests that are Python (`cargo xtask synth call`, bridge/tests/_synth.py): the names,
+//! The generators by name, for the tests that are Python (`cargo xtask synth call`, tests/_synth.py): the names,
 //! positional and keyword arguments and defaults of the Python module this crate was ported from. Arguments and results
 //! are JSON values, a tuple a list. A function that changes its arguments gives them back; one with an `rng` argument
 //! draws from the generator given beside the arguments (`null` in its place) and gives that back too.

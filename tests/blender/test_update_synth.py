@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Root plan item 71: when Ropeway is enabled but does nothing until something is put right.
@@ -29,7 +29,7 @@ import _ext  # noqa: E402  (also puts src/ on sys.path)
 
 MODULE = _ext.MODULE
 OLD = "bl_ext.user_default.dbb_bridge"
-OPERATOR = "import_scene.dbb_package"  # in both: Ferry's ids stay
+OPERATOR = "import_scene.dbb_package"  # in both: the operators' ids stay
 OLD_SOURCE = '''
 import bpy
 
@@ -85,7 +85,7 @@ def operator_label():
 
 
 def works():
-    """Ropeway registered everything: its import operator and both sides' panels."""
+    """Ropeway registered everything: its import operator and all the panels."""
     return problem()[0] is None and operator_label() not in (None, "The old extension's") and \
         hasattr(bpy.types, "VIEW3D_PT_dbb_link") and hasattr(bpy.types, "VIEW3D_PT_dbmcp") and \
         not hasattr(bpy.types, "VIEW3D_PT_ropeway_notice")

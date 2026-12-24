@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 # The mailbox for the Daz Studio plugin: the Rust static library of this folder (Ferry plan item 28, root plan item 69)
 # as the target ropeway_mailbox, behind qt/RopewayMailbox.h, and its test ropeway_mailbox_test. The plugin's

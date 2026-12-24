@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Shared test setup: puts what the tests import on sys.path (they run with `python -I`): dbb_format, the Blender
-extension's compiled module, from bridge/src/, where `cargo xtask check` builds it, and `ai`, the extension's package of
+extension's compiled module, from build/python/, where `cargo xtask check` builds it, and `ai`, the extension's package of
 tools, whose __init__.py and pyrun.py need no Blender. And the fake Daz Studio or Blender the black-box tests listen as:
 the module's mailbox Listener with fake tools written in Python (they were tests/fakeapp.py's, plan item 42; the Rust
 fake app is `cargo xtask fakeapp`)."""
@@ -18,15 +18,17 @@ import subprocess
 import sys
 import tempfile
 import time
+import unittest
 import uuid
 import zlib
 
+if os.name != "nt":  # unittest reports a test module that imports this one as skipped
+    raise unittest.SkipTest("the MCP server and its mailbox are for Windows")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO = os.path.dirname(ROOT)
-BRIDGE = os.path.join(REPO, "bridge")
-EXTENSION = os.path.join(REPO, "blender", "ropeway")
+EXTENSION = os.path.join(ROOT, "blender", "ropeway")
 TESTS = os.path.join(ROOT, "tests")
-for _p in (os.path.join(BRIDGE, "src"), TESTS):
+for _p in (os.path.join(ROOT, "build", "python"), TESTS):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 if EXTENSION not in sys.path:
@@ -46,8 +48,8 @@ def assemble_extension(out):
 
 
 def server_version():
-    """ropeway.exe's version (rust/Cargo.toml)."""
-    with open(os.path.join(ROOT, "rust", "Cargo.toml"), encoding="utf-8") as f:
+    """ropeway.exe's version (crates/ropeway/Cargo.toml)."""
+    with open(os.path.join(ROOT, "crates", "ropeway", "Cargo.toml"), encoding="utf-8") as f:
         return re.search(r'^version = "([^"]+)"', f.read(), re.M).group(1)
 
 
@@ -59,7 +61,7 @@ PROGRAMS = {
 }
 DAZ = PROGRAMS["daz"]
 BLENDER = PROGRAMS["blender"]
-SERVER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"}
+SERVER = {"app": "Ropeway", "app_version": "0.1.0", "plugin_version": "0.1.0"}
 
 
 def mailbox_root(testcase):

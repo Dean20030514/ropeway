@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! A listener used as the Daz Studio plugins use it: `keep`, `set_busy`, `next` and `finish` (spec/MAILBOX.md).
 
@@ -19,7 +18,7 @@ use std::time::{Duration, Instant};
 const PID: i64 = 4242;
 
 fn server() -> Value {
-    json!({"app": "DazBlenderMCP", "app_version": "0.2.0", "plugin_version": "0.2.0"})
+    json!({"app": "Ropeway", "app_version": "0.2.0", "plugin_version": "0.2.0"})
 }
 
 fn tools(root: &Path) -> Listener {

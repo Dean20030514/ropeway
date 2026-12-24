@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! SHA-256 (FIPS 180-4), shared by both sides of the DazBlender repository (root plan item 57): xtask (the
+//! SHA-256 (FIPS 180-4), for xtask (the
 //! release's SHA256SUMS.txt, the Daz plugin build's stamp, the extension's module build id) and the installer (which
-//! scripts it installed). The three crates both sides' Rust code may use (serde_json, flate2, windows-sys) have
-//! none.
+//! scripts it installed). The three outside crates this code uses (serde_json, flate2, windows-sys) have none.
 
 use std::io::{self, Read};
 use std::path::Path;

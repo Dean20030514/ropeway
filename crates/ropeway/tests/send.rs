@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! send_to_blender and send_to_daz: one call exports in one app and imports in the other (protocol/SPEC.md S18).
+//! send_to_blender and send_to_daz: one call exports in one app and imports in the other (spec/SERVER.md S18).
 //! Ported from tests/test_send.py (plan item 37).
 //!
 //! A fake Daz Studio and a fake Blender listen on one mailbox; their export and import tools record the requests they
@@ -52,7 +52,7 @@ fn failing(code: &'static str, message: &'static str) -> Handler {
     handler(move |_| Outcome::Error(code.into(), message.into()))
 }
 
-/// A fake tool answering `data` with DazBlenderBridge's version `version`.
+/// A fake tool answering `data` with the transfer's version `version`.
 fn versioned(version: &'static str, data: Value) -> Handler {
     let mut answer = data;
     answer["bridge_version"] = json!(version);
@@ -170,15 +170,15 @@ fn send_to_daz_is_the_two_calls() {
 
 #[test]
 fn different_bridge_versions() {
-    // rule S18: when both steps name DazBlenderBridge's version and they differ, the result tells the user to install
-    // both sides from one Ferry release
+    // rule S18: when both steps name the transfer's version and they differ, the result tells the user to install
+    // both sides from one release
     let mut t = Send::new();
     t.apps(Some(vec![("export_to_blender", versioned("0.2.0", json!({"manifest": MANIFEST})))]),
         Some(vec![("import_daz_package", versioned("0.3.0", json!({"collection": "G9"})))]), None);
     let r = t.daz.tool("send_to_blender", json!({}), 1);
     assert!(ok(&r), "{}", text_of(&r));
     let note = parsed(&text_of(&r))["note"].as_str().unwrap().to_string();
-    assert!(note.contains("0.2.0") && note.contains("0.3.0") && note.contains("Ferry"), "{note}");
+    assert!(note.contains("0.2.0") && note.contains("0.3.0") && note.contains("Ropeway") && note.contains("同一个发布包"), "{note}");
 }
 
 #[test]
@@ -275,12 +275,12 @@ fn a_failed_step() {
     // rule S18: the first step fails: nothing goes to Blender; the second fails: the package and how to retry
     let mut t = Send::new();
     let (load, got) = recorder(imported());
-    t.apps(Some(vec![("export_to_blender", failing("failed", "DazBlenderBridge's scripts are missing"))]),
+    t.apps(Some(vec![("export_to_blender", failing("failed", "Ropeway's Daz scripts are missing"))]),
         Some(vec![("import_daz_package", load)]), None);
     let r = t.daz.tool("send_to_blender", json!({"export": {}}), 1);
     assert!(is_error(&r));
     assert!(text_of(&r).contains("第一步"));
-    assert!(text_of(&r).contains("DazBlenderBridge's scripts are missing"));
+    assert!(text_of(&r).contains("Ropeway's Daz scripts are missing"));
     assert_eq!(seen(&got), Vec::<Value>::new());
     t.daz.app(AppOpts { pid: 4343, tools: Some(vec![("export_to_blender", exported())]), ..Default::default() });
     assert!(ok(&t.daz.tool("use_instance", json!({"pid": 4343}), "use")));

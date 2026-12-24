@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 35.0: how far planted feet slide, and sink into the ground, when a walk is retargeted (motion.py) onto a
@@ -11,7 +11,7 @@ off about the toe joint, which stays exactly where it is; the knees follow by tw
 written as a BVH file with Mixamo's names (synth.bvh_text) and put on Genesis 9 and Genesis 8 stick people
 (synth.genesis_person) whose legs are changed one measure at a time, or have the joint centres of the real figures
 (rounded to 0.1 cm). Contact comes from the walk itself, not from height or speed limits: those count low swing frames
-as contact, and call an exact walk sliding (docs/调研-2026-12.md, section 20).
+as contact, and call an exact walk sliding (docs/调研.md, part 3, section 20).
 Measured per complete stance: how far the ankle moves horizontally while the sole is flat and the toe joint from sole
 flat to toe-off (cm), the toe joint's speed, and how far the sole goes below the ground it stands on at rest. Also what
 the slide would be with the hip scaled by leg length instead of hip height (the whole figure moves by the difference,

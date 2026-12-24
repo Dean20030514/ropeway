@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The AI clients: which of them are here, and the `daz` and `blender` servers in their configurations. Every edit
 //! keeps the rest of the file as it is, is checked before it is written, and backs the file up first.
@@ -24,7 +23,7 @@ pub const NAMES: [&str; 2] = ["daz", "blender"];
 /// The programs of ours before this one: DazBlenderMCP's server and, until its 0.2.0, the Python one.
 const OLD_EXE: &str = "dbmcp.exe";
 const OLD_SERVER_SCRIPT: &str = "dbmcp_server.py";
-/// The server answers a call within about 50 s; longer ones become jobs (SPEC.md S17).
+/// The server answers a call within about 50 s; longer ones become jobs (SERVER.md S17).
 const TOOL_TIMEOUT_S: i128 = 120;
 /// The lines around what the installer writes into a configuration that is no JSON.
 pub const BEGIN: &str = "# >>> Ropeway: written by its installer, removed by its uninstaller";

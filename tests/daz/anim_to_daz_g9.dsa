@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 10.2 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear (read only)
@@ -146,7 +146,7 @@
             }) };
     }
     // the figure node's own channels: a preset without them (Blender's armature object did not move) leaves the
-    // figure's animation as it is (format/SPEC.md "Animation"); Blender's armature stays at rest, so the test puts the
+    // figure's animation as it is (spec/FORMAT.md "Animation"); Blender's armature stays at rest, so the test puts the
     // figure back at rest after checking that
     const FIGURE = ["getXPosControl", "getYPosControl", "getZPosControl", "getXRotControl", "getYRotControl",
         "getZRotControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];

@@ -1,25 +1,26 @@
-# DazBlenderMCP protocol
+# The MCP server and its tools
 
-How the MCP server (`ropeway.exe`, `rust/src/`) talks to MCP clients over stdio, and what the listeners in Daz Studio
-and Blender do with the tool calls it sends them. The messages between them go through a local mailbox folder, whose
-format and rules (`M1` to `M19`) are in `../spec/MAILBOX.md`: one mailbox for tool calls and DazBlenderBridge's package
-transfers since root plan item 69. The Blender extension's compiled module `dbb_format`
-(`../bridge/crates/dbb-format-py`), through which the extension and the tests' fake apps listen, is built with the
-same crate as the server (`../crates/mailbox`).
+How the MCP server (`ropeway.exe`, `crates/ropeway/src/`) talks to MCP clients over stdio, and what the listeners in
+Daz Studio and Blender do with the tool calls it sends them. The messages between them go through a local mailbox
+folder, whose format and rules (`M1` to `M19`) are in `MAILBOX.md`: one mailbox for tool calls and for the packages of
+the transfer (Send to Blender, Send to Daz) since root plan item 69. The Blender extension's compiled module
+`dbb_format` (`crates/dbb-format-py`), through which the extension and the tests' fake apps listen, is built with the
+same crate as the server (`crates/mailbox`).
 
 Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
-side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust tests (unit or `rust/tests/`)
-or in a live check (`xtask/src/accept/`, or not yet ported to Rust, `tests/daz/` and `tests/blender/`;
-`xtask/src/spec_sync.rs` checks that too).
+side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust tests (unit or
+`crates/ropeway/tests/`) or in a live check (`xtask/src/accept/`, `tests/daz/` and `tests/blender/`);
+`xtask/src/spec_sync.rs` checks that. A "plan item N" without a name is one of the AI tools' plan from before the two
+projects were one ("mcp item N" in `docs/ai/agents/history.md`).
 
-## Relation to DazBlenderBridge
+## Relation to the transfer
 
-Plan item 5a calls DazBlenderBridge's own code instead of writing exchange packages itself: Daz Studio's
+Plan item 5a calls the transfer's own code instead of writing exchange packages itself: Daz Studio's
 `export_to_blender` (D11) loads its `dbb_export.js` with `require()` and calls `exportPackage` and `sliderGroups`;
 Blender's `import_daz_package` (B13) calls `importer.import_package` and reads `FORMAT`, `FORMAT_VERSION` and
 `is_compatible` from `dbb_format.schema`. In Blender those modules are in the same extension as the tools since root
 plan item 71 (`blender/ropeway`; the tools in its `ai/`, `ai/transfer.py` for B13, B14 and B22), so there is no other
-extension to find and no older version to allow for; the package format is DazBlenderBridge's `format/SPEC.md`.
+extension to find and no older version to allow for; the package format is `FORMAT.md`.
 
 Plan item 5b goes the other way with the same code: Blender's `export_to_daz` (B14) calls
 `exporter.plan_export` or `clothing.plan_clothing`, which return the files without writing them, then
@@ -108,7 +109,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   and keeps that list for 10 minutes per set of directories. A file matches when its path relative to its directory
   holds every word of `query`, ignoring case; matches are ordered by how many of the words are in the file name, then
   by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
-  `kind` (the table `KINDS` in `rust/src/content.rs`; `other` for the rest, none when the file names no type); a call
+  `kind` (the table `KINDS` in `crates/ropeway/src/content.rs`; `other` for the rest, none when the file names no type); a call
   opens at most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path`
   relative to its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
   (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
@@ -161,8 +162,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   first step sends nothing to the other app; a failed second step gives an `isError` result with the package's
   manifest and how to retry the second tool alone. The result is one text block, a JSON object: `export` (the first
   result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
-  both results name DazBlenderBridge's version (`bridge_version`) and the two differ, also `note`, telling the user to
-  install both sides from one Ferry release. A call still running after 50 s becomes a job (S17).
+  both results name the transfer's version (`bridge_version`) and the two differ, also `note`, telling the user to
+  install both ends from one release. A call still running after 50 s becomes a job (S17).
 - **S19 Connection leases.** Codex (from 0.173) shares one server process between its chats once `server/discover`
   settles on 2026-07-28. `server/discover`'s capabilities carry `extensions` with `codex/connection-lease` (an empty
   object); Codex then sends `codex/connection/open` and `codex/connection/release` with `{"leaseId": <string>}` for
@@ -181,7 +182,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   false, `visible`, `visible_in_render`, `show_viewport`, `show_render` and `enabled` when true, and `<name>_total`
   when it equals the length of the list `<name>` beside it; list items stay as they are (an empty material slot is
   still null), and so do the values of `value`, `default` and `custom_properties`, which are data
-  (`../blender/ropeway/ai/pyrun.py` `lean`, `lean` in `rust/src/content.rs` and the same in the Daz tool script). Each server's
+  (`../blender/ropeway/ai/pyrun.py` `lean`, `lean` in `crates/ropeway/src/content.rs` and the same in the Daz tool script). Each server's
   `instructions` say so in one sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
 - **S21 Instance notes.** The server remembers, per lease (S19; one for calls without a lease), the instance its last
   call to this server's own app went to (pid and presence `started`). A call to that app gets one more text block,
@@ -190,7 +191,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   changes not saved since may be lost), or is the same process listening anew with another `started` (another file
   may have been opened, the scene reset or the plugin enabled again). Choosing another instance that still listens
   (S11) is not noted. Once per instance (pid and `started`) per server process, a call is also told when the
-  instance's `plugin_version` differs from the server's version, with what to do (install both sides from one
+  instance's `plugin_version` differs from the server's version, with what to do (install both ends from one
   release, then reopen the program and the client). Each note asks to look at the scene (`get_scene_summary`) before
   going on. The other app's instance in S18 gets no notes; the server's own tools (`list_instances`, `use_instance`)
   give none and do not count as calls.
@@ -212,8 +213,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
 
 ## DAZ Studio side
 
-The plugin `dsp_Ropeway.dll` (`..\daz\plugin`, Daz Studio 6.26 and later; Ferry's packages and menu items are in it too
-since root plan item 70) is the listener (M4 to M15, and M17 in its `render_image`) in every Daz Studio that loads it.
+The plugin `dsp_Ropeway.dll` (`..\daz\plugin`, Daz Studio 6.26 and later; the transfer's packages and menu items are in it too since root
+plan item 70) is the listener (M4 to M15, and M17 in its `render_image`) in every Daz Studio that loads it.
 Its tools are DAZ Script (`..\daz\plugin\scripts\dbmcp_tools.dsa`, built into the DLL); the plugin runs that script once
 per request with the request as its argument and reads the result from a file the script writes (DAZ Script in 6.26
 cannot hand a value back to C++). Rules D1 and D2 are checked live
@@ -222,15 +223,15 @@ cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`cargo xtask accept daz 19`), D18 and D19 with D8's and
 D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
-to D19 also by `rust/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
+to D19 also by `crates/ropeway/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
 - **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` (or, while it is not set, its old
   name `DBMCP_LISTEN=0`) keeps the plugin from listening at all: no presence, no claims, nothing written into the
-  mailbox, for Ferry's packages too. `ROPEWAY_TOOL_SCRIPTS=<folder>` (older name `DBMCP_SCRIPTS`) runs
+  mailbox, for the transfer's packages too. `ROPEWAY_TOOL_SCRIPTS=<folder>` (older name `DBMCP_SCRIPTS`) runs
   `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the repository's script). Test instances of
-  DazBlenderBridge that test neither end of the transfer and DAZ汉化's set one of the two `LISTEN` names to 0 and the
-  mailbox to a scratch folder; this side's own set only the mailbox.
+  the transfer that test neither end of the transfer and DAZ汉化's set one of the two `LISTEN` names to 0 and the
+  mailbox to a scratch folder; the AI tools' own set only the mailbox.
 - **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
   It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
   inside a tool runs a nested event loop: a second script must not start), while a modal dialog, a popup, the busy
@@ -277,7 +278,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   with the checkable menu item Connect > Ropeway > Allow AI Scripts (This Session); the setting lives in memory
   only, and the item cannot turn on before the plugin has started. While off, the plugin answers `disabled` without
   running anything, and the server tells the user that only they can turn it on. When on, the code runs with a
-  `print` that collects its output, inside one undo step named `DazBlenderMCP script` (kept when the code fails, so
+  `print` that collects its output, inside one undo step named `Ropeway script` (kept when the code fails, so
   the user can undo what it did). The result is the value of the code's last expression, as JSON when it converts,
   else its text, and what it printed, each cut at 20,000 characters; plain objects and arrays stay data, other Daz
   Studio objects become `{class, name, label, id}` (every object has `className()` in DAZ Script 6.25 and later: a
@@ -285,7 +286,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   The client's own per-call approval still applies (S9).
 - **D6 Undo.** `load_content`, `set_properties`, `set_keyframes`, `create_node` and `frame_camera` change the scene
   inside one undo
-  step named `DazBlenderMCP <tool>` (Daz Studio may show its own name for a load). When such a tool fails part-way it
+  step named `Ropeway <tool>` (Daz Studio may show its own name for a load). When such a tool fails part-way it
   cancels the step, which takes back what it had done, so a failed call leaves the scene as it was. Measured in DS
   6.26 (2026-12-05): one undo takes back a loaded figure with its bones, fitted clothing, added cameras and lights, a
   framing and a property change; `cancel()` takes back a change. What lies outside the scene's undo (the selection,
@@ -319,7 +320,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   only show it clamped, measured 2026-12-06) and reported with `requested`, `clamped`, `min` and `max`. Each change reports
   `property` (its address), `before` and `after`.
   On a keyed property, or when the current time is not 0, Daz Studio keys the current time instead of setting the
-  value (measured in DS 6.26 by DazBlenderBridge, its `docs/ai/agents/live-testing.md`); a change that leaves its
+  value (measured in DS 6.26 `docs/ai/agents/live-testing.md`); a change that leaves its
   property keyed reports `keyed_frame`. `set_keyframes` (D17) keys other frames.
 - **D9 Cameras and lights.** `create_node` adds a camera, spot light, point light, distant light or null (an empty
   `DzNode`), names it after its kind, unique in the scene (`Camera`, `Camera 2`; a node made by script has no name,
@@ -340,7 +341,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   looks through `camera`, inside an undo hold that is dropped; both are put back also when the render fails. `file`
   must be an absolute `.png` or `.jpg` path without `..` in an existing folder and outside the content directories; an
   existing file is refused (Daz Studio would ask whether to overwrite it). Without `file` the image goes to
-  `DazBlenderMCP/renders/render-<yyyymmdd-hhmmss>.png` in Daz Studio's documents folder. The result is a JPEG preview
+  `Ropeway/renders/render-<yyyymmdd-hhmmss>.png` in Daz Studio's documents folder. The result is a JPEG preview
   (quality 85, longer side at most `preview_size`, default 1024) in `results/<id>/`, then the file's path, size,
   seconds, the time limit, the camera and the renderer. The first Iray render of a scene adds Daz Studio's own
   `Tonemapper Options` and `Environment Options` nodes, as a render started by hand does (seen 2026-12-06).
@@ -354,65 +355,65 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   then the seconds and the rest. A marker already there before the render means nothing is rendered (`stopped` true,
   `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
   needs Iray's `Max Time` anyway.
-- **D11 Sending to Blender.** `export_to_blender` writes a DazBlenderBridge exchange package with DazBlenderBridge's own
-  exporter: `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the
+- **D11 Sending to Blender.** `export_to_blender` writes an exchange package with the transfer's own
+  exporter, `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the
   plugin finds the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content
   directories (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is
-  `failed`, saying DazBlenderBridge is not installed, and so is it with Daz scripts older than DazBlenderBridge 0.2.0
-  (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to install Ferry
-  0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension together; both before anything is
+  `failed`, saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts older than 0.2.0
+  (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to run
+  `ropeway.exe` from the current release package, which installs the Daz scripts and the Blender extension together; both before anything is
   written. `nodes` (default: the selected nodes; none is `invalid_arguments`)
-  go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; a figure given without the figure it
-  is fitted to goes alone (DazBlenderBridge's plan item 12.4: Blender attaches it to that figure when it is already
-  imported there, B13). Cameras among the nodes go into the package as cameras with Daz scripts of DazBlenderBridge
-  0.4.0 or later (its plan item 19.1; a package may hold cameras alone), which leave them out of updates with a
+  go out with what is fitted to them, as the transfer's Send to Blender does; a figure given without the figure it
+  is fitted to goes alone (Ferry plan item 12.4: Blender attaches it to that figure when it is already
+  imported there, B13). Cameras among the nodes go into the package as cameras with the transfer's Daz scripts
+  0.4.0 or later (Ferry plan item 19.1; a package may hold cameras alone), which leave them out of updates with a
   warning; older ones export no cameras. `all_cameras` (default false) adds every camera in the scene (the
-  exporter's `allCameras`, DazBlenderBridge's commit f9856ed), also with no nodes given or selected (the default
+  exporter's `allCameras`, Ferry commit f9856ed), also with no nodes given or selected (the default
   folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends no cameras), and with Daz
   scripts without `sceneCameras` (which came with `allCameras`; their `PLUGIN_VERSION` did not change) the call is
-  `failed`, telling the user to install Ferry 0.4.0 or later, both before anything is written. With no nodes given,
+  `failed`, telling the user the same, both before anything is written. With no nodes given,
   none selected and no `all_cameras` or `all_lights` the message says to select a figure, a prop, a camera or a
-  light, or to set `all_cameras` or `all_lights`. Lights among the nodes likewise go as lights with DazBlenderBridge
-  0.4.0 (its plan item 19.2: point, spot and distant lights; other kinds are left out with a warning), which also
+  light, or to set `all_cameras` or `all_lights`. Lights among the nodes likewise go as lights with its scripts
+  0.4.0 or later (Ferry plan item 19.2: point, spot and distant lights; other kinds are left out with a warning), which also
   writes Iray's environment and tone mapper into every package but one of updates. `all_lights` (default false) adds
   every such light in the scene (the exporter's `allLights`, its commit 32484a5), also with no nodes (the default
   folder is then named `Lights`, `Cameras` when `all_cameras` is set too); with `update` it is `invalid_arguments`
   (an update sends no lights), and with Daz scripts without `sceneLights` (which came with `allLights`) the call is
-  `failed`, telling the user to install Ferry 0.4.0 or later, both before anything is written. A light is a camera in
-  Daz Studio: DazBlenderBridge before 32484a5 took lights among the nodes, and with `all_cameras` every light, as
+  `failed`, telling the user the same, both before anything is written. A light is a camera in
+  Daz Studio: Ferry before 32484a5 took lights among the nodes, and with `all_cameras` every light, as
   cameras. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups. It also
-  names shape groups (plan item 33: DazBlenderBridge 0.4.0's `shapeGroups`, its plan item 21.1) by key
+  names shape groups (plan item 33: the exporter's `shapeGroups`, Ferry plan item 21.1) by key
   (`/Actor/Head/Face`, the leading `/` optional; written with it, the shape group comes before a pose control group of
   the same name), which `all` leaves out (each makes the package about half again as big and the import about 4 times
   slower); the exporter takes both kinds in `sliders`. `shapeGroups` measures every shape key, so it is asked only for
   a name that is not a pose control group, and the unknown name's message then lists the shape groups too. A shape
-  group with Daz scripts without `shapeGroups` is `failed`, telling the user to install Ferry 0.4.0 or later, and with
+  group with Daz scripts without `shapeGroups` is `failed`, telling the user the same, and with
   `update` `sliders` (shape groups cannot be added to a figure already in Blender; the exporter refuses it too, as
   nothing exported) `invalid_arguments`, both before anything is written.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
   "Animation"); `simulation` (default false, with `animation` only, else `invalid_arguments`) adds what dForce
-  simulated as vertex caches (DazBlenderBridge's plan item 10.3). `update` (plan item 25) has the exporter write
+  simulated as vertex caches (Ferry plan item 10.3). `update` (plan item 25) has the exporter write
   updates of figures already imported in Blender (exchange format 0.11, its "Pose updates" and "Slider updates";
-  DazBlenderBridge's plan items 14.2 and 14.3), for the nodes' figures (a fitted item's own figure) and what is fitted
+  Ferry plan items 14.2 and 14.3), for the nodes' figures (a fitted item's own figure) and what is fitted
   to them: `pose` (`poseOnly`) their pose, slider values, transform and, with `animation`, animation; `sliders`
   (`slidersOnly`) the slider groups `sliders` names, added to them. Blender finds each figure by its rest shape (B13).
   Before anything is written, `update` with `hd` or `simulation` (an update sends no geometry), and `sliders` without
-  `sliders` or with `animation`, are `invalid_arguments`; with Daz scripts older than DazBlenderBridge 0.3.0 the call
-  is `failed`, telling the user to install Ferry 0.3.0 or later. An update names no `without_figure`, its default
+  `sliders` or with `animation`, are `invalid_arguments`; with Daz scripts older than 0.3.0 the call
+  is `failed`, telling the user the same. An update names no `without_figure`, its default
   folder is `<label>-<update>-<yyyymmdd-hhmmss>`, and its result adds `update` and a next step saying it updates the
   same figures already imported in Blender. `folder`
   must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
   directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
-  package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
+  package goes to `Ropeway/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
   label, at most 60 characters; `-2` and on when taken). The export runs under a busy cursor, during which
-  DazBlenderBridge's plugin starts nothing of its own while the exporter lets events through. The scene is left as it
+  the plugin starts nothing of its own while the exporter lets events through. The scene is left as it
   was and nothing goes into the undo history (the exporter puts back what it changes), with one exception that comes
   from Daz Studio: while the exporter poses the figure, its auto-follow adds the figure's corrective morphs, at value 0,
-  to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as DazBlenderBridge's own export
+  to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as the transfer's own export
   adds, measured 2026-12-06). The result gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the
-  package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
+  package's format version and the transfer's version, up to 50 objects (id, type, label, vertices, shape keys, HD
   level) and their total, the slider group keys, up to 50 of the nodes that went alone with the figure each is fitted
   to (`without_figure`; the next step then says they attach only to a figure already imported in Blender), the
   animation (frame rate, frames, animated objects, vertex caches; null without it), the cameras the exporter wrote
@@ -420,22 +421,22 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   label; up to 50, only when there are some), up to 20 warnings (300 characters
   each) and their total, the package's size in MB and seconds. An exception in
   the exporter is `failed` naming the folder, which may hold what it wrote.
-- **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
-  `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
+- **D12 Loading from Blender.** `load_from_blender` loads an exchange package made in Blender (by
+  `export_to_daz`, B14, or the transfer's own Send to Daz) with the transfer's own loader, `dbb_import.js`,
   found and checked as in D11; without it, or with one older than 0.2.0, the call is `failed`, saying so. `manifest` is
   an absolute
   path without `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as
   `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
   loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
   `figure` that is not a figure, a package with nothing left to load once `morphs`, `shape` (a shape preset, plan item
-  33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may be all it holds: DazBlenderBridge's
-  plan item 19.3, our plan item 34) (each default true, and each passed on to the loader) are applied, and clothing
+  33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may be all it holds: Ferry
+  plan item 19.3, plan item 34 here) (each default true, and each passed on to the loader) are applied, and clothing
   whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's content directory)
   already exists, unless `replace` is true. A package with cameras and a loader older than 0.4.0 (which reads exchange
   format 0.12 without them) is `failed` before anything changes, naming `cameras: false` when there is more to
   load. `figure` is passed on (without
   it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
-  named `DazBlenderMCP load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
+  named `Ropeway load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
   presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
   frame, unless `pose` is false and no camera is animated. `set_camera` (default true, the loader's `camera`) makes the
   package's scene camera (Blender's, else its first) the active viewport's camera and sets the render settings' image
@@ -447,28 +448,28 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   the viewport camera and the render settings it read are put back (the message names what could not be), and the
   call is `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
   one that puts the play range back before the animation range leaves a play range wider than the package's frames
-  cut to them, as DazBlenderBridge's loader did before its commit `57d57e2`, measured 2026-12-07.) Files the loader
+  cut to them, as the loader did before Ferry commit `57d57e2`, measured 2026-12-07.) Files the loader
   writes stay: morph
   `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
   afterwards (or cancelling it) puts every value back, the keys, the time step, both ranges and the time included,
   with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
   to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
-  DazBlenderBridge (from its commit `a087fd2`) opens, fits and saves clothing with the undo stack locked; the user
+  the loader (from Ferry commit `a087fd2`) opens, fits and saves clothing with the undo stack locked; the user
   deletes the clothing if it is not wanted. Undo does not take back the viewport camera and the render settings
   `set_camera` changed either (Ferry 0.4.0's own notes say so): the result gives what they were. The result gives
-  `manifest`, the format version, DazBlenderBridge's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
+  `manifest`, the format version, the transfer's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
   content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
-  null without one), shapes (the shape presets, loaded before the poses, as their rows; DazBlenderBridge 0.4.0, its
+  null without one), shapes (the shape presets, loaded before the poses, as their rows; Ferry 0.4.0, its
   plan item 21.2c; left out with an older loader), poses (figure, channels, sliders, changed, unlocked; for an
   animated preset its frames, keys, up
   to 10 channels Daz Studio does not show at the preset's value, with the first such frame, how many frames, the value
   shown, the target and whether a limit is the reason, and their total), maps (figure, material, file,
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
-  saved file and, with DazBlenderBridge 0.4.0, what its loader reads back from the fitted item: `smoothing`, the mesh
+  saved file and, with Ferry 0.4.0, what its loader reads back from the fitted item: `smoothing`, the mesh
   smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
-  without one, and `content_type`; left out with an older loader), cameras (DazBlenderBridge 0.4.0: up to 50, each
+  without one, and `content_type`; left out with an older loader), cameras (Ferry 0.4.0: up to 50, each
   with its package id, name, label, whether it was created and is animated, its frames, how many problems the
   loader's read-back found, `local_dimensions` when Use Local Dimensions is on and `point_at` naming the node its
   Point At aims it at, each of these two also a warning; left out with an older loader, whose package cameras that
@@ -478,11 +479,11 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   warnings and their total, seconds and the undo step's name.
 - **D13 Environment.** `set_environment` sets Iray's environment on the scene's `DzEnvironmentNode` (Daz Studio's
   "Environment Options"; the first, said in a note, when there are several) inside one undo step named
-  `DazBlenderMCP set_environment` (D6). A scene without one (Daz Studio adds it at the first Iray render, D10) gets one
+  `Ropeway set_environment` (D6). A scene without one (Daz Studio adds it at the first Iray render, D10) gets one
   made with `new DzEnvironmentNode()` and `Scene.addNode` inside the step, so undo removes it again (measured
   2026-12-07 in DS 6.26); a Daz Studio whose scripts lack the class is `failed`. A scene without Iray's Tonemapper
   Options node (`DzTonemapperNode`, also added at the first Iray render) gets one with its defaults in the same step:
-  without it DazBlenderBridge's export carries no tone mapping (D11; measured 2026-12-09). Those defaults are the
+  without it the transfer's export carries no tone mapping (D11; measured 2026-12-09). Those defaults are the
   values of the node Daz Studio makes at a new scene's first Iray render, all 13 the same (DS 6.26, measured
   2026-12-09, `tests/daz/probe_tonemapper.dsa`), so a later render in Daz Studio looks as it would have. A Daz Studio
   whose scripts lack that class still gets the environment set, with a note. `mode` sets Environment Mode by item
@@ -532,7 +533,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   number and the number of bones, the nodes that stay but are fitted to them or point at them through a node property
   (Point At, the environment's sun), whether the viewport's camera goes, and a note that one undo brings them back.
   The fingerprint holds the scene's file, those dependents, and the ids and names of every node that goes. Confirmed,
-  it removes each top node with `Scene.removeNode` inside one undo step named `DazBlenderMCP delete_nodes` (measured
+  it removes each top node with `Scene.removeNode` inside one undo step named `Ropeway delete_nodes` (measured
   2026-12-07 in DS 6.26: one undo restores a figure with its bones and fitted clothing, the fitting included); a node
   Daz Studio does not remove cancels the step, and a node still there afterwards is `failed`. The result is the
   preview with `deleted` in place of `will_delete` and the undo step's name.
@@ -550,7 +551,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   the animation range from `range`, the play range from `play_range` (default: `range`), the current time from
   `frame`; frames count at the new rate, while keys keep their time in ticks and so fall on other frames after a new
   rate (a `note` says so). At most 1,000 keys in one call. Everything is checked before anything changes, and it all
-  happens in one undo step named `DazBlenderMCP set_keyframes` (D6), the timeline included: the range is first
+  happens in one undo step named `Ropeway set_keyframes` (D6), the timeline included: the range is first
   widened to hold the old and the new one, then the play range is set, then the range, so one undo puts back a play
   range the new range would cut. The result gives per item `removed`; `keyed` (`frame`, `before`: the property's own
   value there, `after`: the key's value, `requested` when the limits applied) with `min` and `max`; and the
@@ -583,7 +584,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   .hdr .exr`) and the property must take a map; a missing file is refused before `setMap`, which shows a modal
   message for one (D13). Every surface given (or every surface) must have every property named; unknown properties,
   wrong types, locked properties and other types are `invalid_arguments` named `<surface>/<property>`, checked before
-  anything changes. The changes run in one undo step named `DazBlenderMCP set_surface` (D6): float colours through
+  anything changes. The changes run in one undo step named `Ropeway set_surface` (D6): float colours through
   `getFloatColorValue()`, the returned value's `setValue(r, g, b)` and `setFloatColorValue()` (no `new DzFloatColor`),
   8-bit colours through `new Color` of the gamma 2.2 values, maps through `setMap(path or null)`, image properties through
   `setValue(path or null)`; numbers beyond enabled limits get the nearest limit (`requested`, `clamped`, `min`, `max`,
@@ -597,7 +598,7 @@ The extension `ropeway` (`../blender/ropeway`, Blender 5.2 and later; `cargo xta
 module `dbb_format` into it) is the listener (M4 to M15) in every Blender that has it enabled, for these tools and for
 Daz Studio's packages (M16 to M19). It is one extension for both since root plan item 71: while one of the two it
 replaced (`dbb_bridge`, `dazblender_mcp`) is enabled, or after an update until Blender is restarted, it registers its
-preferences and a notice only and does not listen (Ferry's `tests/blender/test_update_synth.py`). Its tools (`ai/`) are
+preferences and a notice only and does not listen (`tests/blender/test_update_synth.py`). Its tools (`ai/`) are
 Python on Blender's main thread. B1 to B22 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
 `cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender
@@ -639,7 +640,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total; a custom property's
   value is cut so at every level, its lists and objects at `max_items` entries with a last one saying how many more,
   and a list or object still longer than 1,000 characters of JSON is given as a few words saying its kind and length
-  and that `run_blender_python` reads it (DazBlenderBridge keeps its morphs in one: 33 KB of Genesis 9's details
+  and that `run_blender_python` reads it (the transfer keeps its morphs in one: 33 KB of Genesis 9's details
   before plan item 24, still 15 KB at 50 entries). Transforms are as
   Blender stores them (`rotation_euler` in radians, per `rotation_mode`), rounded to 4 decimals. An object's
   `animation` gives its action, drivers, keys, `frames` [first, last] and F-curves (path, index, keys; at most
@@ -667,7 +668,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   the context override of B2, with what it writes to `sys.stdout` collected. The result is the value of its last
   expression (as JSON when it converts, Blender data-blocks as `{type, name}`, vectors and matrices as lists, else its
   text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
-  `DazBlenderMCP script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
+  `Ropeway script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
   Code that loads a file (`read_homefile`, `read_factory_settings`, `open_mainfile`, `revert_mainfile`) replaces the
   scene without asking, unsaved changes included, and empties the undo history; the persistent timer of B2 keeps
@@ -680,7 +681,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `frame_camera` check all their arguments before they change anything, need Object Mode (else `failed`: Edit and
   Sculpt Mode keep the edited data apart; `set_keyframes` also runs in Pose Mode, where animators pose), refuse data
   linked from another file (`invalid_arguments`), find objects as B3 does, and end
-  with one undo step named `DazBlenderMCP <tool>` (`ed.undo_push`: operators run from Python push none; background
+  with one undo step named `Ropeway <tool>` (`ed.undo_push`: operators run from Python push none; background
   mode has no undo history). When a change fails part-way the tool takes back what it had done, so a failed call
   leaves the file as it was and pushes no step. What lies outside the undo step is named in the tool's own rule.
 - **B7 Adding objects.** `create_object` makes the data with the data API (no operator) as the Add menu would: a mesh
@@ -782,7 +783,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `non_manifold`, each base mesh once, before modifiers, with its open edges (one face), wire edges (none) and edges
   of three or more faces, leaving out (and listing) meshes over 200,000 vertices or past 2,000,000 in all. Paths are
   cut at 500 characters (B3).
-- **B13 Importing from Daz Studio.** `import_daz_package` imports a DazBlenderBridge exchange package with the
+- **B13 Importing from Daz Studio.** `import_daz_package` imports an exchange package with the
   extension's importer, as its File > Import > Daz Exchange Package does, into a new collection. `manifest` is an
   absolute path without
   `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as `invalid_arguments` a
@@ -795,7 +796,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `set_world` (Ferry plan item 19.2: the package's Iray environment becomes the scene's world, a new `Daz Environment`,
   and its tone mapper the view exposure; the world it replaces gets a fake user when nothing else uses it). The
   package's lights come in always. The importer is called directly, not from an operator (an operator around it crashed
-  Blender 5.3 in some sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
+  Blender 5.3 in some sessions, measured 2026-12-06), and one undo step named `Ropeway import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
   rate, the frame range and the current frame, the scene camera, the render size and pixel aspect, the world and its
@@ -815,10 +816,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   and the undo step's name (none in background mode, which has no undo history); for a package of updates also
   `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it
   (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.
-- **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the
+- **B14 Sending to Daz Studio.** `export_to_daz` writes an exchange package for Daz Studio with the
   extension's exporter, as its Send to Daz does. `content_dir` (required, no default, except for cameras alone) is an absolute path
-  without `..` of an existing Daz content directory: morph, pose and texture files go into it where Daz Studio looks for them (DazBlenderBridge's
-  `format/SPEC.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
+  without `..` of an existing Daz content directory: morph, pose and texture files go into it where Daz Studio looks for them (the transfer's
+  `FORMAT.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
   not the user's main library unless the user asks. A call is one of three kinds. Without `figure`, `object` (default:
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
@@ -846,7 +847,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   Daz's own clothing has; `blender` keeps the item's own face group, named after the object, and a click on the item
   then selects the item, not a bone) and `content_type` (`Follower/
   Wardrobe`, the default, or a type under it, such as `Follower/Wardrobe/Shirt`), written into the package's clothing
-  asset (DazBlenderBridge's `format/SPEC.md` "Clothing"). Only those given go to the exporter, whose defaults apply
+  asset (`FORMAT.md` "Clothing"). Only those given go to the exporter, whose defaults apply
   otherwise. An option of the other kind is `invalid_arguments`. `folder`, the package's own folder (manifest, meshes, loaders), follows D11's rules (a
   new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
   in the package the figure was imported from (`-2` and on when taken), and `folder` is required when there is none.
@@ -857,7 +858,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
   `write_export`; `plan_cameras` for cameras alone). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
-  bone's matrix rounds the last digits of the channels and of the shape keys they drive, as DazBlenderBridge's did
+  bone's matrix rounds the last digits of the channels and of the shape keys they drive, as the transfer's did
   before its commit `048b389`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the extension's version
@@ -923,7 +924,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   5.3 in a reopened file (Blender bug #167406, not fixed in 5.2.6 or 5.3.1), so save first. The fingerprint holds the
   file, the scene, and the names and `session_uid` of the objects that go and the children that stay. Confirmed, it
   unparents the children that stay, removes the objects with `bpy.data.objects.remove` (children first), and pushes
-  one undo step named `DazBlenderMCP delete_objects`. The result is the preview with `deleted` and `count`.
+  one undo step named `Ropeway delete_objects`. The result is the preview with `deleted` and `count`.
 - **B19 Keyframes.** `set_keyframes` (B6, in Object or Pose Mode) names each property of `keys` as B8 resolves it
   (`object`, none: the scene; a `path` with an optional `[i]`). It must be animatable (`is_animatable`: `parent` and
   `hide` are not, `hide_viewport` and `hide_render` are), and its data-block and that one's action editable; one
@@ -957,7 +958,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   settings of a modifier the call adds are checked once it exists. When a change fails, those before it are taken back
   in reverse (added modifiers removed, settings and positions put back; removed modifiers, which stay in the stack
   switched off until the call ends, switched back on), so the call changes nothing and pushes no undo step; otherwise
-  it is one undo step named `DazBlenderMCP set_modifiers`. `apply` runs Blender's `object.modifier_apply` in a context
+  it is one undo step named `Ropeway set_modifiers`. `apply` runs Blender's `object.modifier_apply` in a context
   override holding the object: that one modifier's result, computed from the mesh without the modifiers above it, is
   written into the mesh and the modifier removed. It needs a mesh of this file without shape keys (Blender refuses
   them, and every figure from Daz Studio has them), used by this object alone and in the view layer; anything else is
@@ -992,7 +993,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `invalid_arguments` naming it and the material is untouched. Only then are the ops made on the material itself;
   removed nodes stay, unlinked, until all of them worked, so a failure there still takes everything back. A material
   linked from a library or a library override is `invalid_arguments`; one in slots of several objects only with
-  `allow_shared` true (they all change, said in a note). One undo step named `DazBlenderMCP edit_shader`. The result
+  `allow_shared` true (they all change, said in a note). One undo step named `Ropeway edit_shader`. The result
   gives each op's outcome (`before` and `after` for sets, `requested` when the socket's limits changed the value,
   links replaced or removed), the node and link totals, and notes, among them a warning, not a refusal, when the
   active Material Output has nothing on Surface (the material renders black).
@@ -1009,7 +1010,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   file brought. Otherwise the module's `apply_motion` keys the figure (`in_place` keeps only the hips' up and down
   movement; one linear key per frame, replacing the figure's keys in that range; onto its Rigify rig's controls when
   it has one; the scene's frame range becomes the motion's); then the motion's armature, its action and whatever else
-  the file brought are removed, the selection and the active object put back, and one undo step named `DazBlenderMCP
+  the file brought are removed, the selection and the active object put back, and one undo step named `Ropeway
   apply_motion` is pushed. When a step fails, the F-curves of the figure and of the Rigify rigs that pose it (keys and
   mutes; curves made since are removed, an action made since too), their pose channels and rotation modes, every
   data-block made since the call began, the scene settings B13 lists, the selection and the active object are put

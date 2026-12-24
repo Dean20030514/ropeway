@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept make-job render <folder> [--set item5|hair|strands|all|bake|swatches]` (Ferry plan items 5 and 8.2): the job
 //! for tests/daz/render_compare.dsa. Writes uniform.hdr (a constant 1.0 latitude-longitude map for Iray's dome) and
@@ -514,7 +513,7 @@ mod tests {
 
     #[test]
     fn the_compare_script_names_existing_swatches() {
-        let script = fs::read_to_string(util::bridge().join("tests").join("blender").join("render_compare.py")).unwrap();
+        let script = fs::read_to_string(util::root().join("tests").join("blender").join("render_compare.py")).unwrap();
         let all = swatches();
         for name in ["DIFFUSE_SWATCHES", "SPECULAR_SWATCHES", "THIN_SWATCHES", "BUMP_SWATCHES", "FLAT_SWATCH"] {
             let listed = compared(&script, name);

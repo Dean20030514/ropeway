@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 17.4 on generated data: the hands of Ferry's Rigify rig (rigify_rig.add_rigify) take every pose of
+"""Plan item 17.4 on generated data: the hands of Ropeway's Rigify rig (rigify_rig.add_rigify) take every pose of
 Genesis 9's hand bones.
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_hands_synth.py
@@ -42,7 +42,7 @@ from dbb_format import animation, package  # noqa: E402
 
 TOL_CM = 1e-4  # see test_rigify_attach_synth.py: float32 at 1.4 m
 # random poses of every bone: the fingertips are 1.6 m out at the end of the deepest chain of Rigify's constraints and
-# Ferry's helpers; measured 2026-12-08 (Blender 5.3.1) up to 1.43e-4 cm with the fingers posed and the same without
+# Ropeway's helpers; measured 2026-12-08 (Blender 5.3.1) up to 1.43e-4 cm with the fingers posed and the same without
 # (the fingers at rest on random arms), every bone's angle equal: float32 positions (about 12 steps of 1.2e-5 cm)
 RANDOM_TOL_CM = 2e-4
 TWIST_LOST_CM = 0.1  # the first segment's own vertices turned by the lost twist (0.25 cm on the 1 cm wide strip)

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Daz Studio's cameras as Iray renders them, and the Blender camera that gives the same image (plan item 19.1;
-//! format/SPEC.md "Cameras"; was src/dbb_format/camera.py, plan item 29.3).
+//! spec/FORMAT.md "Cameras"; was src/dbb_format/camera.py, plan item 29.3).
 //!
 //! Measured with tests/daz/camera_compare.dsa (Iray renders of markers, DS 6.26; platform-facts.md "Cameras"): a Daz
 //! camera looks down its local -Z axis with +Y up; Frame Width is the height of the image whatever its aspect; Lens

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 9.1, Blender side: import the cube figure with sliders and check that Blender follows them as Daz does.
@@ -7,7 +7,7 @@
 Run: cargo xtask blender-run tests/blender/test_sliders_synth.py
 No Daz content involved (crates/dbb-synth, `sliders=True`). The cube's sliders Smile and Happy (Smile reads Happy)
 drive two expression morphs (Grin; Squint through a spline, so Smile becomes an intermediate property), an offset on
-upper's Z rotation and on tip's Y translation, and upper's centre (format/SPEC.md "Sliders"). Daz's result is
+upper's Z rotation and on tip's Y translation, and upper's centre (spec/FORMAT.md "Sliders"). Daz's result is
 modelled with dbb_format (formula.evaluate, pose.world_matrices with the moved centre) and compared with what Blender
 evaluates: as imported, with other slider values, re-posed by the user, after Reset, and with each part taken away
 (negative controls).

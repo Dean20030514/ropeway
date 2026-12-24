@@ -1,10 +1,16 @@
-# cargo's build output for both sides (root plan item 56, .cargo/config.toml)
+# cargo's build output (.cargo/config.toml)
 /target/
-# cargo xtask build-daz-plugin's build folder (root plan item 70) and build-blender-ext's extension (item 71)
+# cargo xtask build-daz-plugin's build folder, build-blender-ext's extension, and python/dbb_format.*, the compiled module
+# the Python tests import (cargo xtask pymodule)
 /build/
 # build-blender-ext --zip's packages
 /dist/
-# Python caches
-__pycache__/
-# build-release's packages (root plan item 72)
+# build-release's packages
 /release/
+# test runs, their records and old builds
+/work/
+__pycache__/
+*.pyc
+.venv/
+*.blend1
+*.tmp

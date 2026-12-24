@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Daz material -> Principled BSDF recipe (plan item 5; `dbb_format.material` until plan item 29.3).
 //!
-//! [`recipe`] turns a package Material record (format/SPEC.md) into a description of a Principled BSDF set-up that
+//! [`recipe`] turns a package Material record (spec/FORMAT.md) into a description of a Principled BSDF set-up that
 //! the Blender importer builds as nodes. The decision uses the shader type (`Material.shader`, Daz's
 //! `getMaterialName()`) and the property values only, never the surface name, so renamed surfaces convert the same
 //! way.
@@ -23,7 +23,7 @@
 //! Channels are small trees ([`Channel`]); the importer turns them into nodes. Skin brightness and subsurface size
 //! come from the Iray volume (see [`volume`], [`interior_reflectance`]): light that Iray sends into the volume
 //! through the translucency lobe is partly absorbed there, so translucent skin is darker than its base colour map.
-//! Colours are linear (SPEC.md MaterialValue). Formulas follow the Iray Uber / PBRSkin parameter meanings; where the
+//! Colours are linear (FORMAT.md MaterialValue). Formulas follow the Iray Uber / PBRSkin parameter meanings; where the
 //! conversion is an approximation the code says so. Daz to Blender bridges by Daz 3D (Apache-2.0) and Diffeomorphic
 //! (GPL-2.0-or-later) were read for reference only; no code is taken from them.
 //!
@@ -825,7 +825,7 @@ fn normal_and_bump<O>(
     Ok((normal, bump))
 }
 
-/// (colour, strength, per_area) of Iray Uber's emission (plan item 19.2, format/SPEC.md "Lights and environment"):
+/// (colour, strength, per_area) of Iray Uber's emission (plan item 19.2, spec/FORMAT.md "Lights and environment"):
 /// Luminance in its units as Blender emission strength ([`lights`], measured), the colour tinted by Emission
 /// Temperature (a black body, luminance 1, as Iray tints it); per_area: lm and W, to be divided by the surface's area
 /// (m^2). None when it does not emit.

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 26.1 probe: where the Rigify IK error on random animation comes from (no Daz content).
 
 Run: cargo xtask blender-run --version 5.3 tests/blender/probe_rigify_ik.py [-- --seed N] [--amplitude A] [--rounds R]
-The stick person (synth.person_shape_package) with Ferry's Rigify rig, keyed at random over FRAMES frames as
+The stick person (synth.person_shape_package) with Ropeway's Rigify rig, keyed at random over FRAMES frames as
 tests/blender/apply_shape_g9.py makes its baseline (_checks.random_rigify_pose: every control turned by up to A
 degrees, the "_ik" controls moved by up to 5 cm, each limb at IK or FK at random), baked to the Daz bones, the rig made
 again and the animation converted back (rigify_rig.bake_to_daz, rebuild, transfer_animation; `_align_ik` given R

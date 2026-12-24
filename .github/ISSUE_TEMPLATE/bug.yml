@@ -1,6 +1,6 @@
-# Plan item 16.2: the versions, the direction, the figure and the logs a report needs; no DAZ content.
+# Ferry plan item 16.2: the versions, the direction, the figure and the logs a report needs; no DAZ content.
 name: 问题报告
-description: 导出、导入、一键互传、安装或面捕出错
+description: 互传、AI 助手操作、安装或面捕出错
 labels: ["bug"]
 body:
   - type: markdown
@@ -10,11 +10,11 @@ body:
 
         安全问题不要在这里报：在本仓库的 Security 页点 “Report a vulnerability” 私下报告（见 `SECURITY.md`）。
   - type: input
-    id: ferry
+    id: version
     attributes:
-      label: Ferry 版本
-      description: Blender 里 编辑 > 偏好设置 > 插件 中 Ferry 的版本，或发布包的文件名。
-      placeholder: "0.4.0"
+      label: Ropeway 版本
+      description: Blender 里 编辑 > 偏好设置 > 插件 中 Ropeway 的版本，或发布包的文件名。
+      placeholder: "0.5.0"
     validations:
       required: true
   - type: dropdown
@@ -69,7 +69,7 @@ body:
     id: sac
     attributes:
       label: Smart App Control（智能应用控制）
-      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ferry 的 DAZ 插件加载不了（见《安装.md》的“检查和排错”）。
+      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ropeway 的 DAZ 插件加载不了（见《安装与使用.md》的“检查和排错”）。
       options:
         - 关
         - 评估
@@ -99,7 +99,7 @@ body:
     id: daz-log
     attributes:
       label: DAZ 日志
-      description: DAZ 里 Help > Troubleshooting > View Log File，贴出错那次运行前后的几十行（含 “DazBlenderBridge”、“Send to Blender”、“Load from Blender” 或 “Error” 的行）。
+      description: DAZ 里 Help > Troubleshooting > View Log File，贴出错那次运行前后的几十行（含 “Ropeway”、“Send to Blender”、“Load from Blender” 或 “Error” 的行）。
       render: text
   - type: textarea
     id: blender-log

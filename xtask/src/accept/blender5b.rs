@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 5b acceptance, Blender side (protocol/SPEC.md rule B14, with S9), ported from
+//! Plan item 5b acceptance, Blender side (spec/SERVER.md rule B14, with S9), ported from
 //! tests/blender/accept_item5b.py (plan item 37).
 //!
 //! `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]`
@@ -18,9 +17,9 @@
 //!   figure: a shape key (value 0.7) and a pose, sent as a morph and a pose preset; sent again, the files that exist
 //!       are refused and nothing is written, and with replace they are overwritten;
 //!   bake: a bump sculpted on a Multires level, sent as a displacement map.
-//! Each is compared with what DazBlenderBridge's own plan_export or plan_clothing builds for the same call: the same
+//! Each is compared with what the transfer's own plan_export or plan_clothing builds for the same call: the same
 //! files with the same data, apart from the package folder and time stamps. Refusals (paths, folders, options,
-//! objects, shape keys, what DazBlenderBridge refuses, Edit Mode) write nothing; no export
+//! objects, shape keys, what the transfer refuses, Edit Mode) write nothing; no export
 //! changes the scene (objects, modifiers and their levels, shape key values, the pose, data-block counts) or adds an
 //! undo step. Writes work/blender-runs/item5b-<time>/check.json, record.json and handoff.json (the packages of the
 //! last version, for `cargo xtask accept daz 5b`).
@@ -45,7 +44,7 @@ pub(super) const KEY_VALUE: f64 = 0.7;
 const POSE_NAME: &str = "McPose";
 const TOP: &str = "McTop";
 const MAP_SIZE: u32 = 512;
-// plan item 31: the clothing options (DazBlenderBridge 0.4.0) and what each package's clothing asset must then hold
+// plan item 31: the clothing options (Ferry 0.4.0) and what each package's clothing asset must then hold
 const OPTION_FIELDS: [&str; 3] = ["smoothing", "face_groups", "content_type"];
 const SHIRT: &str = "Follower/Wardrobe/Shirt";
 
@@ -90,7 +89,7 @@ fn option_cases() -> [OptionCase; 2] {
 /// The names every call's code starts with.
 pub fn constants() -> String {
     format!(
-        "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = {}, {}, {}, {KEY_VALUE:?}, {}, {}\n",
+        "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _EXTENSION = {}, {}, {}, {KEY_VALUE:?}, {}, {}\n",
         json!(MESH), json!(ARMATURE), json!(KEY), json!(TOP), json!(EXTENSION)
     )
 }
@@ -105,7 +104,7 @@ def _state5b():
         row["mods"] = [[m.name, m.type, m.show_viewport] + [getattr(m, a, None) for a in
                        ("levels", "sculpt_levels", "render_levels", "total_levels")] for m in o.modifiers]
         row["matrix"] = [round(x, 6) for r in o.matrix_world for x in r]
-        # exact values; + 0.0 turns -0.0 into 0.0 (DazBlenderBridge's bake leaves -0.0 where 0.0 was: equal values)
+        # exact values; + 0.0 turns -0.0 into 0.0 (the exporter's bake leaves -0.0 where 0.0 was: equal values)
         if o.type == "MESH" and o.data.shape_keys:
             row["key_values"] = _digest([f"{k.name}={k.value + 0.0!r}" for k in o.data.shape_keys.key_blocks])
         if o.type == "ARMATURE":  # every bone's own channels
@@ -140,7 +139,7 @@ pub fn state5b() -> String {
     format!("{STATE}{STATE5B}")
 }
 
-// A tube around the torso at rest, 0.8 cm off the body (after DazBlenderBridge's tests/blender/make_clothing_g9.py)
+// A tube around the torso at rest, 0.8 cm off the body (after tests/blender/make_clothing_g9.py)
 const MAKE_TOP: &str = r#"
 import math, re
 _fig = D.objects[_MESH]
@@ -275,12 +274,12 @@ C.view_layer.update()
  "stack": [m.type for m in _fig.modifiers]}
 "#;
 
-// What DazBlenderBridge's planner builds for the same call, against what the tool wrote: files are paired by their
+// What the planner builds for the same call, against what the tool wrote: files are paired by their
 // path with the package folders and time stamps taken out; DSON compared as JSON, maps byte for byte.
 pub const COMPARE: &str = r#"
 import json, os, re, sys
 from urllib.parse import quote
-_dson = sys.modules[_BRIDGE + ".dbb_format.dson"]
+_dson = sys.modules[_EXTENSION + ".dbb_format.dson"]
 def _norm(value, folders):
     text = value if isinstance(value, str) else json.dumps(value, sort_keys=True)
     for f in folders:
@@ -292,7 +291,7 @@ def _channels():
     a = D.objects[_ARM]
     return {p.name: [*p.location, *p.rotation_quaternion, *p.rotation_euler, *p.scale] for p in a.pose.bones}
 def _drift(before, after):
-    """How far DazBlenderBridge's own call moved the pose channels (it puts the pose back through matrices)."""
+    """How far the transfer's own call moved the pose channels (it puts the pose back through matrices)."""
     worst = max((abs(x - y), n) for n in before for x, y in zip(before[n], after[n]))
     return {"max": worst[0], "bone": worst[1] if worst[0] else None,
             "bones": sum(before[n] != after[n] for n in before)}
@@ -370,7 +369,7 @@ pub fn export(t: &T5, arguments: Value) -> (Value, f64, Vec<(f64, Value)>) {
     (data_of(&r), seconds, seen)
 }
 
-/// DazBlenderBridge's planner called directly with the same arguments, into a folder never written; `more` is added
+/// The planner called directly with the same arguments, into a folder never written; `more` is added
 /// to the result's dict (item 5d's timeline).
 pub fn compare(t: &T5, planner: &str, ours: &str, more: &str) -> Value {
     let name = Path::new(ours).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -447,21 +446,21 @@ fn clothing(t: &mut T5) {
     t.check("it wrote only the package (the clothing is saved by Daz Studio when loaded) (rule B14)",
         new.iter().all(|p| p.starts_with(&ours)) && new.len() >= 2, json!(new.iter().take(10).collect::<Vec<_>>()));
     let planner = format!(
-        "_files, _manifest, _w = sys.modules[_BRIDGE + '.clothing'].plan_clothing(C, D.objects[_TOP], D.objects[_ARM], \
+        "_files, _manifest, _w = sys.modules[_EXTENSION + '.clothing'].plan_clothing(C, D.objects[_TOP], D.objects[_ARM], \
          {}, @THEIRS@, projection='figure', save_asset=True)", literal(&t.content));
     let cmp = compare(t, &planner, &ours, "");
-    t.check("the package holds what DazBlenderBridge's plan_clothing builds for the same call (rule B14)",
+    t.check("the package holds what the exporter's plan_clothing builds for the same call (rule B14)",
         same(&cmp, 1) && at(&cmp, "direction") == "blender_to_daz", cmp);
     t.check("the scene is as it was (rule B14)", py_eq(&s1, &s0), first(diff(&s0, &s1, ""), 8));
     t.packages.insert("clothing".into(), at(&d, "manifest").clone());
     let asset = nth(at(&read_manifest(&py_str(at(&d, "manifest"))), "assets"), 0).clone();
     let fields = pick(&asset, &OPTION_FIELDS);
-    t.check("without the clothing options the package has DazBlenderBridge's own defaults (rule B14)",
+    t.check("without the clothing options the package has the transfer's own defaults (rule B14)",
         py_eq(&fields, &defaults()), fields);
 }
 
 /// Plan item 31: smoothing off; and the item's own face group kept, a content type, one smoothing field changed. Each
-/// package as DazBlenderBridge's plan_clothing builds it with the same options; the clothing is not saved, so Daz
+/// package as the exporter's plan_clothing builds it with the same options; the clothing is not saved, so Daz
 /// Studio can load both after the first.
 fn clothing_options(t: &mut T5) {
     let s0 = t.state(0, false);
@@ -483,11 +482,11 @@ fn clothing_options(t: &mut T5) {
             py_eq(&in_asset, &case.expect) && py_eq(&in_row, &case.expect) && row.get("saved_path").is_none(),
             json!({"asset": in_asset, "row": row}));
         let planner = format!(
-            "_files, _manifest, _w = sys.modules[_BRIDGE + '.clothing'].plan_clothing(C, D.objects[_TOP], \
+            "_files, _manifest, _w = sys.modules[_EXTENSION + '.clothing'].plan_clothing(C, D.objects[_TOP], \
              D.objects[_ARM], {}, @THEIRS@, projection='figure', save_asset=False, {})",
             literal(&t.content), case.keywords);
         let cmp = compare(t, &planner, &path_text(&folder), "");
-        t.check(&format!("{}: the package holds what DazBlenderBridge's plan_clothing builds with the same options \
+        t.check(&format!("{}: the package holds what the exporter's plan_clothing builds with the same options \
                           (rule B14)", case.name), same(&cmp, 1), cmp);
         t.packages.insert(case.name.into(), at(&d, "manifest").clone());
     }
@@ -502,9 +501,9 @@ fn clothing_options(t: &mut T5) {
     let out = |name: &str| path_text(&t.out.join(name));
     let cases: Vec<(Value, Vec<&str>)> = vec![
         (with(json!({"folder": out("no-collisions"), "smoothing": {"collision_iterations": 0}})),
-         vec!["DazBlenderBridge refused", "collision_iterations"]),
+         vec!["Ropeway refused", "collision_iterations"]),
         (with(json!({"folder": out("bad-type"), "content_type": "Follower/Wardrobe/Bad_Type"})),
-         vec!["DazBlenderBridge refused", "content_type"]),
+         vec!["Ropeway refused", "content_type"]),
         (with(json!({"content_type": "Prop"})), vec!["must match"]),
         (with(json!({"smoothing": {"iterations": 0}})), vec!["must be at least 1"]),
         (json!({"object": MESH, "content_dir": content(t), "pose": true, "smoothing": false}), vec!["apply only to clothing"]),
@@ -560,11 +559,11 @@ fn figure(t: &mut T5) {
     t.check("and it adds no undo step: three undos reach the state before the last change (rule B14)",
         py_eq(&back, &s_before), first(diff(&s_before, &back, ""), 8));
     let planner = format!(
-        "_files, _manifest = sys.modules[_BRIDGE + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
+        "_files, _manifest = sys.modules[_EXTENSION + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
          shape_keys=(_KEY,), export_pose=True, pose_name='{POSE_NAME}', bake_detail=False, map_size=2048, report={{}})",
         literal(&t.content));
     let cmp = compare(t, &planner, &normpath(at(&d, "folder")), "");
-    t.check("the files hold what DazBlenderBridge's plan_export builds for the same call (rule B14)", same(&cmp, 2), cmp);
+    t.check("the files hold what the exporter's plan_export builds for the same call (rule B14)", same(&cmp, 2), cmp);
     t.packages.insert("figure".into(), at(&d, "manifest").clone());
 
     // the same files again: refused, listed, nothing written; with replace, overwritten
@@ -598,7 +597,7 @@ fn bake(t: &mut T5) {
     t.keep(" sculpt", sculpt.clone());
     let no = refused(t, json!({"object": MESH, "content_dir": content(t), "shape_keys": [KEY],
                                "folder": path_text(&t.out.join("no-bake"))}),
-        &["DazBlenderBridge refused", "Multiresolution"], "invalid_arguments");
+        &["Ropeway refused", "Multiresolution"], "invalid_arguments");
     let s0 = t.state(0, true);
     let (d, seconds, seen) =
         export(t, json!({"object": MESH, "content_dir": content(t), "bake_detail": true, "map_size": MAP_SIZE}));
@@ -608,7 +607,7 @@ fn bake(t: &mut T5) {
     let bake = get(&d, "bake");
     let bake = if truthy(&bake) { bake } else { json!({}) };
     let maps: Vec<Value> = assets(&d).into_iter().filter(|a| at(a, "type") == "displacement").collect();
-    t.check("shape keys with sculpting on a Multires level are refused unless the detail is baked: DazBlenderBridge's \
+    t.check("shape keys with sculpting on a Multires level are refused unless the detail is baked: the transfer's \
              own refusal, as invalid_arguments (rule B14)", no.0, json!(no.1));
     let max_cm = get(&bake, "max_cm").as_f64().unwrap_or(0.0);
     t.check("bake_detail sends the sculpted bump as displacement maps of map_size pixels (rule B14)",
@@ -623,11 +622,11 @@ fn bake(t: &mut T5) {
             && maps.iter().all(|a| py_str(at(a, "file")).starts_with("Runtime/Textures/DazBlenderBridge/")),
         json!({"sculpt": sculpt, "bake": bake, "maps": maps, "warnings": at(&d, "warnings")}));
     let planner = format!(
-        "_files, _manifest = sys.modules[_BRIDGE + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
+        "_files, _manifest = sys.modules[_EXTENSION + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
          shape_keys=(), export_pose=False, bake_detail=True, map_size={MAP_SIZE}, report={{}})",
         literal(&t.content));
     let cmp = compare(t, &planner, &normpath(at(&d, "folder")), "");
-    t.check("the maps are byte for byte what DazBlenderBridge's plan_export bakes for the same call (rule B14)",
+    t.check("the maps are byte for byte what the exporter's plan_export bakes for the same call (rule B14)",
         same(&cmp, maps.len()), cmp);
     t.check("the scene is as it was: Multires levels, shown modifiers, shape key values and the pose the bake changes \
              for a moment, exactly (rule B14)", py_eq(&s1, &s0), json!([first(diff(&s0, &s1, ""), 8), moved]));
@@ -660,21 +659,21 @@ fn refusal_checks(t: &mut T5) {
         (with("folder", json!("out/pkg")), vec!["absolute path"]),
         (with("folder", json!(format!("{}/pkg", out("missing")))), vec!["does not exist"]),
         (json!({"object": "Cube", "content_dir": c, "shape_keys": ["Key 1"], "folder": out("cube")}),
-         vec!["DazBlenderBridge refused", "not imported from Daz"]),
+         vec!["Ropeway refused", "not imported from Daz"]),
         (json!({"object": MESH, "content_dir": c, "shape_keys": ["No Such Key"], "folder": out("key")}),
-         vec!["DazBlenderBridge refused", "no shape key"]),
+         vec!["Ropeway refused", "no shape key"]),
         (json!({"object": MESH, "content_dir": c}), vec!["nothing to send"]),
         (with("figure", json!(ARMATURE)), vec!["do not apply to clothing"]),
         (json!({"object": TOP, "content_dir": c, "projection": "dress_loose"}), vec!["apply only to clothing"]),
         // the figure holds the pose from figure()
         (json!({"object": TOP, "figure": ARMATURE, "content_dir": c, "folder": out("posed")}),
-         vec!["DazBlenderBridge refused", "is posed"]),
+         vec!["Ropeway refused", "is posed"]),
     ];
     let (s0, w0) = (t.state(0, false), written(t));
     let results: Vec<(bool, String)> = cases.into_iter().map(|(a, w)| refused(t, a, &w, "invalid_arguments")).collect();
     let s1 = t.state(0, false);
     let (all, texts) = refusals(&results, 4);
-    t.check("bad paths, folders, options, objects and shape keys, and what DazBlenderBridge refuses, are \
+    t.check("bad paths, folders, options, objects and shape keys, and what the transfer refuses, are \
              invalid_arguments and write nothing (rule B14)",
         all && written(t) == w0 && py_eq(&s1, &s0), json!([texts, first(diff(&s0, &s1, ""), 6)]));
     let mode = t.py("C.view_layer.objects.active = D.objects['Cube']\nbpy.ops.object.mode_set(mode='EDIT')\nC.mode");
@@ -763,7 +762,7 @@ mod tests {
             let dumped: Value = serde_json::from_str(case.dumped).unwrap();
             assert!(py_eq(&dumped, &case.options), "{}", case.name);
         }
-        assert_eq!(constants(), "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = \"Genesis 9 Mesh\", \"Genesis 9\", \
+        assert_eq!(constants(), "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _EXTENSION = \"Genesis 9 Mesh\", \"Genesis 9\", \
                                  \"McBelly\", 0.7, \"McTop\", \"bl_ext.user_default.ropeway\"\n");
     }
 

@@ -1,18 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Updates of figures already in the scene, without importing them again.
 
-Pose updates (format/SPEC.md "Pose updates", plan item 14.2): the pose, slider values, transform and animation Daz
+Pose updates (spec/FORMAT.md "Pose updates", plan item 14.2): the pose, slider values, transform and animation Daz
 sends, put onto their armatures. Every figure the package updates is found first (as a figure fitted to one already in
 the scene is, by name, asset, vertex count, joint centres and rest-shape samples); when one is missing nothing
 changes. Then each armature takes the figure's transform, its bones (and the bones of clothing fitted to it) the pose
 as an import gives it, its sliders their values; a Rigify control rig made by this extension gets the pose on its
 controls (rigify_rig.match_pose); the animation goes into new actions, the old ones kept.
 
-Slider updates (format/SPEC.md "Slider updates", plan item 14.3): slider groups added to a figure imported without
+Slider updates (spec/FORMAT.md "Slider updates", plan item 14.3): slider groups added to a figure imported without
 them, and to the clothing on it. The formulas each mesh was imported with (importer.store_formulas) are merged with
 the update's, checked, and the figure's drivers made anew from them.
 """
@@ -76,7 +75,7 @@ def _family(rec, ordered, objects):
 
 def _set_sliders(rig, family, report):
     """Every slider of the update that the armature has takes its value (also the value the sidebar resets to), except
-    shape sliders: the shape stays what the user set in Blender, the rest shape the one sent first (format/SPEC.md
+    shape sliders: the shape stays what the user set in Blender, the rest shape the one sent first (spec/FORMAT.md
     "Pose updates", plan item 21.1). Returns how many."""
     meta = {s["id"]: s for s in rig.get("dbb_sliders", [])}
     done, lost, seen = 0, [], set()
@@ -140,7 +139,7 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
             report.warn(f"{frec['label']}: controls not evaluated: {e}")
             continue
         importer.apply_user_channels(rig, frec, values, chain)
-    if rec.get("driven_channels"):  # a fitted figure has none (format/SPEC.md "Controls")
+    if rec.get("driven_channels"):  # a fitted figure has none (spec/FORMAT.md "Controls")
         importer.add_correctives(rig, mesh_obj, rec, report, importer._fitted_chain(rec, objects), driven_only=True)
     return len(keep)
 
@@ -217,7 +216,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
 
 
 def merge_controls(kept, new, pose=False):
-    """Control records by id (format/SPEC.md "Slider updates"): a kept slider stays one; else a slider of `new` comes
+    """Control records by id (spec/FORMAT.md "Slider updates"): a kept slider stays one; else a slider of `new` comes
     in; else a formula of `new` replaces a kept formula (keeping its own value: what the figure was imported with) or a
     kept constant; else the kept one stays. `pose` (a pose update): only formulas replace kept formulas, with their own
     values (a driven channel's holds the user's part of the new pose), when every control they read is kept."""
@@ -351,7 +350,7 @@ def _remake_arkit(rig, rec, recs, report):
 
 
 def _put_morphs(obj, rec):
-    """The update's morphs as shape keys of `obj` (format/SPEC.md "Slider updates"): a key of the same name rewritten,
+    """The update's morphs as shape keys of `obj` (spec/FORMAT.md "Slider updates"): a key of the same name rewritten,
     else a new one; obj["dbb_morphs"] lists them. Returns (added, rewritten)."""
     if not rec["morphs"]:
         return 0, 0
@@ -394,7 +393,7 @@ def apply_slider_updates(context, pkg, report):
             kept = importer.kept_formulas(obj)
             if kept is None:
                 raise importer.ImportError_(f"{frec['label']}: {obj.name} came in without the formulas sliders are "
-                                            f"added to (an older version of Ferry). Send the whole figure from Daz "
+                                            f"added to (an older version of Ropeway). Send the whole figure from Daz "
                                             f"Studio once")
             members.append((frec, obj, merge_formulas(kept, frec)))
         problem = _formula_problem(rig, members)

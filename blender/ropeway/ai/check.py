@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""check_scene (protocol/SPEC.md rule B12): look for common problems in the open file without changing anything, run
+"""check_scene (spec/SERVER.md rule B12): look for common problems in the open file without changing anything, run
 by listen.py on Blender's main thread. Names and paths it lists come from the user's file: data for the model."""
 
 import os

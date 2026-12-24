@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]`: plan item 2's acceptance in
 //! isolated Daz Studio instances (heavy: starts Daz five times, one after another). Ported from
@@ -24,7 +23,7 @@
 //!
 //! The check reads job.json (its mode), daz.pid and truth.json (written by the scene script), starts this
 //! repository's MCP server on the run's mailbox over stdio, calls the tools like a client and compares what they
-//! return with what Daz Studio read itself. Rules: protocol/SPEC.md (named in each check).
+//! return with what Daz Studio read itself. Rules: spec/SERVER.md (named in each check).
 
 use super::daz::{DazCheck, app_tools, daz_run, plugin_is_this_build, run_json, sender};
 use crate::fakeapp::server_version;
@@ -110,7 +109,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         all_ok &= !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
         runs.push(out);
     }
-    let path = util::mcp().join("work").join("daz-runs").join(format!("item2-{started}.json"));
+    let path = util::root().join("work").join("daz-runs").join(format!("item2-{started}.json"));
     let _ = fs::create_dir_all(path.parent().unwrap());
     write_json(&path, &json!({"started": started, "repo_scripts": repo_scripts, "plugin_sha256": digest, "runs": runs}));
     println!("record: {}", path.display());
@@ -123,7 +122,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     let tmp = util::TempDir::new("dbmcp-item2-").expect("a temporary folder");
     let job = tmp.path().join("job.json");
     fs::write(&job, util::ascii_json(&json!({"mode": mode, "modalSeconds": 30, "pumpSeconds": 15}))).expect("job.json");
-    let scene = util::mcp().join("tests").join("daz").join("item2_scene.dsa");
+    let scene = util::root().join("tests").join("daz").join("item2_scene.dsa");
     let capital = format!("{}{}", mode[..1].to_uppercase(), &mode[1..]);
     let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
         format!("Item2{capital}"), "--job".into(), job.display().to_string(), "--timeout".into(), timeout.to_string(),
@@ -166,13 +165,13 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     }
     let log = String::from_utf8_lossy(&fs::read(run.join("daz-log.txt")).unwrap_or_default()).into_owned();
     let killed = py_str(&get(&summary, "closed")).contains("killed");
-    let wanted: Vec<String> = log_lines(mode, &server_version(&util::mcp()))
+    let wanted: Vec<String> = log_lines(mode, &server_version())
         .into_iter()
         .filter(|line| !(killed && line.contains("stopped listening")))
         .collect();
     let missing: Vec<&String> = wanted.iter().filter(|l| !log.contains(l.as_str())).collect();
     check("Daz log lines", missing.is_empty(), json!(missing));
-    let ours: Vec<&str> = log.lines().filter(|l| l.contains("DazBlenderMCP")).take(20).collect();
+    let ours: Vec<&str> = log.lines().filter(|l| l.contains("Ropeway")).take(20).collect();
     out["log_lines"] = json!(ours);
     let root = run.join("dazblender-mailbox");
     let pid = get(&summary, "dazPid");
@@ -206,7 +205,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
 
 // ---------------------------------------------------------------- the check (inside daz-run)
 
-const MODAL_TITLE: &str = "DazBlenderMCP modal test";
+const MODAL_TITLE: &str = "Ropeway modal test";
 // the dialog of mode modal (tests/daz/item2_scene.dsa): what its busy_reason must say (rules D2, M13)
 const MODAL_LINES: [&str; 2] = ["Line one of the test dialog.", "Waiting for nobody: it closes itself."];
 const MODAL_BUTTONS: [&str; 2] = ["Keep Waiting", "Close Now"];
@@ -533,8 +532,8 @@ fn mode_raw(c: &mut DazCheck) {
     let empty = nodes.iter().find(|t| at(t, "name") == "Empty").expect("Empty in truth.json");
     let r = script(c, &format!("Scene.findNodeByElementID({}).getXPosControl().setValue(30); 'moved'", id(empty)));
     let r2 = script(c, "UndoStack.getUndoCaption()");
-    c.check("one undo step named DazBlenderMCP script (rule D5)",
-        !is_error(&r) && !is_error(&r2) && at(&data_of(&r2), "value") == "DazBlenderMCP script", json!(text_of(&r2)));
+    c.check("one undo step named Ropeway script (rule D5)",
+        !is_error(&r) && !is_error(&r2) && at(&data_of(&r2), "value") == "Ropeway script", json!(text_of(&r2)));
     render_while_calling(c);
 }
 

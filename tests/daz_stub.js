@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Runs daz/plugin/scripts/dbmcp_tools.dsa under Node with stand-ins for the Daz Studio objects it uses, so the tools'
-// logic is tested without Daz Studio (rust/tests/daz_tools.rs). The stand-ins follow the DAZ Script reference of the
+// logic is tested without Daz Studio (crates/ropeway/tests/daz_tools.rs). The stand-ins follow the DAZ Script reference of the
 // DS 6.26 SDK (class names, inheritance, method names) and what was measured live (tests/daz/); what they cannot show
 // is checked live.
 //
@@ -47,7 +47,7 @@ const ANCESTORS = {
     DzStringProperty: ["DzProperty"], DzNumericNodeProperty: ["DzNumericProperty", "DzProperty"],
     DzNodeProperty: ["DzProperty"], DzEnvironmentNode: ["DzNode"], DzImageProperty: ["DzProperty"],
     DzTonemapperNode: ["DzNode"],
-    // surfaces: Genesis 9's are all "Iray Uber" (DzUberIrayMaterial, DazBlenderBridge's platform-facts.md)
+    // surfaces: Genesis 9's are all "Iray Uber" (DzUberIrayMaterial, platform-facts.md)
     DzMaterial: [], DzUberIrayMaterial: ["DzMaterial"], DzDefaultMaterial: ["DzMaterial"],
 };
 
@@ -89,7 +89,7 @@ function makeBox(min, max, valid) {
 // A property with state: setValue() sets the raw value as given, getValue() adds `erc` and applies the limits of a
 // clamped property (measured 2026-12-06: setValue(-200) on G9 l_forearm YRotate, -135 to 20, gave getValue() -135 and
 // getRawValue() -200).
-// Keys (`keys`: [[ticks, value, interpolation]]), as measured in DS 6.26 (DazBlenderBridge's live-testing.md): a
+// Keys (`keys`: [[ticks, value, interpolation]]), as measured in DS 6.26 (live-testing.md): a
 // property without animation has one key (getNumKeys() 1), its value; setValue(t, v) keys time t, and setValue(v)
 // keys the current time on a keyed property, or on any when the time is not 0; the first key at another time keeps
 // the old value as a key at 0. Default interpolation 2 (TCB). Values between keys are linear here (Daz Studio's TCB
@@ -578,7 +578,7 @@ class DzDir {
 }
 Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 
-// DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], shapes:
+// the transfer's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], shapes:
 // [{key, count, morphs, bytes, helpers}] (shapeGroups, Ferry 0.4.0; false: no shapeGroups), result: {ok, objects,
 // warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.3.0", null: none)}.
 // exportPackage writes a manifest and one object file per object.
@@ -587,7 +587,7 @@ const bridgeCalls = [];
 const finds = [];
 const cursor = [];
 let busyCursor = false;
-// DazBlenderBridge's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08); Ferry
+// the transfer's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08); version
 // 0.3.0's write and read exchange format 0.11
 function withVersion(module) {
     const version = "version" in bridgeSpec ? bridgeSpec.version : "0.3.0";
@@ -602,7 +602,7 @@ const bridgeModule = withVersion({
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
     },
-    // the shape groups (DazBlenderBridge's commit 6b6ae58, its plan item 21.1), keys like "/Actor/Head/Face"
+    // the shape groups (Ferry commit 6b6ae58, its plan item 21.1), keys like "/Actor/Head/Face"
     shapeGroups: (nodes) => {
         bridgeCalls.push({call: "shapeGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.shapes || []).map((g) => Object.assign({}, g));
@@ -631,12 +631,12 @@ const bridgeModule = withVersion({
             const {bytes, ...row} = o;
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
-                ...(r.cameras ? {cameras: r.cameras} : {}),  // Ferry 0.4.0 (DazBlenderBridge's plan item 19.1)
+                ...(r.cameras ? {cameras: r.cameras} : {}),  // Ferry 0.4.0 (Ferry plan item 19.1)
                 ...(r.lights ? {lights: r.lights} : {})};  // and 19.2
     },
-    // Ferry 0.4.0 (DazBlenderBridge's commit f9856ed, with allCameras); `bridge.cameras: false` leaves it out
+    // Ferry 0.4.0 (Ferry commit f9856ed, with allCameras); `bridge.cameras: false` leaves it out
     sceneCameras: () => [],
-    sceneLights: () => [],  // with allLights (DazBlenderBridge's commit 32484a5); `bridge.lights: false` leaves it out
+    sceneLights: () => [],  // with allLights (Ferry commit 32484a5); `bridge.lights: false` leaves it out
 });
 if (bridgeSpec.cameras === false) {
     delete bridgeModule.sceneCameras;
@@ -648,11 +648,11 @@ if (bridgeSpec.shapes === false) {
     delete bridgeModule.shapeGroups;
 }
 
-// DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
+// the transfer's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
 // returns `result` (default: ok with nothing loaded) and records the undo stack it found.
 const loadSpec = bridgeSpec.load || {};
-// Daz Studio's timeline (`timeline`, above). `load.timeline` makes the stub loader set it as DazBlenderBridge's plan
+// Daz Studio's timeline (`timeline`, above). `load.timeline` makes the stub loader set it as the transfer's plan
 // item 10.2 does ({step, anim: [start, end], play, time}).
 class DzTimeRange {
     constructor(start, end) {
@@ -678,7 +678,7 @@ const importModule = withVersion({
         if (loadSpec.timeline) {
             Object.assign(timeline, JSON.parse(JSON.stringify(loadSpec.timeline)));
         }
-        // what DazBlenderBridge's showCamera changes outside the undo history (its plan item 19.3), as `load.show`
+        // what the loader's showCamera changes outside the undo history (its plan item 19.3), as `load.show`
         // says: {camera: <node name>, size: [w, h], aspect: [w, h], renderType, renderer}
         const show = loadSpec.show;
         if (show && opts.camera !== false) {
@@ -841,7 +841,7 @@ Object.defineProperty(options, "setAspectRatio", {enumerable: false, value: (w, 
     options.aspectHeight = h;
 }});
 const optionsBefore = JSON.stringify(options);
-// General Render's Constrain Proportions (DazBlenderBridge's showCamera turns it off); `render.constrain`
+// General Render's Constrain Proportions (the loader's showCamera turns it off); `render.constrain`
 const constrainProp = makeProp({name: "Constrain Proportions", cls: "DzBoolProperty",
                                 value: render.constrain === false ? 0 : 1});
 const generalRender = {getName: () => "General Render", getPropertyList: () => [constrainProp],
@@ -867,7 +867,7 @@ const sandbox = {
     processEvents: () => { events++; },
     setBusyCursor: () => { cursor.push("set"); busyCursor = true; },
     clearBusyCursor: () => { cursor.push("clear"); busyCursor = false; },
-    // DAZ Script's CommonJS require(): only DazBlenderBridge's exporter and loader, and only from a file that exists
+    // DAZ Script's CommonJS require(): only the exporter and loader, and only from a file that exists
     require: (file) => {
         const which = /\/(dbb_export|dbb_import)\.js$/.exec(file);
         if (!which || !fs.existsSync(file)) {

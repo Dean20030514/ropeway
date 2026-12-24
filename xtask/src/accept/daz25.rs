@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 25 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 25's acceptance, pose
+//! `cargo xtask accept daz 25 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 25's acceptance, pose
 //! and slider updates through send_to_blender with both programs open (heavy: one Daz run with Genesis 9, and Blender
 //! 5.3, or 5.2 with --blender 5.2, started from its check). Ported from tests/daz/accept_item25.py and check_item25.py
-//! (plan item 37). The driver, install check and isolation are item 12's (instance McItem25); --bridge must hold
-//! DazBlenderBridge 0.3.0 or later (its Daz scripts and Blender extension).
+//! (plan item 37). The driver, install check and isolation are item 12's (instance McItem25); --transfer must hold
+//! Ferry 0.3.0 or later (its Daz scripts and Blender extension).
 //!
-//! The check (rules D11, B13, S18; DazBlenderBridge's "Pose updates" and "Slider updates"):
+//! The check (rules D11, B13, S18; the transfer's "Pose updates" and "Slider updates"):
 //!   Genesis 9 with a shirt goes to Blender whole (send_to_blender);
 //!   in Daz Studio set_properties poses it (forearm, head, the figure moved), and send_to_blender with update "pose"
 //!       poses the same figure in Blender: no new object, mesh or shape key, the bones and the armature moved, the
@@ -237,7 +236,7 @@ fn same_as_whole(c: &mut DazCheck, side: &Side, s: &mut State) -> Step {
     let (rot, mv) = compared.as_ref().map_or((Value::Null, Value::Null), |(r, m, _)| (json!(r), json!(m)));
     c.data.insert("same_as_whole".into(), json!({"mesh": mesh, "rig": rig, "rot": rot, "move": mv}));
     let odd: Vec<String> = compared.as_ref().map(|(_, _, o)| o.iter().take(5).cloned().collect()).unwrap_or_default();
-    c.check("the updated figure's bones and armature match the posed figure sent whole (DazBlenderBridge's 'Pose \
+    c.check("the updated figure's bones and armature match the posed figure sent whole (the transfer's 'Pose \
         updates')", compared.as_ref().is_some_and(|(r, m, o)| *r < ROT && *m < MOVE && o.is_empty()),
         json!({"rig": rig, "rot": rot, "move": mv, "odd": odd}));
     let (_, back) = undo_send(side, 2); // rig_of, pose

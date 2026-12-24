@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.strands`: the binary strand file of a Strands record (format/SPEC.md "Strands").
+//! `dbb_format.strands`: the binary strand file of a Strands record (spec/FORMAT.md "Strands").
 
 use crate::{StrandsError, bytes_of, float, items, num, ok, py_num, typed_array, typed_values};
 use dbb_format::strands as S;
@@ -110,7 +110,7 @@ fn read<'py>(py: Python<'py>, folder: &Bound<'py, PyAny>, obj: &Bound<'py, PyAny
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "strands")?;
-    m.add("__doc__", "The binary strand file of a Strands record (format/SPEC.md \"Strands\"; plan item 8.2).")?;
+    m.add("__doc__", "The binary strand file of a Strands record (spec/FORMAT.md \"Strands\"; plan item 8.2).")?;
     m.add("STRAND_DIR", S::STRAND_DIR)?;
     m.add("MIN_POINTS", S::MIN_POINTS)?;
     m.add("StrandsError", py.get_type::<StrandsError>())?;

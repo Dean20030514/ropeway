@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 14.1 on generated data: a shirt Daz sends without its figure is attached to a figure that Ferry's Rigify
+"""Plan item 14.1 on generated data: a shirt Daz sends without its figure is attached to a figure that Ropeway's Rigify
 control rig poses (rigify_rig.add_rigify), and follows the controls exactly as a shirt imported together with the
 figure follows the same pose of the Daz bones: 3 poses of the controls (random rotations, IK and FK mixed). Its own
 bone (l_cuff) follows the Daz bones, with a warning that the Rigify rig has no control for it. A figure deformed by a
-Rigify rig Ferry did not make is not attached, and the warning says why. Negative control: the shirt imported on its
+Rigify rig Ropeway did not make is not attached, and the warning says why. Negative control: the shirt imported on its
 own does not follow the controls.
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_attach_synth.py
@@ -48,7 +48,7 @@ def write(tmp, name, manifest, objects):
 
 
 def with_rigify(importer, figure):
-    """The stick person imported and given Ferry's Rigify rig: (armature, figure mesh, Rigify rig)."""
+    """The stick person imported and given Ropeway's Rigify rig: (armature, figure mesh, Rigify rig)."""
     r = importer.import_package(figure, bpy.context)
     arm = bpy.data.objects[r["armatures"]["StickPerson"]]
     rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
@@ -68,7 +68,7 @@ def main():
         figure = write(tmp, "figure", *synth.person_package())
         alone = write(tmp, "alone", *synth.person_shirt_alone_package())
 
-        # A: the person with Ferry's Rigify rig, then the shirt alone; the controls make 3 poses
+        # A: the person with Ropeway's Rigify rig, then the shirt alone; the controls make 3 poses
         importer = fresh()
         arm, body, rig = with_rigify(importer, figure)
         r = importer.import_package(alone, bpy.context)
@@ -108,7 +108,7 @@ def main():
             info[f"pose{k}"] = {"error_cm": err, "bone_copy_m": copied, "sleeve_fix": [fix, p["sleeve_fix"]]}
             checks[f"pose{k}_as_without_rigify"] = err < TOL_CM and copied < 1e-6 and abs(fix - p["sleeve_fix"]) < 1e-6
 
-        # a figure deformed by a Rigify rig Ferry did not make (its mesh bound to the generated rig): not attached
+        # a figure deformed by a Rigify rig Ropeway did not make (its mesh bound to the generated rig): not attached
         importer = fresh()
         arm, body, rig = with_rigify(importer, figure)
         for m in body.modifiers:

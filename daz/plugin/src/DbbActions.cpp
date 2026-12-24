@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 #include "DbbActions.h"
 
@@ -97,7 +96,7 @@ void DbbScriptAction::executeAction()
 DbbSendToBlenderAction::DbbSendToBlenderAction()
     : DbbScriptAction(QStringLiteral("Send to Blender..."),
                       QStringLiteral("Exports the selected figures and props for Blender, which imports them right "
-                                     "away when it listens (Ferry)."),
+                                     "away when it listens."),
                       QStringLiteral("Send to Blender.dsa"))
 {
     setObjectName(QStringLiteral("DbbSendToBlenderAction"));
@@ -106,7 +105,7 @@ DbbSendToBlenderAction::DbbSendToBlenderAction()
 DbbQuickSendToBlenderAction::DbbQuickSendToBlenderAction()
     : DbbScriptAction(QStringLiteral("Send to Blender"),
                       QStringLiteral("Sends the selected figures and props to Blender with the settings used last time, "
-                                     "without the options dialog (Ferry)."),
+                                     "without the options dialog."),
                       QStringLiteral("Send to Blender.dsa"),
                       {QVariantMap{{QStringLiteral("quick"), true}}})
 {
@@ -116,7 +115,7 @@ DbbQuickSendToBlenderAction::DbbQuickSendToBlenderAction()
 DbbQuickSendPoseToBlenderAction::DbbQuickSendPoseToBlenderAction()
     : DbbScriptAction(QStringLiteral("Send Pose to Blender"),
                       QStringLiteral("Sends only the pose and animation of the selected figures, which are in Blender "
-                                     "already, with the settings used last time (Ferry)."),
+                                     "already, with the settings used last time."),
                       QStringLiteral("Send to Blender.dsa"),
                       {QVariantMap{{QStringLiteral("quick"), true}, {QStringLiteral("poseOnly"), true}}})
 {
@@ -125,7 +124,7 @@ DbbQuickSendPoseToBlenderAction::DbbQuickSendPoseToBlenderAction()
 
 DbbLoadFromBlenderAction::DbbLoadFromBlenderAction()
     : DbbScriptAction(QStringLiteral("Load from Blender..."),
-                      QStringLiteral("Loads the morphs, pose, animation and clothing Blender sent (Ferry)."),
+                      QStringLiteral("Loads the morphs, pose, animation and clothing Blender sent."),
                       QStringLiteral("Load from Blender.dsa"))
 {
     setObjectName(QStringLiteral("DbbLoadFromBlenderAction"));

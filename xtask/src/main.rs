@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The development tools of both sides, DazBlenderMCP (`mcp\`) and DazBlenderBridge (`bridge\`, Ferry): `cargo xtask
-//! <command>` (mcp plan item 36, Ferry plan item 25; one program since root plan item 68.2). A command both sides have
-//! works on the side whose folder it is run in, at the repository root on both (`side.rs`).
+//! The development tools: `cargo xtask <command>`, from any folder of the repository (`USAGE` lists them; `mcp plan item
+//! 36`, `Ferry plan item 25`, one program since root plan item 68.2).
 //!
-//! mcp's own commands and the live acceptances of both sides are compiled on Windows only, like the programs they drive;
-//! the rest of Ferry's build on Linux too (CI).
+//! The AI assistants' tools' own commands and the live acceptances are compiled on Windows only, like the programs they
+//! drive; the rest builds on Linux too (CI).
 
 use std::process::ExitCode;
 
@@ -27,7 +25,7 @@ mod daz_run;
 #[cfg(windows)]
 mod fakeapp;
 #[cfg(windows)]
-#[path = "../../mcp/rust/tests/common/fake.rs"]
+#[path = "../../crates/ropeway/tests/common/fake.rs"]
 mod fake;
 #[cfg(all(test, windows))]
 mod license_headers;
@@ -35,7 +33,6 @@ mod license_headers;
 mod live;
 mod pymodule;
 mod release;
-mod side;
 #[cfg(all(test, windows))]
 mod spec_sync;
 mod synth;
@@ -50,7 +47,7 @@ mod validate;
 // checks, and the client checks, which wait for their fake apps).
 #[cfg(windows)]
 #[allow(dead_code)]
-#[path = "../../mcp/rust/src/catalog.rs"]
+#[path = "../../crates/ropeway/src/catalog.rs"]
 mod catalog;
 
 #[cfg(windows)]
@@ -58,28 +55,28 @@ use dazblender_mailbox::{mailbox, text};
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
 
-for the side whose folder it is run in, mcp\\ or bridge\\; at the repository root for both, but daz-run and accept:
+from any folder of the repository:
   check [--only-this-python] [--require-blender]
       the programs and modules the tests need built, cargo test, then every tests/test_*.py with this Python and the
       Python inside Blender 5.2 and 5.3 (--require-blender: fails without one of them)
   build-blender-ext [--out <folder>] [--zip]
-      the Blender extension, the same from any folder, into <folder>/ropeway (default: build/ at the root), its module
+      the Blender extension, into <folder>/ropeway (default: build/ at the root), its module
       built; --zip: Blender 5.3 checks it, zips it into dist/ at the root and loads that zip (heavy)
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
       the Daz plugin and its tests (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
-      release/DazBlenderMCP-<version>/ or release/Ferry-<version>/ and its zip (heavy)
-  daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py> |
+      release/Ropeway-<version>/ and its zip (heavy)
+  daz-run ai|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py> |
           --then-check <check>] [--then-timeout N] [--then-at-start] [--keep]
-          and in mcp\\ [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>] [--bridge-scripts <folder>]
-      one DAZ Script in an isolated Daz Studio instance, Mc<Name> or Bx<Name>, cleaned up afterwards, output in the
-      side's work/daz-runs/ (heavy; exit 3: a Daz is open: ask, never close it)
+          and with ai [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>] [--transfer-scripts <folder>]
+      one DAZ Script in an isolated Daz Studio instance, Mc<Name> (ai: the AI assistants' tools) or Bx<Name> (transfer:
+      content between the programs), cleaned up afterwards, output in work/daz-runs/ (heavy; exit 3: a Daz is open: ask,
+      never close it)
 
   accept <item> [options]
-      the side's live acceptances in Blender, Daz Studio or the installer (heavy; Windows; only in mcp\\ or bridge\\:
-      cargo xtask accept there lists them)
+      the live acceptances in Blender, Daz Studio or of the installer (heavy; Windows; cargo xtask accept lists them)
 
-mcp's (Windows):
+the AI assistants' tools (Windows):
   claude-code-check [--app daz|blender]
       Claude Code calls the server through a temporary MCP config (one claude -p: uses Claude quota)
   codex-lease-check
@@ -89,17 +86,17 @@ mcp's (Windows):
   fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]
       a fake Daz Studio or Blender that answers with fake tools, for tests and manual tries
 
-Ferry's:
+content between Daz Studio and Blender:
   pymodule
-      crates/dbb-format-py built into bridge/src/dbb_format.pyd (Windows) or dbb_format.abi3.so (Linux)
+      crates/dbb-format-py built into build/python/dbb_format.pyd (Windows) or dbb_format.abi3.so (Linux)
   blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
       a script in headless Blender with a throwaway profile, the extension assembled for it (heavy)
   synth call <function> | constants | bvh <file> | package cameras|lights <folder> | phone [options]
-      generated test data (crates/dbb-synth): for the Python tests, for mcp's checks, a fake iPhone
+      generated test data (crates/dbb-synth): for the Python tests and the live checks, a fake iPhone
   validate <package folder> [--strict]
       reads and checks an exchange package (exit code 1 = invalid, the problems printed)";
 
-/// The commands compiled on Windows only: mcp's own and both sides' live acceptances; None for any other name.
+/// The commands compiled on Windows only: the AI tools' own and the live acceptances; None for any other name.
 #[cfg(windows)]
 fn windows_command(name: &str, rest: &[String]) -> Option<u8> {
     Some(match name {

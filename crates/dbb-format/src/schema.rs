@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Records of the exchange package format and their validator (was `src/dbb_format/schema.py`, plan item 29.2).
 //!
-//! `RECORDS` mirrors the tables in format/SPEC.md (the spec sync test keeps them equal); the cross-field rules are the
-//! numbered list in SPEC.md "Rules across fields". Every message is the Python validator's, word for word, with
+//! `RECORDS` mirrors the tables in spec/FORMAT.md (the spec sync test keeps them equal); the cross-field rules are the
+//! numbered list in FORMAT.md "Rules across fields". Every message is the Python validator's, word for word, with
 //! Python's `repr()` and `str()` of the values in it ([`Value::repr`]). The regular expressions are matched as
 //! Python's `re.match` matched them: `\d` is any Unicode decimal digit, and `$` also matches before a final newline.
 
@@ -22,23 +22,23 @@ pub const FORMAT: &str = "dazblender-exchange";
 pub const FORMAT_VERSION: &str = "0.12";
 
 pub const TEXTURE_DIR: &str = "textures";
-/// AssetEntry.projection of clothing: the figure itself or a kind of projection template (format/SPEC.md "Clothing")
+/// AssetEntry.projection of clothing: the figure itself or a kind of projection template (spec/FORMAT.md "Clothing")
 pub const PROJECTIONS: [&str; 7] =
     ["figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves"];
 /// Smoothing.type (Daz's mesh smoothing modifier's Smoothing Type items, in order) and AssetEntry.face_groups of
-/// clothing (format/SPEC.md "Clothing")
+/// clothing (spec/FORMAT.md "Clothing")
 pub const SMOOTHING_TYPES: [&str; 2] = ["base_shape_matching", "generic"];
 pub const FACE_GROUPS: [&str; 2] = ["figure", "blender"];
 pub const CONTENT_TYPE_ROOT: &str = "Follower/Wardrobe";
-/// AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
+/// AnimatedChannel.channel (spec/FORMAT.md "Animation"): the BonePose channels
 pub const ANIMATED_BONE_CHANNELS: [&str; 4] = ["rotation", "translation", "scale", "general_scale"];
 pub const ROTATION_ORDERS: [&str; 6] = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
-/// Light.kind, Light.shape and Environment.mode (format/SPEC.md "Lights and environment"): Daz's light classes, the
+/// Light.kind, Light.shape and Environment.mode (spec/FORMAT.md "Lights and environment"): Daz's light classes, the
 /// items of Light Geometry and of Environment Mode
 pub const LIGHT_KINDS: [&str; 3] = ["point", "spot", "distant"];
 pub const LIGHT_SHAPES: [&str; 5] = ["point", "rectangle", "disc", "sphere", "cylinder"];
 pub const ENVIRONMENT_MODES: [&str; 4] = ["dome_and_scene", "dome_only", "sun_sky_only", "scene_only"];
-/// Object.update (format/SPEC.md "Pose updates", "Slider updates")
+/// Object.update (spec/FORMAT.md "Pose updates", "Slider updates")
 pub const UPDATES: [&str; 2] = ["pose", "sliders"];
 pub const DISPLACEMENT_FIELDS: [&str; 4] = ["material", "displacement_min", "displacement_max", "detail_level"];
 /// the most Daz's "SubD Displacement Level" takes (DS 6.26, Iray Uber)
@@ -92,7 +92,7 @@ const fn fig(name: &'static str, type_: &'static str) -> Field {
 
 const XYZ: &[&str] = &["x", "y", "z"];
 
-/// The record tables of format/SPEC.md, in its order
+/// The record tables of spec/FORMAT.md, in its order
 pub static RECORDS: &[(&str, &[Field])] = &[
     ("Manifest", &[
         yv("format", "string", &[FORMAT]),
@@ -476,7 +476,7 @@ pub fn version_numbers(s: &str) -> Option<(u64, u64)> {
     })
 }
 
-/// True when a reader of version `own` accepts `version` (SPEC.md "Versions"); `version` is None when it is no str
+/// True when a reader of version `own` accepts `version` (FORMAT.md "Versions"); `version` is None when it is no str
 pub fn is_compatible(version: Option<&str>, own: &str) -> bool {
     let Some((major, minor)) = version.and_then(version_numbers) else { return false };
     let (own_major, own_minor) = version_numbers(own).expect("a version of ours");

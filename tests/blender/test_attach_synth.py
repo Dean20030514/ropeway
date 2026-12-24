@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 12.4 on generated data: a shirt Daz sends without its figure (Object.fitted_to) is attached to the figure
 already in the scene, and moves exactly as it does when both come in one package: at the package's pose, in a new
 pose, at rest, and when the figure was posed in Blender before the shirt came. What does not fit (no such figure,
-another shape, a moved joint, a figure deformed by a Rigify rig Ferry did not make, two candidates) comes in on its own
-with a warning (Ferry's own Rigify rig: test_rigify_attach_synth.py); without the matching the shirt gets an armature
+another shape, a moved joint, a figure deformed by a Rigify rig Ropeway did not make, two candidates) comes in on its own
+with a warning (Ropeway's own Rigify rig: test_rigify_attach_synth.py); without the matching the shirt gets an armature
 of its own (negative control).
 
 Run: cargo xtask blender-run --version all tests/blender/test_attach_synth.py

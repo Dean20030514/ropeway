@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Daz scripts read and write the exchange format version `schema::FORMAT_VERSION`, and export it: DazBlenderMCP
-//! reads FORMAT_VERSION from dbb_export.js and dbb_import.js to see a version mismatch early (AGENTS.md "Sibling
-//! repositories"). (was tests/test_daz_versions.py)
+//! The Daz scripts read and write the exchange format version `schema::FORMAT_VERSION`, and export it: the AI tools read
+//! FORMAT_VERSION from dbb_export.js and dbb_import.js to see a version mismatch early (daz/AGENTS.md).
+//! (was tests/test_daz_versions.py)
 
 use dbb_format::schema;
 use std::path::Path;
@@ -26,7 +26,7 @@ fn format_version(text: &str) -> (Option<&str>, bool) {
 
 #[test]
 fn scripts_export_the_format_version() {
-    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../daz/scripts");
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../daz/scripts");
     for name in ["dbb_export.js", "dbb_import.js"] {
         let text = std::fs::read_to_string(scripts.join(name)).unwrap();
         assert_eq!(format_version(&text), (Some(schema::FORMAT_VERSION), true), "{name}");

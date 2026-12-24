@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md).
+"""Build Blender objects from a daz_to_blender exchange package (spec/FORMAT.md).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
@@ -25,14 +24,14 @@ MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
 SHAPE_KEY_LIMIT = 10.0  # Blender's slider range
 
-# geografts (format/SPEC.md "Geografts"): mesh attributes the weld node group reads, and its modifier
+# geografts (spec/FORMAT.md "Geografts"): mesh attributes the weld node group reads, and its modifier
 GRAFT_PAIR = "dbb_graft_pair"  # graft, point: the target vertex a vertex is welded to, -1 for none
 GRAFT_WELD = "dbb_graft_weld"  # graft and target, point: welded vertices
 GRAFT_HIDDEN = "dbb_graft_hidden"  # target, face: faces a graft hides
 GRAFT_MODIFIER = "Daz Geografts"
 WELD_DISTANCE_M = 1e-6  # paired vertices are moved exactly onto the target's first
 SHELL_MODIFIER = "Daz Shell"
-SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (format/SPEC.md "Shells")
+SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (spec/FORMAT.md "Shells")
 MIN_TRANSPARENT_BOUNCES = 32  # plan item 8.2: Cycles' transparent bounce limit when cutout surfaces are imported
 HD_TOLERANCE_CM = 0.001  # plan item 8.3: Blender's top Multires level against Daz's HD points
 FIT_TOLERANCE_CM = 0.001  # plan item 12.4: bone centres and rest-shape samples of the figure `fitted_to` names
@@ -307,7 +306,7 @@ FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are mad
 
 
 def store_formulas(obj, rec):
-    """Keeps on the mesh object of the figure record `rec` what add_correctives drives it from (format/SPEC.md "Slider
+    """Keeps on the mesh object of the figure record `rec` what add_correctives drives it from (spec/FORMAT.md "Slider
     updates"): controls, morph kinds (and bases), driven channels, offsets, scales, centres and ends (plan item 21.2
     makes the rest skeleton from them), skeleton and pose channels; the record's id and the id of the figure it is
     fitted to (plan item 21.2 drives a fitted figure again from its chain, `_fitted_chain`)."""
@@ -421,7 +420,7 @@ def build_armature(context, rec, collection):
     arm_obj["dbb_name"] = rec["name"]
     arm_obj["dbb_label"] = rec["label"]
     arm_obj["dbb_asset_url"] = rec["source"]["asset_url"] or ""
-    if rec.get("node"):  # the figure node's channel frame, for animation back to Daz (format/SPEC.md "Animation")
+    if rec.get("node"):  # the figure node's channel frame, for animation back to Daz (spec/FORMAT.md "Animation")
         node = rec["node"]
         arm_obj["dbb_node"] = {"center": [float(v) for v in node["center"]],
                                "orientation": [float(v) for v in node["orientation"]],
@@ -478,7 +477,7 @@ def _figure_root(rec, objects):
 
 
 def _fitted_chain(rec, objects):
-    """`rec` and the figures it is fitted to, nearest first (format/SPEC.md rule 12: a fitted figure's controls may
+    """`rec` and the figures it is fitted to, nearest first (spec/FORMAT.md rule 12: a fitted figure's controls may
     read their bones, which share the root's armature)."""
     chain, seen = [rec], {rec["id"]}
     while chain[-1]["conform_target"] in objects and chain[-1]["conform_target"] not in seen:
@@ -519,7 +518,7 @@ def _follower_rest(follower, root, report):
 
 def _drive_from(target_obj, obj, rec, only=None):
     """Shape keys of a fitted object follow the key of the same name on the figure it is fitted to (Daz's
-    auto-follow; format/SPEC.md rule 13), except correctives with a control of their own (add_correctives).
+    auto-follow; spec/FORMAT.md rule 13), except correctives with a control of their own (add_correctives).
     `only`: just these key names, their drivers made anew (a slider update)."""
     if not obj.data.shape_keys or not target_obj.data.shape_keys:
         return 0
@@ -566,7 +565,7 @@ def _figure_rig(mesh_obj):
 def _corrective_shift(mesh_obj):
     """Flat offsets (Blender metres) that take `mesh_obj`'s rest shape to the one a package measures when the morphs
     that read the pose and a shape slider are correctives there, at 0 rather than at their `base`: a package exported
-    without the shape groups (format/SPEC.md "Shapes and morphs", "Sliders"; Genesis 9's BaseAnime eye morphs read the
+    without the shape groups (spec/FORMAT.md "Shapes and morphs", "Sliders"; Genesis 9's BaseAnime eye morphs read the
     eyes' rest turn and Base Anime Head). None when the figure has no such morph away from 0 at rest."""
     keys = mesh_obj.data.shape_keys
     kept = kept_formulas(mesh_obj)
@@ -625,7 +624,7 @@ def _fit_problem(mesh_obj, rig, fitted):
 
 
 def find_fitted_figure(context, fitted):
-    """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (format/SPEC.md
+    """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (spec/FORMAT.md
     "Fitted to a figure not in the package"), else (None, None, why not)."""
     named, foreign = [], None
     for obj in context.scene.objects:
@@ -637,13 +636,13 @@ def find_fitted_figure(context, fitted):
         rig = _figure_rig(obj)
         if rig is not None:
             named.append((obj, rig))
-        elif foreign is None:  # deformed by a rig Rigify generated (it marks its data with rig_id), not by Ferry's
+        elif foreign is None:  # deformed by a rig Rigify generated (it marks its data with rig_id), not by Ropeway's
             foreign = next((m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None
                             and m.object.type == "ARMATURE" and "rig_id" in m.object.data), None)
     if not named:
         if foreign is not None:
             return None, None, (f"{fitted['label']} in this scene is deformed by the Rigify rig {foreign.name}, not by "
-                                f"its Daz bones (a Rigify rig not made by Ferry)")
+                                f"its Daz bones (a Rigify rig not made by Ropeway)")
         return None, None, f"no {fitted['label']} from Daz Studio in this scene"
     fits, why = [], None
     for obj, rig in named:
@@ -665,7 +664,7 @@ def find_fitted_figure(context, fitted):
         if len(chosen) != 1:
             return None, None, f"{len(fits)} figures {fitted['label']} fit: select the one to attach to"
         fits = chosen
-    obj, rig = fits[0]  # Ferry's Rigify rig only poses the Daz bones, which still deform the figure (plan item 14.1)
+    obj, rig = fits[0]  # Ropeway's Rigify rig only poses the Daz bones, which still deform the figure (plan item 14.1)
     return obj, rig, None
 
 
@@ -751,7 +750,7 @@ def _active_uv(obj):
 
 
 def build_graft_weld(target, grafts):
-    """A geometry nodes modifier on `target` that shows Daz's welded mesh (format/SPEC.md "Geografts"): each graft's
+    """A geometry nodes modifier on `target` that shows Daz's welded mesh (spec/FORMAT.md "Geografts"): each graft's
     evaluated mesh is joined in, its paired vertices are moved onto the target's and merged with them, and the faces
     the grafts hide are left out. Both objects keep their own vertices, so shape keys and morphs stay Daz's."""
     ng = bpy.data.node_groups.new(f"{GRAFT_MODIFIER} ({target.name})", "GeometryNodeTree")
@@ -853,7 +852,7 @@ def setup_grafts(objects, made, report):
 # ------------------------------------------------------------------ shells
 
 def build_shell(obj, target, shell, hidden_attr):
-    """A geometry nodes modifier on the shell's empty object `obj` that draws it as Daz does (format/SPEC.md
+    """A geometry nodes modifier on the shell's empty object `obj` that draws it as Daz does (spec/FORMAT.md
     "Shells"): `target` as it is deformed (pose, shape keys, grafts, subdivision), pushed out along its vertex normals
     by the offset, without the faces the target's face attribute `hidden_attr` marks (hidden materials and face
     groups) and the faces of materials the shell does not list (a welded graft's), each shown face with the shell's
@@ -1065,7 +1064,7 @@ def read_channels_below(rig):
     return changed
 
 
-# ------------------------------------------------------------------ sliders (format/SPEC.md "Sliders")
+# ------------------------------------------------------------------ sliders (spec/FORMAT.md "Sliders")
 
 SLIDER_HELPERS = "DBB Slider Helpers"  # bone collection (hidden) of the helper bones below
 SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the slider parts
@@ -1074,18 +1073,18 @@ SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the 
 helper_name = sliders.helper_name  # the helper bone that carries a bone's slider parts
 
 LIMITS_CONSTRAINT = "DBB Limits"  # the Limit Rotation constraint with a bone's Daz limits (plan item 17.3)
-# Ferry's constraints at the end of a Daz bone's stack (after Rigify's), in this order: the slider parts, then the
+# Ropeway's constraints at the end of a Daz bone's stack (after Rigify's), in this order: the slider parts, then the
 # limits (Daz clamps what the user dialled plus what formulas add), then the moved joint centre (a clamp after it
 # would keep the translation of the unclamped turn about the moved centre), then on a root bone the figure's scale
 # (about the armature's origin, as Daz scales the figure node)
-FERRY_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", f"{SLIDER_CONSTRAINT} Scale",
+OUR_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", f"{SLIDER_CONSTRAINT} Scale",
                LIMITS_CONSTRAINT, f"{SLIDER_CONSTRAINT} Centre", f"{SLIDER_CONSTRAINT} Centre Back",
                f"{SLIDER_CONSTRAINT} Figure")
 
 
 def order_constraints(pb):
-    """Ferry's constraints of a pose bone last, in FERRY_ORDER."""
-    for name in FERRY_ORDER:
+    """Ropeway's constraints of a pose bone last, in OUR_ORDER."""
+    for name in OUR_ORDER:
         i = pb.constraints.find(name)
         if i >= 0:
             pb.constraints.move(i, len(pb.constraints) - 1)
@@ -1093,7 +1092,7 @@ def order_constraints(pb):
 
 def add_limits(rig, rec, names=None):
     """A Limit Rotation constraint on each bone of `rec` (those in `names`, else all) with its Daz limits
-    (format/SPEC.md "Limits", plan item 17.3): local space, the bone's Euler order, the legacy behaviour (it clamps
+    (spec/FORMAT.md "Limits", plan item 17.3): local space, the bone's Euler order, the legacy behaviour (it clamps
     each Euler angle as a number, as Daz clamps a channel; the newer one clamps to the nearest limit around the
     circle). Drivers read the bones after it, so correctives see the clamped angle as Daz's do. A bone whose limits
     are gone loses its constraint. Rigify's controls get none. Turned off when the armature's limits are off
@@ -1179,7 +1178,7 @@ def slider_rig(obj):
 def add_sliders(rig, recs):
     """The sliders of a figure and its followers as custom properties of the armature object, at 0 until
     `set_slider_values` (so that the HD shape is fitted to the rest shape), shape sliders at their value from the
-    start (the rest shape is measured with them there, format/SPEC.md "Sliders"; their default too), listed in
+    start (the rest shape is measured with them there, spec/FORMAT.md "Sliders"; their default too), listed in
     rig["dbb_sliders"] for the sidebar (`shape` true for shape sliders). Followers read the figure's sliders: one
     property per control id. Returns how many."""
     meta, seen = [], set()
@@ -1206,7 +1205,7 @@ def add_sliders(rig, recs):
 
 
 def add_arkit(rig, rec, recs, report):
-    """The ARKit names (format/SPEC.md "ARKit names") of the figure `rec` as properties of the armature, 0 to 1, listed
+    """The ARKit names (spec/FORMAT.md "ARKit names") of the figure `rec` as properties of the armature, 0 to 1, listed
     in rig["dbb_arkit"]. A slider they reach gets a hidden property, driven to its own value with the names added
     (clamped as Daz clamps an own value), which every driver reading the slider reads instead (`arkit_slots`); the
     slider itself stays the user's. `recs`: the figure and its followers (their sliders). Returns how many names."""
@@ -1276,7 +1275,7 @@ def figure_deform(rig):
 def place_figure(rig, rec):
     """The armature object at the world matrix of the figure record `rec` (a pose update). When the figure's scale is
     driven (its "figure" helper, `add_correctives`), its own scale is `rec`'s divided by what the scale channel gives
-    in `rec` and times what it gave when sent first: the shape stays Blender's (format/SPEC.md "Pose updates")."""
+    in `rec` and times what it gave when sent first: the shape stays Blender's (spec/FORMAT.md "Pose updates")."""
     rig.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
     sent = rig.get(FIGURE_SCALE_SENT)
     cid = next((s["control"] for s in rec.get("scale_channels", []) if s["bone"] is None), None)
@@ -1373,7 +1372,7 @@ def unlock_shapes(rig):
 
 
 def add_slider_helpers(context, rig, recs):
-    """Helper bones and constraints for the slider parts of bone channels and joint centres (format/SPEC.md "Sliders",
+    """Helper bones and constraints for the slider parts of bone channels and joint centres (spec/FORMAT.md "Sliders",
     rule 14). The user keeps posing the original bones: a bone with offset channels copies its helper's Euler angles
     (Copy Rotation, Add, the bone's Euler order) and location (Copy Location, offset), local to local, which drivers
     set to what the sliders add; a bone whose centre the sliders move is wrapped in its helpers' moves to the new
@@ -1564,7 +1563,7 @@ def apply_user_channels(rig, rec, values, chain=None):
 
 
 def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, rebuild=False):
-    """Drivers for what the figure's controls drive (format/SPEC.md "Controls", "Sliders"): the shape keys of its
+    """Drivers for what the figure's controls drive (spec/FORMAT.md "Controls", "Sliders"): the shape keys of its
     correctives and expression morphs, its driven bone channels, and on the helper bones (`add_slider_helpers`) the
     slider parts of its channels and its moved joint centres. A control too long to inline (or read by a spline) gets
     a hidden property of the armature with a driver of its own (formula.plan_drivers). A fitted figure's bone sources
@@ -1617,7 +1616,7 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
         if kb is None:
             continue
         nid = m["control"]
-        if m.get("base"):  # in the rest shape at its base (a shape slider's morph, format/SPEC.md "Sliders")
+        if m.get("base"):  # in the rest shape at its base (a shape slider's morph, spec/FORMAT.md "Sliders")
             nid = ("key", m["name"])
             folded[nid] = formula.sum_node(folded, [(1.0, m["control"])], -float(m["base"]))
         jobs.append((nid, (kb, "value", None), f"{m['kind']} {m['name']}", m["kind"] + "s"))
@@ -1764,14 +1763,14 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
-    19.1, format/SPEC.md "Cameras"; the result's "cameras" lists the cameras made). The lights come in always (the
+    19.1, spec/FORMAT.md "Cameras"; the result's "cameras" lists the cameras made). The lights come in always (the
     result's "lights" lists them); `set_world`: the scene's world from the package's Iray environment and its view
-    exposure from Iray's tone mapper (plan item 19.2, format/SPEC.md "Lights and environment"; the result's "scene"
+    exposure from Iray's tone mapper (plan item 19.2, spec/FORMAT.md "Lights and environment"; the result's "scene"
     has "world" and "exposure" when they changed).
 
-    `animation`: key the package's animation when it has one (format/SPEC.md "Animation"; the Daz pose is then applied
+    `animation`: key the package's animation when it has one (spec/FORMAT.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
-    frame (else the keys are re-timed to the scene's frame rate). A package of pose updates (format/SPEC.md "Pose
+    frame (else the keys are re-timed to the scene's frame rate). A package of pose updates (spec/FORMAT.md "Pose
     updates") poses the figures already in the scene instead (update.apply_updates; its result has "update")."""
     t0 = time.monotonic()
     report = Report(folder)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask validate <folder> [--strict]` (plan item 29.2, replacing `tools/validate.py`): reads an exchange
 //! package with `crates/dbb-format` (`read_package`, the reader both plugins use) and says whether it is valid. Exit
@@ -55,7 +54,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    /// A daz_to_blender package with one camera and nothing else (a camera alone makes a package, SPEC.md rule 30),
+    /// A daz_to_blender package with one camera and nothing else (a camera alone makes a package, FORMAT.md rule 30),
     /// as synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0])) made it
     const MANIFEST: &str = r#"{"format": "dazblender-exchange", "format_version": "0.12", "direction": "daz_to_blender",
 "created": "2026-12-17T10:00:00Z", "generator": {"app": "DAZ Studio", "app_version": "6.26.0.4", "plugin_version":
@@ -66,7 +65,7 @@ mod tests {
 "render_size": [800, 450], "active": false}]}"#;
 
     fn folder(name: &str, manifest: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ferry-xtask-validate-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("ropeway-xtask-validate-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("manifest.json"), manifest).unwrap();
@@ -91,7 +90,7 @@ mod tests {
         assert_eq!(code, 1);
         assert!(text.contains("focal_length"), "{text}");
 
-        let missing = std::env::temp_dir().join(format!("ferry-xtask-validate-{}-missing", std::process::id()));
+        let missing = std::env::temp_dir().join(format!("ropeway-xtask-validate-{}-missing", std::process::id()));
         assert_eq!(validate(missing.to_str().unwrap(), false).0, 1);
 
         for args in [vec![], vec!["a", "b"], vec!["--strict"], vec!["--other"]] {

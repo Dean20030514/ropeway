@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Daz Studio's lights, environment and tone mapping as Iray renders them, and the Blender (Cycles) lights, world and
-//! exposure that light a scene as much (plan item 19.2; format/SPEC.md "Lights and environment").
+//! exposure that light a scene as much (plan item 19.2; spec/FORMAT.md "Lights and environment").
 //!
 //! One unit ties both sides: Blender's world strength 1 (radiance 1) is Daz's dome at Environment Intensity 1 with a
 //! white map. Everything else is measured against that dome with tests/daz/light_compare.dsa (Iray renders of a grey

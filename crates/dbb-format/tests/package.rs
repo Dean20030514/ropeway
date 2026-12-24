@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Reading and writing package folders. (was tests/test_package.py)
@@ -501,7 +501,7 @@ fn new_manifest_entries() {
     assert!(created.as_str().is_some_and(created_like), "{}", created.repr());
 }
 
-/// A package's strand file (format/SPEC.md "Strands"; moved here from test_strands.py when dbb_format.strands moved
+/// A package's strand file (spec/FORMAT.md "Strands"; moved here from test_strands.py when dbb_format.strands moved
 /// to Rust, plan item 29.1). (StrandsPackageTest)
 mod strands_package {
     use super::*;

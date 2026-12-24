@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 9b acceptance, Daz side (`cargo xtask accept daz 9b` runs it through daz-run): writes done.json at once,
@@ -50,7 +50,7 @@
         }
         return null;
     }
-    // Iray's Tonemapper Options node: its id and the values DazBlenderBridge exports (plan item 25)
+    // Iray's Tonemapper Options node: its id and the values the transfer exports (plan item 25)
     function tonemapper(n) {
         const out = { id: n.elementID, name: n.getName() };
         ["Tone Mapping Enable", "Film ISO", "Shutter Speed", "Aperture", "cm2 Factor", "Burn Highlights",

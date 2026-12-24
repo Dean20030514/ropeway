@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Clothing made in Blender for a figure imported from Daz (format/SPEC.md "Clothing", plan item 8.4).
+"""Clothing made in Blender for a figure imported from Daz (spec/FORMAT.md "Clothing", plan item 8.4).
 
 The mesh as the viewport shows it is written as a static prop .duf into the package, in the figure's rest space; the
 Daz script "Load from Blender" fits it to the figure with Daz's Transfer Utility and can save it as a content asset.
@@ -316,7 +315,7 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
                   content_type="Follower/Wardrobe"):
     """Check everything and build what would be written: ([(path, dson dict)], manifest, warnings). `smoothing`
     (a Smoothing record, or None for no smoothing modifier), `face_groups` and `content_type` go into the AssetEntry
-    (format/SPEC.md "Clothing")."""
+    (spec/FORMAT.md "Clothing")."""
     if obj is None or obj.type != "MESH":
         raise ClothingError("select the mesh to send to Daz as clothing")
     if obj.get("dbb_id") or obj.get("dbb_geometry_url"):

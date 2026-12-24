@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 19 acceptance, Daz side (`cargo xtask accept daz 19` runs it through daz-run): writes done.json at once,
@@ -10,7 +10,7 @@
 //   {"op": "select", "ids": [...]}  exactly these nodes selected
 //   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one key
 //        ("owner:property" -> [[time, value, interpolation], ...]), the time, the play and animation ranges, the step
-//   {"op": "motion", "id": <figure>, "play_last": f, "current": f}  DazBlenderBridge's tests/daz/sim_g9.dsa motion:
+//   {"op": "motion", "id": <figure>, "play_last": f, "current": f}  tests/daz/sim_g9.dsa motion:
 //        30 fps, the same gentle keys over frames 0-59 (animation range 0-59), the play range 0-play_last, the time
 //        `current`
 //   {"op": "simulate", "seconds": s}  dForce over the play range as sim_g9.dsa does ("Frames to Simulate" on the
@@ -18,11 +18,11 @@
 //        the time is put back afterwards
 //   {"op": "cached", "id": <node>, "frames": [...], "tag": t}  the node's cached geometry (world space, cm) at each
 //        frame, written to <tag>-<frame>.json as [x, y, z, ...] (5 decimals); the resolution level is not touched
-//        (DazBlenderBridge platform-facts: the LVA Shirt's cached geometry has the base vertex count at either level);
+//        (platform-facts: the LVA Shirt's cached geometry has the base vertex count at either level);
 //        the time is put back afterwards
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
-// Keep this file ASCII. Adapted from item5a_scene.dsa and DazBlenderBridge's tests/daz/sim_g9.dsa.
+// Keep this file ASCII. Adapted from item5a_scene.dsa and tests/daz/sim_g9.dsa.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     // every key in the literal: DS 6.26's Object.prototype carries accessors a later plain assignment can hit (AGENTS.md)
@@ -125,13 +125,13 @@
             anim: [anim.start, anim.end], step: Scene.getTimeStep() };
     }
 
-    // ---- the simulation (DazBlenderBridge tests/daz/sim_g9.dsa, its plan item 10.3)
+    // ---- the simulation (tests/daz/sim_g9.dsa, its plan item 10.3)
     const STEP = 160; // 30 fps
     const ANIM_LAST = 59;
 
     function motion(cmd) {
         // sim_g9.dsa's gentle motion, its keys unchanged (frames 0, 30, 59); the play range is its first play_last + 1
-        // frames. With the left arm keyed down to -50 degrees the shirt blew up (DazBlenderBridge run
+        // frames. With the left arm keyed down to -50 degrees the shirt blew up (run
         // 20261207-032413-Sim): keep these values.
         const fig = nodeById(cmd.id);
         const T = function (f) { return f * STEP; };
@@ -141,7 +141,7 @@
             return bone;
         };
         Scene.setTimeStep(STEP);
-        // the play range stays within the animation range (DazBlenderBridge live-testing.md): that one first
+        // the play range stays within the animation range (live-testing.md): that one first
         Scene.setAnimRange(new DzTimeRange(T(0), T(ANIM_LAST)));
         Scene.setPlayRange(new DzTimeRange(T(0), T(cmd.play_last)));
         const keyed = [[b("l_upperarm").getZRotControl(), [[0, 0], [30, -20], [ANIM_LAST, 10]]],
@@ -158,7 +158,7 @@
 
     function framesToSimulate(sim) {
         // "Frames to Simulate" among the properties (public and private) of the engines, their settings and the
-        // simulation elements (DazBlenderBridge tests/daz/probe_dforce.dsa: it is on the engine's property holder)
+        // simulation elements (tests/daz/probe_dforce.dsa: it is on the engine's property holder)
         const holders = [];
         for (let i = 0; i < sim.getNumSimulationEngines(); i++) {
             const e = sim.getSimulationEngine(i);

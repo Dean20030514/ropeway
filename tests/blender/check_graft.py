@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 8.1 acceptance, Blender side: import the packages of a tests/daz/export_graft.dsa run and compare the
 welded meshes Blender shows with Daz's (truth.json).
 
 Run: cargo xtask blender-run --version all tests/blender/check_graft.py -- --run work/daz-runs/<time>-Graft
-Daz's welded mesh (format/SPEC.md "Geografts"): the host's cached vertices, then the graft's unpaired ones in order;
+Daz's welded mesh (spec/FORMAT.md "Geografts"): the host's cached vertices, then the graft's unpaired ones in order;
 the host's faces Daz keeps, in its weld order; the graft's faces with paired corners on the host's vertices. Checks,
 at rest and in 3 poses, for both grafts (Toon Eye Socket on Genesis 9, Toon Base Shorts graft on G9 Base Shorts):
   - the package's hidden faces are the faces Daz's weld drops, and the welded faces are Daz's;

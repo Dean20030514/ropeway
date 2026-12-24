@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Records as the Python code held them (plan item 29.2): JSON's values with Python's distinctions (an int is not a
@@ -84,7 +84,7 @@ impl Dict {
     }
 }
 
-/// An array of an array file (format/SPEC.md "Array files") where its Block was, as read: the Python reader made
+/// An array of an array file (spec/FORMAT.md "Array files") where its Block was, as read: the Python reader made
 /// lists of it (`Arr::to_lists` gives those), readers that want the bytes take them as they are.
 #[derive(Clone, Debug)]
 pub enum Arr {

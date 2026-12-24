@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept link` (plan item 7), live: one-click send between Daz Studio and Blender 5.2 and 5.3: an isolated Daz
 //! instance and headless Blender together, one heavy group, about two minutes. (was tests/link_g9.py)
@@ -28,7 +27,7 @@
 //! <folder>/<version> (blender-run's ROPEWAY_BLENDER_PROFILES).
 //!
 //! Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
-//! (never closed by this test), (--plugin) the plugin is not installed, or (--installed) Ferry's scripts are installed
+//! (never closed by this test), (--plugin) the plugin is not installed, or (--installed) Ropeway's scripts are installed
 //! in the real content directories (`real_daz`: Daz would find those before the mapped ones).
 
 use super::link_g9::PLUGIN_VERSION;

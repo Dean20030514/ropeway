@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The part `fresh` of `accept install`: a home without anything of ours, then with the release installed, used, broken,
 //! mended and removed.
@@ -9,7 +8,7 @@
 use super::clients::{self, CODEX, CODEX_WITHOUT_DAZ, DSH, DSH_WITHOUT_DAZ, cursor, desktop, desktop_old, dumps,
     load_json, old, or_empty, other, read, write};
 use super::{EXE, EXTENSION, Home, NAMES, Run, VERSIONS, below, captured, digest, names, reaches, running, shown};
-use crate::accept::bridge;
+use crate::accept::transfer;
 use crate::accept::daz::run_json;
 use crate::blender::Blenders;
 use crate::live::{get, normcase, py_eq, py_str, tail, truthy, wait_until};
@@ -269,7 +268,7 @@ fn imports(run: &mut Run, h: &Home) {
         let dump = |installed: bool, of: &str| {
             let prefix = h.base.join(format!("dump-{of}-{v}"));
             let args = ["--package", &shown(&run.g9), "--out", &shown(&prefix)];
-            let mut cmd = bridge::blender_run(v, "import_dump.py", &args);
+            let mut cmd = transfer::blender_run(v, "import_dump.py", &args);
             cmd.env_remove("ROPEWAY_BLENDER_PROFILES").stdin(Stdio::null());
             if installed {
                 cmd.env("ROPEWAY_BLENDER_PROFILES", &h.blender);

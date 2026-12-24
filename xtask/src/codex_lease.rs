@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask codex-lease-check`: rule S19 with the real Codex (plan item 21's live check, run again for plan items
 //! 30 and 36; it replaced tools/codex_lease_check.py). Codex shares ropeway.exe through connection leases. A temporary
@@ -218,7 +217,7 @@ pub fn main(args: &[String]) -> u8 {
         result.insert(k.clone(), v.clone());
     }
     result.insert("checks".into(), Value::Object(found.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()));
-    let out = util::mcp().join("work").join(format!("codex-lease-{}", win::local_compact()));
+    let out = util::root().join("work").join(format!("codex-lease-{}", win::local_compact()));
     let saved = fs::create_dir_all(&out)
         .and_then(|()| if log.is_file() { fs::copy(&log, out.join("proxy.jsonl")).map(|_| ()) } else { Ok(()) })
         .and_then(|()| fs::write(out.join("result.json"), crate::text::pretty(&Value::Object(result.clone()))));

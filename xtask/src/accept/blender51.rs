@@ -1,32 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 51 acceptance, Blender side (protocol/SPEC.md rule B22, with B14, S9 and S10).
+//! Plan item 51 acceptance, Blender side (spec/SERVER.md rule B22, with B14, S9 and S10).
 //!
 //! `cargo xtask accept blender 51 [--package <folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is item 5a's Genesis 9 (pkg-mcp of the newest run of
 //! `cargo xtask accept daz 5a`, or --package), imported with import_daz_package; then the scene is set to 30 fps,
 //! frames 1-250, and the hip's location keyed at frames 3 and 200. The motion is a Mixamo-named BVH that
-//! DazBlenderBridge's own test data writes (its synth: mixamo_skeleton, random_motion with seed 51, bvh_text; 52
+//! the transfer's own test data writes (its synth: mixamo_skeleton, random_motion with seed 51, bvh_text; 52
 //! joints, 24 frames at 30 fps), next to a broken one and a .txt. Through the server:
 //!   refusals: a relative path, another extension, a missing file, frame_start after frame_end, a negative frame and a
 //!       pair of one name (the server's schema), an object that is no figure, an unknown object, bones naming a motion
 //!       bone or a figure bone that is not there or one figure bone twice, a file Blender cannot read, Edit Mode: each
 //!       refused, nothing changed, no undo step;
-//!   rollback: DazBlenderBridge's apply_motion failing after it wrote the keys and set the timeline (its Rigify step
+//!   rollback: the transfer's apply_motion failing after it wrote the keys and set the timeline (its Rigify step
 //!       planted to fail): failed, the keys of every action, the rotation modes, the pose, the timeline, the data-blocks
 //!       and the selection as they were, no undo step; negative control: with this extension's Keys.restore doing
 //!       nothing the same failure leaves the keys changed;
 //!   preview: the matches, nothing keyed, what the file brought gone, no undo step;
 //!   apply: the keys (every action's, by digest), the timeline, the pose and rotation modes, the frame range, the bone
-//!       and key counts and the matches are those of DazBlenderBridge's motion module called directly on the same
+//!       and key counts and the matches are those of the transfer's motion module called directly on the same
 //!       scene; the hip's key inside the motion's frames replaced and counted, its key at frame 200 kept; the file's
 //!       armature gone, the selection back; one undo takes it all back;
 //!   export: apply_motion given the figure's mesh, then export_to_daz with pose and animation (item 5d's measure): the
-//!       timeline of the motion's frames, a value at every frame, the files DazBlenderBridge's plan_export builds,
+//!       timeline of the motion's frames, a value at every frame, the files the exporter's plan_export builds,
 //!       valid for its validator (--strict).
 //! Writes work/blender-runs/item51-<time>/check.json, record.json (with the repository's commit) and handoff.json (the
 //! last version's package, for `cargo xtask accept daz 51`).
@@ -48,7 +47,7 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::process::Command;
 
-const UNDO_NAME: &str = "DazBlenderMCP apply_motion";
+const UNDO_NAME: &str = "Ropeway apply_motion";
 const POSE: &str = "McMotion";
 const FPS: i64 = 30;
 const JOINTS: i64 = 52; // mixamo_skeleton's
@@ -79,10 +78,10 @@ def _state51():
     return out
 "#;
 
-// DazBlenderBridge's motion module called directly, as apply_motion calls it, then the file's armature removed
+// the transfer's motion module called directly, as apply_motion calls it, then the file's armature removed
 const DIRECT: &str = r#"
 import sys
-_m = sys.modules[_BRIDGE + ".motion"]
+_m = sys.modules[_EXTENSION + ".motion"]
 _fig = D.objects[_ARM]
 _arm, _w = _m.load_motion(C, @FILE@)
 _mm = _m.match_bones(_arm, _fig)
@@ -95,11 +94,11 @@ D.batch_remove([x for x in (_arm, _arm.data, _act) if x is not None])
  "warnings": [str(w) for w in list(_w) + list(_rep.get("warnings") or [])], "rigify": "rigify" in _rep}
 "#;
 
-// DazBlenderBridge's apply_motion fails after it wrote the keys and set the timeline: its Rigify step is the last
-const PLANT: &str = "import sys, types\n_m = sys.modules[_BRIDGE + '.motion']\n_m._dbmcp_saved = _m.rigify_rig\n\
+// the transfer's apply_motion fails after it wrote the keys and set the timeline: its Rigify step is the last
+const PLANT: &str = "import sys, types\n_m = sys.modules[_EXTENSION + '.motion']\n_m._dbmcp_saved = _m.rigify_rig\n\
                      def _boom(*a, **k):\n    raise RuntimeError('planted after the keys')\n\
                      _m.rigify_rig = types.SimpleNamespace(control_rig=_boom)\nTrue";
-const UNPLANT: &str = "import sys\n_m = sys.modules[_BRIDGE + '.motion']\n_m.rigify_rig = _m._dbmcp_saved\n\
+const UNPLANT: &str = "import sys\n_m = sys.modules[_EXTENSION + '.motion']\n_m.rigify_rig = _m._dbmcp_saved\n\
                        del _m._dbmcp_saved\nTrue";
 
 fn state51() -> String {
@@ -196,7 +195,7 @@ fn prepare(t: &mut T5) {
     t.keep(" prepare", json!({"files": made, "hip": hip}));
     let two_each = hip.as_object().is_some_and(|m| m.len() == 3 && m.values().all(|v| v.as_array().is_some_and(|k| k.len() == 2)));
     t.check("Genesis 9 imported (import_daz_package); the scene at 30 fps, frames 1-250, the hip's location keyed at \
-             frames 3 and 200; DazBlenderBridge's synth wrote a Mixamo-named BVH of 52 joints and 24 frames",
+             frames 3 and 200; the synth wrote a Mixamo-named BVH of 52 joints and 24 frames",
         names.get(MESH) == Some(&json!("MESH")) && names.get(ARMATURE) == Some(&json!("ARMATURE"))
             && int(at(&made, "joints")) == JOINTS && int(at(&made, "frames")) == FRAMES && two_each,
         json!({"objects": names.len(), "files": made, "hip": hip}));
@@ -213,7 +212,7 @@ fn refusal_checks(t: &mut T5) {
         (args(t, json!({"file": carried(t, "txt")})), vec!["is not a .bvh or .fbx file"]),
         (args(t, json!({"file": carried(t, "missing")})), vec!["does not exist"]),
         (args(t, json!({"frame_start": 10, "frame_end": 5})), vec!["frame_start 10 is after frame_end 5"]),
-        (args(t, json!({"figure": "Cube"})), vec!["'Cube' is not a figure DazBlenderBridge imported"]),
+        (args(t, json!({"figure": "Cube"})), vec!["'Cube' is not a figure Ropeway imported"]),
         (args(t, json!({"figure": "Nope"})), vec!["no object named 'Nope'"]),
         (args(t, json!({"bones": [["mixamorig:Tail", "hip"]]})), vec!["the motion has no bone 'mixamorig:Tail'"]),
         (args(t, json!({"bones": [["mixamorig:Hips", "tail"]]})), vec!["has no bone 'tail'"]),
@@ -227,7 +226,7 @@ fn refusal_checks(t: &mut T5) {
     results.push(refused(t, args(t, json!({"bones": [["mixamorig:Hips"]]})),
         &[r#"argument "bones[0]" must have at least 2 items"#], "参数不对"));
     results.push(refused(t, args(t, json!({"file": carried(t, "broken")})),
-        &["DazBlenderBridge could not apply the motion", "nothing was changed"], "failed"));
+        &["Ropeway could not apply the motion", "nothing was changed"], "failed"));
     let s2 = t.state(0, false);
     let (all, texts) = refusals(&results, 4);
     t.keep(" refusals", json!(results.iter().map(|(_, text)| json!(text)).collect::<Vec<_>>()));
@@ -255,14 +254,14 @@ fn rollback(t: &mut T5) {
         let s0 = t.state(0, false);
         let failed = refused(t, args(t, json!({})), &["planted after the keys", "nothing was changed"], "failed");
         let s1 = t.state(0, false);
-        t.check("DazBlenderBridge's apply_motion failing after it wrote the keys and set the timeline is failed with its \
+        t.check("the transfer's apply_motion failing after it wrote the keys and set the timeline is failed with its \
                  reason, and every action's keys, the rotation modes, the pose, the timeline, the data-blocks and the \
                  selection are as they were (rule B22)",
             planted == json!(true) && failed.0 && py_eq(&s1, &s0), json!([failed.1, first(diff(&s0, &s1, ""), 8)]));
         let back = t.state(3, false);
         t.check("and it adds no undo step: three undos reach the state before the last change (rule B22)",
             py_eq(&back, &s_before), first(diff(&s_before, &back, ""), 8));
-        // negative control: without the keys put back, that failure leaves them as DazBlenderBridge wrote them
+        // negative control: without the keys put back, that failure leaves them as the transfer wrote them
         let s2 = t.state(0, false);
         t.py(&format!("import sys\n_o = {TRANSFER}\n_o._dbmcp_saved = _o.Keys.restore\n_o.Keys.restore = lambda self: []\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
@@ -294,7 +293,7 @@ fn preview(t: &mut T5) {
     let back = t.state(3, false);
     t.keep(" preview", d.clone());
     t.check("preview reads the file and gives the matches: the motion's kind, the bones matched, those the tables do \
-             not know and those Daz's formulas turn, and DazBlenderBridge's version (rule B22)",
+             not know and those Daz's formulas turn, and the transfer's version (rule B22)",
         at(&d, "preview") == true && int(at(&d, "matched_total")) > 30 && truthy(at(&d, "source"))
             && at(&d, "matched").as_object().is_some_and(|m| m.len() as i64 == int(at(&d, "matched_total")).min(50))
             && get(&d, "keys").is_null() && truthy(at(&d, "bridge_version")),
@@ -306,7 +305,7 @@ fn preview(t: &mut T5) {
         json!([first(diff(&s0, &s1, ""), 6), first(diff(&s_before, &back, ""), 6)]));
 }
 
-// ---------------------------------------------------------------- apply, against DazBlenderBridge directly
+// ---------------------------------------------------------------- apply, against the transfer directly
 
 fn apply(t: &mut T5) {
     let s0 = t.state(0, false);
@@ -321,7 +320,7 @@ fn apply(t: &mut T5) {
     let mm = at(&direct, "match").clone();
     t.keep(" apply", json!({"result": d, "seconds": seconds, "direct": {"report": rep, "match": mm,
         "matched": map.len(), "warnings": get(&direct, "warnings"), "rigify": get(&direct, "rigify")}}));
-    t.check("apply_motion keys the figure as DazBlenderBridge's motion module does when called directly on the same \
+    t.check("apply_motion keys the figure as the transfer's motion module does when called directly on the same \
              scene: every action's keys (by digest), the timeline, the rotation modes, the pose and the data-blocks \
              (rule B22)",
         py_eq(&keyed(&sa), &keyed(&sb)) && truthy(at(&sa, "keys")),
@@ -335,7 +334,7 @@ fn apply(t: &mut T5) {
         && py_eq(&get(&d, "driven"), &bounded(&get(&mm, "driven")))
         && py_eq(&get(&d, "source"), &get(&mm, "source")) && py_eq(&get(&d, "target"), &get(&mm, "target"));
     t.check("the result gives what that call gave: the frames, the first and last frame, the bones and keys, the twist \
-             bones, the matches, the kinds; DazBlenderBridge's version and the undo step (rule B22)",
+             bones, the matches, the kinds; the transfer's version and the undo step (rule B22)",
         same && int(at(&d, "frames")) > 1 && int(at(&d, "keys")) > 0 && at(&d, "undo") == UNDO_NAME
             && truthy(at(&d, "bridge_version")) && get(&d, "rigify").is_null(),
         json!({"tool": {"frames": get(&d, "frames"), "first": get(&d, "first"), "last": get(&d, "last"),
@@ -405,17 +404,17 @@ fn export_motion(t: &mut T5) {
         series.len() > 100 && moving >= 20 && holes.is_empty(),
         json!({"urls": series.len(), "moving": moving, "holes": holes.iter().take(5).collect::<Vec<_>>()}));
     let planner = format!(
-        "_files, _manifest = sys.modules[_BRIDGE + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
+        "_files, _manifest = sys.modules[_EXTENSION + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
          shape_keys=(), export_pose=True, pose_name='{POSE}', bake_detail=False, map_size=2048, report={{}}, \
          animation=True)",
         literal(&t.content));
     let cmp = compare(t, &planner, &normpath(at(&e, "folder")), ", timeline=_manifest.get('timeline')");
-    t.check("the files and the timeline are what DazBlenderBridge's plan_export builds for the same call (rule B14)",
+    t.check("the files and the timeline are what the exporter's plan_export builds for the same call (rule B14)",
         py_eq(at(&cmp, "files"), &json!(1)) && !truthy(at(&cmp, "wrong")) && truthy(at(&cmp, "assets_same"))
             && py_eq(at(&cmp, "timeline"), &tl),
         cmp);
     let (code, out) = validate_in(&t.t.inst.folder, &py_str(at(&e, "folder")));
-    t.check("DazBlenderBridge's validator accepts the package (--strict)", code == Some(0), json!(out));
+    t.check("the validator accepts the package (--strict)", code == Some(0), json!(out));
     t.packages.insert("motion".into(), at(&e, "manifest").clone());
     t.carry.insert("timeline".into(), tl);
 }
@@ -459,7 +458,7 @@ fn extension_commit() -> Value {
         Command::new("git").arg("-C").arg(crate::util::root()).args(a).output().ok()
             .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
-    let changes = git(&["status", "--porcelain", "--", "blender", "bridge/crates", "crates/mailbox"]);
+    let changes = git(&["status", "--porcelain", "--", "blender", "crates/dbb-format-py", "crates/dbb-format", "crates/mailbox"]);
     json!({"commit": git(&["rev-parse", "--short", "HEAD"]), "changes": changes})
 }
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The MCP server (protocol/SPEC.md "MCP server"): rules S2 to S17 and S19 to S22, with fake Daz Studio listeners. S1 is in stdio.rs, S18 in send.rs. Ported from tests/test_server.py (plan item 37).
+//! The MCP server (spec/SERVER.md "MCP server"): rules S2 to S17 and S19 to S22, with fake Daz Studio listeners. S1 is in stdio.rs, S18 in send.rs. Ported from tests/test_server.py (plan item 37).
 
 mod common;
 
@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-// the server's protocol constants (protocol/SPEC.md, rust/src/server.rs)
+// the server's protocol constants (spec/SERVER.md, crates/ropeway/src/server.rs)
 const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
@@ -184,7 +184,7 @@ fn initialize() {
         let result = &r["result"];
         assert_eq!(result["protocolVersion"], answered, "{requested}");
         assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}}));
-        assert_eq!(result["serverInfo"]["name"], "dazblender-mcp-daz");
+        assert_eq!(result["serverInfo"]["name"], "ropeway-daz");
         assert!(result.get("instructions").is_some());
     }
     h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
@@ -199,7 +199,7 @@ fn discover() {
     let result = h.call_modern("server/discover", json!({}), 1)["result"].clone();
     assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
     assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}}));
-    assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "dazblender-mcp-daz");
+    assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "ropeway-daz");
     assert_eq!((&result["ttlMs"], &result["cacheScope"]), (&json!(LIST_TTL_MS), &json!("private")));
 }
 
@@ -417,7 +417,7 @@ fn restart_and_version_notes() {
     let r = h.tool("fail", json!({"message": "boom"}), 12);
     assert!(is_error(&r));
     assert!(blocks(&r)[0].contains("boom"));
-    assert_eq!(blocks(&r)[1], format!("注意：DAZ Studio（pid 7373）里的 DazBlenderMCP 插件是 0.1.9，服务器是 {}，两边版本\
+    assert_eq!(blocks(&r)[1], format!("注意：DAZ Studio（pid 7373）里的 Ropeway 插件是 0.1.9，服务器是 {}，两边版本\
         不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 DAZ Studio 和 AI 客户端。",
         common::VERSION));
     assert_eq!(blocks(&h.tool("get_app_info", json!({}), 13)).len(), 1);

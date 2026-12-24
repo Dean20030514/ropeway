@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 21.1 acceptance 1, Blender side: shape sliders on the original skeleton (format/SPEC.md "Sliders").
+"""Plan item 21.1 acceptance 1, Blender side: shape sliders on the original skeleton (spec/FORMAT.md "Sliders").
 
 Run: cargo xtask blender-run --version all tests/blender/test_shape_sliders_synth.py
 No Daz content involved (synth.shape_figure_package). The shape figure is imported as Daz sends it with its
@@ -167,7 +167,7 @@ def main():
     checks["reset_to_shape_sent"] = all(abs(arm[props[c]] - v) < 1e-9 for c, v in synth.SHAPE_OWN.items())
     checks["after_reset"] = error(synth.SHAPE_OWN, user) < TOL_CM
 
-    # the pose preset back to Daz: no shape slider, the head's scale without its shape part (format/SPEC.md "Sliders")
+    # the pose preset back to Daz: no shape slider, the head's scale without its shape part (spec/FORMAT.md "Sliders")
     put(far, user)
     values, _warnings = exporter.slider_values(arm)
     checks["preset_without_shape_sliders"] = values == {}

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check undo-clothing <run> [--baseline <run before a change>]`: checks a tests/daz/undo_clothing.dsa run:
 //! undoing a load that fitted clothing leaves no unfitted prop behind, puts the figure's pose and everything else the
-//! enclosing hold recorded back, and leaves the fitted clothing (it is not undoable: format/SPEC.md "Clothing"); Load
+//! enclosing hold recorded back, and leaves the fitted clothing (it is not undoable: spec/FORMAT.md "Clothing"); Load
 //! from Blender is one undo step; the fit is the loader's usual one. With --baseline the fit in the hold case must equal
 //! that run's (same scene history). (was tests/daz/check_undo_clothing.py)
 
@@ -74,7 +73,7 @@ fn one_step(c: &mut Steps, label: &str, caption: &str, before: &Value, loaded: &
         json!([loaded["undoCaption"], loaded["undoItems"], before["undoItems"]]));
 }
 
-/// One hold around a recorded change and the load (DazBlenderMCP's way).
+/// One hold around a recorded change and the load (the AI tools' way).
 fn check_hold(c: &mut Steps, hold: &Value) {
     let (before, loaded, result) = (at(hold, "before"), at(hold, "loaded"), at(hold, "load"));
     let clothing = items(at(result, "clothing"));
@@ -86,7 +85,7 @@ fn check_hold(c: &mut Steps, hold: &Value) {
     c.check("hold: after the load the fitted item follows Genesis 9, no prop left",
         now.one_fitted(bones) && now.others.is_empty(), now.detail());
     c.check("hold: the pose preset was applied", channel_diff(before, loaded) > 1.0, Value::Null);
-    one_step(c, "hold: the load is one undo step", "DazBlenderBridge Test Load", before, loaded);
+    one_step(c, "hold: the load is one undo step", "Ropeway Test Load", before, loaded);
     for key in ["undo", "undo2"] {
         let s = at(hold, key);
         let now = added(before, s);
@@ -195,7 +194,7 @@ mod tests {
         };
         json!({"ok": true, "errors": {}, "cases": {
             "hold": {"load": {"ok": true, "poses": 1, "clothing": [{"bones": 1, "fit_error": 0.02}]},
-                "before": state(before(), 0.0, 5.0, 3, ""), "loaded": state(after(), 30.0, 9.0, 4, "DazBlenderBridge Test Load"),
+                "before": state(before(), 0.0, 5.0, 3, ""), "loaded": state(after(), 30.0, 9.0, 4, "Ropeway Test Load"),
                 "undo": state(after(), 0.0, 5.0, 3, ""), "redo": state(after(), 30.0, 9.0, 4, ""),
                 "undo2": state(after(), 0.0, 5.0, 3, "")},
             "ui": {"before": state(before(), 0.0, 5.0, 0, ""), "loaded": state(after(), 30.0, 5.0, 1, "Load from Blender"),

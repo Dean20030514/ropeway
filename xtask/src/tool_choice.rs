@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask tool-choice-check --label before|after [--model <alias>] [--tools-file <saved tools/list>]`: plan
 //! item 8's acceptance, does a model still pick the right tools and arguments from our tool definitions? (It replaced
@@ -9,7 +8,7 @@
 //!
 //! Gives `claude -p` the instructions and tools/list of both servers and typical requests (in Chinese, as users write
 //! them), asks for the tool calls it would make (nothing is executed), then checks every call against our argument
-//! schemas (the server's own checks, rust/src/catalog.rs) and each request's expectations. Run it before and after a
+//! schemas (the server's own checks, crates/ropeway/src/catalog.rs) and each request's expectations. Run it before and after a
 //! change to the descriptions and compare the scores. A value written as the instructions' placeholder for an earlier
 //! call's result ('<from call N...>', N an earlier call) is not held against the schema, and d1 and b2 accept one
 //! where it says what the request asks (plan item 22, user decision).
@@ -681,7 +680,7 @@ pub fn main(args: &[String]) -> u8 {
         "model": model.as_deref().unwrap_or("default"), "tools_list_chars": sizes,
         "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0, "cost_usd": outer["total_cost_usd"],
         "passed": passed, "total": total, "rows": rows});
-    let dir = util::mcp().join(r"work\tool-choice");
+    let dir = util::root().join(r"work\tool-choice");
     let path = dir.join(format!("{}-{label}.json", win::local_compact()));
     if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, crate::text::pretty(&record))) {
         println!("{}: {e}", path.display());

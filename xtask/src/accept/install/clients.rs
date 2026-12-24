@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the AI clients' configurations hold before the installer runs in `accept install`, and how they are read after
 //! it: JSON, Codex's TOML and dsh's YAML patch rows.
@@ -14,7 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-// The old registrations the installer replaces and what it keeps, the same as mcp/rust/tests/installer.rs
+// The old registrations the installer replaces and what it keeps, the same as crates/ropeway/tests/installer.rs
 pub const CODEX: &str = r#"model = "gpt-6"
 
 [mcp_servers.node_repl]

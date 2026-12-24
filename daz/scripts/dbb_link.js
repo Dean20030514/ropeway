@@ -1,8 +1,7 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // One-click send, Daz Studio's end of the mailbox (spec/MAILBOX.md at the repository root; every other program uses
 // the crate crates/mailbox, which DAZ Script cannot call: this file follows the same rules in its own code).

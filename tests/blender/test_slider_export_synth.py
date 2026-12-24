@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 9.2, Blender side: the pose preset "Blender to Daz" writes carries the sliders back.
@@ -7,7 +7,7 @@
 Run: cargo xtask blender-run --version all tests/blender/test_slider_export_synth.py
 No Daz content involved (crates/dbb-synth, `sliders=True`). Imports the cube figure with its sliders Smile and Happy,
 sets other slider values and a new pose, exports the pose and models what Daz shows once the preset is loaded as Daz
-loads it (format/SPEC.md "Sliders", "DSON assets written by Blender to Daz"; plan item 17.2): the sliders' own values
+loads it (spec/FORMAT.md "Sliders", "DSON assets written by Blender to Daz"; plan item 17.2): the sliders' own values
 from the modifier URLs, every bone channel's own value from the preset plus what its formula adds (the twist bone tip,
 the sliders' offsets, lower's constant formula like Genesis 9's eyes; synth.daz_preset_pose), joint centres where the
 sliders put them. That model must put every bone and vertex where Blender shows them, and the manifest's `shown` must

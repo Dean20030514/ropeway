@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `sliders`: property names, channel offsets and the own values a pose preset holds (format/SPEC.md "Sliders"; was
+//! `sliders`: property names, channel offsets and the own values a pose preset holds (spec/FORMAT.md "Sliders"; was
 //! tests/test_sliders.py, plan item 29.3). dbb-synth's figures come from `common/samples.rs`;
 //! `daz_preset_pose` here is what dbb-synth's shows for a preset's own values, written again on `formula`.
 
@@ -225,7 +225,7 @@ fn ids_and_offsets() {
 fn helper_and_modifier_names() {
     assert_eq!(S::helper_name("upper", "pivot+"), "upper.dbb_pivot+");
     assert!(bytes(&S::helper_name(&"b".repeat(70), "offset")) <= S::NAME_BYTES);
-    // ids as Genesis 9's sliders have them (format/SPEC.md Control.id): a property of the figure node, a morph's value;
+    // ids as Genesis 9's sliders have them (spec/FORMAT.md Control.id): a property of the figure node, a morph's value;
     // Daz's own expression presets set both kinds by modifier name
     assert_eq!(S::modifier_name("Genesis9:Manic EF 10", "Genesis9").as_deref(), Some("Manic EF 10"));
     assert_eq!(S::modifier_name("Genesis9:facs_ctrl_vW", "Genesis9").as_deref(), Some("facs_ctrl_vW"));
@@ -236,7 +236,7 @@ fn helper_and_modifier_names() {
 }
 
 // ------------------------------------------------------------------ OwnPoseTest: the own values a pose preset holds
-// (format/SPEC.md "DSON assets written by Blender to Daz", plan item 17.2)
+// (spec/FORMAT.md "DSON assets written by Blender to Daz", plan item 17.2)
 
 #[test]
 fn own_pose_cube_figure() {

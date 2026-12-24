@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 5a acceptance, Daz side (`cargo xtask accept daz 5a` runs it through daz-run): writes done.json at once,
@@ -11,10 +11,10 @@
 //   {"op": "fingerprint"}  every node's and bone's world position and rotation and every numeric property value of
 //        nodes and their objects' modifiers (morphs), by node path: what an export must leave as it was
 //   {"op": "pick_morphs", "id": <element id>, "count": n}  n of the figure's shape morphs (/Actor/, visible, with
-//        deltas), as DazBlenderBridge's tests pick them
+//        deltas), as the transfer's tests pick them
 //   {"op": "select", "ids": [...]}  exactly these nodes selected
-//   {"op": "bridge_export", "folder": ..., "ids": [...], "morphs": [...]}  DazBlenderBridge's exportPackage called
-//        directly (job.bridgeScripts), for comparing with what export_to_blender wrote
+//   {"op": "bridge_export", "folder": ..., "ids": [...], "morphs": [...]}  the exporter's exportPackage called
+//        directly (job.transferScripts), for comparing with what export_to_blender wrote
 // and for plan item 5b (`cargo xtask accept daz 5b` runs this script too):
 //   {"op": "undo"}  Edit > Undo once; the captions before and after
 //   {"op": "materials", "id": <figure>}  each material's displacement properties and Displacement Strength's map
@@ -24,7 +24,7 @@
 // and for plan item 5c (`cargo xtask accept daz 5c`):
 //   {"op": "animate", "id": <figure>, "morph": <shape morph>, "last": f, "current": f}  keys bone rotations, the
 //        hip's and the figure's translation and the morph over frames 0-last, sets the play range to them and the
-//        time to `current` (as DazBlenderBridge's tests/daz/anim_g9.dsa does)
+//        time to `current` (as tests/daz/anim_g9.dsa does)
 //   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one
 //        key ("owner:property" -> [[time, value, interpolation], ...]), the time, the play and animation ranges, the
 //        time step
@@ -36,8 +36,8 @@
 //        (name://@selection[/bone][#modifier]:?channel[/axis]/value) at each frame of the current time step: a bone's
 //        or the figure's channel with its controllers (getValue), a slider's own value (getRawValue); the time is put
 //        back afterwards
-//   {"op": "bridge_load", "id": <figure>, "manifest": ...}  DazBlenderBridge's loadPackage called directly
-//        (job.bridgeScripts) inside an undo hold that is then cancelled: the tool's failure path without its own repair
+//   {"op": "bridge_load", "id": <figure>, "manifest": ...}  the transfer's loadPackage called directly
+//        (job.transferScripts) inside an undo hold that is then cancelled: the tool's failure path without its own repair
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
 // Keep this file ASCII. Adapted from item4a_scene.dsa.
@@ -266,7 +266,7 @@
             if (!k[0]) { throw new Error("a property to key is missing (morph " + cmd.morph + ")"); }
             k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); n++; });
         });
-        // the play range stays within the animation range (live-testing.md of DazBlenderBridge): that one first
+        // the play range stays within the animation range (live-testing.md): that one first
         Scene.setAnimRange(new DzTimeRange(T(0), T(last)));
         Scene.setPlayRange(new DzTimeRange(T(0), T(last)));
         Scene.setTime(T(cmd.current));
@@ -380,7 +380,7 @@
     }
 
     function bridgeLoad(cmd, job) {
-        const dbb = require(job.bridgeScripts + "/dbb_import.js");
+        const dbb = require(job.transferScripts + "/dbb_import.js");
         UndoStack.beginHold();
         let r = null;
         let error = null;
@@ -397,7 +397,7 @@
     }
 
     function bridgeExport(cmd, job) {
-        const dbb = require(job.bridgeScripts + "/dbb_export.js");
+        const dbb = require(job.transferScripts + "/dbb_export.js");
         const t0 = Date.now();
         const r = dbb.exportPackage({ folder: cmd.folder, nodes: cmd.ids.map(function (id) {
             return Scene.findNodeByElementID(id);

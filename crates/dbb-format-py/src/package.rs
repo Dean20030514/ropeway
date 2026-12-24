@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.package`: read and write exchange packages (format/SPEC.md "Package layout").
+//! `dbb_format.package`: read and write exchange packages (spec/FORMAT.md "Package layout").
 
 use crate::ok;
 use crate::value::{buffer, to_dict, to_py, to_value};
@@ -176,7 +176,7 @@ fn write_package(py: Python<'_>, folder: &Bound<'_, PyAny>, manifest: &Bound<'_,
     pk(py, P::write_package(&fspath(folder)?, &to_value(manifest)?, objects, strict))
 }
 
-/// The Object `object_id` of the package in `folder` with its arrays in place (format/SPEC.md "Array files"), not
+/// The Object `object_id` of the package in `folder` with its arrays in place (spec/FORMAT.md "Array files"), not
 /// validated. Problems with its array file go into `errors` (a list), or raise PackageError when it is None. With
 /// `buffers` its arrays are arrays.Buffer (as read_package's).
 #[pyfunction]
@@ -225,7 +225,7 @@ fn read_package(py: Python<'_>, folder: &Bound<'_, PyAny>, strict: bool, buffers
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "package")?;
-    m.add("__doc__", "Read and write exchange packages (format/SPEC.md \"Package layout\").")?;
+    m.add("__doc__", "Read and write exchange packages (spec/FORMAT.md \"Package layout\").")?;
     m.add("PackageError", py.get_type::<PackageError>())?;
     m.add("Package", py.get_type::<Package>())?;
     m.add_function(wrap_pyfunction!(resolve_image, &m)?)?;

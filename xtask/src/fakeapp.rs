@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]`:
 //! a stand-in for Daz Studio or Blender, for tests and manual tries only (plan item 42; it replaces
 //! tests/fakeapp.py). It listens on the mailbox through the mailbox crate's listener and answers with the fake tools
-//! of rust/tests/common/fake.rs, every 20 ms, until the stop file appears, N seconds pass (default 60) or, with
+//! of crates/ropeway/tests/common/fake.rs, every 20 ms, until the stop file appears, N seconds pass (default 60) or, with
 //! --stdin-stop, stdin closes.
 
 use crate::fake::{self, TOOLS, program};
@@ -15,18 +14,18 @@ use dazblender_mailbox::listener::{Aborted, Busy, Call, Listener, Outcome};
 use dazblender_mailbox::mailbox;
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// ropeway.exe's version (rust/Cargo.toml): the fake plugins are of the server's version, so that no call gets the
-/// note of rule S21.
-pub fn server_version(root: &Path) -> String {
-    crate::release::crate_version(&root.join("rust").join("Cargo.toml"))
+/// ropeway.exe's version (crates/ropeway/Cargo.toml): the fake plugins are of the server's version, so that no call
+/// gets the note of rule S21.
+pub fn server_version() -> String {
+    crate::release::crate_version(&util::root().join("crates").join("ropeway").join("Cargo.toml"))
 }
 
-/// The fake tools (rust/tests/common/fake.rs, shared with the black-box tests).
+/// The fake tools (crates/ropeway/tests/common/fake.rs, shared with the black-box tests).
 pub fn run(program: &Value, call: &Call<'_>) -> Result<Outcome, Aborted> {
     Ok(fake::run(program, call).unwrap_or_else(|| Outcome::Error("unknown_tool".into(), format!("unknown tool {}", call.tool))))
 }
@@ -60,7 +59,7 @@ pub fn main(args: &[String]) -> u8 {
             return 2;
         }
     };
-    let program = program(&app, &server_version(&util::mcp()));
+    let program = program(&app, &server_version());
     let tools: Vec<String> = TOOLS.iter().map(|t| t.to_string()).collect();
     let listener = match Listener::new(&mailbox::absolute(&root), &app, program.clone(), &tools, i64::from(std::process::id())) {
         Ok(l) => l,
@@ -129,7 +128,7 @@ mod tests {
         let listener = Listener::new(root, "blender", program.clone(), &tools, 777).unwrap();
         listener.set_max_per_tick(10);
         listener.start(mailbox::now()).unwrap();
-        let sender = json!({"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"});
+        let sender = json!({"app": "Ropeway", "app_version": "0.1.0", "plugin_version": "0.1.0"});
         let send = |tool: &str, arguments: Value| {
             let request = mailbox::send(root, "blender", 777, tool, &arguments, &sender, 30.0).unwrap();
             request["id"].as_str().unwrap().to_string()
@@ -145,6 +144,6 @@ mod tests {
         assert_eq!(mailbox::read_result(root, &ids[2], shot["content"][1]["file"].as_str().unwrap()).unwrap(),
             tiny_png(2, 2, [255, 0, 0]));
         assert_eq!(reply(&ids[3])["error"], json!({"code": "failed", "message": "RuntimeError: boom"}));
-        assert_ne!(server_version(&util::mcp()), "0.0.0", "rust/Cargo.toml's version was not found");
+        assert_ne!(server_version(), "0.0.0", "crates/ropeway/Cargo.toml's version was not found");
     }
 }

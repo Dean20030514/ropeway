@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Face capture recordings read as ARKit name curves (plan item 9.3b; format/SPEC.md "ARKit names"; was
+//! Face capture recordings read as ARKit name curves (plan item 9.3b; spec/FORMAT.md "ARKit names"; was
 //! src/dbb_format/facecap.py, plan item 29.3).
 //!
 //! Two kinds of file, matched by their first line:

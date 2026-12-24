@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The parts `ferry`, `mcp` and `both` of `accept install`: the release installed over the last builds of the two
 //! products it replaced, each put there by its own installer.
@@ -125,7 +124,7 @@ pub fn run(run: &mut Run, part: &str) {
 
 /// `<release>\install.cmd --yes` of Ferry 0.4.0 (install.py), kept in `h`.
 fn ferry_installed(run: &mut Run, h: &Home) {
-    let script = util::bridge().join("release").join("Ferry-0.4.0").join("install.cmd");
+    let script = util::root().join("release").join("Ferry-0.4.0").join("install.cmd");
     let mut line = format!("\"{}\" --yes", shown(&script));
     for (option, folder) in [("--data", h.home.join("AppData").join("Local").join("Ferry")),
         ("--content-dir", h.content.clone()), ("--daz-plugins", h.plugins.clone())] {
@@ -143,7 +142,7 @@ fn ferry_installed(run: &mut Run, h: &Home) {
 /// `dbmcp.exe install --yes` of DazBlenderMCP's last build, kept in `h`; then an argument and a variable of the user's
 /// in two registrations.
 fn mcp_installed(run: &mut Run, h: &Home) {
-    let package = util::mcp().join("work").join("real-install").join("20261216-cd7af55");
+    let package = util::root().join("work").join("real-install").join("20261216-cd7af55");
     let mut cmd = Command::new(package.join("dbmcp.exe"));
     cmd.args(["install", "--yes", "--home"]).arg(&h.home).arg("--daz-plugins").arg(&h.plugins).current_dir(&h.base);
     let (code, out) = captured(&mut cmd, &h.environ(&[]), 900);

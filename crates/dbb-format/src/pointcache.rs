@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The PC2 file of a VertexCache record: an object's shape at every frame (format/SPEC.md "Vertex caches"; plan item
+//! The PC2 file of a VertexCache record: an object's shape at every frame (spec/FORMAT.md "Vertex caches"; plan item
 //! 10.3; was `src/dbb_format/pointcache.py`, plan item 29.2).
 //!
 //! Layout, little-endian: a 32-byte header (`POINTCACHE2` and a zero byte, int32 version 1, int32 vertex count,

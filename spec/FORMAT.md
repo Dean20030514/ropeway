@@ -621,7 +621,7 @@ scene can turn one channel's off (plan item 17.3).
   of the limit ranges past 270 degrees: Genesis 9's thighs and upper arms) the two can differ, as the drivers already
   can. A pose update brings the limits Daz has then. The import can leave them off, and they can be turned off and on
   per armature; a channel only formulas drive stays clamped to its control's limits as exported (its driver clamps
-  it, see "Controls"). Rigify's controls have none, and adding Ferry's Rigify rig turns the Daz bones' limits off
+  it, see "Controls"). Rigify's controls have none, and adding the extension's Rigify rig turns the Daz bones' limits off
   (a Daz bone held at its limit would leave the mesh behind its control).
 - "Blender to Daz" measures the bones after their constraints, so a pose preset holds the clamped values.
 
@@ -865,7 +865,7 @@ and morphs, so a `daz_to_blender` package with a timeline can carry the shape Da
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
 listening, to bring the package in. The package stays the only carrier of data; the small JSON messages between the
-programs are specified in `../../spec/MAILBOX.md` (root plan item 69; until then here, format `dazblender-mailbox`):
+programs are specified in `MAILBOX.md` (root plan item 69; until then here, format `dazblender-mailbox`):
 the request `import_package` (its rules M18 and M19) and the presence of a program that takes it.
 
 ## Records
@@ -1367,7 +1367,7 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     together, no bone (or null) twice in `scale_channels`, and no bone, axis and point twice in `driven_pivots`; the
     controls of offset and scale channels read no bone (directly or through others), those of scale channels and of
     ends read a slider.
-15. (Mailbox messages: `../../spec/MAILBOX.md` since root plan item 69.)
+15. (Mailbox messages: `MAILBOX.md` since root plan item 69.)
 16. Grafts: an object with a `graft` has a `conform_target`; every pair has two indices, a vertex of the object and
     a vertex of the target, and no vertex appears twice on either side; `hidden_faces` are distinct faces of the
     target.

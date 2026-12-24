@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 12 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 12's acceptance,
+//! `cargo xtask accept daz 12 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 12's acceptance,
 //! send_to_blender and send_to_daz with both programs open (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2
 //! with --blender 5.2, started from its check). Ported from tests/daz/accept_item12.py and check_item12.py (plan item
 //! 37); the driver and the Blender its check starts are shared with items 25, 33 and 34.
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Item 12 changes only the server, so the
 //! installed plugin is what it checks. The run goes through daz-run (instance Mc<Item>, removed afterwards) with
-//! tests/daz/item5a_scene.dsa, ROPEWAY_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge)
+//! tests/daz/item5a_scene.dsa, ROPEWAY_SCRIPTS = the transfer's Daz scripts (--transfer, default this one)
 //! and the check `accept daz-check <item>`, which starts that Blender in a throwaway profile on the run's mailbox
 //! (tests/blender/item5a_scene.py, with crate::live::blender's isolation). Content
 //! is read from the user's content library, never written there; packages and the content directory the morph goes to
@@ -33,7 +32,7 @@ use super::blender3::exit;
 use super::blender5::{self, STATE};
 use super::blender5b::{KEY, KEY_VALUE, MESH, SHAPE_AND_POSE, constants};
 use super::daz::{Called, DazCheck, Step, Stop, app_tools, finish_record, plugin_is_this_build, run_steps_with};
-use super::daz5a::{Bridge, added_summary, drive_mode, fingerprint_diff, first_n, list, load, op, record5};
+use super::daz5a::{Transfer, added_summary, drive_mode, fingerprint_diff, first_n, list, load, op, record5};
 use super::daz5b::{UNDO as DAZ_UNDO, Who, lookup, same_path};
 use super::scene::{diff, first};
 use crate::live::blender::{
@@ -64,7 +63,7 @@ pub fn main(args: Vec<String>) -> u8 {
 /// The driver of an item whose check starts a Blender (check_main of daz12, daz25, daz33 or daz34): one Daz run as
 /// instance Mc<Item>, record work/daz-runs/item<item>-<time>.json.
 pub fn drive_item(mut args: Vec<String>, item: &str) -> u8 {
-    let usage = format!("usage: cargo xtask accept daz {item} [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]");
+    let usage = format!("usage: cargo xtask accept daz {item} [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]");
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
     let version = match util::take_value(&mut args, "--blender") {
         Ok(v) => v.unwrap_or_else(|| "5.3".into()),
@@ -73,7 +72,7 @@ pub fn drive_item(mut args: Vec<String>, item: &str) -> u8 {
             return 2;
         }
     };
-    let bridge = match Bridge::take(&mut args) {
+    let transfer = match Transfer::take(&mut args) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -81,7 +80,7 @@ pub fn drive_item(mut args: Vec<String>, item: &str) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if let Err(code) = bridge.has("dbb_export.js") {
+    if let Err(code) = transfer.has("dbb_export.js") {
         return code;
     }
     let blender = blender_exe(&version);
@@ -93,12 +92,12 @@ pub fn drive_item(mut args: Vec<String>, item: &str) -> u8 {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let mut record = record5(repo_scripts, &digest, &bridge);
+    let mut record = record5(repo_scripts, &digest, &transfer);
     record.insert("blender".into(), json!(version));
     record.insert("checks".into(), json!([]));
     let mut extra = Map::new();
     extra.insert("blender".into(), json!(version));
-    if drive_mode(&mut record, item, "main", &format!("Item{item}"), &bridge, repo_scripts, true, extra) == Err(3) {
+    if drive_mode(&mut record, item, "main", &format!("Item{item}"), &transfer, repo_scripts, true, extra) == Err(3) {
         return 3;
     }
     finish_record(record, &format!("item{item}"), &format!("item {item} acceptance"), &[])
@@ -435,7 +434,7 @@ mod tests {
     #[test]
     fn the_shape_key_code_stops_before_the_pose() {
         let code = shape_code();
-        assert!(code.starts_with("_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = \"Genesis 9 Mesh\""), "{code}");
+        assert!(code.starts_with("_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _EXTENSION = \"Genesis 9 Mesh\""), "{code}");
         assert!(code.contains("_kb.value = _KEY_VALUE\n") && !code.contains("_posed"), "{code}");
         assert!(code.ends_with("C.view_layer.update()\n{'moved': _moved, 'value': _kb.value}\n"), "{code}");
     }

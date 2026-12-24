@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept menu` (plan item 11.1), live: the plugin's menu items File > Send To > Send to Blender... / Load from
 //! Blender... in one isolated Daz instance. (was tests/menu_actions.py)
@@ -19,7 +18,7 @@
 //!     there, on the test mailbox.
 //!
 //! Exit code 0 = all passed; 1 = a check failed; 2 = a Daz is already open (never closed by this test), the installed
-//! plugin is not the build in build/daz-plugin, or Ferry's scripts are installed in the real content directories
+//! plugin is not the build in build/daz-plugin, or Ropeway's scripts are installed in the real content directories
 //! (`real_daz`: Daz would find those first).
 
 use super::{DAZ_IS_OPEN, Log, SCRIPTS_FOLDER, daz_run, items, new_run, plugin_is_this_build, read, real_daz, refuse,
@@ -51,7 +50,7 @@ fn check(result: &Value, lines: &[&str], content: &Path, mailbox: &Path) -> Vec<
     out.push(("both items in File > Send To".into(), ACTIONS.iter().all(|(name, ..)| in_menu.contains(name)),
         send_to.clone()));
     let (before, mapped) = (&cases["before"], &cases["mapped"]);
-    out.push(("precondition: the real content directories hold no Ferry scripts".into(), before["found"] == "",
+    out.push(("precondition: the real content directories hold no Ropeway scripts".into(), before["found"] == "",
         before.clone()));
     // addContentDirectory() returned false although it mapped the folder (DS 6.26, 2026-12-07): judge by findFile
     let found = text(&mapped["found"]).replace('\\', "/");
@@ -174,7 +173,7 @@ mod tests {
             failed(&bad, &lines)
         };
         assert_eq!(fault("/cases/before/found", json!("C:/real/Load from Blender.dsa")),
-            ["precondition: the real content directories hold no Ferry scripts"]);
+            ["precondition: the real content directories hold no Ropeway scripts"]);
         assert_eq!(fault("/cases/menu/fileMenus", json!(2)), ["one File menu with one Send To submenu"]);
         assert_eq!(fault("/cases/menu/sendTo/0/items/0/action", json!("Other")), ["both items in File > Send To"]);
         assert_eq!(fault("/cases/actions/DbbSendToBlenderAction/text", json!("Send")),

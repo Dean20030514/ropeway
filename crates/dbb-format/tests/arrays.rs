@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Array files: the large arrays of an Object in objects/<id>.bin (format/SPEC.md "Array files"; plan item 15.3).
+//! Array files: the large arrays of an Object in objects/<id>.bin (spec/FORMAT.md "Array files"; plan item 15.3).
 //! (was tests/test_arrays.py; dbb-synth's samples from common/samples.rs)
 
 mod common;
@@ -134,7 +134,7 @@ fn values_and_shapes() {
     assert!(matches!(get(&out, "mesh/vertices/0/0"), Value::Float(_)));
 }
 
-/// The bytes are what format/SPEC.md "Array files" says (the Daz writer is read by the same reader).
+/// The bytes are what spec/FORMAT.md "Array files" says (the Daz writer is read by the same reader).
 #[test]
 fn layout() {
     let obj = j(r#"{"mesh": {"vertices": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "faces": [[0, 1, 0], [1, 0, 1, 0]],

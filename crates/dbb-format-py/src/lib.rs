@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The Python module `dbb_format`: the Python face of `crates/dbb-format` (plan item 29). Each submodule keeps the
@@ -320,7 +320,7 @@ const BUILD: &str = match option_env!("ROPEWAY_MODULE_BUILD") {
     None => "dev",
 };
 
-/// Exchange package format shared by the "Daz to Blender" and "Blender to Daz" plugins (format/SPEC.md).
+/// Exchange package format shared by the "Daz to Blender" and "Blender to Daz" plugins (spec/FORMAT.md).
 // not named dbb_format: #[pymodule] makes a `mod` of the function's name, which would hide the crate dbb_format
 #[pymodule]
 #[pyo3(name = "dbb_format")]

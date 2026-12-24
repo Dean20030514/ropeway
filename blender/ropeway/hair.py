@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Hair strands (format/SPEC.md "Strands", plan item 8.2): Blender hair curves that follow the surface Daz moves them
+"""Hair strands (spec/FORMAT.md "Strands", plan item 8.2): Blender hair curves that follow the surface Daz moves them
 with.
 
 Each strand is bound at import to the triangle of the surface its root is nearest to, with the surface at rest (shape

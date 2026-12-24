@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 9a acceptance (protocol/SPEC.md rules B15 to B18, with S9 and S16), ported from
+//! Plan item 9a acceptance (spec/SERVER.md rules B15 to B18, with S9 and S16), ported from
 //! tests/blender/accept_item9a.py (plan item 37).
 //!
 //! `cargo xtask accept blender 9a [--only window,background] [--versions 5.2,5.3]`

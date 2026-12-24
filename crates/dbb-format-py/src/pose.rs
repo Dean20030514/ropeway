@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `dbb_format.pose` (plan item 29.3): Daz's bone channels to rest-to-world matrices and back. Bone and BonePose
@@ -133,7 +133,7 @@ fn rigid_inverse<'py>(py: Python<'py>, m: &Bound<'py, PyAny>) -> PyResult<Bound<
 }
 
 /// T(center + translation) * L * S * T(-center) for one bone (its transform relative to its parent's); `center`
-/// replaces `Bone.center` (a centre that sliders moved, format/SPEC.md "Sliders").
+/// replaces `Bone.center` (a centre that sliders moved, spec/FORMAT.md "Sliders").
 #[pyfunction]
 #[pyo3(signature = (bone, bone_pose, center=None))]
 fn local_matrix<'py>(
@@ -196,7 +196,7 @@ fn local_from_world<'py>(
 }
 
 /// Bone name -> joint centre (`point` "end": bone end) as `values` (control id -> value) put it, for the bones of
-/// `driven_pivots` (format/SPEC.md "Sliders"); other bones keep `Bone.center` (`Bone.end`). Ends move no vertex.
+/// `driven_pivots` (spec/FORMAT.md "Sliders"); other bones keep `Bone.center` (`Bone.end`). Ends move no vertex.
 #[pyfunction]
 #[pyo3(signature = (skeleton, driven_pivots, values, point="center"))]
 fn current_centers<'py>(
@@ -303,7 +303,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pose")?;
     m.add(
         "__doc__",
-        "Pose math shared by both plugins: Daz bone channels <-> rest-to-world matrices (format/SPEC.md \"Figure\").",
+        "Pose math shared by both plugins: Daz bone channels <-> rest-to-world matrices (spec/FORMAT.md \"Figure\").",
     )?;
     m.add("IDENTITY", identity(py)?.bind(py))?;
     m.add_function(wrap_pyfunction!(mat_mul, &m)?)?;

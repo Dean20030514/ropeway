@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept quick-dialog` (plan item 12.1, negative control), live: the one-click Send to Blender still shows its report
 //! or its dialog when it should. Two isolated Daz runs, one after the other. (was tests/quick_send_dialog.py)
@@ -62,7 +61,7 @@ pub fn main(args: Vec<String>) -> u8 {
     if !args.is_empty() {
         return usage();
     }
-    let base = util::bridge().join("work").join("quick-dialog");
+    let base = util::root().join("work").join("quick-dialog");
     fs::create_dir_all(&base).unwrap_or_else(|e| panic!("{}: {e}", base.display()));
     let mut failed: Vec<String> = Vec::new();
     for case in ["nobody", "unsaved"] {

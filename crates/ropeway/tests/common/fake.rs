@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The fake tools of a stand-in Daz Studio or Blender: the black-box tests' (rust/tests) and `cargo xtask fakeapp`'s,
+//! The fake tools of a stand-in Daz Studio or Blender: the black-box tests' (crates/ropeway/tests) and `cargo xtask fakeapp`'s,
 //! which includes this file (plan items 37, 42). serde_json, flate2 and the mailbox crate only: both crates have them.
 
 use dazblender_mailbox::listener::{Call, Outcome};

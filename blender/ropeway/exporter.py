@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Write "Blender to Daz" assets (format/SPEC.md "DSON assets written by Blender to Daz"):
+"""Write "Blender to Daz" assets (spec/FORMAT.md "DSON assets written by Blender to Daz"):
 
 - a shape key of a mesh imported from Daz becomes a DSON morph (.dsf) for the Daz figure's geometry;
 - the armature's pose becomes a pose preset (.duf) of Daz rotation, translation and scale channels, with the own
@@ -160,7 +159,7 @@ def graft_target(obj):
 
 
 def welded_group(mesh):
-    """`mesh` and the objects Daz welds it with (format/SPEC.md "Geografts"): the graft target first, then its
+    """`mesh` and the objects Daz welds it with (spec/FORMAT.md "Geografts"): the graft target first, then its
     grafts. Just [mesh] for an object without grafts."""
     target = graft_target(mesh) or mesh
     grafts = [o for o in bpy.data.objects if o.type == "MESH" and o != target and graft_target(o) == target]
@@ -240,7 +239,7 @@ def daz_channel_map(bone):
 
 def moved_centres(context, arm):
     """Bone name -> joint centre (Daz cm, the figure's rest space) of the bones whose centre the sliders moved
-    (format/SPEC.md "Sliders"): `Bone.center` plus the move of the bone's "pivot+" helper bone, which carries the bone
+    (spec/FORMAT.md "Sliders"): `Bone.center` plus the move of the bone's "pivot+" helper bone, which carries the bone
     there (importer.add_slider_helpers)."""
     ev = arm.evaluated_get(context.evaluated_depsgraph_get())
     out = {}
@@ -255,7 +254,7 @@ def moved_centres(context, arm):
 
 
 def slider_own_values(arm):
-    """Slider id -> own value of each slider of the armature, the ARKit names that reach it added (format/SPEC.md
+    """Slider id -> own value of each slider of the armature, the ARKit names that reach it added (spec/FORMAT.md
     "ARKit names")."""
     props = arm.get("dbb_arkit")
     lay = arkit.from_properties(props.to_dict() if props else None)
@@ -271,7 +270,7 @@ def slider_own_values(arm):
 
 def slider_values(arm):
     """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
-    name, as Daz's own expression presets do (format/SPEC.md "Sliders"); shape sliders are not in it (a pose preset
+    name, as Daz's own expression presets do (spec/FORMAT.md "Sliders"); shape sliders are not in it (a pose preset
     holds no shape, as Daz's own do not: a shape preset goes with it, `shape_values`)."""
     figure = str(arm.get("dbb_name") or "")
     shapes = {str(s["id"]) for s in arm.get("dbb_sliders", []) if s.get("shape")}
@@ -293,7 +292,7 @@ def shape_values(arm):
     """(Daz modifier name -> own value of every shape slider of the armature, slider id -> that value, warnings) when
     the shape the sliders give differs from the one the figure has in Daz (importer.shapes_not_in_daz: the shape
     sent, or last sent back), else ({}, {}, []). A shape preset sets them by modifier name, 0 included, as Daz's own
-    shape presets do (plan item 21.2c, format/SPEC.md "Sliders"); Daz's formulas then move the joints and scale the
+    shape presets do (plan item 21.2c, spec/FORMAT.md "Sliders"); Daz's formulas then move the joints and scale the
     bones and the figure."""
     if not importer.shapes_not_in_daz(arm):
         return {}, {}, []
@@ -340,7 +339,7 @@ def own_channels(arm, formulas, shown):
     """(The pose `shown` (pose_channels) with the own values a pose preset holds, warning or None): Daz adds what the
     figure's formulas give (sliders.own_pose). Without `formulas` the pose stays as shown."""
     if formulas is None:
-        return shown, (f"{arm.name} was imported without its formulas (before Ferry 0.3.0): its pose preset holds what "
+        return shown, (f"{arm.name} was imported without its formulas (before version 0.3.0): its pose preset holds what "
                        "Blender shows, and Daz adds what formulas give (twist bones, eyes, sliders' parts) when the "
                        "preset is loaded on its own; \"Load from Blender\" corrects it. Send the figure from Daz again")
     try:
@@ -419,7 +418,7 @@ def frame_range(scene, frame_start=None, frame_end=None):
 
 def figure_matrix(context, arm):
     """The armature object's transform relative to its parent object when that came from Daz (else to the world), in
-    Daz space: what the figure node's own channels hold (format/SPEC.md "Animation")."""
+    Daz space: what the figure node's own channels hold (spec/FORMAT.md "Animation")."""
     dg = context.evaluated_depsgraph_get()
     m = arm.evaluated_get(dg).matrix_world
     if arm.parent is not None and arm.parent.get("dbb_id"):
@@ -569,7 +568,7 @@ def _add_cameras(context, manifest, cameras, frames, report):
 
 
 def plan_cameras(context, cameras, package_dir, animation=False, frame_start=None, frame_end=None, report=None):
-    """A package of cameras only (plan item 19.3, format/SPEC.md "Cameras"): (files, manifest), files empty (nothing
+    """A package of cameras only (plan item 19.3, spec/FORMAT.md "Cameras"): (files, manifest), files empty (nothing
     goes into a content directory). With `animation`, what Daz can key of each camera over `frame_start` to
     `frame_end` (default: the scene's frame range, its preview range when that is on); the manifest gets a timeline
     when a camera changes over them. `report` (a dict) gets `cameras` and `camera_warnings`."""
@@ -608,7 +607,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
     `report` (a dict) gets the bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
-    timeline (format/SPEC.md "Animation"). `cameras`: camera objects to send along (plan item 19.3), keyed over the
+    timeline (spec/FORMAT.md "Animation"). `cameras`: camera objects to send along (plan item 19.3), keyed over the
     same frames with `animation`; `report` then gets `cameras` and `camera_warnings`."""
     content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
@@ -695,7 +694,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             report["sliders"] = len(values)
             report["pose_warnings"] = warnings
         files.append((path, data))
-        # the preset holds own values; `shown` what Daz should show where formulas add to them (format/SPEC.md "DSON
+        # the preset holds own values; `shown` what Daz should show where formulas add to them (spec/FORMAT.md "DSON
         # assets written by Blender to Daz"), for the loader to check
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None,

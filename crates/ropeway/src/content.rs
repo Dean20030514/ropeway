@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Searching Daz Studio's content directories for .duf files (protocol/SPEC.md rule S15).
+//! Searching Daz Studio's content directories for .duf files (spec/SERVER.md rule S15).
 //!
 //! The server does this itself, not Daz Studio: walking a library of tens of thousands of files would hold Daz
 //! Studio's main thread. File names are matched first; only the files that match are opened, to read the DSON
@@ -514,8 +514,8 @@ mod tests {
 
     #[test]
     fn search_content_offers_these_kinds() {
-        // rule S15: the kinds search_content's schema offers (protocol/tools-daz.json) are KINDS and other
-        let tools: Value = serde_json::from_str(include_str!("../../protocol/tools-daz.json")).unwrap();
+        // rule S15: the kinds search_content's schema offers (spec/tools-daz.json) are KINDS and other
+        let tools: Value = serde_json::from_str(include_str!("../../../spec/tools-daz.json")).unwrap();
         let search = tools["tools"].as_array().unwrap().iter().find(|t| t["name"] == "search_content").unwrap();
         let mut kinds: Vec<&str> = KINDS.iter().map(|(k, _)| *k).collect();
         kinds.sort();

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Validator: every field of every record (generated), and the cross-field rules of SPEC.md up to rule 17
+//! Validator: every field of every record (generated), and the cross-field rules of FORMAT.md up to rule 17
 //! (schema_rules.rs has the others). (was tests/test_schema.py; dbb-synth's samples come from common/samples.rs)
 
 mod common;
@@ -248,7 +248,7 @@ fn samples_are_valid_in_strict_mode() {
 
 #[test]
 fn samples_use_every_record() {
-    // Block is the form of some arrays inside object files (format/SPEC.md "Array files"); readers replace it
+    // Block is the form of some arrays inside object files (spec/FORMAT.md "Array files"); readers replace it
     // before validating, so the array tests check it (was tests/test_arrays.py)
     let roots = roots();
     let used: BTreeSet<&str> = instances(&roots).iter().map(|i| i.record).collect();
@@ -328,7 +328,7 @@ fn fields() {
     assert!(checked > 60, "{checked} fields checked");
 }
 
-// ---- RuleTest: SPEC.md "Rules across fields", one test per rule
+// ---- RuleTest: FORMAT.md "Rules across fields", one test per rule
 
 /// RuleTest.setUp's root (and RuleTest._fresh's): a fresh `_support.sample_d2b()`
 fn d2b() -> Value {

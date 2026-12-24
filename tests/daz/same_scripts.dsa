@@ -1,9 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 34: Ferry's Daz scripts before and after a change that must not change what they do give the same
+// Plan item 34: Ropeway's Daz scripts before and after a change that must not change what they do give the same
 // packages and leave the same scene. job.oldScripts: a folder with the scripts before (git archive of daz/scripts);
 // the repository's are the scripts after.
 // - Export: Genesis 9 with Toon Base Shorts (read only), an arm keyed over frames 0-10, a camera on the head bone with
@@ -18,7 +18,8 @@
 // - Smoothing: smoothClothing on the shorts with each loader: the same modifier settings.
 // Self-checking: result.json's ok is the verdict, its failed lists the checks that failed; info.* lists the first
 // differences. Run (the old scripts first; in a commit from before root plan item 70 they are at
-// <commit>:bridge/daz/Scripts/DazBlenderBridge):
+// <commit>:daz/scripts, before root plan item 70
+//    <commit>:bridge/daz/Scripts/DazBlenderBridge):
 //   git archive --output work/old.tar <commit>:daz/scripts    then    tar -xf work/old.tar -C work/old-<sha>
 //   cargo xtask daz-run --script tests\daz\same_scripts.dsa --instance SameScripts --job <job.json> --timeout 1200
 //   job {"oldScripts": "<that folder>", "packages": ["<package>/manifest.json", ...]}

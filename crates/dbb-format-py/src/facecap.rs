@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.facecap` (plan item 29.3): face capture recordings read as ARKit name curves (format/SPEC.md "ARKit
+//! `dbb_format.facecap` (plan item 29.3): face capture recordings read as ARKit name curves (spec/FORMAT.md "ARKit
 //! names"). Matrices are 3x3 row lists; `swap_sides` and `calibrate` copy the capture dict as `dict(cap, ...)` did.
 
 use crate::{at, float, items, matrix_list, num, num_list, ok, py_num, rows};
@@ -222,7 +222,7 @@ fn frames<'py>(py: Python<'py>, times: &Bound<'py, PyAny>, fps: &Bound<'py, PyAn
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "facecap")?;
-    m.add("__doc__", "Face capture recordings read as ARKit name curves (plan item 9.3b; format/SPEC.md \"ARKit names\").")?;
+    m.add("__doc__", "Face capture recordings read as ARKit name curves (plan item 9.3b; spec/FORMAT.md \"ARKit names\").")?;
     m.add("LLF_FIXED", PyTuple::new(py, F::LLF_FIXED)?)?;
     m.add("LLF_HEAD", PyTuple::new(py, F::LLF_HEAD)?)?;
     m.add("LLF_EYES", PyTuple::new(py, F::LLF_EYES)?)?;

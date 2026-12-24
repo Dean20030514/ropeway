@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Embeds ropeway.manifest into ropeway.exe (MSVC's linker): it runs as the user who starts it (asInvoker), and only
-//! the installer's step for Daz Studio's plugin asks for administrator rights. Adapted from Ferry's installer (its plan
-//! item 22).
+//! the installer's step for Daz Studio's plugin asks for administrator rights.
 
 fn main() {
     println!("cargo:rerun-if-changed=ropeway.manifest");

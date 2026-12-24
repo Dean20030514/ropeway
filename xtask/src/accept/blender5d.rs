@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 5d acceptance, Blender side (protocol/SPEC.md rule B14, exchange format 0.10's animation), ported from
+//! Plan item 5d acceptance, Blender side (spec/SERVER.md rule B14, exchange format 0.10's animation), ported from
 //! tests/blender/accept_item5d.py (plan item 37).
 //!
 //! `cargo xtask accept blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3]`
@@ -14,7 +13,7 @@
 //! temporary Daz content directory (<blender>/content, mapped nowhere):
 //!   anim: export_to_daz with pose and animation: the result's animation and the manifest's timeline (30 fps, frames
 //!       0-29, frame 12), one key per frame in the pose preset with the values Daz keyed in plan item 5c, the same
-//!       files as DazBlenderBridge's own plan_export, valid for its validator (--strict); the scene (frame, timeline,
+//!       files as the transfer's own plan_export, valid for its validator (--strict); the scene (frame, timeline,
 //!       pose, keys, data-block counts) as it was and no undo step;
 //!   range: frame_start 5 and frame_end 14: the timeline from frame 5, ten frames, the same values as anim's frames
 //!       5-14;
@@ -59,9 +58,9 @@ pub(super) const ROUND_TRIP: [(&str, &[(usize, f64)]); 4] = [
 ];
 pub(super) const ROUND_TRIP_TOLERANCE: f64 = 0.05; // degrees or cm
 
-/// The exchange format version the extension writes (Ferry's crates/dbb-format, which its dbb_format module is built
-/// from, in the folder `repo`), not one pinned here.
-fn bridge_format(repo: &Path) -> String {
+/// The exchange format version the extension writes (crates/dbb-format in the repository `repo`, which its dbb_format
+/// module is built from), not one pinned here.
+fn format_version(repo: &Path) -> String {
     let path = repo.join("crates").join("dbb-format").join("src").join("schema.rs");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let start = "pub const FORMAT_VERSION: &str = \"";
@@ -109,9 +108,9 @@ fn animations(path: &Value) -> Vec<Value> {
 
 /// URL -> its value at each frame first .. first + count - 1 (null where a key is missing): a property with one key
 /// holds that value at every frame, the others one key [frame / fps, value] per frame. Since exchange format 0.12 the
-/// preset holds own values; with the pose asset's `shown` (DazBlenderBridge SPEC rule 28: one value, or one per frame
+/// preset holds own values; with the pose asset's `shown` (spec/FORMAT.md rule 28: one value, or one per frame
 /// of the timeline) a URL in it gets what Daz Studio shows instead. With `shown` null the preset's own values, as
-/// this side compares two presets with each other.
+/// this end compares two presets with each other.
 pub(super) fn preset_series(path: &Value, fps: i64, first: i64, count: usize, shown: &Value) -> Map<String, Value> {
     let mut out = Map::new();
     for a in animations(path) {
@@ -152,12 +151,12 @@ pub(super) fn distinct(values: &[Option<f64>]) -> usize {
     seen.len()
 }
 
-/// Ferry's validator on a package folder, --strict: (exit code, the end of its output).
+/// Ropeway's validator on a package folder, --strict: (exit code, the end of its output).
 fn validate(t: &T5, folder: &str) -> (Option<i32>, String) {
     validate_in(&t.t.inst.folder, folder)
 }
 
-/// Ferry's validator (`cargo xtask validate`, its plan item 29.2) on a package folder, --strict, its output kept in
+/// Ropeway's validator (`cargo xtask validate`, its plan item 29.2) on a package folder, --strict, its output kept in
 /// `dir`: (exit code, the end of its output).
 pub(super) fn validate_in(dir: &Path, folder: &str) -> (Option<i32>, String) {
     let (out, err) = (dir.join("validate-stdout.txt"), dir.join("validate-stderr.txt"));
@@ -235,7 +234,7 @@ fn anim(t: &mut T5) {
     let tl = timeline(FIRST, COUNT);
     let list = at(&d, "assets").as_array().cloned().unwrap_or_default();
     let types: Vec<Value> = list.iter().map(|a| at(a, "type").clone()).collect();
-    let format = bridge_format(&crate::util::bridge());
+    let format = format_version(&crate::util::root());
     let mut detail = Map::new();
     for k in ["assets", "animation", "format_version", "warnings"] {
         detail.insert(k.into(), get(&d, k));
@@ -243,7 +242,7 @@ fn anim(t: &mut T5) {
     detail.insert("timeline".into(), get(&manifest, "timeline"));
     t.check("export_to_daz with animation sends the pose preset keyed at every frame, and the result and the manifest \
              give the timeline: 30 fps, frames 0-29, frame 12, the figure's own movement included (rule B14; the \
-             exchange format DazBlenderBridge writes)",
+             exchange format the transfer writes)",
         at(&d, "kind") == "figure"
             && types == [json!("pose")]
             && py_eq(at(&d, "files_written"), &json!(1))
@@ -285,17 +284,17 @@ fn anim(t: &mut T5) {
              for a shorter one)", busy || seconds < 5.5,
         json!({"seconds": seconds, "updates": seen.len(), "busy_seen": busy}));
     let planner = format!(
-        "_files, _manifest = sys.modules[_BRIDGE + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
+        "_files, _manifest = sys.modules[_EXTENSION + '.exporter'].plan_export(C, D.objects[_MESH], {}, @THEIRS@, \
          shape_keys=(), export_pose=True, pose_name='{POSE_ANIM}', bake_detail=False, map_size=2048, report={{}}, \
          animation=True)",
         super::blender5::literal(&t.content));
     let cmp = compare(t, &planner, &normpath(at(&d, "folder")), ", timeline=_manifest.get('timeline')");
-    t.check("the files and the timeline are what DazBlenderBridge's plan_export builds for the same call (rule B14)",
+    t.check("the files and the timeline are what the exporter's plan_export builds for the same call (rule B14)",
         py_eq(at(&cmp, "files"), &json!(1)) && !truthy(at(&cmp, "wrong")) && truthy(at(&cmp, "assets_same"))
             && py_eq(at(&cmp, "timeline"), &tl),
         cmp);
     let (code, out) = validate(t, &py_str(at(&d, "folder")));
-    t.check("DazBlenderBridge's validator accepts the package (--strict)", code == Some(0), json!(out));
+    t.check("the validator accepts the package (--strict)", code == Some(0), json!(out));
     let fresh: Vec<String> = new_paths(&written(t), &w0).into_iter().take(10).collect();
     t.kept(" anim")["new_files"] = json!(fresh);
     t.packages.insert("anim".into(), at(&d, "manifest").clone());
@@ -391,7 +390,7 @@ fn refusal_checks(t: &mut T5) {
         }
         a
     };
-    // the server checks the schema before Blender sees the call; its messages quote names as JSON (SPEC.md S13,
+    // the server checks the schema before Blender sees the call; its messages quote names as JSON (SERVER.md S13,
     // plan item 40: the Python driver looked for Python's 'frame_start')
     let schema = "参数不对";
     let only = "frame_start and frame_end apply only with animation";
@@ -400,7 +399,7 @@ fn refusal_checks(t: &mut T5) {
         (with(json!({"pose": true, "frame_start": 3})), vec![only], "invalid_arguments"),
         (with(json!({"pose": true, "frame_end": 3})), vec![only], "invalid_arguments"),
         (with(json!({"pose": true, "animation": true, "frame_start": 20, "frame_end": 10, "folder": out("empty")})),
-         vec!["DazBlenderBridge refused", "is empty"], "invalid_arguments"),
+         vec!["Ropeway refused", "is empty"], "invalid_arguments"),
         (with(json!({"pose": true, "animation": true, "frame_start": -1, "folder": out("negative")})),
          vec![r#"argument "frame_start" must be at least 0"#], schema),
         (with(json!({"pose": true, "animation": true, "frame_end": 2.5, "folder": out("fraction")})),
@@ -499,12 +498,12 @@ mod tests {
     }
 
     #[test]
-    fn the_format_version_is_read_from_the_bridge() {
+    fn the_format_version_is_read_from_its_source() {
         let dir = crate::util::TempDir::new("xtask-format").unwrap();
         let folder = dir.path().join("crates").join("dbb-format").join("src");
         fs::create_dir_all(&folder).unwrap();
         let text = "pub const FORMAT: &str = \"x\";\r\npub const FORMAT_VERSION: &str = \"0.12\";\r\n";
         fs::write(folder.join("schema.rs"), text).unwrap();
-        assert_eq!(bridge_format(dir.path()), "0.12");
+        assert_eq!(format_version(dir.path()), "0.12");
     }
 }

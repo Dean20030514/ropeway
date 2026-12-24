@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.ifacialmocap` (plan item 29.3): iFacialMocap live frames as ARKit name values (format/SPEC.md "ARKit
+//! `dbb_format.ifacialmocap` (plan item 29.3): iFacialMocap live frames as ARKit name values (spec/FORMAT.md "ARKit
 //! names").
 
 use crate::ok;
@@ -44,7 +44,7 @@ fn parse_frame<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "ifacialmocap")?;
-    m.add("__doc__", "iFacialMocap live frames as ARKit name values (plan item 9.3c; format/SPEC.md \"ARKit names\").")?;
+    m.add("__doc__", "iFacialMocap live frames as ARKit name values (plan item 9.3c; spec/FORMAT.md \"ARKit names\").")?;
     m.add("PORT", I::PORT)?;
     m.add("RATE", I::RATE)?;
     m.add("TOKEN", I::TOKEN)?;

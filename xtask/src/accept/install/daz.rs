@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Daz Studio's part of `accept install`: what the release installed, used by an isolated Daz Studio, and the check that
 //! runs while it is open.
 
 use super::{EXE, Home, Run, captured, reaches, shown};
-use crate::accept::bridge;
+use crate::accept::transfer;
 use crate::accept::daz::{daz_run, run_json};
 use crate::daz_plugin::DLL;
 use crate::live::{get, py_str, tail, truthy, write_json};
@@ -19,10 +18,10 @@ use std::process::Command;
 
 pub fn run(run: &mut Run, h: &Home, reg: &Value) {
     clients_reach_daz(run, h, reg);
-    let menu = bridge::menu_main(vec!["--content".into(), shown(&h.content)]);
+    let menu = transfer::menu_main(vec!["--content".into(), shown(&h.content)]);
     run.check("Daz: File > Send To has the menu items, which find the installed scripts (accept menu)", menu == 0,
         json!(menu));
-    let link = bridge::link_main(vec!["--installed".into(), shown(&h.content), "--profiles".into(), shown(&h.blender)]);
+    let link = transfer::link_main(vec!["--installed".into(), shown(&h.content), "--profiles".into(), shown(&h.blender)]);
     run.check("Daz and Blender: a G9 goes there and back with the installed files only (accept link --installed)",
         link == 0, json!(link));
 }
@@ -34,7 +33,7 @@ fn clients_reach_daz(run: &mut Run, h: &Home, reg: &Value) {
     let negative = json!({"exe": shown(&run.package.join(EXE)), "home": shown(&h.base.join("daz 开着 家目录")),
         "plugins": shown(&h.base.join("daz 开着 plugins"))});
     fs::write(&job, util::ascii_json(&json!({"registered": reg["daz"], "negative": negative}))).expect("job.json");
-    let script = util::mcp().join("tests").join("install").join("item6_daz.dsa");
+    let script = util::root().join("tests").join("install").join("item6_daz.dsa");
     let args: Vec<String> = ["--script", &shown(&script), "--instance", "Item6", "--job", &shown(&job), "--timeout",
         "300", "--then-check", "install", "--then-timeout", "300"].iter().map(|s| s.to_string()).collect();
     let r = daz_run(&args);

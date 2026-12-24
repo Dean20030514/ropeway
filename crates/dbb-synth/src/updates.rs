@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The cube figure's animation (plan item 10.1) and vertex cache (10.3), and packages as pose updates (14.2) and slider
@@ -19,7 +19,7 @@ use dbb_format::value::{Dict, Value};
 use dbb_format::{Error, Result, pointcache};
 use std::collections::{HashMap, HashSet};
 
-// the cube figure's animation (format/SPEC.md "Animation"): ANIM_FRAMES frames at ANIM_FPS, the rest of the package read
+// the cube figure's animation (spec/FORMAT.md "Animation"): ANIM_FRAMES frames at ANIM_FPS, the rest of the package read
 // at ANIM_CURRENT
 pub const ANIM_FPS: f64 = 30.0;
 pub const ANIM_START: i64 = 0;
@@ -135,7 +135,7 @@ pub fn add_cube_animation(manifest: &mut Value, objects: &mut Value) -> Result<(
 
 // ------------------------------------------------------------------ vertex caches
 
-// a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest
+// a "simulated" cube figure (plan item 10.3, spec/FORMAT.md "Vertex caches"): every vertex wobbles around its rest
 // position, a shape no bone or morph gives
 pub const CACHE_WOBBLE_CM: f64 = 0.6;
 
@@ -193,7 +193,7 @@ pub fn write_cube_cache(folder: &str, manifest: &Value, objects: &Value) -> Resu
     Ok(path)
 }
 
-// ------------------------------------------------------------------ pose updates (format/SPEC.md "Pose updates")
+// ------------------------------------------------------------------ pose updates (spec/FORMAT.md "Pose updates")
 
 /// `cube_figure_package` (sliders, and the shirt with `shirt`) with the cube figure as `cube_frame(f)` shows it: its
 /// pose, world matrix and sliders' own values (the Stretch morph as exported), the shirt following it. `tip_twist`: the
@@ -273,7 +273,7 @@ pub fn pose_update_package(manifest: &Value, objects: &Value) -> Result<Package>
     Ok((m, objects))
 }
 
-// ------------------------------------------------------------------ slider updates (format/SPEC.md "Slider updates")
+// ------------------------------------------------------------------ slider updates (spec/FORMAT.md "Slider updates")
 
 // the groups of the cube figure's sliders Happy, Smile
 pub const EXPRESSIONS: &str = "/Pose Controls/Tests/Expressions";
@@ -479,7 +479,7 @@ pub fn whole_package(objects: &Value) -> Result<Package> {
 }
 
 /// (manifest, objects): the slider update Daz sends to add the sliders of `groups` to figures imported without them
-/// (format/SPEC.md "Slider updates"): [`slider_split`]'s records with their expression morphs only (a fitted figure's
+/// (spec/FORMAT.md "Slider updates"): [`slider_split`]'s records with their expression morphs only (a fitted figure's
 /// following ones included), no vertices, materials or skin weights, `source.vertex_count` the mesh's; the figure names
 /// itself in update_of (its rest shape with every slider at 0, each vertex a sample).
 pub fn slider_update_package(objects: &Value, groups: &[&str]) -> Result<Package> {

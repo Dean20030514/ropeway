@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 22 acceptance, Blender side (protocol/SPEC.md rules B20 and B21, with S16), ported from
+//! Plan item 22 acceptance, Blender side (spec/SERVER.md rules B20 and B21, with S16), ported from
 //! tests/blender/accept_item22.py (plan item 37).
 //!
 //! `cargo xtask accept blender 22 [--only window,background] [--versions 5.2,5.3]`
@@ -65,7 +64,7 @@ const EXT: &str = "bl_ext.user_default.ropeway.ai"; // the tools of the extensio
 const WARNING: &str = "nothing is linked to Surface of 'Material Output': the material renders black";
 
 fn scene() -> PathBuf {
-    util::mcp().join("tests").join("blender").join("item22_scene.py")
+    util::root().join("tests").join("blender").join("item22_scene.py")
 }
 
 fn apply() -> Value {
@@ -860,7 +859,7 @@ fn changed_scene(t: &mut T22) {
 }
 
 /// Measured: Blender may or may not apply a modifier of a hidden object. Refused before the preview, or applied for
-/// real; a preview that then fails is the defect (SPEC.md B20: what cannot be applied is refused first).
+/// real; a preview that then fails is the defect (SERVER.md B20: what cannot be applied is refused first).
 fn hidden(t: &mut T22) {
     for (name, how) in [("Hidden", "hidden with the eye icon (hide_set)"),
                         ("No Viewport", "disabled in viewports (hide_viewport)")] {

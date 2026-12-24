@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask build-blender-ext [--out <folder>] [--zip]`: the Blender extension (one for both sides since root plan
-//! item 71; the same from any folder), written to <folder>/ropeway (default: build/ at the repository root), the folder
-//! Blender loads; an older one there is removed first. It is blender/ropeway without Python's caches, and
-//! - the compiled module dbb_format (`pymodule.rs`), built here and copied from target/, not the copy in bridge/src/,
+//! `cargo xtask build-blender-ext [--out <folder>] [--zip]`: the Blender extension (blender/ropeway, root plan
+//! item 71), written to <folder>/ropeway (default: build/ at the repository root), the folder Blender loads; an older one there is removed first. It is blender/ropeway without Python's caches, and
+//! - the compiled module dbb_format (`pymodule.rs`), built here and copied from target/, not the copy in build/python/,
 //!   which a Python process that imported dbb_format from there keeps open on Windows. The other platform's module
-//!   (`dbb_format.abi3.so` here, `dbb_format.pyd` on Linux) comes from bridge/src/ when one of the same build is there;
+//!   (`dbb_format.abi3.so` here, `dbb_format.pyd` on Linux) comes from build/python/ when one of the same build is there;
 //! - dbb_format.build, the build of that module: the extension compares it with the module's BUILD (an update without a
 //!   restart leaves the old module loaded).
 //!
@@ -67,7 +65,7 @@ fn assemble(root: &Path, out: &Path, module: &Path, build: &str) -> Result<PathB
     copy_tree(&source, &dest, &cache).map_err(|e| format!("copying {} to {}: {e}", source.display(), dest.display()))?;
     copy(module, &dest.join(pymodule::file_name()))?;
     fs::write(dest.join(BUILD_FILE), build).map_err(|e| format!("writing {BUILD_FILE}: {e}"))?;
-    let other = root.join("bridge").join("src").join(other_file_name());
+    let other = root.join("build").join("python").join(other_file_name());
     if is_of_build(&other, build) {
         copy(&other, &dest.join(other_file_name()))?;
     } else if other.is_file() {
@@ -218,8 +216,8 @@ mod tests {
             ("blender/ropeway/__init__.py", ""),
             ("blender/ropeway/__pycache__/importer.cpython-313.pyc", "cache"),
             ("blender/ropeway/importer.pyc", "cache"),
-            (&format!("bridge/src/{}", pymodule::file_name()), "the copy in src/, maybe old"),
-            (&format!("bridge/src/{}", other_file_name()), "the other platform's module 0.5.0-abc and more"),
+            (&format!("build/python/{}", pymodule::file_name()), "the copy in src/, maybe old"),
+            (&format!("build/python/{}", other_file_name()), "the other platform's module 0.5.0-abc and more"),
         ] {
             write(&root.join(rel), text);
         }
@@ -274,7 +272,7 @@ mod tests {
     /// With ROPEWAY_ZIP_SAMPLES set to a folder: the assembled extension (build/ropeway, from
     /// `cargo xtask build-blender-ext`) zipped as we zip, into good.zip, and twice with one CRC wrong
     /// (bad-crc-manifest.zip: blender_manifest.toml's, bad-crc-module.zip: the last .py file's), for
-    /// `blender --command extension validate` (Ferry plan item 25 acceptance 2, acceptance-commands.md). Else does
+    /// `blender --command extension validate` (Ferry plan item 25 acceptance 2, acceptance-transfer.md). Else does
     /// nothing. In xtask/src/zip.rs until the zip code became the root's crates/zip (root plan item 57).
     #[test]
     fn samples_for_blender() {

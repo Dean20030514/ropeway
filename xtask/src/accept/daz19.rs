@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 19 [--bridge <repo>] [--versions 5.2,5.3]`: plan item 19's acceptance, DazBlenderBridge
+//! `cargo xtask accept daz 19 [--transfer <repo>] [--versions 5.2,5.3]`: plan item 19's acceptance, the transfer
 //! 0.2.0 through the tools: clothing sent without its figure attaches in Blender, dForce results go out as vertex caches
 //! (heavy: one Daz run with Genesis 9 and a dForce simulation, and Blender 5.2 and 5.3 started from its check, both open
 //! at once). Ported from tests/daz/accept_item19.py and check_item19.py (plan item 37).
@@ -11,9 +10,9 @@
 //! Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
 //! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list the
 //! catalog's tools, which the check asserts), and one that differs from build/ is
-//! said, not refused. DazBlenderBridge's Daz scripts come from the repository (--bridge, default ..\bridge;
-//! --bridge-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
-//! Ferry installed in the user's real setup. The run goes through daz-run (instance McItem19,
+//! said, not refused. The transfer's Daz scripts come from the repository (--transfer, default this one;
+//! --transfer-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
+//! Ropeway installed in the user's real setup. The run goes through daz-run (instance McItem19,
 //! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
 //! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
 //! Content is read from the user's content library, never written there; every package is in the run folder.
@@ -24,21 +23,21 @@
 //! is open (never closed here).
 //!
 //! The check starts one Blender per version in job.json, at the same time, one Blender server for each (use_instance)
-//! and the Daz server, which names each Blender by blender_pid. Genesis 9 and DazBlenderBridge's sim_g9.dsa shirt (the
+//! and the Daz server, which names each Blender by blender_pid. Genesis 9 and the transfer's sim_g9.dsa shirt (the
 //! dForce "LVA Shirt") come from the user's content library. Then:
 //!   a. attaching (rules D11, B13, S18): Genesis 9 alone goes to each Blender with send_to_blender; the shirt is loaded
 //!      fitted to it and goes alone (export.nodes = [the shirt]; to the last Blender as the selection, without nodes):
 //!      without_figure names the shirt and Genesis 9 (export_to_blender's next, called directly, says it attaches only
 //!      to a Genesis 9 already imported), the import's shirt row has attached_to naming the mesh and armature the first
-//!      send made, Blender has no second armature, both sides give the repository's DazBlenderBridge version (0.2.0 or
+//!      send made, Blender has no second armature, both ends give the repository's version (0.2.0 or
 //!      later) and the send no note; two undos in Blender take both imports back;
 //!   b. not attachable (rule B13): the shirt sent alone again into that Blender, now without Genesis 9: it comes in on
-//!      its own, without attached_to, with DazBlenderBridge's warning (recorded); one undo takes it back;
+//!      its own, without attached_to, with the transfer's warning (recorded); one undo takes it back;
 //!   c. simulation (rule D11): sim_g9.dsa's gentle motion keyed on Genesis 9 (30 fps), dForce over a play range of 30
 //!      frames; export_to_blender (and send_to_blender) with simulation but no animation is invalid_arguments and writes
 //!      nothing; send_to_blender with animation and simulation: animation.caches >= 1 and the shirt's cache in the
 //!      package, the shirt plays it in Blender (Mesh Cache first, armature off) with Daz Studio's simulated shape at two
-//!      frames within 0.001 cm and away from its rest shape (as DazBlenderBridge's tests/blender/check_sim_g9.py
+//!      frames within 0.001 cm and away from its rest shape (as tests/blender/check_sim_g9.py
 //!      checks); Daz Studio's keys, time, undo history and simulation are as they were;
 //!   d. the user's Blender profile folder and the system temp folder's quit.blend are as they were; Blenders and Daz
 //!      Studios this run did not start are listed before and after: a change there (other sessions) is a note, not a
@@ -54,7 +53,7 @@ use super::daz::{Called, DazCheck, INSTALLED, Step, Stop, app_tools, built, daz_
 use super::daz12::{FIGURE_NODE, after_undo_on, folder, has, keys, long_on, pick, py_on, state_on, tool_names};
 use super::daz24::py_repr;
 use super::daz4a::FIGURE;
-use super::daz5a::{Bridge, list};
+use super::daz5a::{Transfer, list};
 use super::daz5b::same_path;
 use super::scene::{diff, first};
 use crate::live::blender::{Instance, Proc, Run, blender_exe, blender_pids, changed, profile_snapshot, stat_or_none,
@@ -75,10 +74,10 @@ use std::time::{Duration, Instant, SystemTime};
 /// The check: two Blenders, six sends, a dForce simulation of up to SIMULATE_SECONDS.
 const THEN_SECONDS: u32 = 3600;
 const SIMULATE_SECONDS: u32 = 900;
-// DazBlenderBridge's tests/daz/sim_g9.dsa: the dForce LVA Shirt of "dForce Leather Viking Armor for Genesis 9"
+// tests/daz/sim_g9.dsa: the dForce LVA Shirt of "dForce Leather Viking Armor for Genesis 9"
 const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
-/// Plan item 18: both sides refuse an older DazBlenderBridge.
-const BRIDGE_LEAST: (u64, u64, u64) = (0, 2, 0);
+/// Plan item 18: both ends refuse an older one.
+const TRANSFER_LEAST: (u64, u64, u64) = (0, 2, 0);
 /// The play range 0-29: sim_g9.dsa's first 30 frames.
 const PLAY_LAST: i64 = 29;
 const SIM_FRAMES: i64 = PLAY_LAST + 1;
@@ -95,7 +94,7 @@ const MOVED_CM: f64 = 0.5;
 const ESSENTIAL: [&str; 4] = ["start", "load_figure", "load_shirt", "simulate"];
 
 // In Blender: the shirt's modifiers, the scene's other objects with a Mesh Cache, and at each (frame, file) the
-// evaluated shirt without subdivision, world space in Daz cm (DazBlenderBridge's axes, as its _checks.py), written to
+// evaluated shirt without subdivision, world space in Daz cm (the transfer's axes, as its _checks.py), written to
 // the file, and how far (cm) its evaluated vertices are from the mesh's rest coordinates. The frame and the
 // subdivision switches are put back.
 const SIM_EVAL: &str = r#"
@@ -138,7 +137,7 @@ _out
 // ---------------------------------------------------------------- the driver
 
 pub fn main(mut args: Vec<String>) -> u8 {
-    let usage = "usage: cargo xtask accept daz 19 [--bridge <repo>] [--versions 5.2,5.3]";
+    let usage = "usage: cargo xtask accept daz 19 [--transfer <repo>] [--versions 5.2,5.3]";
     let versions: Vec<String> = match util::take_value(&mut args, "--versions") {
         Ok(v) => v.map_or_else(|| vec!["5.2".into(), "5.3".into()],
             |v| v.split(',').filter(|s| !s.is_empty()).map(String::from).collect()),
@@ -147,7 +146,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
             return 2;
         }
     };
-    let bridge = match Bridge::take(&mut args) {
+    let transfer = match Transfer::take(&mut args) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -155,7 +154,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if let Err(code) = bridge.has("dbb_export.js") {
+    if let Err(code) = transfer.has("dbb_export.js") {
         return code;
     }
     let missing: Vec<&str> = versions.iter().filter(|v| !blender_exe(v).is_file()).map(String::as_str).collect();
@@ -188,16 +187,16 @@ pub fn main(mut args: Vec<String>) -> u8 {
     record.insert("plugin_installed_sha256".into(), json!(installed));
     record.insert("plugin_built_sha256".into(), json!(built));
     record.insert("repo_scripts".into(), json!(tool_scripts.display().to_string()));
-    record.insert("bridge".into(), json!(bridge.repo.display().to_string()));
+    record.insert("transfer".into(), json!(transfer.repo.display().to_string()));
     record.insert("versions".into(), json!(versions));
     record.insert("checks".into(), json!([]));
     record.insert("notes".into(), json!([]));
-    let scripts = bridge.scripts.display().to_string();
+    let scripts = transfer.scripts.display().to_string();
     // checkSeconds: the check's watchdog stops its Blenders before daz-run would kill the check itself
-    let job = json!({"serveSeconds": THEN_SECONDS + 300, "bridgeRepo": util::slashes(&bridge.repo),
-        "bridgeScripts": util::slashes(&bridge.scripts), "versions": versions, "simulateSeconds": SIMULATE_SECONDS,
+    let job = json!({"serveSeconds": THEN_SECONDS + 300, "transferRepo": util::slashes(&transfer.repo),
+        "transferScripts": util::slashes(&transfer.scripts), "versions": versions, "simulateSeconds": SIMULATE_SECONDS,
         "checkSeconds": THEN_SECONDS - 300});
-    let flags = ["--bridge-scripts", scripts.as_str(), "--repo-scripts"];
+    let flags = ["--transfer-scripts", scripts.as_str(), "--repo-scripts"];
     let mut d = match drive(record, "19", "item19_scene.dsa", "Item19", &job, THEN_SECONDS, &flags) {
         Ok(d) => d,
         Err(code) => return code,
@@ -209,7 +208,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     d.check("the repository's tool script ran (daz-run --repo-scripts: ROPEWAY_TOOL_SCRIPTS = daz/plugin/scripts)",
         same_path(&used, &json!(tool_scripts.display().to_string())), used);
     let dbb = get(&d.summary, "dbbScripts");
-    d.check("ROPEWAY_SCRIPTS was DazBlenderBridge's repository scripts", same_path(&dbb, &json!(scripts)), dbb);
+    d.check("ROPEWAY_SCRIPTS was the repository's Daz scripts", same_path(&dbb, &json!(scripts)), dbb);
     d.served_and_cleared_check();
     d.cleanup_checks("real Daz profile and DazScriptServer settings and token unchanged");
     d.note_new_items();
@@ -244,12 +243,12 @@ fn version_numbers(text: &Value) -> Option<(u64, u64, u64)> {
     Some((a.parse().ok()?, b.parse().ok()?, c.parse().ok()?))
 }
 
-/// The version DazBlenderBridge's repository names on each side.
-fn bridge_versions(repo: &str, extension: &Path) -> Value {
+/// The version the repository names at each end.
+fn transfer_versions(repo: &str, extension: &Path) -> Value {
     let repo = Path::new(repo);
     let mut out = Map::new();
     for (name, path, start, end) in [
-        ("dbb_export.js", Bridge::scripts_of(repo).join("dbb_export.js"), "const PLUGIN_VERSION = \"", "\";"),
+        ("dbb_export.js", Transfer::scripts_of(repo).join("dbb_export.js"), "const PLUGIN_VERSION = \"", "\";"),
         ("exporter.py", extension.join("exporter.py"), "PLUGIN_VERSION = \"", "\"")] {
         let text = fs::read_to_string(path).unwrap_or_default();
         let found = text.lines().find_map(|line| {
@@ -347,8 +346,8 @@ struct S19 {
     done: Arc<AtomicBool>,
     timed_out: Arc<AtomicBool>,
     versions: Vec<String>,
-    bridge_repo: String,
-    /// The version DazBlenderBridge's repository names (null when it names none).
+    transfer_repo: String,
+    /// The version the repository names (null when it names none).
     expected: Value,
     shirt: Value,
     shirt_pid: Value,
@@ -367,7 +366,7 @@ impl S19 {
         let pid = c.pid;
         let s = S19 { run: Run::at(&c.run.join("blender"), &blender5::scene()), sides: Vec::new(),
             procs: Arc::default(), done: Arc::default(), timed_out: Arc::default(), versions,
-            bridge_repo: py_str(&get(&c.job, "bridgeRepo")), expected: Value::Null, shirt: Value::Null,
+            transfer_repo: py_str(&get(&c.job, "transferRepo")), expected: Value::Null, shirt: Value::Null,
             shirt_pid: Value::Null, g9: Value::Null, profile: profile_snapshot(), quit: stat_or_none(&system_quit()),
             blenders: blender_pids(), dazes: daz_pids().into_iter().filter(|p| i64::from(*p) != pid).collect() };
         s.watchdog(get(&c.job, "checkSeconds").as_u64().unwrap_or(3300));
@@ -449,7 +448,7 @@ fn send(c: &mut DazCheck, side: &Side, export: Value, tag: &str) -> Called {
 }
 
 /// The checks every send of this run has: one call, both steps' results, the Blender asked for; the same
-/// DazBlenderBridge version on both sides and so no note. (export, import).
+/// version at both ends and so no note. (export, import).
 fn sent(c: &mut DazCheck, side: &Side, call: &Called, what: &str, expected: &Value) -> Result<(Value, Value), Stop> {
     let d = call.data.clone().unwrap_or(Value::Null);
     let label = &side.label;
@@ -459,7 +458,7 @@ fn sent(c: &mut DazCheck, side: &Side, call: &Called, what: &str, expected: &Val
         S11)"), ok, if call.ok() { d.clone() } else { json!(clip(&call.text, 800)) })?;
     let (e, i) = (get(&d, "export"), get(&d, "import"));
     let names = keys(&d);
-    c.check(&format!("{label}: {what}: both sides report the repository's DazBlenderBridge {}, and the send gives no \
+    c.check(&format!("{label}: {what}: both ends report the repository's version {}, and the send gives no \
         note (rule S18)", py_str(expected)),
         py_eq(&get(&e, "bridge_version"), expected) && py_eq(&get(&i, "bridge_version"), expected) && !has(&d, "note")
             && names == ["blender_pid", "export", "import"],
@@ -505,12 +504,12 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     c.data.insert("content_dirs".into(), dirs.clone());
     c.must("get_app_info lists the content directories (rule S15; the driver checks nothing was written there)",
         truthy(&dirs), json!(clip(&call.text, 300)))?;
-    let repo = bridge_versions(&s.bridge_repo, &util::root().join("blender").join("ropeway"));
-    c.data.insert("bridge_repo_versions".into(), repo.clone());
+    let repo = transfer_versions(&s.transfer_repo, &util::root().join("blender").join("ropeway"));
+    c.data.insert("transfer_repo_versions".into(), repo.clone());
     s.expected = get(&repo, "dbb_export.js");
     let named: BTreeSet<String> = repo.as_object().unwrap().values().map(Value::to_string).collect();
-    c.must("DazBlenderBridge's repository names one version on both sides, 0.2.0 or later (plan item 18)",
-        named.len() == 1 && version_numbers(&s.expected).is_some_and(|v| v >= BRIDGE_LEAST), repo)?;
+    c.must("the repository names one version at both ends, 0.2.0 or later (plan item 18)",
+        named.len() == 1 && version_numbers(&s.expected).is_some_and(|v| v >= TRANSFER_LEAST), repo)?;
 
     let root = c.root.clone();
     let mut insts = Vec::new();
@@ -536,7 +535,7 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
         let r = side.client().tool("use_instance", json!({"pid": side.inst.pid()})).0;
         c.must(&format!("{label}: its own blender server picks it with use_instance (rule S11)"), !is_error(&r),
             json!(clip(&text_of(&r), 300)))?;
-        c.check(&format!("{label}: DazBlenderBridge's extension in its throwaway profile is the repository's version"),
+        c.check(&format!("{label}: the transfer's extension in its throwaway profile is the repository's version"),
             py_eq(&get(&truth, "bridge_version"), &s.expected), truth);
         side.inst.trigger("allow-python");
         let on = wait_until(|| side.inst.file("allow-python.done").exists().then_some(()), 10.0, 0.1).is_some();
@@ -619,7 +618,7 @@ fn export_shirt_alone(c: &mut DazCheck, s: &mut S19) -> Step {
         json!({"without_figure": get(&d, "without_figure"), "next": next}));
     let fitted = or_empty(get(&package_record(Path::new(&folder), &s.shirt_pid), "fitted_to"));
     let names: Vec<String> = keys(&fitted).into_iter().take(12).collect();
-    c.check("DazBlenderBridge wrote fitted_to naming Genesis 9 into the shirt's record (its plan item 12.4)",
+    c.check("the exporter wrote fitted_to naming Genesis 9 into the shirt's record (Ferry plan item 12.4)",
         get(&fitted, "name") == FIGURE_NODE,
         json!({"name": get(&fitted, "name"), "label": get(&fitted, "label"), "keys": names}));
     Ok(())
@@ -700,7 +699,7 @@ fn not_attachable(c: &mut DazCheck, s: &mut S19) -> Step {
         c.data["not_attachable"][&label] = json!({"rows": shown, "warnings": get(&i, "warnings"),
             "armatures": armatures(&after), "without_figure": get(&e, "without_figure")});
         c.check(&format!("{label}: without Genesis 9 in Blender the shirt comes in on its own: no attached_to, \
-            DazBlenderBridge's warning (rule B13)"),
+            the transfer's warning (rule B13)"),
             shirts.len() == 1 && !has(&shirts[0], "attached_to") && !warned.is_empty(),
             json!({"shirt_rows": shirts.len(), "warned": warned.iter().take(2).collect::<Vec<_>>(),
                 "attached_to": shirts.first().map_or(Value::Null, |r| get(r, "attached_to"))}));
@@ -834,7 +833,7 @@ fn send_simulation(c: &mut DazCheck, s: &mut S19) -> Step {
     Ok(())
 }
 
-/// c: the shirt in Blender against Daz Studio's cached geometry (DazBlenderBridge's check_sim_g9.py).
+/// c: the shirt in Blender against Daz Studio's cached geometry (the transfer's check_sim_g9.py).
 fn compare_cache(c: &mut DazCheck, side: &Side, name: &Value, truth_rows: &[Value], animation: &Value) {
     // the Blender frame of package frame 0 (set_timeline: the same)
     let start = get(animation, "first").as_f64().map_or(0, |f| f as i64);
@@ -860,7 +859,7 @@ fn compare_cache(c: &mut DazCheck, side: &Side, name: &Value, truth_rows: &[Valu
     record["blender"] = got;
     record["errors_cm"] = Value::Object(errors.clone());
     c.check(&format!("{}: the shirt plays its cache (Mesh Cache first, its armature off, no other object with one) \
-        with Daz Studio's simulated shape at frames {TRUTH_FRAMES:?} within {TOL_CM} cm (DazBlenderBridge's \
+        with Daz Studio's simulated shape at frames {TRUTH_FRAMES:?} within {TOL_CM} cm (the transfer's \
         tests/blender/check_sim_g9.py)", side.label),
         mods.first().is_some_and(|m| *nth(m, 1) == "MESH_CACHE") && armature_off && !truthy(&others)
             && worst.iter().all(|e| *e <= TOL_CM),
@@ -954,28 +953,28 @@ mod tests {
         assert_eq!(version_numbers(&json!("v0.2.0")), None);
         assert_eq!(version_numbers(&json!("0.")), None);
         assert_eq!(version_numbers(&Value::Null), None);
-        assert!(version_numbers(&json!("0.10.0")).is_some_and(|v| v >= BRIDGE_LEAST));
-        assert!(!version_numbers(&json!("0.1.9")).is_some_and(|v| v >= BRIDGE_LEAST));
+        assert!(version_numbers(&json!("0.10.0")).is_some_and(|v| v >= TRANSFER_LEAST));
+        assert!(!version_numbers(&json!("0.1.9")).is_some_and(|v| v >= TRANSFER_LEAST));
     }
 
     #[test]
     fn the_bridge_versions_come_from_its_two_sources() {
         let tmp = util::TempDir::new("dbmcp-daz19-").unwrap();
-        let bridge = tmp.path().join("bridge");
-        let js = tmp.path().join("daz").join("scripts");
-        let py = tmp.path().join("blender").join("ropeway");
+        let repo = tmp.path().join("repo");
+        let js = repo.join("daz").join("scripts");
+        let py = repo.join("blender").join("ropeway");
         fs::create_dir_all(&js).unwrap();
         fs::create_dir_all(&py).unwrap();
         fs::write(js.join("dbb_export.js"), "// x\nconst PLUGIN_VERSION = \"0.4.0\"\r\nconst PLUGIN_VERSION = \"0.4.1\";\n").unwrap();
         fs::write(py.join("exporter.py"), "  PLUGIN_VERSION = \"9\"\nPLUGIN_VERSION = \"0.4.1\"  # x\n").unwrap();
-        let got = bridge_versions(&util::slashes(&bridge), &py);
+        let got = transfer_versions(&util::slashes(&repo), &py);
         assert_eq!(got, json!({"dbb_export.js": "0.4.1", "exporter.py": "0.4.1"}));
         // a snapshot from before root plan item 70 has its own scripts, which come first
-        let old = bridge.join("daz").join("Scripts").join("DazBlenderBridge");
+        let old = repo.join("daz").join("Scripts").join("DazBlenderBridge");
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("dbb_export.js"), "const PLUGIN_VERSION = \"0.3.0\";\n").unwrap();
-        assert_eq!(bridge_versions(&util::slashes(&bridge), &py)["dbb_export.js"], "0.3.0");
-        assert_eq!(bridge_versions("C:/no/such/repo", Path::new("C:/no/such")),
+        assert_eq!(transfer_versions(&util::slashes(&repo), &py)["dbb_export.js"], "0.3.0");
+        assert_eq!(transfer_versions("C:/no/such/repo", Path::new("C:/no/such")),
             json!({"dbb_export.js": null, "exporter.py": null}));
     }
 

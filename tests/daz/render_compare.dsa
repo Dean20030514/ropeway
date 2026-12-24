@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 5 acceptance, Daz side: for each character in job.json (read only from the user's library) renders Iray
@@ -479,7 +479,7 @@
             p.setBoolValue(!!value);
         } else if (p.inherits("DzFloatColorProperty")) {
             const c = Array.isArray(value) ? value : [value, value, value];
-            const f = p.getFloatColorValue(); // changed in place, as DazBlenderMCP does
+            const f = p.getFloatColorValue(); // changed in place, as the AI tools do
             f.setValue(c[0], c[1], c[2]);
             p.setFloatColorValue(f);
         } else if (p.inherits("DzColorProperty")) {

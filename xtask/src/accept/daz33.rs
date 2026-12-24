@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 33 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 33's acceptance, shape
+//! `cargo xtask accept daz 33 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 33's acceptance, shape
 //! groups to Blender and the shape back to Daz Studio with both programs open (heavy: one Daz run with Genesis 9, and
 //! Blender 5.3, or 5.2 with --blender 5.2, started from its check). Ported from tests/daz/accept_item33.py and
-//! check_item33.py (plan item 37). The driver, install check and isolation are item 12's (instance McItem33); --bridge
-//! must hold DazBlenderBridge 0.4.0 or later (shapeGroups, shape_sent, the loader's shape option): use a committed
+//! check_item33.py (plan item 37). The driver, install check and isolation are item 12's (instance McItem33); --transfer
+//! must hold Ferry 0.4.0 or later (shapeGroups, shape_sent, the loader's shape option): use a committed
 //! snapshot, such as `git archive`, when its working tree is being changed.
 //!
-//! The check (rules D11, D12, B14, S18; DazBlenderBridge's plan items 21.1 and 21.2c):
+//! The check (rules D11, D12, B14, S18; Ferry plan items 21.1 and 21.2c):
 //!   an unknown slider group lists the figure's shape groups; update "sliders" with a shape group is refused;
 //!   Genesis 9 with a shirt goes to Blender with one shape group (send_to_blender, sliders): the armature has its shape
 //!       sliders, and dialling one moves the mesh;
@@ -19,8 +18,8 @@
 //!       lists the shape it loaded and Daz Studio reads every value of the preset (the first slider at 1);
 //!   export_to_daz again, nothing changed: no shape preset (shape_sent noted it on the armature);
 //!   send_to_blender with update "pose" from Daz Studio is refused while the shape is only dialled in Blender, with
-//!       DazBlenderBridge's reason, and Blender is left as it was (Ferry 21.2: Blender's rest shape is not Daz's);
-//!   the shape is applied in Blender (DazBlenderBridge's "Apply Shape to Rest Pose"): the same pose update is taken now
+//!       the transfer's reason, and Blender is left as it was (Ferry 21.2: Blender's rest shape is not Daz's);
+//!   the shape is applied in Blender (the transfer's "Apply Shape to Rest Pose"): the same pose update is taken now
 //!       (Blender knows the shape Daz Studio has, from shape_sent);
 //!   in Blender the first slider goes back to 0 and the second to 1, send_to_daz again: Daz Studio reads the first at 0
 //!       (the preset writes zeros) and the second at 1.
@@ -60,7 +59,7 @@ def _set(rig, values):
     r = D.objects[rig]
     for p, v in values.items():
         r[p] = float(v)
-    r.update_tag()  # a custom property set from Python tags nothing (Ferry's platform-facts.md)
+    r.update_tag()  # a custom property set from Python tags nothing (platform-facts.md)
     C.view_layer.update()
 def _moved(a, b):
     return round(max((x - y).length for x, y in zip(a, b)), 6) if a and len(a) == len(b) else None
@@ -266,13 +265,13 @@ fn send_back(c: &mut DazCheck, side: &Side, s: &State, n: u32, want: &[(Value, f
     let kinds: Vec<Value> = all.iter().map(|a| get(a, "type")).collect();
     let preset = all.iter().find(|a| get(a, "type") == "shape").cloned();
     let index = |kind: &str| kinds.iter().position(|k| k == kind);
-    c.check(&format!("send {n}: the package holds a shape preset, before the pose (DazBlenderBridge 21.2c)"),
+    c.check(&format!("send {n}: the package holds a shape preset, before the pose (Ferry 21.2c)"),
         preset.as_ref().is_some_and(|p| get(p, "path").as_str().is_some_and(|path| Path::new(path).is_file()))
             && index("pose").is_some() && index("shape") < index("pose"), json!(kinds));
     if let Some(Value::Object(rec)) = c.data.get_mut(&key) {
         rec.insert("shapes".into(), json!(rows));
     }
-    // changed and unlocked (how many controls Ferry's loader found locked or clamped) are recorded, not judged
+    // changed and unlocked (how many controls Ropeway's loader found locked or clamped) are recorded, not judged
     c.check(&format!("send {n}: load_from_blender lists the shape it loaded on Genesis 9 (rule D12)"),
         rows.len() == 1 && truthy(&get(&rows[0], "sliders")) && truthy(&get(&rows[0], "name"))
             && truthy(&get(&rows[0], "figure")), json!(rows));
@@ -317,7 +316,7 @@ fn again(c: &mut DazCheck, side: &Side, s: &State) {
     c.data.insert("again".into(), json!({"result": shown(&call, 800), "kinds": kinds}));
     let has = |kind: &str| kinds.iter().any(|k| k == kind);
     c.check("export_to_daz again with nothing changed sends no shape preset: the first send noted it on the armature \
-        (rule B14, DazBlenderBridge's shape_sent)",
+        (rule B14, the transfer's shape_sent)",
         e.as_ref().is_some_and(|e| e.get("shape").is_none()) && has("pose") && !has("shape"),
         json!({"kinds": kinds, "e": e}));
 }
@@ -329,7 +328,7 @@ fn pose_refused(c: &mut DazCheck, side: &Side) {
     c.data.insert("pose_refused".into(), shown(&call, 1200));
     let s1 = side.state();
     c.check("send_to_blender with update 'pose' while the shape is only dialled in Blender is refused with \
-        DazBlenderBridge's reason, and Blender is left as it was (rules B13, S18)",
+        the transfer's reason, and Blender is left as it was (rules B13, S18)",
         is_error(&call.r) && call.text.contains("applied in Blender") && py_eq(&s1, &s0),
         json!({"text": clip(&call.text, 800), "state": first(diff(&s0, &s1, ""), 5)}));
 }
@@ -337,7 +336,7 @@ fn pose_refused(c: &mut DazCheck, side: &Side) {
 fn apply(c: &mut DazCheck, side: &Side, s: &State) -> Step {
     let done = side.py(&APPLY.replace("RIG", &lit(&s.fig.rig)));
     c.data.insert("apply".into(), done.clone());
-    c.must("Blender: DazBlenderBridge's Apply Shape to Rest Pose makes the dialled shape the rest shape",
+    c.must("Blender: the transfer's Apply Shape to Rest Pose makes the dialled shape the rest shape",
         done == json!(["FINISHED"]), done)
 }
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 17.3 on generated data: the rotation limits Daz exports (Bone.rotation_limits) in Blender.
@@ -76,10 +76,10 @@ def main():
         key = mesh.data.shape_keys.key_blocks
 
         # ---- the constraints
-        def ferry(pb):
-            return [c.name for c in pb.constraints if c.name in importer.FERRY_ORDER]
+        def ours(pb):
+            return [c.name for c in pb.constraints if c.name in importer.OUR_ORDER]
 
-        info["upper_constraints"] = ferry(arm.pose.bones["upper"])
+        info["upper_constraints"] = ours(arm.pose.bones["upper"])
         checks["limited_bones"] = [pb.name for pb in arm.pose.bones if LIMIT in pb.constraints] == ["lower", "upper"]
         checks["order_upper"] = info["upper_constraints"] == [
             "DBB Slider Rotation", LIMIT, "DBB Slider Centre", "DBB Slider Centre Back"]
@@ -174,7 +174,7 @@ def main():
         info["negative_after_centre_cm"] = err
         checks["negative_after_centre"] = err > 100 * TOL_CM
         importer.order_constraints(pb)
-        checks["order_restored"] = ferry(pb) == info["upper_constraints"]
+        checks["order_restored"] = ours(pb) == info["upper_constraints"]
 
         # limits off in Blender and in Daz
         importer.set_limits(arm, False)

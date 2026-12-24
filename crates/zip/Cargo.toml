@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
 name = "dazblender-zip"
@@ -9,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "Zip writing and reading for both sides' xtask (root plan item 57)"
+description = "Zip writing and reading for the release build and the installer"
 publish = false
 
 [lib]

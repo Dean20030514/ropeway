@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Posed bone transforms from Daz rotation, translation and scale channels (format/SPEC.md "Space and units"; was
+//! Posed bone transforms from Daz rotation, translation and scale channels (spec/FORMAT.md "Space and units"; was
 //! src/dbb_format/pose.py, plan item 29.3).
 //!
 //! A bone's posed transform maps rest-space points (figure space at the rest shape) to posed world positions:
@@ -103,7 +103,7 @@ fn name_of(v: &Value) -> String {
 /// (`bone["parent"]` raises KeyError only in the functions that read it: `local_matrix` takes a bone without one)
 pub type Lazy<T> = std::result::Result<T, Error>;
 
-/// A Bone record (format/SPEC.md "Figure"), the fields this module reads
+/// A Bone record (spec/FORMAT.md "Figure"), the fields this module reads
 #[derive(Clone, Debug)]
 pub struct Bone {
     pub name: Lazy<String>,
@@ -165,7 +165,7 @@ impl Bone {
     }
 }
 
-/// A BonePose record (format/SPEC.md "Figure"), the fields this module reads
+/// A BonePose record (spec/FORMAT.md "Figure"), the fields this module reads
 #[derive(Clone, Debug)]
 pub struct BonePose {
     pub bone: Lazy<String>,
@@ -307,7 +307,7 @@ fn scale_matrix(orientation: Quat, s: &[Num]) -> Result<M4> {
 }
 
 /// T(center + translation) * L * S * T(-center) for one bone (its transform relative to its parent's); `center`
-/// replaces `Bone.center` (a centre that sliders moved, format/SPEC.md "Sliders").
+/// replaces `Bone.center` (a centre that sliders moved, spec/FORMAT.md "Sliders").
 pub fn local_matrix(bone: &Bone, pose: &BonePose, center: Option<[Num; 3]>) -> Result<M4> {
     let c = match center {
         Some(c) => c,
@@ -477,7 +477,7 @@ pub fn axis_index(axis: &Value) -> Result<usize> {
 }
 
 /// Bone name -> joint centre (`point` "end": bone end) as `values` (control id -> value) put it, for the bones of
-/// `driven_pivots` (format/SPEC.md "Sliders"); other bones keep `Bone.center` (`Bone.end`). Ends move no vertex.
+/// `driven_pivots` (spec/FORMAT.md "Sliders"); other bones keep `Bone.center` (`Bone.end`). Ends move no vertex.
 pub fn current_centers(
     skeleton: &[Bone],
     driven_pivots: &[Value],

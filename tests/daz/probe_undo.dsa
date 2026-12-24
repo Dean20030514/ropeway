@@ -1,10 +1,10 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Probe: what Daz Studio 6.26's undo stack records when dbb_import.js loads clothing (open the prop .duf with
-// openFile(path, true), fit it with the Transfer Utility). Reported by DazBlenderMCP (2026-12-06): with loadPackage
+// openFile(path, true), fit it with the Transfer Utility). Reported by the AI side (2026-12-06): with loadPackage
 // wrapped in UndoStack.beginHold() / accept(), one undo() removes the fitted item but brings the unfitted prop back at
 // the scene root. Each case starts from a fresh Genesis 9 scene with one recorded entry ("Probe Pre") on the stack.
 // Round 1 (run 20261206-095501-Undo) measured: loadPackage without a hold (ui), inside a hold (mcp), openFile alone with

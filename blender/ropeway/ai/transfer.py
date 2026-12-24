@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The tools that move content between Daz Studio and Blender, run by listen.py on Blender's main thread with the
 extension's own importer, exporter and motion module (one extension since root plan item 71; until then
-DazBlenderBridge was an extension of its own, looked up by name):
+it was an extension of its own, looked up by name):
 
-- import_daz_package (mcp/protocol/SPEC.md rule B13, plan item 5a) imports an exchange package with importer.py. It is
+- import_daz_package (spec/SERVER.md rule B13, plan item 5a) imports an exchange package with importer.py. It is
   called directly and one undo step is pushed after it (tools.push_undo). The operators it runs add no steps of their
   own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our own with the UNDO
   flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such an operator around
@@ -36,7 +35,7 @@ from ..dbb_format import dson, schema
 
 invalid = tools.invalid
 
-UNDO_NAME = "DazBlenderMCP import_daz_package"
+UNDO_NAME = "Ropeway import_daz_package"
 MAX_ROWS = 50
 MAX_WARNINGS = 20
 # export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
@@ -90,7 +89,7 @@ def read_manifest(folder):
     except (OSError, UnicodeDecodeError, ValueError) as e:
         raise invalid(f"the manifest.json in {folder!r} cannot be read: {e}") from None
     if not isinstance(manifest, dict) or manifest.get("format") != schema.FORMAT:
-        raise invalid(f"the manifest.json in {folder!r} is not a DazBlenderBridge exchange package")
+        raise invalid(f"the manifest.json in {folder!r} is not a Ropeway exchange package")
     direction = manifest.get("direction")
     if direction != "daz_to_blender":
         raise invalid(f"{folder!r} is a {direction!r} package: only daz_to_blender packages are imported into "
@@ -125,7 +124,7 @@ def bounded(value, depth=0):
 
 
 def updated(report):
-    """B13: what an update package (Ferry's pose and slider updates, its plan items 14.2 and 14.3)
+    """B13: what an update package (pose and slider updates, Ferry plan items 14.2 and 14.3)
     changed: its kind and, per figure it updated, the report's `updated` (figure, armature, and what it set or added)."""
     kind = report.get("update")
     if kind is None:
@@ -253,7 +252,7 @@ def import_daz_package(call):
     if error is not None:
         problems = snapshot.restore()
         why = tools.clip(f"{type(error).__name__}: {error}", 1000)
-        message = "DazBlenderBridge could not import the package: " + why
+        message = "Ropeway could not import the package: " + why
         if problems:
             message += "; could not put back: " + "; ".join(problems)
         elif updates(folder, manifest) and not isinstance(error, importer.ImportError_):
@@ -359,7 +358,7 @@ def pose_of(arm):
 def put_back(saved):
     """B14: every pose channel goes back exactly as it was after the exporter, a safety net for its bake: one that
     puts the pose back through each bone's matrix rounds the last digits of the channels it decomposes again (and of
-    the shape keys they drive), as DazBlenderBridge's did before its commit 048b389 (measured 2026-12-06, Blender
+    the shape keys they drive), as the transfer's did before its commit 048b389 (measured 2026-12-06, Blender
     5.2.5 and 5.3.0)."""
     changed = False
     for pb, values in saved:
@@ -534,11 +533,11 @@ def export_to_daz(call):
             warnings += report.get("bake", {}).get("warnings", [])
         warnings += report.get("camera_warnings", [])  # as File > Export adds them: last
     except expected as e:
-        raise invalid(f"DazBlenderBridge refused: {tools.clip(e, 1000)}; nothing was written") from None
+        raise invalid(f"Ropeway refused: {tools.clip(e, 1000)}; nothing was written") from None
     except ToolError:
         raise
     except Exception as e:
-        raise ToolError("failed", f"DazBlenderBridge could not prepare the export: {type(e).__name__}: "
+        raise ToolError("failed", f"Ropeway could not prepare the export: {type(e).__name__}: "
                                   f"{tools.clip(e, 1000)}; nothing was written") from None
     finally:
         put_back(pose)
@@ -559,7 +558,7 @@ def export_to_daz(call):
     try:
         exporter.write_export(files, manifest, folder)
     except Exception as e:
-        raise ToolError("failed", f"DazBlenderBridge could not write the package: {type(e).__name__}: "
+        raise ToolError("failed", f"Ropeway could not write the package: {type(e).__name__}: "
                                   f"{tools.clip(e, 1000)} (files it wrote may be in {folder}" +
                                   (f" and in {content_dir})" if content_dir is not None else ")")) from None
     shape, more = shape_sent(obj, report) if kind == "figure" else (None, [])
@@ -595,7 +594,7 @@ def export_to_daz(call):
 
 # ---------------------------------------------------------------- apply_motion (rule B22)
 
-MOTION_UNDO = "DazBlenderMCP apply_motion"
+MOTION_UNDO = "Ropeway apply_motion"
 MOTION_FILES = (".bvh", ".fbx")
 MAX_BONES = 200  # = the catalog's bones maxItems
 
@@ -643,7 +642,7 @@ def motion_figure(scene, name):
     obj = tools.find_object(scene, name)
     figure = motion.figure_of(obj)
     if figure is None:
-        raise invalid(f"{obj.name!r} is not a figure DazBlenderBridge imported: give its armature, a mesh parented to "
+        raise invalid(f"{obj.name!r} is not a figure Ropeway imported: give its armature, a mesh parented to "
                       "it or its Rigify rig")
     rigs = [figure] + [o for o in scene.objects if o.type == "ARMATURE" and o != figure and motion.figure_of(o) == figure]
     for rig in rigs:
@@ -774,7 +773,7 @@ def apply_motion(call):
             if problems:
                 raise ToolError(e.code, f"{e}; could not put back: {'; '.join(problems)}") from None
             raise
-        message = "DazBlenderBridge could not apply the motion: " + tools.clip(f"{type(e).__name__}: {e}", 1000)
+        message = "Ropeway could not apply the motion: " + tools.clip(f"{type(e).__name__}: {e}", 1000)
         message += ("; could not put back: " + "; ".join(problems)) if problems else "; nothing was changed"
         raise ToolError("failed", message) from None
 

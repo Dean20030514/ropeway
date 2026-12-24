@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Import the generated cube package with the installed extension and check what Blender builds.
@@ -26,7 +26,7 @@ TOL_VALUE = 1e-6
 
 
 def control_values(fig, channels):
-    """Every control's value for the Daz rotation channels in `channels` (format/SPEC.md "Controls")."""
+    """Every control's value for the Daz rotation channels in `channels` (spec/FORMAT.md "Controls")."""
     rot = {c["bone"]: c["rotation"] for c in channels}
     return formula.evaluate({c["id"]: c for c in fig["controls"]},
                             lambda s: rot[s["bone"]]["xyz".index(s["axis"])])

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]`: plan item
+//! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]`: plan item
 //! 5b's acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9). Ported from
 //! tests/daz/accept_item5b.py and check_item5b.py (plan item 37); what item 5d's check shares with it is here.
 //!
@@ -11,8 +10,8 @@
 //! work/blender-runs/item5b-*), naming the packages Blender sent and their temporary content directory (inside that
 //! run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. Each run
 //! goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5b`:
-//!   main (instance McItem5b): ROPEWAY_SCRIPTS is DazBlenderBridge's Daz scripts (the repository's daz/scripts, or a
-//!       --bridge snapshot's from before root plan item 70); Genesis 9 is read from the user's content library, never written there; the
+//!   main (instance McItem5b): ROPEWAY_SCRIPTS is the transfer's Daz scripts (the repository's daz/scripts, or a
+//!       --transfer snapshot's from before root plan item 70); Genesis 9 is read from the user's content library, never written there; the
 //!       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
 //!   missing (instance McItem5bNone): ROPEWAY_SCRIPTS is a folder without them; load_from_blender says so.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
@@ -31,18 +30,18 @@
 //!         value back (the morph stays at 0);
 //!     the bake package: the map on its material's Displacement Strength with its range; one undo puts it back;
 //!     the clothing package: fitted to Genesis 9 by the Transfer Utility and saved into the content directory, the
-//!         presence busy and fresh while it loads; one undo leaves it (DazBlenderBridge fits it outside the undo
+//!         presence busy and fresh while it loads; one undo leaves it (the transfer fits it outside the undo
 //!         history); loading it again is refused until replace; it has Daz's own clothing's smoothing and content type;
 //!     plan item 31's two clothing packages (smoothing off; the item's own face group, a content type and 4 smoothing
 //!         iterations): the fitted items have what they were sent with, and the result reads it back.
-//!   mode "missing": load_from_blender says DazBlenderBridge is not installed and changes nothing (the main run, where
+//!   mode "missing": load_from_blender says Ropeway's Daz scripts are not installed and changes nothing (the main run, where
 //!     it is there, is the negative control).
-//! Rules: protocol/SPEC.md D12 (named in each check), with S9.
+//! Rules: spec/SERVER.md D12 (named in each check), with S9.
 
 use super::daz::{Called, DazCheck, Step, Stop, finish_record, plugin_is_this_build, run_steps_with};
 use super::daz4a::FIGURE;
 use super::daz5a::{
-    Bridge, drive_mode, fingerprint_diff, first_items, first_n, fresh_and_busy, list, op, record5, start, watched,
+    Transfer, drive_mode, fingerprint_diff, first_items, first_n, fresh_and_busy, list, op, record5, start, watched,
 };
 use crate::live::{at, clip, get, is_error, normcase, py_eq, py_str, read_json, truthy};
 use crate::util;
@@ -52,15 +51,15 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const USAGE: &str =
-    "usage: cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]";
+    "usage: cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]";
 const MODES: [&str; 2] = ["main", "missing"];
-pub const UNDO: &str = "DazBlenderMCP load_from_blender";
+pub const UNDO: &str = "Ropeway load_from_blender";
 const PROPS: [((&str, &str), &str); 10] = [(("rotation", "x"), "XRotate"), (("rotation", "y"), "YRotate"),
     (("rotation", "z"), "ZRotate"), (("translation", "x"), "XTranslate"), (("translation", "y"), "YTranslate"),
     (("translation", "z"), "ZTranslate"), (("scale", "x"), "XScale"), (("scale", "y"), "YScale"),
     (("scale", "z"), "ZScale"), (("scale", "general"), "Scale")];
 
-/// What DazBlenderBridge 0.4.0 gives clothing by default: Daz's own clothing's mesh smoothing (plan item 31).
+/// What Ferry 0.4.0 gives clothing by default: Daz's own clothing's mesh smoothing (plan item 31).
 fn default_smoothing() -> Value {
     json!({"type": "base_shape_matching", "iterations": 2, "collide": true, "collision_iterations": 3})
 }
@@ -154,7 +153,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         }
     };
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let (bridge, handoff) = match (Bridge::take(&mut args), handoff_file(&mut args, "item5b")) {
+    let (transfer, handoff) = match (Transfer::take(&mut args), handoff_file(&mut args, "item5b")) {
         (Ok(b), Ok(h)) => (b, h),
         (Err(code), _) | (_, Err(code)) => return code,
     };
@@ -166,7 +165,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("no handoff: run cargo xtask accept blender 5b first, or give --handoff <file>");
         return 2;
     };
-    if let Err(code) = bridge.has("dbb_import.js") {
+    if let Err(code) = transfer.has("dbb_import.js") {
         return code;
     }
     let digest = match plugin_is_this_build() {
@@ -174,7 +173,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         Err(code) => return code,
     };
     let handoff = read_json(&handoff_file).expect("handoff.json");
-    let mut record = record5(repo_scripts, &digest, &bridge);
+    let mut record = record5(repo_scripts, &digest, &transfer);
     record.insert("handoff".into(), json!(handoff_file.display().to_string()));
     record.insert("checks".into(), json!([]));
     if only.iter().any(|m| m == "main") {
@@ -190,7 +189,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         let mut extra = Map::new();
         extra.insert("handoff".into(), handoff.clone());
         let instance = if mode == "main" { "Item5b" } else { "Item5bNone" };
-        if drive_mode(&mut record, "5b", mode, instance, &bridge, repo_scripts, mode == "main", extra) == Err(3) {
+        if drive_mode(&mut record, "5b", mode, instance, &transfer, repo_scripts, mode == "main", extra) == Err(3) {
             return 3;
         }
     }
@@ -293,7 +292,7 @@ pub fn channel_name((who, prop): &Channel) -> String {
 
 /// The value Daz Studio shows for every channel a pose preset sets (name://@selection[/<bone>]:?<channel>/<axis>/value
 /// for the figure's own node and its bones; slider morphs as #<modifier>). Since exchange format 0.12 the preset holds
-/// own values, and the pose asset's `shown` (DazBlenderBridge SPEC rule 28) gives what Daz shows where formulas add to
+/// own values, and the pose asset's `shown` (spec/FORMAT.md rule 28) gives what Daz shows where formulas add to
 /// them: that value wins.
 pub fn pose_values(duf: &Value, shown: &Value) -> Vec<(Channel, Value)> {
     let preset = read_json(Path::new(&py_str(duf))).unwrap_or_else(|| panic!("{}: missing or not JSON", py_str(duf)));
@@ -351,7 +350,7 @@ pub fn lookup(values: &Map<String, Value>, root: &str, (who, prop): &Channel) ->
     if found.len() == 1 { found[0].clone() } else { Value::Null }
 }
 
-/// What DazBlenderBridge's loader reads back from a fitted item with the Smoothing record `s` (null: none).
+/// What the loader reads back from a fitted item with the Smoothing record `s` (null: none).
 fn smoothing(s: &Value) -> Value {
     if !truthy(s) {
         return s.clone();
@@ -439,7 +438,7 @@ fn empty_scene(c: &mut DazCheck, s: &mut Loads) -> Step {
         (json!({"manifest": util::slashes(&c.run.join("no-manifest"))}), vec!["no manifest.json"]),
         (json!({"manifest": at(&s.handoff, "daz_package")}), vec!["written for Blender"]),
         (json!({"manifest": copy(c, "bad-version", &bad_version)}), vec!["9.9"]),
-        (json!({"manifest": copy(c, "bad-format", &bad_format)}), vec!["not a DazBlenderBridge exchange package"])];
+        (json!({"manifest": copy(c, "bad-format", &bad_format)}), vec!["not a Ropeway exchange package"])];
     let mut wrong = Vec::new();
     for (args, words) in cases {
         let (ok, text) = load_refused(c, args.clone(), &words);
@@ -544,7 +543,7 @@ fn figure_package(c: &mut DazCheck, s: &mut Loads) -> Step {
     c.check("Daz Studio shows the morph at Blender's value and every channel the pose preset sets (rule D12)",
         dialled.as_f64().is_some_and(|m| (m - expect_value).abs() < 1e-4) && want.len() > 100 && off.is_empty(),
         json!({"morph": dialled, "channels": want.len(), "off": first_items(&off, 8)}));
-    c.check("the load is one undo step named DazBlenderMCP load_from_blender (rule D12)",
+    c.check("the load is one undo step named Ropeway load_from_blender (rule D12)",
         at(&s1, "undo_caption") == UNDO && at(&s0, "undo_caption") != UNDO,
         json!([at(&s0, "undo_caption"), at(&s1, "undo_caption")]));
     let n1 = op(c, "nodes")?;
@@ -654,7 +653,7 @@ fn clothing_package(c: &mut DazCheck, s: &mut Loads) -> Step {
     let as_set = |v: &[Value]| v.iter().map(Value::to_string).collect::<BTreeSet<String>>();
     let loaded_rows: Vec<Value> = loaded.iter().map(|n| json!([at(n, "path"), at(n, "cls")])).collect();
     let fitted = json!([[format!("{}/{}", s.root, py_str(at(&asset, "name"))), "DzFigure"]]);
-    c.check("and leaves the fitted clothing as it was, nothing else: DazBlenderBridge fits clothing outside the undo \
+    c.check("and leaves the fitted clothing as it was, nothing else: the transfer fits clothing outside the undo \
         history, so no unfitted mesh comes back (rule D12; human decision 2026-12-06)",
         py_eq(&f2, &f1) && py_eq(at(&s2, "node_count"), at(&s1, "node_count")) && as_set(&ids2) == as_set(&ids1)
             && list(&rec["back"]).is_empty() && py_eq(&Value::Array(loaded_rows), &fitted),
@@ -711,9 +710,9 @@ fn missing(c: &mut DazCheck, s: &mut Loads) -> Step {
     let before = op(c, "state")?;
     let call = c.called("load_from_blender", json!({"manifest": s.file("figure")}), 90.0);
     let after = op(c, "state")?;
-    c.check("without DazBlenderBridge's Daz scripts load_from_blender says it is not installed and changes nothing \
+    c.check("without the transfer's Daz scripts load_from_blender says they are not installed and changes nothing \
         (rule D12; the main run, with them, is the negative control)",
-        is_error(&call.r) && call.text.contains("failed") && call.text.contains("DazBlenderBridge is not installed")
+        is_error(&call.r) && call.text.contains("failed") && call.text.contains("Ropeway's Daz scripts are not installed")
             && py_eq(&after, &before),
         json!(clip(&call.text, 400)));
     Ok(())

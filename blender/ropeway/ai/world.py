@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""set_world (protocol/SPEC.md rule B15): the scene's world as a color or an HDRI, run by listen.py on Blender's main
+"""set_world (spec/SERVER.md rule B15): the scene's world as a color or an HDRI, run by listen.py on Blender's main
 thread inside the context override of B2.
 
 A world is changed in place only when it is ours to change: the file's own, used by this scene alone, not animated, and

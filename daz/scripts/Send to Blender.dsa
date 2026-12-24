@@ -1,12 +1,11 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // "Daz to Blender": exports the selected figures, props (with everything fitted to them), cameras and lights, with
 // Iray's environment and tone mapper, as an exchange
-// package that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
+// package that the Ropeway Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // When Blender listens (its 3D View sidebar > Ropeway > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
@@ -17,8 +16,8 @@
 // (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export the play range frame
 // by frame; simulation (with
 // animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
-// pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); slidersOnly (plan
-// item 14.3): the groups in sliders added to figures already in Blender (format/SPEC.md "Slider updates"); allCameras
+// pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
+// item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
 // (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
 // every point, spot and distant light, likewise; contentDirs
 // (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
@@ -48,7 +47,7 @@
         return cleanName(node ? node.getLabel() : "Scene", poseOnly);
     }
     function defaultFolder(poseOnly) {
-        return App.getDocumentsPath() + "/DazBlenderBridge/Exports/" + selectedName(poseOnly);
+        return App.getDocumentsPath() + "/Ropeway/Exports/" + selectedName(poseOnly);
     }
     function parseList(text) {
         return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
@@ -178,7 +177,7 @@
         animBox.checked = settings.getBoolValue("animation", false);
         dlg.addWidget(animBox);
 
-        // dForce results: the shape of every simulated object at every frame (format/SPEC.md "Vertex caches")
+        // dForce results: the shape of every simulated object at every frame (spec/FORMAT.md "Vertex caches")
         const simBox = new DzCheckBox(dlg);
         simBox.text = "With the animation, export dForce simulation results (the shape at every frame)";
         simBox.checked = settings.getBoolValue("simulation", true);
@@ -197,13 +196,13 @@
         lightBox.checked = settings.getBoolValue("allLights", false);
         dlg.addWidget(lightBox);
 
-        // plan item 14.2: the figure is in Blender already, only its pose and animation go (format/SPEC.md "Pose
+        // plan item 14.2: the figure is in Blender already, only its pose and animation go (spec/FORMAT.md "Pose
         // updates"); its morphs and sliders above still name the rest shape Blender knows it by
         const poseBox = new DzCheckBox(dlg);
         poseBox.text = "Pose and animation only (the figure is already in Blender; keep the morphs and pose controls "
             + "above as they were for it)";
         poseBox.checked = poseStart;
-        // plan item 14.3: the ticked pose control groups added to the figure in Blender (format/SPEC.md "Slider
+        // plan item 14.3: the ticked pose control groups added to the figure in Blender (spec/FORMAT.md "Slider
         // updates"); not remembered: each top-up is chosen anew
         const slidersBox = new DzCheckBox(dlg);
         slidersBox.text = "Add the ticked pose controls to the figure already in Blender (tick only the groups it "
@@ -214,7 +213,7 @@
             const kind = slidersBox.checked ? "sliders" : poseBox.checked;
             hdBox.enabled = camBox.enabled = lightBox.enabled = !kind;
             animBox.enabled = !slidersBox.checked;
-            // a slider update adds pose controls only (format/SPEC.md "Slider updates")
+            // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
             shapeBoxes.forEach(function (g) { g.box.enabled = !slidersBox.checked; });
             simBox.enabled = !kind && animBox.checked;
             activeBox.enabled = morphEdit.enabled = !slidersBox.checked;
@@ -295,7 +294,7 @@
             return manual;
         }
         const versions = l.otherVersions && l.otherVersions.length
-            ? "\nVersions differ: install both sides from one Ferry release (Blender " + l.otherVersions.join(", ")
+            ? "\nVersions differ: install both sides from one Ropeway release (Blender " + l.otherVersions.join(", ")
                 + ", Daz Studio " + dbb.PLUGIN_VERSION + ")."
             : "";
         if (l.state === "replied") {

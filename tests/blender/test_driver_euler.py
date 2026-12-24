@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The Euler triple Blender's driver variables read: rotation.channels_near against Blender itself.
@@ -8,7 +8,7 @@ Run: cargo xtask blender-run --version all tests/blender/test_driver_euler.py
 A bone whose rotation a constraint sets (as IK, Rigify or another armature do) away from its own Euler channels:
 TRANSFORMS variables (local space, rotation mode Auto, the importer's corrective drivers) read one of the two
 Euler triples of that rotation, shifted by whole turns toward the bone's own channels. The pose export must write the
-same triple (format/SPEC.md "DSON assets written by Blender to Daz"), else Daz's correctives read other values
+same triple (spec/FORMAT.md "DSON assets written by Blender to Daz"), else Daz's correctives read other values
 (plan item 10.2: a constraint-driven bone 0.5 cm off). 600 random cases in three rotation orders. Negative control:
 the model before plan item 10.2 (each triple shifted toward the own channels, the closer one; Blender's thresholds
 from before 3.6) disagrees in many of them.

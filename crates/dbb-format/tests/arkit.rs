@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `arkit`: the ARKit names and their Genesis 9 sliders (format/SPEC.md "ARKit names", plan item 9.3; was
+//! `arkit`: the ARKit names and their Genesis 9 sliders (spec/FORMAT.md "ARKit names", plan item 9.3; was
 //! tests/test_arkit.py, plan item 29.3).
 
 mod common;
@@ -14,7 +14,7 @@ use dbb_format::value::Value;
 use std::collections::{HashMap, HashSet};
 
 /// Directions of Genesis 9's signed controls: the word before the dash is the positive side (Genesis 9's formulas,
-/// docs/调研-2026-12.md 9.3); the eyes' side-to-side controls are per eye: left positive inwards, right outwards
+/// docs/调研.md part 3, 9.3); the eyes' side-to-side controls are per eye: left positive inwards, right outwards
 const SIGNED: [(&str, &str, &str); 7] = [
     ("facs_ctrl_JawLeft-Right", "Left", "Right"),
     ("facs_ctrl_MouthLeft-Right", "Left", "Right"),

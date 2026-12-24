@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `dbb_format.sliders` (plan item 29.3): the names importers give slider properties, and what sliders add to bone
-//! channels (format/SPEC.md "Sliders"). Records are read as [`Value`]s; `values` maps are read with Python's own
+//! channels (spec/FORMAT.md "Sliders"). Records are read as [`Value`]s; `values` maps are read with Python's own
 //! `values[id]` and `float()`.
 
 use crate::value::{to_py, to_value};
@@ -99,7 +99,7 @@ fn channel_offsets<'py>(
 
 /// Bone name -> (factors, divisors): control ids whose product divided by the divisors' product a bone is scaled by
 /// in an application whose bones inherit their parent's scale fully, so that it shows Daz's general scales
-/// (format/SPEC.md "Sliders"): a bone of `scale_channels` (bone not None) by its control; a bone that does not
+/// (spec/FORMAT.md "Sliders"): a bone of `scale_channels` (bone not None) by its control; a bone that does not
 /// inherit scale divided by its parent's scale, the product of the scale controls of the parent and, while they
 /// inherit scale, of its ancestors. Only bones with a factor or a divisor are listed; constant parts are left out (an
 /// importer puts the scale as sent on the bone itself and divides it by the helper's then). `bones`: dicts with
@@ -135,7 +135,7 @@ fn own_of(own: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
 }
 
 /// Bone name (None: the figure) -> (value, own value) of each of the figure's scale channels (`formulas`: `controls`
-/// and `scale_channels`, format/SPEC.md "Sliders"): the general scale Daz shows for the sliders' own values `own` (id
+/// and `scale_channels`, spec/FORMAT.md "Sliders"): the general scale Daz shows for the sliders' own values `own` (id
 /// -> value; their `value` when None), and the channel's own value (its control's `value`). Scale controls read no
 /// bone.
 #[pyfunction]
@@ -163,10 +163,10 @@ fn own_scale<'py>(py: Python<'py>, channels: &Bound<'py, PyAny>, scale: &Bound<'
     to_py(py, &out, None)
 }
 
-/// The own values of a pose, as a pose preset holds them (format/SPEC.md "DSON assets written by Blender to Daz"):
+/// The own values of a pose, as a pose preset holds them (spec/FORMAT.md "DSON assets written by Blender to Daz"):
 /// Daz takes a preset's channel values as the channels' own values and adds what their formulas give. `pose`:
 /// BonePose-like dicts (`bone`, `rotation`, `translation`, ...) with what Daz shows; `formulas`: `controls`,
-/// `driven_channels` and `offset_channels` of the figure (format/SPEC.md "Controls", "Sliders"); `own`: slider id ->
+/// `driven_channels` and `offset_channels` of the figure (spec/FORMAT.md "Controls", "Sliders"); `own`: slider id ->
 /// own value. A channel a formula drives gets the own value at which Daz shows the pose's value, clamp((own + sum of
 /// the other inputs) * product of the multiply inputs), the inputs read from `pose` (bone rotations as Daz shows them)
 /// and the sliders at `own` (an offset channel's control `value` counts as an input: a constant's); a driven channel
@@ -190,7 +190,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "sliders")?;
     m.add(
         "__doc__",
-        "Sliders (format/SPEC.md \"Sliders\"): the names importers give their properties, and what they add to bone \
+        "Sliders (spec/FORMAT.md \"Sliders\"): the names importers give their properties, and what they add to bone \
          channels.",
     )?;
     m.add("NAME_BYTES", S::NAME_BYTES)?;

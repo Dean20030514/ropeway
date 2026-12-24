@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Figures with shape sliders (plan item 21, format/SPEC.md "Sliders"): the shape figure, its sleeve and its mouth,
+//! Figures with shape sliders (plan item 21, spec/FORMAT.md "Sliders"): the shape figure, its sleeve and its mouth,
 //! and the stick person with sliders of its own.
 
 use crate::cube::{bone_pose, offset};
@@ -270,7 +270,7 @@ const ONES: [f64; 3] = [1.0; 3];
 const ZERO: [f64; 3] = [0.0; 3];
 
 /// What Daz shows of the shape figure record `fig` once its shape sliders have the own values `own` and the user posed
-/// `user` (format/SPEC.md "Sliders": offsets added, general scales from their controls, centres from their controls).
+/// `user` (spec/FORMAT.md "Sliders": offsets added, general scales from their controls, centres from their controls).
 pub fn shape_daz_pose(fig: &Value, own: Option<&Value>, user: Option<&Value>) -> Result<Shown> {
     let user = user_of(user);
     let values = shape_values(own, Some(&user), Some(at_list(fig, "controls")?))?;
@@ -447,7 +447,7 @@ fn with_world(shown: Vec<Value>, world: &ByName<M4>) -> Result<Value> {
 /// expression morph TallShape, in the rest shape at its value: `base`), the centres and ends, and the hip (an offset);
 /// HeadSize scales head and jaw (the eye keeps its scale under the head); Size scales the figure; BendFixTall is a
 /// corrective gated by Tall; the eye turns EYE_TURN degrees about Y (a constant offset channel) and LookTall reads that
-/// turn, in the rest shape at its value there (`base`). The rest shape and the skeleton are at `own` (format/SPEC.md
+/// turn, in the rest shape at its value there (`base`). The rest shape and the skeleton are at `own` (spec/FORMAT.md
 /// "Sliders").
 pub fn shape_figure(own: Option<&Value>, user: Option<&Value>) -> Result<Value> {
     let own = with_own(shape_own(), own)?;
@@ -630,7 +630,7 @@ pub fn shape_figure_package(own: Option<&Value>, user: Option<&Value>) -> Result
 
 // ------------------------------------------------------------------ the stick person with shape sliders
 
-// plan item 21.2b: Ferry's Rigify rig rebuilt at a new shape, on generated data
+// plan item 21.2b: Ropeway's Rigify rig rebuilt at a new shape, on generated data
 pub const PERSON_ARMS: &str = "StickPerson:Arms";
 pub const PERSON_HEIGHT: &str = "StickPerson:Height";
 pub const PERSON_SIZE: &str = "StickPerson:Size";
@@ -696,7 +696,7 @@ pub fn person_shape_moves() -> [(&'static str, Vec<Move>); 2] {
 /// The stick person ([`person_figure`], at rest, elbows and knees bent: [`person_bends`]) with shape sliders, as Daz
 /// exports it with their own values `own` ([`person_shape_own`] when None): Arms and Height move joint centres and ends
 /// ([`person_shape_moves`]) and the strips with them (the expression morphs ArmsShape and HeightShape, in the rest shape
-/// at their value: `base`); Size scales the figure. The rest shape and the skeleton are at `own` (format/SPEC.md
+/// at their value: `base`); Size scales the figure. The rest shape and the skeleton are at `own` (spec/FORMAT.md
 /// "Sliders").
 pub fn person_shape_figure(own: Option<&Value>) -> Result<Value> {
     let own = with_own(person_shape_own(), own)?;

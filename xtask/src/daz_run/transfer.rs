@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
+//! `cargo xtask daz-run transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
 //! [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
-//! instance (Bx<Name>) and clean up after it. The driver is the DazBlender root's `crates/daz-run`, shared with
-//! DazBlenderMCP's (root plan item 57); this is what is this side's.
+//! instance (Bx<Name>) and clean up after it.
 //!
 //! --then-check `<check>` runs `<this program> accept daz-check <check> <run folder>` (root plan item 68.3).
 //!
@@ -21,12 +19,13 @@
 //! set under its old name too.
 
 use crate::util;
-use daz_run::{Cleanup, Run, Side};
+use daz_run::{Cleanup, Run, RunKind};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 use std::path::Path;
 
-pub const SIDE: Side = Side {
+pub const KIND: RunKind = RunKind {
+    name: "transfer",
     prefix: "Bx",
     then_timeout: 120,
     check: Some(&["accept", "daz-check"]),
@@ -37,7 +36,7 @@ pub const SIDE: Side = Side {
     extras: &[],
     copies: &[(r"tests\daz\harness.js", "harness.js")],
     environment,
-    usage: "usage: cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
+    usage: "usage: cargo xtask daz-run transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
             [--then <check.py> | --then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]",
 };
 
@@ -129,16 +128,16 @@ mod tests {
         assert_eq!(s["pluginScripts"], "content directories");
     }
 
-    /// This side has no options of its own and no prompts: those are unknown arguments here.
+    /// This kind has no options of its own and no prompts: those are unknown arguments here.
     #[test]
-    fn only_this_sides_options_are_taken() {
+    fn only_this_kinds_options_are_taken() {
         let mut args: Vec<String> =
             ["--then-timeout", "60", "--then-check", "load-g9", "--prompts", "--no-listen"].map(String::from).to_vec();
-        let o = daz_run::take_options(&SIDE, &mut args).unwrap();
+        let o = daz_run::take_options(&KIND, &mut args).unwrap();
         assert_eq!(o.then_timeout, 60);
         assert!(!o.prompts);
         assert_eq!(o.then_check.as_deref(), Some("load-g9"));
         assert_eq!(args, ["--prompts", "--no-listen"]);
-        assert_eq!(daz_run::take_options(&SIDE, &mut Vec::new()).unwrap().then_timeout, 120);
+        assert_eq!(daz_run::take_options(&KIND, &mut Vec::new()).unwrap().then_timeout, 120);
     }
 }

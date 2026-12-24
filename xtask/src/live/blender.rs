@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Blenders for the live checks (ported from the Run and Instance of tests/blender/accept_item3.py, plan item 37).
 //! Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the run folder (made before it
@@ -196,16 +195,16 @@ impl Instance {
     }
 }
 
-/// mcp's work/blender-runs, where the Blender runs leave their records and the Daz checks look for the handoffs.
+/// work/blender-runs, where the Blender runs leave their records and the Daz checks look for the handoffs.
 pub fn runs() -> PathBuf {
-    util::mcp().join("work").join("blender-runs")
+    util::root().join("work").join("blender-runs")
 }
 
 /// One run: its folder under work/blender-runs/, its checks and the Blenders it started.
 pub struct Run {
     pub dir: PathBuf,
     pub record: Record,
-    /// More environment for the Blenders launched from now on (a driver's own, such as DazBlenderBridge's mailbox).
+    /// More environment for the Blenders launched from now on (a driver's own, such as the transfer's mailbox).
     pub env: Vec<(String, OsString)>,
     scene: PathBuf,
     procs: Vec<Arc<Proc>>,
@@ -375,8 +374,8 @@ mod tests {
     }
 
     #[test]
-    fn the_runs_are_mcps() {
-        assert!(runs().ends_with("mcp/work/blender-runs"), "{}", runs().display());
+    fn the_runs_are_under_work() {
+        assert!(runs().ends_with("work/blender-runs"), "{}", runs().display());
     }
 
     #[test]

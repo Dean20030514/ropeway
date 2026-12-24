@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // The Ropeway plugin for Daz Studio 6: Daz Studio's one listener on the mailbox (spec/MAILBOX.md). The mailbox library
 // (crates/mailbox, behind crates/mailbox-c/qt/RopewayMailbox.h) announces it in presence/, claims the requests and
@@ -57,7 +56,7 @@ const char kRawTool[] = "run_daz_script";
 
 const QStringList &toolNames()
 {
-    // The tools dbmcp_tools.dsa answers; search_content runs in the MCP server itself (SPEC.md S15)
+    // The tools dbmcp_tools.dsa answers; search_content runs in the MCP server itself (SERVER.md S15)
     static const QStringList names{QStringLiteral("capture_viewport"), QStringLiteral("create_node"),
                                    QStringLiteral("delete_nodes"),     QStringLiteral("export_file"),
                                    QStringLiteral("export_to_blender"), QStringLiteral("find_properties"),
@@ -122,12 +121,12 @@ class RopewayPlugin : public DzPlugin
 {
 public:
     RopewayPlugin()
-        : DzPlugin(QStringLiteral("Ropeway"), QStringLiteral("DazBlenderMCP and Ferry contributors"),
-                   QStringLiteral("Between Daz Studio and Blender (Ferry): File > Send To > Send to Blender (one click, "
+        : DzPlugin(QStringLiteral("Ropeway"), QStringLiteral("Ropeway contributors"),
+                   QStringLiteral("Between Daz Studio and Blender: File > Send To > Send to Blender (one click, "
                                   "last settings), Send Pose to Blender (the pose and animation only), Send to "
                                   "Blender... and Load from Blender..., and what Blender's Send to Daz sends is loaded "
-                                  "without a click. For AI assistants (DazBlenderMCP): runs the tools of the "
-                                  "DazBlenderMCP server; DAZ Script only after Connect > Ropeway > Allow AI Scripts. "
+                                  "without a click. For AI assistants: runs the tools of the "
+                                  "Ropeway server; DAZ Script only after Connect > Ropeway > Allow AI Scripts. "
                                   "Both reach Daz Studio through a local mailbox folder."),
                    ROPEWAY_VERSION_MAJOR, ROPEWAY_VERSION_MINOR, ROPEWAY_VERSION_PATCH, 0)
     {
@@ -334,7 +333,7 @@ private:
     // is returned (the library checks it).
     QByteArray runTool(const ropeway::Request &request)
     {
-        const QString outDir = QDir::cleanPath(dzApp->getTempPath() + QStringLiteral("/dazblendermcp"));
+        const QString outDir = QDir::cleanPath(dzApp->getTempPath() + QStringLiteral("/ropeway"));
         const QString outFile = outDir + QLatin1Char('/') + request.id + QStringLiteral(".json");
         if (!QDir().mkpath(request.resultsDir) || !QDir().mkpath(outDir)) {
             return ropeway::toolError(QStringLiteral("failed"),

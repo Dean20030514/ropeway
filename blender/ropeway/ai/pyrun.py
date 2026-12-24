@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Running Python code for run_blender_python (protocol/SPEC.md rule B5), without Blender.
+"""Running Python code for run_blender_python (spec/SERVER.md rule B5), without Blender.
 
 `run()` executes code in a namespace the caller gives, collects what it prints, and returns the value of its last
 expression as JSON text; a failure raises CodeError with the line and what was printed before it. Blender's own types
@@ -160,7 +159,7 @@ def run(code, namespace, describe=None, limit=MAX_TEXT):
 def load_notes(dirty, file, listening):
     """Rule B5 (plan item 29c): what the result says when the code loaded a file (read_homefile,
     read_factory_settings, open_mainfile, revert_mainfile). `dirty` holds, per load, whether the file open before it
-    had unsaved changes; `file` is the file open now ("" for a new one); `listening` whether DazBlenderMCP still
+    had unsaved changes; `file` is the file open now ("" for a new one); `listening` whether Ropeway still
     listens. Measured 2026-12-11 on Blender 5.2.5 and 5.3.1: the loads asked nothing, and factory settings turned the
     extension off. Empty when the code loaded nothing."""
     if not dirty:
@@ -171,6 +170,6 @@ def load_notes(dirty, file, listening):
     notes = [f"the code loaded another file: Blender now has {now} open, not the scene of the previous calls",
              f"{lost}; loading a file empties Blender's undo history, so this cannot be undone"]
     if not listening:
-        notes.append("DazBlenderMCP stopped listening (factory settings reset the preferences, which turns extensions "
+        notes.append("Ropeway stopped listening (factory settings reset the preferences, which turns extensions "
                      "off): the user must enable it again in Blender's Preferences > Add-ons before the next call")
     return notes

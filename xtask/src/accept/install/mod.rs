@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept install [--zip <zip>] [--g9 <package>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]`,
 //! from any folder: root plan item 72's acceptance, the release zip installed, used, moved to and removed in throwaway
 //! homes (heavy: Blender 5.2 and 5.3 many times in the background; without --no-daz three isolated Daz Studio runs).
 //!
 //! The zip (default release/Ropeway-<version>.zip) is checked against its .sha256 and unzipped into a folder whose path
-//! has spaces and Chinese, under bridge/work/install-runs/. Each part below has a home of its own there, and every
+//! has spaces and Chinese, under work/install-runs/. Each part below has a home of its own there, and every
 //! location the installer writes to is redirected into it: --home (Claude desktop's configuration and the temporary
 //! folder are under its AppData), --content-dir, --daz-plugins, BLENDER_USER_RESOURCES (one profile per version),
 //! CLAUDE_CONFIG_DIR, CODEX_HOME, DSH_HOME.
@@ -20,8 +19,8 @@
 //!            items and a G9 round trip work with the installed files only; the installed extension imports a G9
 //!            package exactly as the repository's. A compiled module that does not load is found by `status` and
 //!            mended by installing again, which keeps the preferences. Uninstalled: nothing left.
-//!   ferry    (migrate.rs) over Ferry 0.4.0 (bridge/release/Ferry-0.4.0), installed by its own install.cmd
-//!   mcp      over DazBlenderMCP 0.2.0's last build (mcp/work/real-install/20261216-cd7af55), by its own installer
+//!   ferry    (migrate.rs) over Ferry 0.4.0 (release/Ferry-0.4.0), installed by its own install.cmd
+//!   mcp      over DazBlenderMCP 0.2.0's last build (work/real-install/20261216-cd7af55), by its own installer
 //!   both     over both together, as in the user's real setup, with a script the user changed and a program of the old
 //!            version still listening
 //!            After each: nothing of the old one left, its preferences, registrations' env and arguments moved over.
@@ -32,7 +31,7 @@
 //! plugins folder (putting it there needs the user's approval) and our scripts in no real content directory
 //! (`real_daz`). --keep keeps the throwaway folders.
 //!
-//! Writes bridge/work/install-runs/<time>.json; exit 0 = every check passed, 1 = one failed, 2 = usage or something
+//! Writes work/install-runs/<time>.json; exit 0 = every check passed, 1 = one failed, 2 = usage or something
 //! missing, 3 = Daz Studio or Blender is open (never closed here).
 
 mod clients;
@@ -44,7 +43,7 @@ mod window;
 pub use daz::check_main;
 pub use window::main as window_main;
 
-use super::bridge::{self, SCRIPTS_FOLDER};
+use super::transfer::{self, SCRIPTS_FOLDER};
 use super::daz::{INSTALLED, run_json};
 use super::daz5a::list;
 use crate::blender_ext::ID as EXTENSION;
@@ -163,7 +162,7 @@ fn real_state() -> Map<String, Value> {
     let plugins = files[2].parent().expect("the plugins folder").to_path_buf();
     let mut folders = vec![plugins, home.join(".ropeway"), home.join(".ropeway").join("server"),
         home.join(".dazblendermcp"), home.join(".dazblendermcp").join("server"), local.join("Ferry")];
-    for dir in bridge::real_content_dirs() {
+    for dir in transfer::real_content_dirs() {
         folders.extend(["Ropeway", "DazBlenderBridge"].map(|n| dir.join("Scripts").join(n)));
     }
     for v in VERSIONS {
@@ -283,7 +282,7 @@ fn captured(cmd: &mut Command, env: &Env, timeout_s: u64) -> (Option<i32>, Strin
 // ---------------------------------------------------------------- the run
 
 struct Run {
-    /// A folder of this run's own, under bridge/work.
+    /// A folder of this run's own, under work.
     base: PathBuf,
     /// The release, unzipped.
     package: PathBuf,
@@ -394,7 +393,7 @@ impl Run {
         let (given, out) = (h.base.join("prefs-set.json"), h.base.join("prefs.json"));
         let _ = fs::remove_file(&out);
         fs::write(&given, util::ascii_json(set)).expect("the preferences to set");
-        let mut cmd = bridge::blender_run(version, "ext_prefs.py", &["--set", &shown(&given), "--out", &shown(&out)]);
+        let mut cmd = transfer::blender_run(version, "ext_prefs.py", &["--set", &shown(&given), "--out", &shown(&out)]);
         cmd.env("ROPEWAY_BLENDER_PROFILES", &h.blender).stdin(Stdio::null());
         let o = cmd.output().expect("starting blender-run");
         run_json(&out).filter(|_| o.status.success()).unwrap_or_else(|| json!(tail(&String::from_utf8_lossy(&o.stdout), 1500)))
@@ -461,7 +460,7 @@ fn reaches(reg: &Value, root: &Path, log: &Path, app: &str, pid: i64) -> (bool, 
         Err(what) => (false, what),
         Ok((server_info, r, seconds)) => {
             let info = if is_error(&r) { json!({}) } else { data_of(&r) };
-            let ok = get(&server_info, "name") == format!("dazblender-mcp-{app}").as_str()
+            let ok = get(&server_info, "name") == format!("ropeway-{app}").as_str()
                 && info.get("pid").and_then(Value::as_i64) == Some(pid);
             (ok, format!("{server_info} {} ({seconds} s)", clip(&text_of(&r), 300)))
         }
@@ -473,7 +472,7 @@ fn reaches(reg: &Value, root: &Path, log: &Path, app: &str, pid: i64) -> (bool, 
 /// The newest G9 package of a live run (dForce simulation, else animation) in the repository's format version: an older
 /// one the release cannot read.
 fn default_g9() -> Option<PathBuf> {
-    let runs = util::bridge().join("work").join("daz-runs");
+    let runs = util::root().join("work").join("daz-runs");
     [("-Sim", "pkg-sim"), ("-Anim", "pkg-anim")].iter().find_map(|(of, package)| {
         let mut found: Vec<(std::time::SystemTime, PathBuf)> = names(&runs).unwrap_or_default().iter()
             .filter(|name| name.contains(of))
@@ -531,7 +530,7 @@ pub fn main(args: Vec<String>) -> u8 {
         return refuse(&format!("no release at {}: cargo xtask build-release first", shown(&zip_file)));
     }
     let Some(g9) = g9.or_else(default_g9).filter(|p| p.join("manifest.json").is_file()) else {
-        return refuse("no G9 package in the repository's format in bridge/work/daz-runs: give one with --g9");
+        return refuse("no G9 package in the repository's format in work/daz-runs: give one with --g9");
     };
     let blender = crate::blender::Blenders::here();
     if let Some(v) = VERSIONS.iter().find(|v| !blender.executable(v).is_file()) {
@@ -544,17 +543,17 @@ pub fn main(args: Vec<String>) -> u8 {
         return 3;
     }
     let started = win::local_compact();
-    let runs = util::bridge().join("work").join("install-runs");
+    let runs = util::root().join("work").join("install-runs");
     let base = runs.join(format!("验收 {started}"));
     let unzipped = base.join("下载 目录");
     unzip(&zip_file, &unzipped).unwrap_or_else(|e| panic!("{e}"));
     let package = unzipped.join(names(&unzipped).unwrap_or_default().first().expect("a folder in the zip"));
     if !no_daz && wants("fresh") {
-        let real = bridge::installed_scripts();
+        let real = transfer::installed_scripts();
         let theirs = same_content(Path::new(INSTALLED), &package.join("daz").join(DLL));
         if !real.is_empty() || !theirs {
             let _ = fs::remove_dir_all(&base);
-            return refuse(&if theirs { bridge::refusal(&real) } else { format!("{INSTALLED} is not the \
+            return refuse(&if theirs { transfer::refusal(&real) } else { format!("{INSTALLED} is not the \
                 release's: installing it needs the user's approval; or leave Daz Studio out with --no-daz") });
         }
     }

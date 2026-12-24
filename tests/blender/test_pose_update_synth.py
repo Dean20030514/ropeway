@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 14.2 on generated data: pose updates (format/SPEC.md "Pose updates") of figures already in the scene.
+"""Plan item 14.2 on generated data: pose updates (spec/FORMAT.md "Pose updates") of figures already in the scene.
 
 - Poses: the cube figure with its sliders and shirt imported whole, then 3 pose updates one after the other; after each
   the figure and the shirt are where a whole import of the same pose puts them (1e-5 cm), the sliders have its
@@ -17,7 +17,7 @@
 - Refused, nothing changed: no such figure in the scene; a figure whose rest shape changed (0.002 cm); two figures
   that fit and none selected (with one selected, that one). Negative control: with the identity check taken out
   (importer._fit_problem) the changed figure is posed.
-- Ferry's Rigify rig: the stick person with its shirt and Rigify controls takes 3 random poses and an animation as
+- Ropeway's Rigify rig: the stick person with its shirt and Rigify controls takes 3 random poses and an animation as
   whole imports without Rigify show them (1e-4 cm, float32 at human size, as in test_rigify_attach_synth.py); the
   pose goes onto the controls (match_pose), the animation is baked onto them (transfer_animation) into a new action.
   The random poses leave the hands' metacarpals, thumbs and first segments at rest (person_rotations;
@@ -112,7 +112,7 @@ def frames_error(a, b):
 
 def person_rotations(seed, amplitude):
     """Random Daz rotations of every bone but the hip and the hands' metacarpals, thumbs and first segments (left at
-    rest here: before plan item 17.4 Ferry's Rigify rig could not take their poses; test_rigify_hands_synth.py turns
+    rest here: before plan item 17.4 Ropeway's Rigify rig could not take their poses; test_rigify_hands_synth.py turns
     every hand bone now)."""
     rng = random.Random(seed)
     return {n: [rng.uniform(-amplitude, amplitude) for _ in range(3)] for n in PERSON_BONES

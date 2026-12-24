@@ -1,13 +1,13 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 8.2 acceptance (strands), Daz side: loads, read only, Genesis 9 with G9 Base dForce Pixie Hair (job
 // "case" "pixie", the default) or the G8F Strand-Based Hair Mohawk, which brings Genesis 8 Female ("sbh"); exports
 // packages with daz/scripts/dbb_export.js at rest and in three random poses, and records the render
 // strands Daz draws in each state ("Preview PR Hairs" on; Strand-Based Hair as polylines): truth-rest.bin in the strand
-// file layout (SPEC.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
+// file layout (FORMAT.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
 // groups and each strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these.
 // Everything is written into the run folder (work/, not committed).
 // Run: cargo xtask daz-run --script tests\daz\export_strands.dsa --instance Strands --timeout 1800

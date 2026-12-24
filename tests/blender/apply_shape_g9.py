@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 21.2 acceptance 2 and 3, Blender side, on a tests/daz/shape_g9.dsa run in mode "apply" (Genesis 9 with
@@ -15,7 +15,7 @@ Acceptance 2, for each shape v<i>: pkg-shape imported, its shape sliders set to 
     preset has the figure's name, so each shape needs a directory of its own here), what Blender shows written to apply-combos-<Blender version>.json for tests/daz/shape_g9.dsa mode "back" and
     `accept daz-check apply-g9`; once written, Blender takes the shape for Daz's;
   - the .blend size before and after applying (v0; the files are removed).
-  Rigify (v1): pkg-shape with Ferry's Rigify rig, its controls keyed at random over FRAMES frames; Unlock Shape, v1,
+  Rigify (v1): pkg-shape with Ropeway's Rigify rig, its controls keyed at random over FRAMES frames; Unlock Shape, v1,
   Apply (timed): the motion kept (SHAPE_TOL_CM), the shape locked again; the animation converted back, by 10.4's
   measure at every frame against the baseline (the same bake, rig made again and conversion on pkg-v1's import, the
   shape not changed): with every limb at FK within ANIM_TOL_CM beyond the baseline's (the hands' deepest chains carry

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """One-click send through the mailbox (spec/MAILBOX.md, dbb_format.mailbox: root plan item 69).
 
@@ -47,7 +46,7 @@ def package_root():
     that the environment moved (tests)."""
     if any(os.environ.get(name) for name in mailbox.ENVS):
         return os.path.join(os.path.dirname(mailbox_root()), "to-daz")
-    return os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "to-daz")
+    return os.path.join(tempfile.gettempdir(), "Ropeway", "to-daz")
 
 
 def last_message():

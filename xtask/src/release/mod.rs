@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask build-release [--no-blender-build]`: the release package release/Ropeway-<version>/ and its zip (root
-//! plan item 72: one for both sides), the same from any folder. Installs nothing, publishes nothing.
-//! - Every version in the repository must agree (`versions`), and both CHANGELOG.md need an entry for it.
+//! plan item 72). Installs nothing, publishes nothing.
+//! - Every version in the repository must agree (`versions`), and CHANGELOG.md needs an entry for it.
 //! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin or
 //!   the mailbox crates changed is refused (built: the time of build-daz-plugin's stamp when it names this DLL, else
 //!   the DLL's own).
@@ -16,7 +15,7 @@
 //!   and builds it in a throwaway profile), unless --no-blender-build is given and dist/ already has this version's.
 //! - Then `audit`: nothing from the DS6 SDK, no Daz content, no __pycache__ (inside the extension zip too), every file
 //!   there, and SHA256SUMS.txt matches them.
-//! - Next to the zip: its .sha256, and <name>-notes.md, this version's changelog entries for the GitHub release.
+//! - Next to the zip: its .sha256, and <name>-notes.md, this version's changelog entry for the GitHub release.
 //!
 //! Exit code 0 = built; 1 = a build step or a check of the package failed; 2 = a part is missing or out of date.
 
@@ -38,30 +37,25 @@ const SCRIPTS: &str = "Scripts/Ropeway";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 const NOTICES: &str = "THIRD-PARTY-NOTICES.md";
 
-/// package path: repository path. (Until root plan item 73 makes them one, each side's guide, changelog and exception.)
-const FILES: [(&str, &str); 9] = [
-    ("安装.md", "docs/安装.md"),
-    ("LICENSE", "mcp/LICENSE"),
-    ("LICENSE-EXCEPTION-DazBlenderMCP.txt", "mcp/LICENSE-EXCEPTION.txt"),
-    ("LICENSE-EXCEPTION-Ferry.txt", "bridge/LICENSE-EXCEPTION.txt"),
+/// package path: repository path
+const FILES: [(&str, &str); 5] = [
+    (GUIDE, "docs/安装与使用.md"),
+    ("更新日志.md", CHANGELOG),
+    ("LICENSE", "LICENSE"),
+    ("LICENSE-EXCEPTION.txt", "LICENSE-EXCEPTION.txt"),
     (NOTICES, NOTICES),
-    ("docs/互传.md", "bridge/docs/安装与使用.md"),
-    ("docs/互传-更新日志.md", "bridge/CHANGELOG.md"),
-    ("docs/AI 助手.md", "mcp/docs/安装与使用.md"),
-    ("docs/AI 助手-更新日志.md", "mcp/CHANGELOG.md"),
 ];
-/// The two changelogs, with the heading of each one's entry in the notes.
-const CHANGELOGS: [(&str, &str); 2] =
-    [("bridge/CHANGELOG.md", "DAZ Studio 和 Blender 互传"), ("mcp/CHANGELOG.md", "AI 助手")];
+const GUIDE: &str = "安装与使用.md";
+const CHANGELOG: &str = "CHANGELOG.md";
 
-const SERVER: &str = "mcp/rust/Cargo.toml";
+const SERVER: &str = "crates/ropeway/Cargo.toml";
 const INSTALLER: &str = "crates/installer/Cargo.toml";
 const PLUGIN: &str = "daz/plugin/CMakeLists.txt";
 const MANIFEST: &str = "blender/ropeway/blender_manifest.toml";
 const EXPORTER: &str = "blender/ropeway/exporter.py";
 const IMPORT_SCRIPT: &str = "daz/scripts/dbb_import.js";
 /// The plugin version the link's live acceptance expects Daz to report.
-const ACCEPT_LINK: &str = "xtask/src/accept/bridge/link_g9.rs";
+const ACCEPT_LINK: &str = "xtask/src/accept/transfer/link_g9.rs";
 
 // never in a release: the DS6 SDK (licensed to the user), Daz content, build leftovers
 const FORBIDDEN_DIRS: [&str; 5] = ["__pycache__", "include", "dzcore", "data", "Runtime"];
@@ -217,16 +211,10 @@ fn changelog_entry(text: &str, version: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// This version's entries of both changelogs under one heading each, or Err naming the ones without.
+/// The GitHub release's text: the changelog's entry for `version`.
 fn notes(read: &dyn Fn(&str) -> String, version: &str) -> Result<String, String> {
-    let (mut parts, mut missing) = (Vec::new(), Vec::new());
-    for (rel, heading) in CHANGELOGS {
-        match changelog_entry(&read(rel), version) {
-            Some(entry) => parts.push(format!("## {heading}\n\n{entry}\n")),
-            None => missing.push(format!("{rel} has no entry for {version}")),
-        }
-    }
-    if missing.is_empty() { Ok(parts.join("\n")) } else { Err(missing.join("\n")) }
+    let entry = changelog_entry(&read(CHANGELOG), version);
+    entry.map(|e| format!("{e}\n")).ok_or_else(|| format!("{CHANGELOG} has no entry for {version}"))
 }
 
 // ---- the built parts ------------------------------------------------------------------------------------------------
@@ -564,11 +552,10 @@ odd
     }
 
     #[test]
-    fn the_notes_are_both_changelogs_entries() {
-        let both = |rel: &str| if rel.starts_with("mcp/") { LOG.to_string() } else { "## 0.1.0（x）\nmoved\n".to_string() };
-        assert_eq!(notes(&both, "0.1.0").unwrap(), "## DAZ Studio 和 Blender 互传\n\nmoved\n\n## AI 助手\n\nold\n");
-        assert_eq!(notes(&both, "0.2.0").unwrap_err(), "bridge/CHANGELOG.md has no entry for 0.2.0");
-        assert_eq!(notes(&both, "0.4.0").unwrap_err().lines().count(), 2);
+    fn the_notes_are_the_changelogs_entry() {
+        let log = |rel: &str| if rel == "CHANGELOG.md" { LOG.to_string() } else { String::new() };
+        assert_eq!(notes(&log, "0.1.0").unwrap(), "old\n");
+        assert_eq!(notes(&log, "0.4.0").unwrap_err(), "CHANGELOG.md has no entry for 0.4.0");
     }
 
     #[test]
@@ -577,7 +564,7 @@ odd
         assert_eq!(missing, Vec::<&str>::new());
         // the guide names this version's zip
         let v = version(&read_repo).unwrap();
-        assert!(read_repo("docs/安装.md").contains(&format!("{NAME}-{v}.zip")));
+        assert!(read_repo("docs/安装与使用.md").contains(&format!("{NAME}-{v}.zip")));
     }
 
     struct Package {
@@ -668,10 +655,10 @@ odd
         p.sums();
         p.write("LICENSE", b"changed after the sums");
         p.write("extra.txt", b"x");
-        fs::remove_file(p.dir.join("安装.md")).unwrap();
+        fs::remove_file(p.dir.join(GUIDE)).unwrap();
         let problems = audit(&p.dir);
         for expected in
-            ["checksum differs: LICENSE", "not in SHA256SUMS.txt: extra.txt", "listed but missing: 安装.md", "missing: 安装.md"]
+            ["checksum differs: LICENSE", "not in SHA256SUMS.txt: extra.txt", "listed but missing: 安装与使用.md", "missing: 安装与使用.md"]
         {
             assert!(problems.iter().any(|q| q == expected), "{expected}: {problems:?}");
         }
@@ -694,7 +681,7 @@ odd
         let data = fs::read(&path).unwrap();
         let found = zip::entries(&data).unwrap();
         let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
-        assert!(names.contains(&"Ropeway-0.1.0/docs/AI 助手.md") && names.contains(&"Ropeway-0.1.0/SHA256SUMS.txt"), "{names:?}");
+        assert!(names.contains(&"Ropeway-0.1.0/安装与使用.md") && names.contains(&"Ropeway-0.1.0/SHA256SUMS.txt"), "{names:?}");
         let license = found.iter().find(|e| e.name == "Ropeway-0.1.0/LICENSE").unwrap();
         assert_eq!(zip::read(&data, license).unwrap(), b"LICENSE");
         let side = fs::read_to_string(p.dir.with_file_name("Ropeway-0.1.0.zip.sha256")).unwrap();

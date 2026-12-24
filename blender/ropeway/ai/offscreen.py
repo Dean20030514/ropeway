@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""A picture of a 3D viewport in background mode (protocol/SPEC.md B4): Blender draws no window there, so the viewport
+"""A picture of a 3D viewport in background mode (spec/SERVER.md B4): Blender draws no window there, so the viewport
 is drawn into an off-screen buffer. Main thread only, as all of bpy."""
 
 import bpy

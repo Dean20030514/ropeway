@@ -1,9 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 21.1 baseline (read only content): Genesis 9 with shape controls set and baked the way Ferry exports them
+// Plan item 21.1 baseline (read only content): Genesis 9 with shape controls set and baked the way Ropeway exports them
 // today (no sliders), one package per state, and the mesh Daz makes (truth.json). States: the figure's own scale at
 // 0.9 alone, then characters that move centres, scale bones and the figure, and translate one bone (Laura, Kat, Base
 // Anime Feminine, all at 1). tests/blender/check_shape_baked.py imports each package and compares.

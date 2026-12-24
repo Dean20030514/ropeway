@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! A program's end of the mailbox (spec/MAILBOX.md): keeps its presence fresh, claims the requests in its inboxes and
 //! answers them. A host uses it in one of two ways:
@@ -901,7 +900,7 @@ mod tests {
     }
 
     fn send_with(root: &Path, tool: &str, arguments: Value, timeout_s: f64) -> String {
-        let server = json!({"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"});
+        let server = json!({"app": "Ropeway", "app_version": "0.1.0", "plugin_version": "0.1.0"});
         let request = mailbox::send(root, "daz", PID, tool, &arguments, &server, timeout_s).unwrap();
         request["id"].as_str().unwrap().to_string()
     }
@@ -1569,7 +1568,7 @@ mod tests {
         assert_eq!(mailbox::sweep(&root), 0);
         const { assert!(mailbox::SHARED_SWEEP_AGE_S > mailbox::MAX_AGE_S) };
         // every deadline is shorter than the sweep age, so a request still running (a long render) is never swept
-        for (app, source) in [("daz", include_str!("../../../mcp/protocol/tools-daz.json")), ("blender", include_str!("../../../mcp/protocol/tools-blender.json"))] {
+        for (app, source) in [("daz", include_str!("../../../spec/tools-daz.json")), ("blender", include_str!("../../../spec/tools-blender.json"))] {
             let tools: Value = serde_json::from_str(source).unwrap();
             for tool in tools["tools"].as_array().unwrap() {
                 let timeout = tool["_timeout_s"].as_f64().unwrap_or_else(|| panic!("{app}.{}: no _timeout_s", tool["name"]));

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 14.2 acceptance (2), Blender side: the packages of a tests/daz/pose_g9.dsa run.
@@ -15,7 +15,7 @@ Checks (tolerance 0.01 mm = 0.001 cm):
   - pkg-anim (pose only, 30 frames) onto Genesis 9 imported whole at rest: a new action, and at 5 frames every vertex
     within 0.001 cm of Daz;
   - pkg-pose-changed (a body morph dialled in Daz since pkg-whole) is refused, and the scene is left as it was;
-  - pkg-pose1 onto Genesis 9 given Ferry's Rigify rig: the pose goes onto the controls and every vertex is within
+  - pkg-pose1 onto Genesis 9 given Ropeway's Rigify rig: the pose goes onto the controls and every vertex is within
     0.001 cm of Daz (the random pose turns every bone, the fingers' first segments, thumbs and metacarpals included:
     plan item 17.4; before it this was only reported, 0.31 cm);
   - negative controls, each off by more than 10 times the tolerance: Genesis 9 at rest against pose1; the animation
@@ -201,7 +201,7 @@ def main():
     info["negative_animation_frame_off"] = off
     checks["negative_animation_frame_off"] = off > NEGATIVE
 
-    # --- pose1 onto Genesis 9 given Ferry's Rigify rig: the pose goes onto the controls (plan item 17.4: the hands
+    # --- pose1 onto Genesis 9 given Ropeway's Rigify rig: the pose goes onto the controls (plan item 17.4: the hands
     # too; reported only before it)
     rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
     importer = fresh(rigify=True)

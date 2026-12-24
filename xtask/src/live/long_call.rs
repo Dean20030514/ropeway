@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Plan item 11 acceptance, shared by the Daz and Blender sides: one long render through the server (rule S17),
 //! ported from tests/long_call.py (plan item 37).
@@ -16,8 +15,8 @@ use super::{at, clip, get, is_error, py_str, round, text_of, truthy};
 use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};
 
-const DETACH_S: u64 = 50; // rust/src/server.rs DETACH_S
-const JOB_WAIT_S: u64 = 45; // wait_for_job's longest wait_s (its maximum in protocol/tools-daz.json)
+const DETACH_S: u64 = 50; // crates/ropeway/src/server.rs DETACH_S
+const JOB_WAIT_S: u64 = 45; // wait_for_job's longest wait_s (its maximum in spec/tools-daz.json)
 const FIRST_WAIT_S: u64 = 20; // the first wait_for_job ends before a render of 90 s does
 
 /// The result's text read as a JSON object, else nothing.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 3 live checks, inside Blender: install the extension into this run's throwaway profile, build a known
@@ -12,7 +12,7 @@ BLENDER_USER_RESOURCES; this script refuses to install anywhere else):
 Arguments come from the environment, since everything after --command belongs to the command: ROPEWAY_TEST_DIR (this
 Blender's folder in the run). With a window, a test timer plays the user through trigger files in that folder:
 `allow-python` clicks the sidebar switch, `modal` runs a modal operator for 2 s, `stop` quits Blender.
-Rules: protocol/SPEC.md (named by xtask/src/accept/blender3.rs, which checks what this script sets up).
+Rules: spec/SERVER.md (named by xtask/src/accept/blender3.rs, which checks what this script sets up).
 """
 
 import json
@@ -204,7 +204,7 @@ class DBMCP_TEST_OT_hold(bpy.types.Operator):
     """A modal operator that runs for a while, like a transform the user is doing (rule B2)"""
 
     bl_idname = "dbmcp_test.hold"
-    bl_label = "Hold (DazBlenderMCP test)"
+    bl_label = "Hold (Ropeway test)"
 
     seconds: bpy.props.FloatProperty(default=2.0)
 

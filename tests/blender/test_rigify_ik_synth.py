@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 26.1 acceptance: the joints of Ferry's Rigify rig at IK on random animation (no Daz content).
+"""Plan item 26.1 acceptance: the joints of Ropeway's Rigify rig at IK on random animation (no Daz content).
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_ik_synth.py [-- --seed N [--amplitude A]]
-For each of SEEDS, the stick person (synth.person_shape_package) with Ferry's Rigify rig, keyed at random
+For each of SEEDS, the stick person (synth.person_shape_package) with Ropeway's Rigify rig, keyed at random
 over FRAMES frames as tests/blender/apply_shape_g9.py makes its baseline (_checks.random_rigify_pose: every control
 turned by up to the seed's amplitude in degrees, the "_ik" controls moved by up to 5 cm, each limb at IK or FK at
 random), baked to the Daz bones, the rig made again and the animation converted back (rigify_rig.bake_to_daz,

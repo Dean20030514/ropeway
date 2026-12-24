@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""A child Blender for render_image's tests (protocol/SPEC.md rule B11) without Blender. Run in its place as
+"""A child Blender for render_image's tests (spec/SERVER.md rule B11) without Blender. Run in its place as
 `python <this file> --python-exit-code 9 --python <renderchild.py> -- <file> <record> [<devices>]` (render.py's
 command, with python as the program and this file as the copy); it runs renderchild.py on a stand-in for bpy, whose
 saved Cycles preferences are CUDA on its first device.

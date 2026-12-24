@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Animation of a daz_to_blender package (format/SPEC.md "Animation", plan item 10.1).
+"""Animation of a daz_to_blender package (spec/FORMAT.md "Animation", plan item 10.1).
 
 Keys, linear between whole frames: on the armature the bone channels as the user set them (Daz's values minus what
 sliders add; channels Daz drives stay driven) and the slider properties, on the shape keys the shape morphs, on each
@@ -179,7 +178,7 @@ CACHE_MODIFIER = "Daz Simulation"
 
 
 def play_caches(folder, ordered, made, frames, grafts, report):
-    """Plays each object's vertex cache (format/SPEC.md "Vertex caches", plan item 10.3): a Mesh Cache modifier first
+    """Plays each object's vertex cache (spec/FORMAT.md "Vertex caches", plan item 10.3): a Mesh Cache modifier first
     in its stack replaces its vertices, the package's frame `start_frame + i` at Blender frame `frames[i]`, linear in
     between; its Armature modifier is turned off. Returns [{object, frames, file}]."""
     out = []

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Ropeway for Blender (extension id ropeway): one extension since root plan item 71.
 
@@ -9,7 +8,7 @@
   modules it uses beside it.
 - ai/: the tools AI assistants call through the MCP server, and the panel with their switch.
 - listen.py: the one listener on the mailbox (spec/MAILBOX.md) for both.
-- dbb_format: the compiled module (bridge/crates/dbb-format-py): the exchange format and the mailbox.
+- dbb_format: the compiled module (crates/dbb-format-py): the exchange format and the mailbox.
 
 This file loads the compiled module and registers the preferences and the parts above, unless something stands in the
 way. A module that does not load makes enabling fail with the reason. Two things leave the extension enabled but idle,
@@ -122,7 +121,7 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
         description="Import what Daz Studio's Send to Blender sends, without File > Import")
     listen_for_ai: BoolProperty(
         name="Listen for AI Assistants", default=True, update=_listen_changed,
-        description="Answer requests from the DazBlenderMCP server (AI assistants such as Claude Code, Codex, "
+        description="Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, "
                     "Cursor)")
     # no mailbox folder (Ferry plan item 12.3): Daz Studio's side never saw a folder set here; ROPEWAY_MAILBOX moves both
 
@@ -167,8 +166,8 @@ TRANSLATIONS = {
     ("*", "Content directory and package folder for exports to Daz"): "导出到 Daz 用的内容目录和交换包文件夹",
     ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
     ("*", "Listen for AI Assistants"): "接收 AI 助手的请求",
-    ("*", "Answer requests from the DazBlenderMCP server (AI assistants such as Claude Code, Codex, Cursor)"):
-        "回应 DazBlenderMCP 服务器（Claude Code、Codex、Cursor 等 AI 助手）发来的请求",
+    ("*", "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)"):
+        "回应 Ropeway 服务器（Claude Code、Codex、Cursor 等 AI 助手）发来的请求",
 }
 
 

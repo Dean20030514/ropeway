@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Shared setup for Blender test scripts: install the extension into the run's throwaway user profile.
@@ -45,7 +45,7 @@ def _guard_writes(exporter):
 
     guarded.dbb_guarded = True
     exporter.write_export = guarded
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "build", "python"))
 sys.path.append(os.path.join(ROOT, "tests"))  # _support and _synth (after the rest: their names shadow none)
 
 EXT_ID = "ropeway"  # xtask/src/blender_ext.rs ID

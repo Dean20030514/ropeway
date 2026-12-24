@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Apply the shape dialled in Blender to the figure's rest pose (plan item 21.2a, format/SPEC.md "Sliders").
+"""Apply the shape dialled in Blender to the figure's rest pose (plan item 21.2a, spec/FORMAT.md "Sliders").
 
 A figure from Daz has its rest shape and skeleton measured with its shape sliders at the values it was sent with.
 Dialled away from them, the sliders move joint centres through helper bones and add their morphs through shape keys
@@ -20,8 +19,8 @@ would send at the shape dialled now, without Daz:
 - the figure's own scale, which the armature object holds as sent (importer.FIGURE_SCALE_SENT), becomes the new one;
 - objects parented to a bone keep where they are.
 
-Scales stay on the helper bones (Blender's rest bones hold none), as in a figure Daz sends (format/SPEC.md: the rest
-shape holds no scale). With Ferry's Rigify rig (plan item 21.2b) its shape lock comes off first (the panel's Unlock
+Scales stay on the helper bones (Blender's rest bones hold none), as in a figure Daz sends (spec/FORMAT.md: the rest
+shape holds no scale). With Ropeway's Rigify rig (plan item 21.2b) its shape lock comes off first (the panel's Unlock
 Shape); applying then bakes the pose it gives the Daz bones onto their own channels at every frame of its action
 (rigify_rig.bake_to_daz), applies the shape, generates the Rigify rig again in place from the new rest bones
 (rigify_rig.rebuild), puts the baked animation back onto its controls (transfer_animation, plan item 10.4; a pose
@@ -102,7 +101,7 @@ def _members(rig):
 
 def _rest_values(chain, shape):
     """Control id -> value at the rest pose with the shape sliders at `shape` and every other slider at 0: where the
-    exporter measures the rest shape, centres, ends and bases (format/SPEC.md "Sliders"). A bone a control reads shows
+    exporter measures the rest shape, centres, ends and bases (spec/FORMAT.md "Sliders"). A bone a control reads shows
     there what its formulas give its channels on top of the own value 0 (`offset_channels`: Genesis 9's eyes turn 3
     degrees about Y, which its BaseAnime eye morphs read; `driven_channels`), worked out until it settles."""
     controls, channels, driven = {}, {}, set()

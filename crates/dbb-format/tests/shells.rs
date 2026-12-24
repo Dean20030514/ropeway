@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Which target faces a geometry shell draws (format/SPEC.md "Shells"). (was tests/test_shells.py)
+//! Which target faces a geometry shell draws (spec/FORMAT.md "Shells"). (was tests/test_shells.py)
 
 use dbb_format::shells::drawn_faces;
 

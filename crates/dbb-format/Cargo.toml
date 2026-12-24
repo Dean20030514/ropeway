@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
@@ -8,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "Ferry's exchange format library (plan item 29): what src/dbb_format did in Python, without Python"
+description = "The exchange format library (spec/FORMAT.md)"
 publish = false
 
 # serde_json: records as JSON values (preserve_order keeps a record's keys in order, float_roundtrip reads numbers
@@ -21,4 +21,4 @@ flate2 = "1.1.11"
 # the index arrays
 [dev-dependencies]
 dbb-synth = { path = "../dbb-synth" }
-sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }
+sha256 = { package = "dazblender-sha256", path = "../sha256" }

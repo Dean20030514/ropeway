@@ -1,9 +1,0 @@
-__pycache__/
-*.pyc
-.venv/
-build/
-dist/
-work/
-release/
-*.blend1
-*.tmp

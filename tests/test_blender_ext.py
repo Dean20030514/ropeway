@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The Blender extension without Blender: what it is built from, its manifest, that its tools match the server's
@@ -29,12 +29,12 @@ import types
 import unittest
 from unittest import mock
 
-import _support
+import _mailbox
 from ai import ToolError, image, pyrun, text
 from dbb_format import mailbox
 import tooldefs
 
-EXT = os.path.join(_support.EXTENSION, "ai")  # the tools; the modules they call (importer.py, ...) are one folder up
+EXT = os.path.join(_mailbox.EXTENSION, "ai")  # the tools; the modules they call (importer.py, ...) are one folder up
 BPY_FREE = ("ai/__init__.py", "ai/pyrun.py")  # these tests import them without Blender
 
 
@@ -56,7 +56,7 @@ DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED
 
 def parameters(name, function):
     """The parameter names of a function of the extension's module `name` (importer.py, ...), read without bpy."""
-    with open(os.path.join(_support.EXTENSION, name), encoding="utf-8") as f:
+    with open(os.path.join(_mailbox.EXTENSION, name), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     found = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
     return {a.arg for a in found.args.args + found.args.kwonlyargs}
@@ -80,7 +80,7 @@ def constants(name, text=None):
 
 
 def rust_str_arrays(text):
-    """The `pub const NAME: [&str; N] = [...];` of a Rust source (Ferry's schema.rs) as tuples, each checked
+    """The `pub const NAME: [&str; N] = [...];` of a Rust source (Ropeway's schema.rs) as tuples, each checked
     against the length it declares."""
     arrays = {}
     for m in re.finditer(r"^pub const (\w+): \[&str; (\d+)\] =\s*\[(.*?)\];", text, re.M | re.S):
@@ -187,7 +187,7 @@ class BlenderExtensionTest(unittest.TestCase):
         # wait_for_job's cancel asks; the child gets up to CHILD_EXTRA_S beyond its limit within the call's timeout,
         # and the grace period covers Cycles' batches with room to spare (it stops up to about 37 s after the SIGINT,
         # measured in plan item 63)
-        with open(os.path.join(_support.ROOT, "rust", "src", "server.rs"), encoding="utf-8") as f:
+        with open(os.path.join(_mailbox.ROOT, "crates", "ropeway", "src", "server.rs"), encoding="utf-8") as f:
             detach = float(re.search(r"pub const DETACH_S: f64 = ([\d.]+);", f.read()).group(1))
         self.assertEqual(render["CHILD_AFTER_S"], detach)
         self.assertLess(tooldefs.MAX_RENDER_SECONDS + render["CHILD_EXTRA_S"] + render["STOP_GRACE_S"], timeout)
@@ -213,7 +213,7 @@ class BlenderExtensionTest(unittest.TestCase):
                             for n in tooldefs.STUDIO_LIGHTS))
         # rules B16 to B18 with S16: the formats export_file writes, and the argument that carries the fingerprint
         self.assertEqual(tuple(files["EXPORTERS"]), tooldefs.EXPORT_FORMATS)
-        self.assertEqual(files["CONFIRMED"], "_confirmed")  # the server's (rust/src/server.rs, SPEC.md S16)
+        self.assertEqual(files["CONFIRMED"], "_confirmed")  # the server's (crates/ropeway/src/server.rs, SERVER.md S16)
         self.assertLessEqual({"filepath", "check_existing", "export_use_gltfpack", "overwrite_textures", "batch_mode",
                               "use_selection", "export_selected_objects", "selected_objects_only"}, files["FIXED"])
         # rules B20 and B21: the ops of set_modifiers and edit_shader, their limits, and the keys an op may have are
@@ -239,7 +239,7 @@ class BlenderExtensionTest(unittest.TestCase):
         # crashed Blender 5.3, measured 2026-12-06: transfer.py's docstring). `cargo xtask accept blender 5a` checks
         # that one undo takes the import back
         bridge = constants("transfer.py")
-        self.assertEqual(bridge["UNDO_NAME"], "DazBlenderMCP import_daz_package")
+        self.assertEqual(bridge["UNDO_NAME"], "Ropeway import_daz_package")
         text = source("transfer.py")
         self.assertEqual(import_calls(text), ([], ["import_package", "push_undo"]))
         # negative controls: a push before the import, a missing push and a wrapping operator show up
@@ -266,7 +266,7 @@ class BlenderExtensionTest(unittest.TestCase):
         swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
         self.assertNotEqual([s for s in constants("transfer.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
                             timeline)
-        # and what set_camera changes (DazBlenderBridge 0.4.0, its cameras.set_scene_camera: report["scene"] keys)
+        # and what set_camera changes (Ferry 0.4.0, its cameras.set_scene_camera: report["scene"] keys)
         self.assertLessEqual({("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"),
                               ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y")},
                              set(bridge["SCENE_SETTINGS"]))
@@ -337,7 +337,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("noting it on the armature failed (KeyError: 'dbb_daz_shape'): the next export sends it again",
                       warnings[0])
-        # export_to_daz: the shape's warnings join the plan's (before the pose's, as DazBlenderBridge's own export
+        # export_to_daz: the shape's warnings join the plan's (before the pose's, as the transfer's own export
         # does), shape_sent runs only after write_export and only for a figure (never for clothing or cameras alone),
         # and its shape goes into the result
         self.assertIn('warnings += (report.get("shape") or {}).get("warnings", [])', text)
@@ -498,7 +498,7 @@ class BlenderExtensionTest(unittest.TestCase):
 
     def test_custom_property_values(self):
         """Rule B3 (plan item 24): a custom property's value is text from the file: strings cut at 200 characters,
-        lists and objects at max_items, at every level, a last entry saying how many more. DazBlenderBridge keeps its
+        lists and objects at max_items, at every level, a last entry saying how many more. The transfer keeps its
         morphs in one (hundreds of entries, 33 KB of Genesis 9's details before, measured 2026-12-08)."""
         body = [n for n in ast.parse(source("tools.py")).body
                 if isinstance(n, ast.FunctionDef) and n.name in ("from_file", "custom_value")]
@@ -750,12 +750,12 @@ class BlenderExtensionTest(unittest.TestCase):
             # success: what the file brought goes, the selection comes back, one undo step
             out = run(good, Motion())
             self.assertEqual(log[-3:], [("remove", ["the motion's armature", "its action"]), "reselect",
-                                        ("undo", "DazBlenderMCP apply_motion")])
+                                        ("undo", "Ropeway apply_motion")])
             self.assertNotIn("restore", log)
             self.assertEqual((out["frames"], out["first"], out["last"], out["keys"], out["replaced_keys"],
                               out["warnings"], out["undo"], out["bridge_version"]),
                              (30, 1, 30, 270, 4, ["the file's warning", "a settling warning"],
-                              "DazBlenderMCP apply_motion", "0.4.0"))
+                              "Ropeway apply_motion", "0.4.0"))
             # negative control: a preview that keys shows up
             keying = bridge_text.replace('if not a.get("preview"):', "if True:")
             self.assertNotEqual(keying, bridge_text)
@@ -765,16 +765,16 @@ class BlenderExtensionTest(unittest.TestCase):
     def test_bridge_lists_match(self):
         # the map sizes and projections are the exporter's (bake.SIZES, and PROJECTIONS of the Rust schema that
         # dbb_format is built from)
-        bake = os.path.join(_support.EXTENSION, "bake.py")
-        schema = os.path.join(_support.BRIDGE, "crates", "dbb-format", "src", "schema.rs")
+        bake = os.path.join(_mailbox.EXTENSION, "bake.py")
+        schema = os.path.join(_mailbox.ROOT, "crates", "dbb-format", "src", "schema.rs")
         with open(bake, encoding="utf-8") as f:
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:
-            ferry = rust_str_arrays(f.read())
-        self.assertEqual((tuple(sizes), ferry["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
+            arrays = rust_str_arrays(f.read())
+        self.assertEqual((tuple(sizes), arrays["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         # B14: its clothing smoothing types and face groups (exchange format 0.12)
         bridge = constants("transfer.py")
-        self.assertEqual((ferry["SMOOTHING_TYPES"], ferry["FACE_GROUPS"]),
+        self.assertEqual((arrays["SMOOTHING_TYPES"], arrays["FACE_GROUPS"]),
                          (bridge["SMOOTHING_TYPES"], bridge["FACE_GROUPS"]))
 
     def test_schemas(self):
@@ -827,24 +827,24 @@ class BlenderExtensionTest(unittest.TestCase):
         # other relatively
         out = tempfile.mkdtemp(prefix="dbmcp-ext-")
         self.addCleanup(shutil.rmtree, out, True)
-        dest = _support.assemble_extension(out)  # cargo xtask build-blender-ext (plan item 36)
+        dest = _mailbox.assemble_extension(out)  # cargo xtask build-blender-ext (plan item 36)
 
         def names(folder):
             return {n for n in os.listdir(folder) if n != "__pycache__"}
         module = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
-        self.assertEqual(names(dest) - names(_support.EXTENSION) - {"dbb_format.pyd", "dbb_format.abi3.so"},
+        self.assertEqual(names(dest) - names(_mailbox.EXTENSION) - {"dbb_format.pyd", "dbb_format.abi3.so"},
                          {"dbb_format.build"})
         self.assertIn(module, names(dest))
         self.assertEqual(names(os.path.join(dest, "ai")), names(EXT))
         with open(os.path.join(dest, "blender_manifest.toml"), "rb") as f:
             manifest = tomllib.load(f)
-        self.assertEqual((manifest["id"], manifest["name"], manifest["version"]), ("ropeway", "Ropeway", _support.VERSION))
+        self.assertEqual((manifest["id"], manifest["name"], manifest["version"]), ("ropeway", "Ropeway", _mailbox.VERSION))
         self.assertEqual(manifest["blender_version_min"], "5.2.0")
         # a mailbox folder and packages; the network is the face capture's, never the tools'
         self.assertEqual(sorted(manifest["permissions"]), ["files", "network"])
         for short in (manifest["tagline"], *manifest["permissions"].values()):  # Blender's own validation
             self.assertTrue(len(short) <= 64 and not short.endswith("."), short)
-        own = {n[:-3] for n in names(_support.EXTENSION) | names(EXT) if n.endswith(".py")} | {"ai", "dbb_format"}
+        own = {n[:-3] for n in names(_mailbox.EXTENSION) | names(EXT) if n.endswith(".py")} | {"ai", "dbb_format"}
         for folder, _, files in os.walk(dest):
             for name in files:
                 if not name.endswith(".py"):
@@ -1687,7 +1687,7 @@ class ViewportTest(unittest.TestCase):
         self.assertIn("regions[-1]", text)
         self.assertEqual(self.found([quad], texts={"tools.py": text.replace("regions[-1]", "regions[0]")}), (0, 500, 1))
 
-FAKE_RENDER = os.path.join(_support.ROOT, "tests", "fakerender.py")
+FAKE_RENDER = os.path.join(_mailbox.ROOT, "tests", "fakerender.py")
 RENDER_STOP_CHECK = "os.path.exists(stop_file) or now >= end"
 RENDER_KILL = "                child.kill()\n                killed = True\n"
 CHILD_RAISE = "            signal.raise_signal(signal.SIGINT)"
@@ -1733,7 +1733,7 @@ class RenderChildTest(unittest.TestCase):
         root = os.path.join(self.tmp, f"mailbox-{n}")
         folder = os.path.join(root, "results", "r1")
         os.makedirs(folder)
-        inbox = _support.inbox_path(root, "blender", os.getpid())
+        inbox = _mailbox.inbox_path(root, "blender", os.getpid())
         os.makedirs(inbox)
         marker = os.path.join(inbox, "r1.stop")
         call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder, stop_file=marker)

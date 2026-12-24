@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5a [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]`: plan item 5a's
+//! `cargo xtask accept daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]`: plan item 5a's
 //! acceptance, Daz side, in isolated Daz Studio instances (heavy: up to three Daz runs, one with Genesis 9). Ported from
 //! tests/daz/accept_item5a.py and check_item5a.py (plan item 37); what the Daz sides of items 5a to 5d share is here.
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Each run goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 5a`:
-//!   main (instance McItem5a): ROPEWAY_SCRIPTS is DazBlenderBridge's Daz scripts (the repository's daz/scripts, or a
-//!       --bridge snapshot's from before root plan item 70); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
+//!   main (instance McItem5a): ROPEWAY_SCRIPTS is the transfer's Daz scripts (the repository's daz/scripts, or a
+//!       --transfer snapshot's from before root plan item 70); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
 //!       imports next. Content is read from the user's content library, never written there.
 //!   missing (instance McItem5aNone): ROPEWAY_SCRIPTS is a folder without them; export_to_blender says so. Then the same
-//!       scene goes through DazBlenderBridge's exportPackage directly: what that adds to the scene is what the main
+//!       scene goes through the exporter's exportPackage directly: what that adds to the scene is what the main
 //!       run's export may add.
 //!   cameras (instance McItem5aCams): ROPEWAY_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given
-//!       as nodes (DazBlenderBridge 0.4.0, its plan item 19.1). Skipped, saying so, when --bridge's dbb_export.js has no
+//!       as nodes (Ferry 0.4.0, its plan item 19.1). Skipped, saying so, when --transfer's dbb_export.js has no
 //!       sceneCameras (it came with allCameras). With sceneLights (its plan item 19.2) a point light and all_lights too.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 //! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
@@ -26,20 +25,20 @@
 //! The check, with the run's job.json:
 //!   mode "main": loads Genesis 9 and a shirt (read only), exports them with export_to_blender into <run>/pkg-mcp and
 //!       compares: the scene (every node's and bone's place and every numeric property, morphs included) and the undo
-//!       list as they were; the package valid for DazBlenderBridge's own validator (--strict) and the same as
-//!       DazBlenderBridge's exportPackage writes when called directly; refusals that write nothing; the default folder
+//!       list as they were; the package valid for the transfer's own validator (--strict) and the same as
+//!       the exporter's exportPackage writes when called directly; refusals that write nothing; the default folder
 //!       in Daz Studio's documents folder (removed afterwards); the presence busy and fresh while it exports.
-//!   mode "missing": export_to_blender says DazBlenderBridge is not installed and writes nothing (the main run, where
-//!       it is there, is the negative control). Then, as a control for the main run, DazBlenderBridge's exportPackage
+//!   mode "missing": export_to_blender says Ropeway's Daz scripts are not installed and writes nothing (the main run, where
+//!       they are there, is the negative control). Then, as a control for the main run, the exporter's exportPackage
 //!       called directly on the same scene, recording what it adds to the scene.
 //!   mode "cameras": two cameras made with create_node, no content; all_cameras with nothing selected exports both
 //!       (result, manifest, validator; the scene and undo list as they were), a camera given as a node goes alone, the
 //!       refusals (nothing selected without all_cameras, all_cameras with update) write nothing, and the default folder
-//!       is named Cameras-<time> (removed afterwards). With job "lights" (DazBlenderBridge 32484a5) a point light too,
+//!       is named Cameras-<time> (removed afterwards). With job "lights" (Ferry 32484a5) a point light too,
 //!       which all_cameras leaves out, and the same for all_lights (its package also carries the Iray environment and
 //!       tone mapping set_environment made; the default folder Lights-<time>).
-//! DazBlenderBridge's validator is `cargo xtask validate` (blender5d::validate_in).
-//! Rules: protocol/SPEC.md D11 (named in each check), with S9.
+//! The validator is `cargo xtask validate` (blender5d::validate_in).
+//! Rules: spec/SERVER.md D11 (named in each check), with S9.
 
 use super::blender5d::validate_in;
 use super::daz::{
@@ -57,38 +56,37 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: cargo xtask accept daz 5a [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]";
+const USAGE: &str = "usage: cargo xtask accept daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]";
 const MODES: [&str; 3] = ["main", "missing", "cameras"];
 
 // ---------------------------------------------------------------- what the drivers of items 5a to 5d share
 
-/// DazBlenderBridge's repository (--bridge, default ..\bridge) and its Daz scripts; the Blender extension and the
+/// The repository the transfer's Daz scripts come from (--transfer, default this one) and those scripts; the Blender extension and the
 /// validator are always this repository's.
-pub struct Bridge {
+pub struct Transfer {
     pub repo: PathBuf,
     pub scripts: PathBuf,
 }
 
-impl Bridge {
-    /// --bridge <repo>, taken from `args`; Err(2), said, when its value is missing.
-    pub fn take(args: &mut Vec<String>) -> Result<Bridge, u8> {
-        let repo = match util::take_value(args, "--bridge") {
+impl Transfer {
+    /// --transfer <repo>, taken from `args`; Err(2), said, when its value is missing.
+    pub fn take(args: &mut Vec<String>) -> Result<Transfer, u8> {
+        let repo = match util::take_value(args, "--transfer") {
             Ok(Some(r)) => std::path::absolute(&r).unwrap_or_else(|_| PathBuf::from(r)),
-            Ok(None) => util::bridge(),
+            Ok(None) => util::root(),
             Err(e) => {
                 println!("{e}");
                 return Err(2);
             }
         };
-        let scripts = Bridge::scripts_of(&repo);
-        Ok(Bridge { repo, scripts })
+        let scripts = Transfer::scripts_of(&repo);
+        Ok(Transfer { repo, scripts })
     }
 
-    /// The Daz scripts that belong to its folder `repo`: `daz\scripts` beside it (root plan item 70), or its own in a
-    /// `--bridge` snapshot from before.
+    /// The Daz scripts in `repo`: `daz\scripts`, or their folder in a `--transfer` snapshot from before root plan item 70.
     pub fn scripts_of(repo: &Path) -> PathBuf {
-        let own = repo.join("daz").join("Scripts").join("DazBlenderBridge");
-        if own.is_dir() { own } else { repo.with_file_name("daz").join("scripts") }
+        let before = repo.join("daz").join("Scripts").join("DazBlenderBridge");
+        if before.is_dir() { before } else { repo.join("daz").join("scripts") }
     }
 
     /// Its Daz script `name` is there; else Err(2), said.
@@ -96,43 +94,43 @@ impl Bridge {
         if self.scripts.join(name).is_file() {
             return Ok(());
         }
-        println!("DazBlenderBridge's Daz scripts not found under {}: give --bridge <repository>", self.repo.display());
+        println!("the transfer's Daz scripts not found under {}: give --transfer <repository>", self.repo.display());
         Err(2)
     }
 }
 
-/// The record a driver of items 5a to 5d starts with: record_start's and the bridge.
-pub fn record5(repo_scripts: bool, digest: &str, bridge: &Bridge) -> Map<String, Value> {
+/// The record a driver of items 5a to 5d starts with: record_start's and the transfer's repository.
+pub fn record5(repo_scripts: bool, digest: &str, transfer: &Transfer) -> Map<String, Value> {
     let mut record = record_start(Some(repo_scripts), digest);
-    record.insert("bridge".into(), json!(bridge.repo.display().to_string()));
+    record.insert("transfer".into(), json!(transfer.repo.display().to_string()));
     record
 }
 
 /// One Daz run of tests/daz/item5a_scene.dsa as instance Mc<instance> with the check `accept daz-check <item>`:
-/// record[mode] gets the run, record["checks"] its checks as "<mode>: <check>". `with_bridge`: ROPEWAY_SCRIPTS is
-/// DazBlenderBridge's Daz scripts, else a folder without them; `extra`: more for the check's job.json (the check runs
+/// record[mode] gets the run, record["checks"] its checks as "<mode>: <check>". `with_transfer`: ROPEWAY_SCRIPTS is
+/// the transfer's Daz scripts, else a folder without them; `extra`: more for the check's job.json (the check runs
 /// outside the MSIX package and does not see this process's environment). Err(3): a Daz Studio is open.
 #[allow(clippy::too_many_arguments)]
-pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, bridge: &Bridge,
-    repo_scripts: bool, with_bridge: bool, extra: Map<String, Value>) -> Result<(), u8> {
+pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, transfer: &Transfer,
+    repo_scripts: bool, with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {
     let flags: &[&str] = if repo_scripts { &["--repo-scripts"] } else { &[] };
-    drive_mode_with(record, item, mode, instance, bridge, flags, with_bridge, extra)
+    drive_mode_with(record, item, mode, instance, transfer, flags, with_transfer, extra)
 }
 
 /// drive_mode with `flags` for daz-run (`--repo-scripts`, `--scripts-folder <folder>`).
 #[allow(clippy::too_many_arguments)]
-pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, bridge: &Bridge,
-    flags: &[&str], with_bridge: bool, extra: Map<String, Value>) -> Result<(), u8> {
+pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, transfer: &Transfer,
+    flags: &[&str], with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {
     let mut job = Map::new();
     job.insert("serveSeconds".into(), json!(1200));
     job.insert("mode".into(), json!(mode));
-    job.insert("bridgeRepo".into(), json!(util::slashes(&bridge.repo)));
-    job.insert("bridgeScripts".into(), json!(util::slashes(&bridge.scripts)));
+    job.insert("transferRepo".into(), json!(util::slashes(&transfer.repo)));
+    job.insert("transferScripts".into(), json!(util::slashes(&transfer.scripts)));
     job.extend(extra);
-    let scripts = bridge.scripts.display().to_string();
+    let scripts = transfer.scripts.display().to_string();
     let mut all = Vec::new();
-    if with_bridge {
-        all.extend(["--bridge-scripts", scripts.as_str()]);
+    if with_transfer {
+        all.extend(["--transfer-scripts", scripts.as_str()]);
     }
     all.extend(flags);
     let mut d = match drive(Map::new(), item, "item5a_scene.dsa", instance, &Value::Object(job), 1200, &all) {
@@ -144,7 +142,7 @@ pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, 
         }
     };
     let dbb = get(&d.summary, "dbbScripts");
-    let wanted = if with_bridge { scripts.as_str() } else { "no-dbb-scripts" };
+    let wanted = if with_transfer { scripts.as_str() } else { "no-dbb-scripts" };
     d.check("ROPEWAY_SCRIPTS was what this run is about", py_str(&dbb).ends_with(wanted), dbb);
     d.served_checks();
     d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
@@ -244,7 +242,7 @@ pub fn fresh_and_busy(c: &mut DazCheck, name: &str, seconds: f64, seen: &[Value]
     c.check(name, ok, json!({"seconds": seconds, "updates": seen.len(), "busy_seen": busy_seen}));
 }
 
-/// DazBlenderBridge's validator accepts the package in `folder` (--strict), checked as `name`.
+/// The validator accepts the package in `folder` (--strict), checked as `name`.
 pub fn validated(c: &mut DazCheck, name: &str, folder: &str) {
     let (code, out) = validate_in(&c.run, folder);
     c.check(name, code == Some(0), json!(out));
@@ -292,7 +290,7 @@ pub fn added_keys(d: &Diff) -> Value {
     Value::Array(d.added.keys().map(|k| json!(k)).collect())
 }
 
-/// Length of an object file's array field: the list itself, or since DazBlenderBridge's array files (its format 0.11,
+/// Length of an object file's array field: the list itself, or since the transfer's array files (its format 0.11,
 /// 68de911) a Block {"offset", "count"} pointing into objects/<id>.bin, whose count is the number of items.
 fn items(field: &Value) -> Value {
     if field.is_object() { at(field, "count").clone() } else { json!(list(field).len()) }
@@ -347,14 +345,14 @@ pub fn load(c: &mut DazCheck) -> Result<Value, Stop> {
     Ok(g9)
 }
 
-/// The default folder of an export: DazBlenderMCP/exports/<start><time> in Daz Studio's documents folder, with a
-/// manifest, checked as `name`; removed again when it is, with the exports and DazBlenderMCP folders when nothing
+/// The default folder of an export: Ropeway/exports/<start><time> in Daz Studio's documents folder, with a
+/// manifest, checked as `name`; removed again when it is, with the exports and Ropeway folders when nothing
 /// else is in them. The folder, or the call's text.
 fn in_documents(c: &mut DazCheck, call: &Called, start: &str, name: &str) -> Value {
     let folder = get(&call.d(), "folder").as_str().unwrap_or_default().to_string();
     let path = Path::new(&folder);
     let parent = path.parent().map(util::slashes).unwrap_or_default();
-    let ok = call.ok() && parent.ends_with("/DazBlenderMCP/exports")
+    let ok = call.ok() && parent.ends_with("/Ropeway/exports")
         && path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(start))
         && path.join("manifest.json").is_file();
     let shown = if folder.is_empty() { json!(call.text) } else { json!(folder) };
@@ -382,7 +380,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         }
     };
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let bridge = match Bridge::take(&mut args) {
+    let transfer = match Transfer::take(&mut args) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -390,26 +388,26 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{USAGE}");
         return 2;
     }
-    if let Err(code) = bridge.has("dbb_export.js") {
+    if let Err(code) = transfer.has("dbb_export.js") {
         return code;
     }
     let digest = match plugin_is_this_build() {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let mut record = record5(repo_scripts, &digest, &bridge);
+    let mut record = record5(repo_scripts, &digest, &transfer);
     record.insert("checks".into(), json!([]));
-    let exporter = fs::read_to_string(bridge.scripts.join("dbb_export.js")).unwrap_or_default();
+    let exporter = fs::read_to_string(transfer.scripts.join("dbb_export.js")).unwrap_or_default();
     let (has_cameras, has_lights) = (exporter.contains("sceneCameras"), exporter.contains("sceneLights"));
     let cameras = only.iter().any(|m| m == "cameras");
     if cameras && has_cameras && !has_lights {
-        let why = format!("{}'s Daz scripts have no sceneLights (before DazBlenderBridge 32484a5)", bridge.repo.display());
+        let why = format!("{}'s Daz scripts have no sceneLights (before Ferry 32484a5)", transfer.repo.display());
         println!("lights skipped: {why}");
         record.insert("lights_skipped".into(), json!(why));
     }
     if cameras && !has_cameras {
         only.retain(|m| m != "cameras");
-        let why = format!("{}'s Daz scripts have no sceneCameras (before DazBlenderBridge 0.4.0)", bridge.repo.display());
+        let why = format!("{}'s Daz scripts have no sceneCameras (before Ferry 0.4.0)", transfer.repo.display());
         println!("cameras run skipped: {why}");
         record.insert("cameras_skipped".into(), json!(why));
     }
@@ -423,7 +421,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
             "missing" => "Item5aNone",
             _ => "Item5aCams",
         };
-        if drive_mode(&mut record, "5a", mode, instance, &bridge, repo_scripts, mode != "missing", extra) == Err(3) {
+        if drive_mode(&mut record, "5a", mode, instance, &transfer, repo_scripts, mode != "missing", extra) == Err(3) {
             return 3;
         }
     }
@@ -436,7 +434,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
             let keys: BTreeSet<String> = x.iter().filter(|k| !y.contains(k)).map(py_str).collect();
             json!(keys.into_iter().take(10).collect::<Vec<_>>())
         };
-        let check = json!({"check": "export_to_blender adds to the scene only what DazBlenderBridge's own exportPackage \
+        let check = json!({"check": "export_to_blender adds to the scene only what the transfer's own exportPackage \
             adds to the same scene (rule D11; the missing run's control)", "ok": py_eq(&ours, &theirs),
             "detail": {"ours": a.len(), "bridge": b.len(), "only_ours": only_in(&a, &b), "only_bridge": only_in(&b, &a)}});
         if let Some(Value::Array(checks)) = record.get_mut("checks") {
@@ -461,7 +459,7 @@ pub fn check_main(args: Vec<String>) -> u8 {
                 c.must("load_content: Genesis 9", call.ok() && truthy(&get(&call.d(), "added")), call.shown())?;
                 let g9 = at(nth(at(&call.d(), "added"), 0), "id").clone();
                 missing(c, &g9)?;
-                bridge_alone(c, &g9)
+                transfer_alone(c, &g9)
             }
             "cameras" => cameras(c),
             _ => {
@@ -523,7 +521,7 @@ fn export(c: &mut DazCheck, g9: &Value) -> Step {
             at(o, "other_kinds")])))
         .collect();
     c.check("Genesis 9 with the shirt fitted to it; its shape morphs are those asked for, every other morph a \
-        pose-driven corrective DazBlenderBridge adds by design (rule D11)", ok, Value::Object(detail));
+        pose-driven corrective the transfer adds by design (rule D11)", ok, Value::Object(detail));
     let diff = fingerprint_diff(at(&fp0, "values"), at(&fp1, "values"));
     c.data["export"]["scene_added"] = added_summary(&diff);
     c.data["export"]["scene_added_keys"] = added_keys(&diff);
@@ -533,7 +531,7 @@ fn export(c: &mut DazCheck, g9: &Value) -> Step {
             && py_eq(at(&s0, "node_count"), at(&s1, "node_count")),
         json!({"values": at(&fp0, "count"), "changed": first_n(&diff.changed, 10),
             "removed": first_n(&diff.removed, 10)}));
-    // recorded, compared by the driver with what DazBlenderBridge's own export adds (mode missing)
+    // recorded, compared by the driver with what the transfer's own export adds (mode missing)
     c.check("what the export added to the scene, if anything, is new modifiers at value 0 (Daz Studio's auto-follow \
         morphs on fitted items; recorded)",
         diff.added.iter().all(|(k, v)| k.contains('~') && py_eq(v, &json!(0))), added_summary(&diff));
@@ -541,7 +539,7 @@ fn export(c: &mut DazCheck, g9: &Value) -> Step {
         json!([at(&s0, "undo_caption"), at(&s1, "undo_caption")]));
     fresh_and_busy(c, "the presence stays fresh and shows busy while it exports, within the client's minute (rules \
         M6, D11)", call.seconds, &seen, false);
-    validated(c, "DazBlenderBridge's validator accepts the package (--strict)", &folder);
+    validated(c, "the validator accepts the package (--strict)", &folder);
     let direct = util::slashes(&c.run.join("pkg-direct"));
     let r2 = c.daz("bridge_export", json!({"folder": direct, "ids": [g9], "morphs": morphs}))?;
     let bridge = if truthy(at(&r2, "ok")) { package(Path::new(&direct)).1 } else { Map::new() };
@@ -554,7 +552,7 @@ fn export(c: &mut DazCheck, g9: &Value) -> Step {
             (!py_eq(a, b)).then(|| json!([i, a, b]))
         })
         .collect();
-    c.check("it holds what DazBlenderBridge's exportPackage writes for the same nodes and morphs: ids, labels, \
+    c.check("it holds what the exporter's exportPackage writes for the same nodes and morphs: ids, labels, \
         fitting, vertices, faces, morph names (rule D11)",
         truthy(at(&r2, "ok")) && py_eq(&Value::Object(mcp.clone()), &Value::Object(bridge.clone())),
         first_n(&differing, 4));
@@ -602,7 +600,7 @@ fn refusals(c: &mut DazCheck, g9: &Value) -> Step {
 fn default_folder(c: &mut DazCheck) {
     let call = c.called("export_to_blender", json!({}), 120.0);
     let shown = in_documents(c, &call, "Genesis 9-", "without folder the package goes to \
-        DazBlenderMCP/exports/<label>-<time> in Daz Studio's documents folder (rule D11)");
+        Ropeway/exports/<label>-<time> in Daz Studio's documents folder (rule D11)");
     c.data.insert("default_folder".into(), shown);
 }
 
@@ -610,7 +608,7 @@ fn cameras(c: &mut DazCheck) -> Step {
     let lights = truthy(&get(&c.job, "lights"));
     let mut made = vec![("camera", "Cam A", json!([0, 150, 400])), ("camera", "Cam B", json!([300, 150, 300]))];
     if lights {
-        // DazBlenderBridge 32484a5 on: a light is no longer taken as a camera
+        // Ferry 32484a5 on: a light is no longer taken as a camera
         made.push(("point_light", "Lamp", json!([0, 200, 200])));
     }
     for (kind, label, position) in made {
@@ -620,7 +618,7 @@ fn cameras(c: &mut DazCheck) -> Step {
     exports_all(c, "all_cameras", "cameras", &["Cam A", "Cam B"], "Cameras")?;
     if lights {
         // Iray's Environment and Tonemapper Options nodes: Daz Studio makes them at a scene's first Iray render (rule
-        // D10), and without them DazBlenderBridge writes no environment and no tone mapping (measured 2026-12-09:
+        // D10), and without them the transfer writes no environment and no tone mapping (measured 2026-12-09:
         // null, no warning); set_environment makes both (rule D13)
         let call = c.called("set_environment", json!({"mode": "dome_only", "intensity": 2.5, "draw_dome": false}), 90.0);
         c.must("set_environment: the Environment and Tonemapper Options nodes",
@@ -656,7 +654,7 @@ fn exports_all(c: &mut DazCheck, option: &str, kind: &str, labels: &[&str], pref
         c.data["lights"]["package"] = package.clone();
         let (env, tone) = (get(&manifest, "environment"), get(&manifest, "tone_mapping"));
         c.check("the package carries Iray's environment as set_environment set it, and the tone mapping of the \
-            Tonemapper Options node it made (DazBlenderBridge 32484a5; rule D13)",
+            Tonemapper Options node it made (Ferry 32484a5; rule D13)",
             get(&env, "mode") == "dome_only" && py_eq(&get(&env, "intensity"), &json!(2.5))
                 && get(&env, "draw_dome") == false && get(&tone, "enabled") == true
                 && get(&tone, "film_iso").as_f64().unwrap_or(0.0) > 0.0,
@@ -668,7 +666,7 @@ fn exports_all(c: &mut DazCheck, option: &str, kind: &str, labels: &[&str], pref
             && py_eq(at(&s1, "selection"), &json!([])) && py_eq(at(&s0, "undo_caption"), at(&s1, "undo_caption")),
         json!({"changed": first_n(&diff.changed, 10), "removed": first_n(&diff.removed, 10),
             "added": added_summary(&diff)}));
-    validated(c, &format!("DazBlenderBridge's validator accepts the {kind} package (--strict)"), &folder);
+    validated(c, &format!("the validator accepts the {kind} package (--strict)"), &folder);
     let one = util::slashes(&c.run.join(format!("pkg-{kind}-one")));
     let call = c.called("export_to_blender", json!({"nodes": [labels[0]], "folder": one}), 120.0);
     let d = call.d();
@@ -688,7 +686,7 @@ fn exports_all(c: &mut DazCheck, option: &str, kind: &str, labels: &[&str], pref
         update (rule D11)"), wrong.is_empty() && !Path::new(&refused).exists(), json!(wrong));
     let call = c.called("export_to_blender", obj(vec![(option, json!(true))]), 120.0);
     in_documents(c, &call, &format!("{prefix}-"), &format!("with no node the default folder is \
-        DazBlenderMCP/exports/{prefix}-<time> in Daz Studio's documents folder (rule D11)"));
+        Ropeway/exports/{prefix}-<time> in Daz Studio's documents folder (rule D11)"));
     Ok(())
 }
 
@@ -697,16 +695,16 @@ fn missing(c: &mut DazCheck, g9: &Value) -> Step {
     let folder = util::slashes(&c.run.join("pkg-none"));
     c.daz("select", json!({"ids": [g9]}))?;
     let call = c.called("export_to_blender", json!({"folder": folder}), 90.0);
-    let ok = is_error(&call.r) && call.text.contains("failed") && call.text.contains("DazBlenderBridge is not installed")
+    let ok = is_error(&call.r) && call.text.contains("failed") && call.text.contains("Ropeway's Daz scripts are not installed")
         && !Path::new(&folder).exists() && py_eq(at(&op(c, "state")?, "undo_caption"), at(&before, "undo_caption"));
-    c.check("without DazBlenderBridge's Daz scripts export_to_blender says it is not installed and writes nothing \
+    c.check("without the transfer's Daz scripts export_to_blender says they are not installed and writes nothing \
         (rule D11; the main run, with them, is the negative control)", ok, json!(clip(&call.text, 400)));
     Ok(())
 }
 
-/// Control for the main run: what DazBlenderBridge's own exportPackage, called directly, adds to the same scene
+/// Control for the main run: what the transfer's own exportPackage, called directly, adds to the same scene
 /// (Genesis 9 with the shirt, the same morphs). The driver compares the two.
-fn bridge_alone(c: &mut DazCheck, g9: &Value) -> Step {
+fn transfer_alone(c: &mut DazCheck, g9: &Value) -> Step {
     load_shirt(c)?;
     let picked = c.daz("pick_morphs", json!({"id": g9, "count": 3}))?;
     c.daz("select", json!({"ids": [g9]}))?;
@@ -718,7 +716,7 @@ fn bridge_alone(c: &mut DazCheck, g9: &Value) -> Step {
     c.data.insert("direct".into(), json!({"ok": at(&r, "ok"), "morphs": at(&picked, "names"),
         "seconds": at(&r, "seconds"), "scene_added": added_summary(&diff), "scene_added_keys": added_keys(&diff),
         "changed": first_n(&diff.changed, 20), "removed": first_n(&diff.removed, 20)}));
-    c.check("DazBlenderBridge's own exportPackage, called directly, exports the same scene (control; what it adds to \
+    c.check("the exporter's own exportPackage, called directly, exports the same scene (control; what it adds to \
         the scene is recorded)", truthy(at(&r, "ok")),
         json!({"added": added_summary(&diff), "changed": diff.changed.len()}));
     Ok(())

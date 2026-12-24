@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The MCP server over stdio (protocol/SPEC.md "MCP server").
+//! The MCP server over stdio (spec/SERVER.md "MCP server").
 //!
 //! Speaks revision 2026-07-28 (stateless: every request carries `_meta`, `server/discover`) and, through `initialize`,
 //! the older revisions 2025-11-25, 2025-06-18 and 2025-03-26. The revision is decided per request, never latched.
@@ -52,7 +52,7 @@ const JOB_TTL_S: f64 = 1800.0; // S17: a finished job's result is kept this long
 const MAX_JOBS: usize = 50;
 const MAX_TOLD: usize = 100; // S21: instances remembered as told of another plugin version
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what rust/tests/server.rs sets on the server
+const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what crates/ropeway/tests/server.rs sets on the server
 
 /// rule S18: the composite tool -> (the first step here, the second in the other app, the argument choosing the other)
 fn sends(name: &str) -> (&'static str, &'static str, &'static str) {
@@ -411,7 +411,7 @@ impl Server {
                 fail_next: None,
             }),
             epoch: Instant::now(),
-            sender: json!({"app": "DazBlenderMCP", "app_version": version, "plugin_version": version}),
+            sender: json!({"app": "Ropeway", "app_version": version, "plugin_version": version}),
             content_index: content::Index::default(),
             threads: Mutex::new(Vec::new()),
             app: options.app,
@@ -528,7 +528,7 @@ impl Server {
         };
         let modern = self.era(method, params)?;
         if lock(&self.settings).fail_next.take_if(|m| m == method).is_some() {
-            return Err(Stop::Internal("RuntimeError".into(), "bug".into())); // what rust/tests/server.rs asks for with fail_next
+            return Err(Stop::Internal("RuntimeError".into(), "bug".into())); // what crates/ropeway/tests/server.rs asks for with fail_next
         }
         match method {
             "initialize" => self.initialize(request_id, params),
@@ -616,7 +616,7 @@ impl Server {
     // ------------------------------------------------------------ methods
 
     fn server_info(&self) -> Value {
-        json!({"name": format!("dazblender-mcp-{}", self.app), "title": format!("DazBlenderMCP for {}", self.app_name),
+        json!({"name": format!("ropeway-{}", self.app), "title": format!("Ropeway for {}", self.app_name),
                "version": env!("CARGO_PKG_VERSION")})
     }
 
@@ -833,7 +833,7 @@ impl Server {
             tool_fail(match why {
                 Pick::Gone(pid) => format!("选定的 {name}（pid {pid}）已不在监听，请用 list_instances 重新选择。"),
                 Pick::None => format!(
-                    "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。{}（信箱：{}）",
+                    "没有找到正在监听的 {name}：请打开 {name}，并确认 Ropeway 插件已启用。{}（信箱：{}）",
                     self_check(),
                     self.root.display()
                 ),
@@ -881,7 +881,7 @@ impl Server {
                     st.told.remove(0);
                 }
                 notes.push(format!(
-                    "注意：{name}（pid {pid}）里的 DazBlenderMCP 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 {name} 和 AI 客户端。"
+                    "注意：{name}（pid {pid}）里的 Ropeway 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 {name} 和 AI 客户端。"
                 ));
             }
         }
@@ -1389,7 +1389,7 @@ impl Server {
                     format!("pid {pid} 的 {name} 没有在监听，没有导出。请用 {name} 服务器的 list_instances 查看。")
                 }
                 Pick::None => format!(
-                    "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。没有导出。{}",
+                    "没有找到正在监听的 {name}：请打开 {name}，并确认 Ropeway 插件已启用。没有导出。{}",
                     self_check()
                 ),
                 Pick::Many(n, pids) => {
@@ -1452,7 +1452,7 @@ impl Server {
         let there = import_data.as_object().and_then(|m| m.get("bridge_version")).cloned().unwrap_or(Value::Null);
         if truthy(&here) && truthy(&there) && here != there {
             out.insert("note".into(), json!(format!(
-                "两边的 DazBlenderBridge 版本不同（{} {}，{other_name} {}）：请用同一个 Ferry 发布包把两边一起装好。",
+                "两边的 Ropeway 版本不同（{} {}，{other_name} {}）：请用同一个发布包把两边一起装好。",
                 self.app_name, plain(&here), plain(&there)
             )));
         }
@@ -1475,7 +1475,7 @@ impl Server {
             .and_then(|d| d.get("content_directories").and_then(Value::as_array).cloned())
             .map(|dirs| dirs.iter().filter_map(Value::as_str).map(str::to_string).collect());
         let Some(reported) = reported else {
-            return Err(tool_fail(format!("{} 的插件没有报告内容目录，请更新 DazBlenderMCP 插件。", self.app_name)));
+            return Err(tool_fail(format!("{} 的插件没有报告内容目录，请更新 Ropeway 插件。", self.app_name)));
         };
         let directories: Vec<String> = reported.into_iter().filter(|d| Path::new(d).is_dir()).collect();
         if directories.is_empty() {

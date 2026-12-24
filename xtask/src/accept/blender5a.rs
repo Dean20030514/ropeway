@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 5a acceptance, Blender side (protocol/SPEC.md rule B13, with S9), ported from
+//! Plan item 5a acceptance, Blender side (spec/SERVER.md rule B13, with S9), ported from
 //! tests/blender/accept_item5a.py (plan item 37).
 //!
 //! `cargo xtask accept blender 5a [--package <folder>] [--versions 5.2,5.3]`
@@ -39,15 +38,15 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 
-const UNDO_NAME: &str = "DazBlenderMCP import_daz_package";
+const UNDO_NAME: &str = "Ropeway import_daz_package";
 
-// the scene camera and render size, which set_camera changes (DazBlenderBridge's cameras.set_scene_camera)
+// the scene camera and render size, which set_camera changes (the transfer's cameras.set_scene_camera)
 const CAMERA: &str = "[C.scene.camera.name if C.scene.camera else None, C.scene.render.resolution_x, \
                       C.scene.render.resolution_y, round(C.scene.render.pixel_aspect_x, 3), \
                       round(C.scene.render.pixel_aspect_y, 3)]";
 // bridge.py's SCENE_SETTINGS before the cameras: the negative control puts it back for one failed import
 const OLD_SETTINGS: &str = r#"(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))"#;
-// the scene's world, view exposure and the worlds with a fake user, which set_world changes (DazBlenderBridge's
+// the scene's world, view exposure and the worlds with a fake user, which set_world changes (the transfer's
 // lighting.set_world)
 const WORLD: &str = "[C.scene.world.name if C.scene.world else None, round(C.scene.view_settings.exposure, 4), \
                      sorted(w.name for w in D.worlds if w.use_fake_user)]";
@@ -120,7 +119,7 @@ fn refusal_checks(t: &mut T5) {
     let copies = bad_copies(t);
     let manifest = read(&t.manifest());
     let one_object = format!("{}\\{}", path_text(&t.package), py_str(at(nth(at(&manifest, "objects"), 0), "file")));
-    // planted: DazBlenderBridge's importer fails after it has made the armature and the first mesh
+    // planted: the importer fails after it has made the armature and the first mesh
     let planted = t.py(&format!(
         "import sys\n_imp = sys.modules['{EXTENSION}.importer']\n_imp._dbmcp_saved = _imp.add_vertex_groups\n\
          def _boom(*a, **k):\n    raise RuntimeError('planted failure')\n_imp.add_vertex_groups = _boom\nTrue"
@@ -137,7 +136,7 @@ fn refusal_checks(t: &mut T5) {
         (json!({"manifest": path_text(&t.package.join("objects"))}), vec!["no manifest.json"]),
         (json!({"manifest": copies["other-direction"]}), vec!["blender_to_daz"]),
         (json!({"manifest": copies["other-version"]}), vec!["format version", "9.9"]),
-        (json!({"manifest": copies["other-format"]}), vec!["not a DazBlenderBridge exchange package"]),
+        (json!({"manifest": copies["other-format"]}), vec!["not a Ropeway exchange package"]),
         (json!({"manifest": copies["broken-json"]}), vec!["cannot be read"]),
     ];
     let results: Vec<(bool, String)> = cases.into_iter().map(|(a, w)| refused(t, a, &w, "invalid_arguments")).collect();
@@ -216,7 +215,7 @@ fn imports(t: &mut T5) {
     t.check("and an armature for the figure, in one new collection, as its result says (rule B13)", ok,
         json!({"collections": collections, "armatures": armatures.iter().map(|a| at(a, "name")).collect::<Vec<_>>(),
                "new": new20}));
-    // where STATE has them; the world and exposure: set_world (DazBlenderBridge 0.4.0, a package with Iray's
+    // where STATE has them; the world and exposure: set_world (Ferry 0.4.0, a package with Iray's
     // environment and tone mapper)
     let place = |k: &str| match k {
         "cycles_transparent_max_bounces" => Some(("settings", 0)),
@@ -249,7 +248,7 @@ fn imports(t: &mut T5) {
              for a shorter one)", busy || seconds < 5.5,
         json!({"seconds": seconds, "updates": seen.len(), "busy_seen": busy}));
 
-    // DazBlenderBridge's importer called as its File > Import > Daz Exchange Package calls it (its defaults) makes the
+    // the importer called as its File > Import > Daz Exchange Package calls it (its defaults) makes the
     // same objects. Not through that operator: run from a timer it crashed Blender 5.3 in some sessions (measured
     // 2026-12-06, bridge.py's docstring)
     let op = t.py(&format!(
@@ -262,7 +261,7 @@ fn imports(t: &mut T5) {
     let ours: Map<String, Value> = at(&after, "objects").as_object().cloned().unwrap_or_default().into_iter()
         .filter(|(k, _)| !before_objects.contains_key(k)).collect();
     let ours = Value::Object(ours);
-    t.check("the objects are those DazBlenderBridge's importer makes with its own defaults: names, types, parents, \
+    t.check("the objects are those the importer makes with its own defaults: names, types, parents, \
              vertices, shape keys and modifiers (rule B13)", py_eq(&op, &ours), first(diff(&ours, &op, ""), 10));
 }
 

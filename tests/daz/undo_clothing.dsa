@@ -1,14 +1,14 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Undo after loading clothing (dbb_import.js loadClothing; reported by DazBlenderMCP 2026-12-06). Daz Studio 6.26's
+// Undo after loading clothing (dbb_import.js loadClothing; reported by the AI side 2026-12-06). Daz Studio 6.26's
 // Transfer Utility drops every undo item the enclosing hold recorded before it (tests/daz/probe_undo.dsa), so a load
 // wrapped in one hold used to undo into the unfitted prop back at the scene root and the figure in its rest pose.
 // On a posed Genesis 9 (read only), with the package of `accept make-job undo` (a pose preset and a generated
 // skirt), records what Daz shows:
-//   hold       DazBlenderMCP's way: one hold around a recorded change (X of a node the loader never touches) and
+//   hold       the AI tools' way: one hold around a recorded change (X of a node the loader never touches) and
 //              loadPackage: after the load, undo, redo, undo;
 //   ui         Load from Blender.dsa run with the manifest (no dialog): after the load, undo;
 //   clothonly  Load from Blender.dsa with the clothing-only package: the undo stack before and after;
@@ -111,7 +111,7 @@
             r.load = summary(dbbIn.loadPackage({ manifest: job.manifest, figure: fig, morphs: true, pose: true,
                 maps: true, clothing: true }));
         } finally {
-            UndoStack.accept("DazBlenderBridge Test Load");
+            UndoStack.accept("Ropeway Test Load");
         }
         processEvents();
         r.loaded = state(fig);
@@ -147,12 +147,12 @@
         UndoStack.unlock();
         UndoStack.beginHold();
         fig.getZPosControl().setValue(3);
-        UndoStack.accept("DazBlenderBridge Nested Lock");
+        UndoStack.accept("Ropeway Nested Lock");
         r.itemsAfterLockLockUnlock = UndoStack.getNumUndoItems();
         UndoStack.unlock();
         UndoStack.beginHold();
         fig.getZPosControl().setValue(4);
-        UndoStack.accept("DazBlenderBridge After Unlock");
+        UndoStack.accept("Ropeway After Unlock");
         r.itemsAfterSecondUnlock = UndoStack.getNumUndoItems();
         return r;
     });

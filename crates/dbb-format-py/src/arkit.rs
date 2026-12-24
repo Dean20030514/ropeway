@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.arkit` (plan item 29.3): ARKit face-capture names on top of a figure's face sliders (format/SPEC.md
+//! `dbb_format.arkit` (plan item 29.3): ARKit face-capture names on top of a figure's face sliders (spec/FORMAT.md
 //! "ARKit names"). `GENESIS9` is a plain module attribute: `layer` without a table reads it when called, so a caller
 //! that replaces it (the synthetic Blender tests do) gets its own table.
 
@@ -124,7 +124,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "arkit")?;
     m.add(
         "__doc__",
-        "ARKit face-capture names on top of a figure's face sliders (format/SPEC.md \"ARKit names\", plan item 9.3).",
+        "ARKit face-capture names on top of a figure's face sliders (spec/FORMAT.md \"ARKit names\", plan item 9.3).",
     )?;
     m.add("NAMES", PyTuple::new(py, A::NAMES)?)?;
     let table = PyDict::new(py);

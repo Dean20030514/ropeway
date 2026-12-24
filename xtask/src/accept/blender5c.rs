@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 5c acceptance, Blender side (protocol/SPEC.md rule B13, exchange format 0.10's animation), ported from
+//! Plan item 5c acceptance, Blender side (spec/SERVER.md rule B13, exchange format 0.10's animation), ported from
 //! tests/blender/accept_item5c.py (plan item 37).
 //!
 //! `cargo xtask accept blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3]`
@@ -16,7 +15,7 @@
 //!   set_timeline: false keeps the timeline and re-times the keys to 24 fps; animation: false keys nothing; the
 //!       package without animation changes no timeline;
 //!   an importer that fails after it changed the timeline (a planted failure) leaves the timeline as it was; the same
-//!       failure with DazBlenderBridge's importer called directly leaves it changed (the negative control).
+//!       failure with the importer called directly leaves it changed (the negative control).
 //! Writes work/blender-runs/item5c-<time>/check.json and record.json.
 
 use super::blender5::{
@@ -185,7 +184,7 @@ fn no_animation(t: &mut T5) {
 }
 
 fn failure(t: &mut T5) {
-    // planted: DazBlenderBridge's importer fails after it changed the timeline and keyed the armature
+    // planted: the importer fails after it changed the timeline and keyed the armature
     let planted = t.py(&format!(
         "import sys\n_an = sys.modules['{EXTENSION}.animation']\n_an._dbmcp_saved = _an.key_objects\n\
          def _boom(*a, **k):\n    raise RuntimeError('planted failure')\n_an.key_objects = _boom\nTrue"
@@ -199,14 +198,14 @@ fn failure(t: &mut T5) {
              (rule B13)",
         planted == json!(true) && failed.0 && py_eq(&s2, &s1) && py_eq(at(&s2, "timeline"), &first_timeline()),
         json!([failed.1, first(diff(&s1, &s2, ""), 8)]));
-    // negative control: the same failure with DazBlenderBridge's importer called directly
+    // negative control: the same failure with the importer called directly
     let direct = t.py(&format!(
         "import sys\ntry:\n    sys.modules['{EXTENSION}.importer'].import_package({}, C)\n    _r = 'no failure'\n\
          except Exception as e:\n    _r = str(e)\ns = C.scene\n[_r, [s.render.fps, round(s.render.fps_base, 6), \
          s.frame_start, s.frame_end, s.frame_current]]",
         literal(&t.package)
     ));
-    t.check("the same failure with DazBlenderBridge's importer called directly leaves the timeline changed (the \
+    t.check("the same failure with the importer called directly leaves the timeline changed (the \
              negative control: the tool is what puts it back)",
         py_str(nth(&direct, 0)).contains("planted failure") && py_eq(nth(&direct, 1), &package_timeline()),
         direct.clone());

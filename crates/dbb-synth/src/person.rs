@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! A stick person with Genesis 9's bone names (plan item 14.1), a shirt on it, and the same person as a Genesis figure
@@ -36,7 +36,7 @@ pub struct PersonBone {
     pub order: &'static str,
 }
 
-/// The stick person: the Genesis 9 bones Ferry's Rigify rig follows (rigify_rig.plan), 172 cm tall in a T pose, facing
+/// The stick person: the Genesis 9 bones Ropeway's Rigify rig follows (rigify_rig.plan), 172 cm tall in a T pose, facing
 /// +Z with its left side at +X; each bone twists about the axis it points along (the first of its rotation order).
 pub fn person_bones() -> Vec<PersonBone> {
     let i3 = |v: [i64; 3]| v.map(Int);
@@ -117,7 +117,7 @@ pub fn posed(skeleton: &Value, rotations: Option<&Value>) -> Result<Value> {
     Ok(channels)
 }
 
-/// A stick person with Genesis 9's bone names (plan item 14.1: Ferry's Rigify rig on generated data): a strip 1 cm wide
+/// A stick person with Genesis 9's bone names (plan item 14.1: Ropeway's Rigify rig on generated data): a strip 1 cm wide
 /// along each bone, weighted to it; no morphs or controls; at rest, or posed by `rotations` (bone -> Daz rotation
 /// channels, degrees).
 pub fn person_figure(rotations: Option<&Value>) -> Result<Value> {

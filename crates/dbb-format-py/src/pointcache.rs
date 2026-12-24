@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.pointcache`: the PC2 file of a VertexCache record (format/SPEC.md "Vertex caches").
+//! `dbb_format.pointcache`: the PC2 file of a VertexCache record (spec/FORMAT.md "Vertex caches").
 
 use crate::hd::file_path;
 use crate::value::to_value;
@@ -109,7 +109,7 @@ fn read<'py>(py: Python<'py>, folder: &Bound<'py, PyAny>, obj: &Bound<'py, PyAny
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pointcache")?;
-    m.add("__doc__", "The PC2 file of a VertexCache record (format/SPEC.md \"Vertex caches\"; plan item 10.3).")?;
+    m.add("__doc__", "The PC2 file of a VertexCache record (spec/FORMAT.md \"Vertex caches\"; plan item 10.3).")?;
     m.add("CACHE_DIR", P::CACHE_DIR)?;
     m.add("MAGIC", PyBytes::new(py, P::MAGIC))?;
     m.add("VERSION", P::VERSION)?;

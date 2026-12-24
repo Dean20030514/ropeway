@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 21.1 baseline: each package of tests/daz/probe_shape_baked.dsa (shapes baked, as Ferry exports them
+"""Plan item 21.1 baseline: each package of tests/daz/probe_shape_baked.dsa (shapes baked, as Ropeway exports them
 without shape sliders) imported into Blender and its evaluated mesh compared with Daz's.
 
 Run: cargo xtask blender-run --version all tests/blender/check_shape_baked.py -- --run work/daz-runs/<run>

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 10.1 acceptance, Blender side: import the animated Genesis 9 package of a tests/daz/anim_g9.dsa run and
@@ -59,7 +59,7 @@ def same_objects(a, b):
 
 
 def records(folder):
-    """A package's object records, their arrays in place (format/SPEC.md "Array files", 0.11; an older package keeps
+    """A package's object records, their arrays in place (spec/FORMAT.md "Array files", 0.11; an older package keeps
     them in the record); None without an objects folder."""
     objects = os.path.join(folder, "objects")
     if not os.path.isdir(objects):

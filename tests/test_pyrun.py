@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Running Python for run_blender_python without Blender (blender/ropeway/ai/pyrun.py): rule B5."""
@@ -7,7 +7,7 @@
 import json
 import unittest
 
-import _support  # noqa: F401 - puts blender/ropeway on sys.path
+import _mailbox  # noqa: F401 - puts blender/ropeway on sys.path
 from ai import pyrun
 
 
@@ -109,7 +109,7 @@ class PyRunTest(unittest.TestCase):
 
     def test_what_a_file_load_is_told_with(self):
         # rule B5 (plan item 29c): nothing without a load; the file open now, whether unsaved changes were lost, that
-        # it cannot be undone, and that DazBlenderMCP must be enabled again when it stopped listening
+        # it cannot be undone, and that Ropeway must be enabled again when it stopped listening
         self.assertEqual(pyrun.load_notes([], "C:/x.blend", True), [])
         notes = pyrun.load_notes([False, True], r"C:\作品\scene.blend", True)
         self.assertEqual(len(notes), 2, notes)

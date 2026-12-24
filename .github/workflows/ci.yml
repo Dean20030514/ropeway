@@ -1,9 +1,9 @@
-# Plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
+# Ferry plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
 # check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
-# are made on the maintainer's machine (cargo xtask build-release). The Windows installer (plan item 22) is only
+# are made on the maintainer's machine (cargo xtask build-release). The Windows installer (Ferry plan item 22) is only
 # type-checked here for its Windows target; its tests that need no Windows run with the others. `cargo xtask check`
-# builds dbb_format's compiled module (plan item 29) for Linux, src/dbb_format.abi3.so, before the Python tests,
-# and the extension check below packs it.
+# builds dbb_format's compiled module (Ferry plan item 29) for Linux, build/python/dbb_format.abi3.so, before
+# the Python tests, and the extension check below packs it.
 name: CI
 
 on:
@@ -13,9 +13,10 @@ on:
       - "**"
       - "!**/*.md"
       - "!docs/**"
-      - "bridge/format/SPEC.md" # bridge/crates/dbb-format/tests/spec_sync.rs reads it
+      - "spec/**" # crates/dbb-format/tests/spec_sync.rs and xtask/src/spec_sync.rs read the specifications
       - "spec/MAILBOX.md" # crates/mailbox/src/records.rs reads it
-      - "bridge/CHANGELOG.md" # xtask's release tests read its version
+      - "CHANGELOG.md" # xtask's release tests read its version
+      - "docs/安装与使用.md" # and look for the guide the package ships
   schedule:
     - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early
   workflow_dispatch:

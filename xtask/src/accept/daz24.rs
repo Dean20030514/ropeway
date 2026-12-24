@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]`: plan item 24's acceptance,
+//! `cargo xtask accept daz 24 [--before <commit>] [--transfer <repo>] [--blender 5.2|5.3]`: plan item 24's acceptance,
 //! the read tools' results (rule S20): what Daz Studio's and Blender's read tools answer before and after it, on one
 //! scene (heavy: one Daz run with Genesis 9, a shirt and a hair, and Blender 5.3, or 5.2 with --blender 5.2, started
 //! from its check). Ported from tests/daz/accept_item24.py and check_item24.py (plan item 37).
@@ -11,7 +10,7 @@
 //! --before names the commit whose server, Daz tool script and Blender extension answer "before" (default BEFORE: the
 //! last one before the results part); it is extracted with git archive into work/item24-before. The run goes through
 //! daz-run --scripts-folder work/item24-scripts (instance McItem24, removed afterwards) with tests/daz/item5a_scene.dsa,
-//! ROPEWAY_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge), and the check
+//! ROPEWAY_SCRIPTS = the transfer's Daz scripts (--transfer, default this one), and the check
 //! `accept daz-check 24`, which swaps the tool script in that folder between the calls. No install check: the
 //! installed plugin only has to list the tools (find_properties: plan item 22 or later); the tool scripts come from the
 //! folder. Content is read from the user's content library, never written there.
@@ -34,13 +33,13 @@
 //! Afterwards Blender quits as in item 12's check.
 //!
 //! Since root plan item 69 a commit from before it, the default one too, is refused: its server speaks the old mailbox
-//! format; and since item 71 so is one after it, whose extension is no longer mcp's own. The comparison was made and
-//! recorded on 2026-12-08 (mcp's plan-history.md, item 24).
+//! format; and since item 71 so is one after it, whose extension is the merged one. The comparison was made and
+//! recorded on 2026-12-08 (docs/ai/agents/history.md, mcp item 24).
 
 use super::daz::{DazCheck, INSTALLED, Step, finish_record};
 use super::daz12::{FIGURE_NODE, Side, blender_long, daz_long, long_on, quit_blender, run_check, shown, tool_names};
 use super::daz25::pose;
-use super::daz5a::{Bridge, drive_mode_with, list, load_genesis, load_shirt};
+use super::daz5a::{Transfer, drive_mode_with, list, load_genesis, load_shirt};
 use super::daz5b::py_dumps;
 use crate::live::blender::blender_exe;
 use crate::live::client::Client;
@@ -98,7 +97,7 @@ len(_text)
 // ---------------------------------------------------------------- the driver
 
 pub fn main(mut args: Vec<String>) -> u8 {
-    let usage = "usage: cargo xtask accept daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]";
+    let usage = "usage: cargo xtask accept daz 24 [--before <commit>] [--transfer <repo>] [--blender 5.2|5.3]";
     let (version, commit) = match (util::take_value(&mut args, "--blender"), util::take_value(&mut args, "--before")) {
         (Ok(v), Ok(b)) => (v.unwrap_or_else(|| "5.3".into()), b.unwrap_or_else(|| BEFORE.into())),
         (Err(e), _) | (_, Err(e)) => {
@@ -106,7 +105,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
             return 2;
         }
     };
-    let bridge = match Bridge::take(&mut args) {
+    let transfer = match Transfer::take(&mut args) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -114,7 +113,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if let Err(code) = bridge.has("dbb_export.js") {
+    if let Err(code) = transfer.has("dbb_export.js") {
         return code;
     }
     if !has(&commit, "spec/MAILBOX.md") {
@@ -123,8 +122,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
         return 2;
     }
     if !has(&commit, "mcp/blender/dazblender_mcp") {
-        println!("the Blender extension of {commit} is the one for both sides (root plan item 71): this comparison loads \
-                  mcp's own from before");
+        println!("the Blender extension of {commit} is the merged one (root plan item 71): this comparison loads the \
+                  AI tools' own from before");
         return 2;
     }
     let blender = blender_exe(&version);
@@ -132,7 +131,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("Blender {version} not found: {}", blender.display());
         return 2;
     }
-    let root = util::mcp();
+    let root = util::root();
     let before = root.join("work").join("item24-before");
     if let Err(e) = extract(&commit, &before) {
         println!("{e}");
@@ -146,7 +145,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     record.insert("started".into(), json!(win::local_compact()));
     record.insert("before".into(), json!(commit));
     record.insert("installed_sha256".into(), json!(sha256::file(Path::new(INSTALLED)).ok()));
-    record.insert("bridge".into(), json!(bridge.repo.display().to_string()));
+    record.insert("transfer".into(), json!(transfer.repo.display().to_string()));
     record.insert("blender".into(), json!(version));
     record.insert("checks".into(), json!([]));
     let mut extra = Map::new();
@@ -154,7 +153,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     extra.insert("before".into(), json!(util::slashes(&before)));
     extra.insert("scripts".into(), json!(util::slashes(&scripts)));
     let folder = scripts.display().to_string();
-    if drive_mode_with(&mut record, "24", "main", "Item24", &bridge, &["--scripts-folder", &folder], true, extra)
+    if drive_mode_with(&mut record, "24", "main", "Item24", &transfer, &["--scripts-folder", &folder], true, extra)
         == Err(3)
     {
         return 3;
@@ -174,9 +173,9 @@ fn has(commit: &str, path: &str) -> bool {
 fn extract(commit: &str, folder: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(folder);
     fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let (top, tree) = archive_source(commit)?;
+    let (top, tree) = (util::root(), archive_source(commit));
     archive(&top, &tree, &["src", "blender"], folder)?;
-    // the tool script: with this side's files, or at the repository's root since root plan item 70
+    // the tool script: beside them, or at the repository's root since root plan item 70
     let script = ["daz/plugin/scripts"];
     archive(&top, &tree, &script, folder).or_else(|_| archive(&top, commit, &script, folder))
 }
@@ -202,22 +201,11 @@ fn archive(top: &Path, tree: &str, paths: &[&str], folder: &Path) -> Result<(), 
     Ok(())
 }
 
-/// Where to run `git archive` for `commit`, and the tree to give it, so that this side's paths (src, blender, ...)
-/// are relative to that tree: the repository's top folder, and the commit itself when it is from before plan item 55
-/// merged this repository into DazBlender (its files are at its root), else its tree under this side's folder
-/// (`<commit>:mcp`). Inside mcp\ paths are relative to mcp/, which a commit from before the merge does not have
-/// (git archive exits 128).
-fn archive_source(commit: &str) -> Result<(PathBuf, String), String> {
-    let git = |args: &[&str]| -> Result<Option<String>, String> {
-        let out = Command::new("git").arg("-C").arg(util::mcp()).args(args).output().map_err(|e| format!("git: {e}"))?;
-        Ok(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()))
-    };
-    let top = git(&["rev-parse", "--show-toplevel"])?.ok_or("git rev-parse --show-toplevel failed")?;
-    let side = git(&["rev-parse", "--show-prefix"])?.unwrap_or_default();
-    let tree = format!("{commit}:{}", side.trim_end_matches('/'));
-    // no ^{tree} after it: everything after the colon is the path
-    let under_side = !side.is_empty() && git(&["rev-parse", "--verify", "--quiet", &tree])?.is_some();
-    Ok((PathBuf::from(top), if under_side { tree } else { commit.to_string() }))
+/// The tree to give `git archive` for `commit`, so that the server's and the extension's paths (src, blender, ...) are
+/// relative to it: the commit itself when it is from before the two repositories were merged (root plan item 55; its
+/// files are at its root), else its folder `mcp` (until item 73).
+fn archive_source(commit: &str) -> String {
+    if has(commit, "mcp/blender") { format!("{commit}:mcp") } else { commit.to_string() }
 }
 
 // ---------------------------------------------------------------- comparing the answers
@@ -564,7 +552,7 @@ mod tests {
 
     #[test]
     fn a_commit_from_before_the_merge_and_one_after_it_are_both_extracted() {
-        // plan item 55: BEFORE has this side's files at its root, item 70's last commit under mcp/ (item 71 moved the
+        // plan item 55: BEFORE has the server's files at its root, item 70's last commit under mcp/ (item 71 moved the
         // extension to blender/ropeway)
         for commit in [BEFORE, "aef83b1"] {
             let dir = util::TempDir::new("xtask-daz24-").unwrap();

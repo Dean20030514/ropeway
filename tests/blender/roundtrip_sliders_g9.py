@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 9.2 acceptance, Blender side: slider values and poses set in Blender go back to Daz.
@@ -11,7 +11,7 @@ is asked to reproduce:
   - Rigify, after "Add Rigify Control Rig": random control poses and IK/FK switches with body sliders in every
     combination, half of them with face bones posed by hand.
 Bones posed by hand are the figure's own: a fitted figure's bones (Genesis 9 Mouth's tongue) are not in the pose
-preset (format/SPEC.md "DSON assets written by Blender to Daz"); the sliders still move them. For each combination it
+preset (spec/FORMAT.md "DSON assets written by Blender to Daz"); the sliders still move them. For each combination it
 exports the pose with "Blender to Daz" (exporter.export_to_daz, pose only: the preset carries the sliders' own values)
 into a package of its own and records what Blender evaluates (vertices, bone points, the sliders' own values, morph
 and driven channel values). Negative controls, each with its own package and Daz record: a large joint-centre move

@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The tools AI assistants call through the MCP server (mcp/protocol/SPEC.md rules B3 to B22; tools.py lists them), whose
-definitions are mcp/protocol/tools-blender.json.
+"""The tools AI assistants call through the MCP server (spec/SERVER.md rules B3 to B22; tools.py lists them), whose
+definitions are spec/tools-blender.json.
 
 Here: what the tools answer with, `ToolError`, `text()` and `image()`. This file and pyrun.py (running the user's
-Python, rule B5) need no Blender, and mcp's tests import them from here: standard library only, Python 3.13.
+Python, rule B5) need no Blender, and their tests import them from here: standard library only, Python 3.13.
 """
 
 

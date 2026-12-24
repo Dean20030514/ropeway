@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The mailbox's files (spec/MAILBOX.md, whose tree shows the folder), for both ends: the sender's side of a tool call
 //! (`send`, `wait`) and of a package transfer (`send_package`), and the claims, replies and removals a receiver makes,
-//! whether through a `Listener` (`listener.rs`) or by itself (Ferry's Blender extension, through its Python binding).
+//! whether through a `Listener` (`listener.rs`) or by itself (Ropeway's Blender extension, through its Python binding).
 
 use crate::text;
 use crate::records;
@@ -907,7 +906,7 @@ mod tests {
     fn a_cancelled_wait_says_whether_it_was_claimed() {
         // rules M9 and M17: an unclaimed request is withdrawn; a claimed one may be running, so it can be asked to stop
         let root = scratch("cancel");
-        let sender = json!({"app": "DazBlenderMCP", "app_version": "0", "plugin_version": "0"});
+        let sender = json!({"app": "Ropeway", "app_version": "0", "plugin_version": "0"});
         let request = send(&root, "daz", 7, "t", &json!({}), &sender, 60.0).unwrap();
         let id = request["id"].as_str().unwrap();
         let fate = wait(&root, "daz", 7, id, 60.0, 60.0, &|| true, 0.01).unwrap();

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5c [--bridge <repo>] [--repo-scripts]`: plan item 5c's acceptance, Daz side, in an isolated
+//! `cargo xtask accept daz 5c [--transfer <repo>] [--repo-scripts]`: plan item 5c's acceptance, Daz side, in an isolated
 //! Daz Studio instance (heavy: one Daz run with Genesis 9). Ported from tests/daz/accept_item5c.py and check_item5c.py
 //! (plan item 37).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run (instance McItem5c) goes through
-//! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; ROPEWAY_SCRIPTS is DazBlenderBridge's Daz
-//! scripts (--bridge, default ..\bridge, which must write exchange format 0.10 or later). export_to_blender
+//! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; ROPEWAY_SCRIPTS is the transfer's Daz
+//! scripts (--transfer, default this one, which must write exchange format 0.10 or later). export_to_blender
 //! writes <run>/pkg-anim (with animation) and <run>/pkg-still, which `cargo xtask accept blender 5c` imports next.
 //! Content is read from the user's content library, never written there. Afterwards, with Daz closed: the scene script
 //! cleared the scene, the real profile and DazScriptServer's settings and token file are unchanged, and the instance
@@ -20,13 +19,13 @@
 //! The check (the scene script's ops "animate" and "keys" are this item's) loads Genesis 9 and a shirt (read only),
 //! keys bones, the figure's translation and a shape morph over frames 0-29 with the time at frame 12, then:
 //!   export_to_blender with animation: true writes <run>/pkg-anim: the result's animation, the manifest's timeline and
-//!       the figure's animation; DazBlenderBridge's validator (--strict); every key, the time, the play range, the node
+//!       the figure's animation; the validator (--strict); every key, the time, the play range, the node
 //!       count and the undo list as they were.
 //!   without animation (the negative control) writes <run>/pkg-still: no timeline, the result's animation null.
-//! Rules: protocol/SPEC.md D11 (named in each check).
+//! Rules: spec/SERVER.md D11 (named in each check).
 
 use super::daz::{DazCheck, Step, finish_record, plugin_is_this_build, run_steps};
-use super::daz5a::{Bridge, drive_mode, first_n, list, load, op, record5, run_of, start, validated};
+use super::daz5a::{Transfer, drive_mode, first_n, list, load, op, record5, run_of, start, validated};
 use crate::live::{at, get, py_eq, py_sorted, py_str, read_json};
 use crate::util;
 use serde_json::{Map, Value, json};
@@ -34,13 +33,13 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-const USAGE: &str = "usage: cargo xtask accept daz 5c [--bridge <repo>] [--repo-scripts]";
+const USAGE: &str = "usage: cargo xtask accept daz 5c [--transfer <repo>] [--repo-scripts]";
 const LAST: i64 = 29; // the play range is frames 0-LAST,
 const CURRENT: i64 = 12; // the time frame CURRENT
 
 pub fn main(mut args: Vec<String>) -> u8 {
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let bridge = match Bridge::take(&mut args) {
+    let transfer = match Transfer::take(&mut args) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -48,16 +47,16 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{USAGE}");
         return 2;
     }
-    if let Err(code) = bridge.has("dbb_export.js") {
+    if let Err(code) = transfer.has("dbb_export.js") {
         return code;
     }
     let digest = match plugin_is_this_build() {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let mut record = record5(repo_scripts, &digest, &bridge);
+    let mut record = record5(repo_scripts, &digest, &transfer);
     record.insert("checks".into(), json!([]));
-    if drive_mode(&mut record, "5c", "main", "Item5c", &bridge, repo_scripts, true, Map::new()) == Err(3) {
+    if drive_mode(&mut record, "5c", "main", "Item5c", &transfer, repo_scripts, true, Map::new()) == Err(3) {
         return 3;
     }
     let extra: Vec<String> = run_of(&record, "main")
@@ -68,9 +67,9 @@ pub fn main(mut args: Vec<String>) -> u8 {
     finish_record(record, "item5c", "item 5c acceptance (Daz side)", &extra)
 }
 
-/// The exchange format version DazBlenderBridge's Daz exporter writes (its dbb_export.js), not one pinned here.
-fn bridge_format(repo: &str) -> String {
-    let path = Bridge::scripts_of(Path::new(repo)).join("dbb_export.js");
+/// The exchange format version the transfer's Daz exporter writes (its dbb_export.js), not one pinned here.
+fn format_version(repo: &str) -> String {
+    let path = Transfer::scripts_of(Path::new(repo)).join("dbb_export.js");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     text.lines()
         .find_map(|l| l.strip_prefix("const FORMAT_VERSION = \"").and_then(|r| r.strip_suffix("\";")))
@@ -144,9 +143,9 @@ fn export_animated(c: &mut DazCheck, g9: &Value, morph: &Value) -> Step {
     let timeline = get(&manifest, "timeline");
     c.data["export_anim"]["timeline"] = timeline.clone();
     c.data["export_anim"]["animated"] = json!(animated);
-    let format = bridge_format(&py_str(&get(&c.job, "bridgeRepo")));
+    let format = format_version(&py_str(&get(&c.job, "transferRepo")));
     c.check("the manifest has the play range as its timeline: 30 fps, frames 0-29, the current frame 12 (rule D11; the \
-        exchange format DazBlenderBridge's exporter writes)",
+        exchange format the exporter writes)",
         py_eq(&timeline, &json!({"fps": 30, "start_frame": 0, "frame_count": LAST + 1, "current_frame": CURRENT}))
             && py_eq(at(&manifest, "format_version"), at(&d, "format_version"))
             && at(&d, "format_version") == format.as_str(),
@@ -169,7 +168,7 @@ fn export_animated(c: &mut DazCheck, g9: &Value, morph: &Value) -> Step {
         json!({"nodes": [at(&s0, "node_count"), at(&s1, "node_count")],
             "undo": [at(&s0, "undo_caption"), at(&s1, "undo_caption")]}));
     c.check("it takes less than the client's minute (rule M6)", call.seconds < 55.0, json!(call.seconds));
-    validated(c, "DazBlenderBridge's validator accepts the package (--strict)", &folder);
+    validated(c, "the validator accepts the package (--strict)", &folder);
     Ok(())
 }
 

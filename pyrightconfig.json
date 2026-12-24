@@ -1,4 +1,4 @@
 {
-  "extraPaths": ["src", "tests"],
+  "extraPaths": ["build/python", "tests", "blender/ropeway"],
   "pythonVersion": "3.13"
 }

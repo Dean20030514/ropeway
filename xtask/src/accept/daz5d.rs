@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5d [--handoff <file>] [--bridge <repo>] [--repo-scripts]`: plan item 5d's acceptance, Daz
+//! `cargo xtask accept daz 5d [--handoff <file>] [--transfer <repo>] [--repo-scripts]`: plan item 5d's acceptance, Daz
 //! side, in an isolated Daz Studio instance (heavy: one Daz run with Genesis 9). Ported from tests/daz/accept_item5d.py
 //! and check_item5d.py (plan item 37), with tests/anim_preset.py.
 //!
@@ -11,7 +10,7 @@
 //! work/blender-runs/item5d-*), naming the animated packages Blender sent and their temporary content directory (inside
 //! that run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. The
 //! run (instance McItem5d) goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5d`;
-//! ROPEWAY_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge, from its commit 57d57e2 on:
+//! ROPEWAY_SCRIPTS is the transfer's Daz scripts (--transfer, default this one, from its commit 57d57e2 on:
 //! earlier loaders leave the play range cut to the package's frames after undo). Genesis 9 is read from the user's
 //! content library, never written there. Afterwards, with Daz closed: the scene script cleared the scene, the real
 //! profile and DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone.
@@ -22,9 +21,9 @@
 //! handoff's packages (anim, frames 0-29 of the animation Daz keyed in plan item 5c; range, its frames 5-14; still, the
 //! pose at frame 12), loads Genesis 9, sets Daz Studio to 24 fps, frames 0-100, play range 10-60, the time at frame 7,
 //! and keys l_upperarm's Z rotation at frames 5 and 40. Then:
-//!   planted: anim with a second pose preset that lacks a frame: the first keys the figure after DazBlenderBridge set
+//!   planted: anim with a second pose preset that lacks a frame: the first keys the figure after the transfer set
 //!       the timeline, the second fails; the call fails and every key and the timeline are as they were.
-//!       DazBlenderBridge's loader called directly in an undo hold that is then cancelled does the same from its commit
+//!       the loader called directly in an undo hold that is then cancelled does the same from its commit
 //!       57d57e2 (before it the play range stayed cut to the package's frames: the tool's own repair is for those);
 //!   anim: the result's timeline and the pose's frames, keys and blocked channels; Daz Studio at 30 fps, frames 0-29,
 //!       the time at frame 12; at frames 0, 5, 8, 10, 12, 20 and 29 Daz shows each channel's preset value (but those it
@@ -32,11 +31,11 @@
 //!       every key and the timeline back;
 //!   range: Daz Studio at frames 5-14, the time at frame 12, the preset's values at frames 5, 9 and 14;
 //!   still: no timeline in the result, Daz Studio's timeline as it was.
-//! Rules: protocol/SPEC.md D12 (named in each check).
+//! Rules: spec/SERVER.md D12 (named in each check).
 
 use super::blender5d::{ROUND_TRIP, ROUND_TRIP_TOLERANCE, preset_series, read_preset};
 use super::daz::{DazCheck, Step, Stop, finish_record, plugin_is_this_build, run_steps_with};
-use super::daz5a::{Bridge, drive_mode, first_items, first_n, fresh_and_busy, list, op, record5};
+use super::daz5a::{Transfer, drive_mode, first_items, first_n, fresh_and_busy, list, op, record5};
 use super::daz5b::{Loads, UNDO, copy, each, handoff_file, load_figure, load_package, setup, start_loads};
 use crate::live::{at, clip, get, py_eq, py_str, read_json};
 use crate::util;
@@ -44,7 +43,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 
-const USAGE: &str = "usage: cargo xtask accept daz 5d [--handoff <file>] [--bridge <repo>] [--repo-scripts]";
+const USAGE: &str = "usage: cargo xtask accept daz 5d [--handoff <file>] [--transfer <repo>] [--repo-scripts]";
 const STEP: i64 = 160; // Daz Studio's ticks per frame at 30 fps (4800 a second)
 const PREKEYED: &str = "Genesis9/l_upperarm:ZRotate"; // the keys op's name for it
 const FRAMES: [i64; 7] = [0, 5, 8, 10, 12, 20, 29];
@@ -61,7 +60,7 @@ fn prekeys() -> Value {
 
 pub fn main(mut args: Vec<String>) -> u8 {
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let (bridge, handoff) = match (Bridge::take(&mut args), handoff_file(&mut args, "item5d")) {
+    let (transfer, handoff) = match (Transfer::take(&mut args), handoff_file(&mut args, "item5d")) {
         (Ok(b), Ok(h)) => (b, h),
         (Err(code), _) | (_, Err(code)) => return code,
     };
@@ -73,7 +72,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("no handoff: run cargo xtask accept blender 5d first, or give --handoff <file>");
         return 2;
     };
-    if let Err(code) = bridge.has("dbb_import.js") {
+    if let Err(code) = transfer.has("dbb_import.js") {
         return code;
     }
     let digest = match plugin_is_this_build() {
@@ -81,12 +80,12 @@ pub fn main(mut args: Vec<String>) -> u8 {
         Err(code) => return code,
     };
     let handoff = read_json(&handoff_file).expect("handoff.json");
-    let mut record = record5(repo_scripts, &digest, &bridge);
+    let mut record = record5(repo_scripts, &digest, &transfer);
     record.insert("handoff".into(), json!(handoff_file.display().to_string()));
     record.insert("checks".into(), json!([]));
     let mut extra = Map::new();
     extra.insert("handoff".into(), handoff);
-    if drive_mode(&mut record, "5d", "main", "Item5d", &bridge, repo_scripts, true, extra) == Err(3) {
+    if drive_mode(&mut record, "5d", "main", "Item5d", &transfer, repo_scripts, true, extra) == Err(3) {
         return 3;
     }
     finish_record(record, "item5d", "item 5d acceptance (Daz side)", &[])
@@ -218,7 +217,7 @@ fn planted(c: &mut DazCheck, s: &mut Loads) -> Step {
     let rec = json!({"cut": cut, "text": clip(&call.text, 800), "timeline": [tl0, tl1], "changed": first_n(&changed, 10)});
     c.data.insert("planted".into(), rec.clone());
     let t = &call.text;
-    c.check("a load that fails part-way (DazBlenderBridge set the timeline, the first pose preset keyed the figure, the \
+    c.check("a load that fails part-way (the transfer set the timeline, the first pose preset keyed the figure, the \
         second lacks a frame) is failed with the loader's reason, and every key and the timeline are as they were (rule \
         D12)",
         call.data.is_none() && t.contains("has no key at frame 3") && t.contains("The scene was put back")
@@ -230,11 +229,11 @@ fn planted(c: &mut DazCheck, s: &mut Loads) -> Step {
     let back = py_eq(at(&k2, "keyed"), at(&k0, "keyed"));
     let direct = json!({"bridge": b, "timeline": tl2, "keys_back": back});
     c.data["planted"]["direct"] = direct.clone();
-    // measured 2026-12-07 with DazBlenderBridge 205002e: the cancel put the play range back before the animation
+    // measured 2026-12-07 with Ferry 205002e: the cancel put the play range back before the animation
     // range, so it stayed cut to the package's frames ([2000, 4640]); its 57d57e2 sets the ranges so that undo gives
-    // them back. The tool's own repair stays for older loaders (negative control: rust/tests/daz_tools.rs)
-    c.check("the same load through DazBlenderBridge's loader directly, in an undo hold that is then cancelled, puts \
-        the keys and the whole timeline back too (DazBlenderBridge from its commit 57d57e2)",
+    // them back. The tool's own repair stays for older loaders (negative control: crates/ropeway/tests/daz_tools.rs)
+    c.check("the same load through the loader directly, in an undo hold that is then cancelled, puts \
+        the keys and the whole timeline back too (Ferry from its commit 57d57e2)",
         at(&b, "ok") == false && py_eq(at(at(&b, "during"), "step"), &json!(STEP)) && back && py_eq(&tl2, &tl0), direct);
     c.daz("timeline", json!({"set": tl0}))?;
     Ok(())
@@ -309,7 +308,7 @@ fn anim(c: &mut DazCheck, s: &mut Loads) -> Step {
         "timeline_after_undo": tl2, "timeline_restored": py_eq(&tl2, &tl0)});
     c.data["anim"]["undo"] = rec.clone();
     c.check("one undo puts every key and the timeline (time step, animation and play range, time) back as they were \
-        before the load (rule D12; DazBlenderBridge from its commit 57d57e2)",
+        before the load (rule D12; Ferry from its commit 57d57e2)",
         at(&u, "undone") == UNDO && changed.is_empty() && py_eq(&tl2, &tl0), rec);
     Ok(())
 }

@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Blender's scene-changing tools of plan item 4b (protocol/SPEC.md rules B6 to B10), run by listen.py on Blender's
+"""Blender's scene-changing tools of plan item 4b (spec/SERVER.md rules B6 to B10), run by listen.py on Blender's
 main thread inside the context override of B2.
 
 Each tool checks everything it was given before it changes anything, changes the scene as one undo step named
-"DazBlenderMCP <tool>" (B6), and takes back what it did when a change fails part-way, so a failed call leaves the
+"Ropeway <tool>" (B6), and takes back what it did when a change fails part-way, so a failed call leaves the
 scene as it was and adds no undo step. They need Object Mode: in Edit or Sculpt mode Blender keeps the edited data
 apart, and its undo steps there are of another kind.
 """
@@ -47,7 +46,7 @@ def need_object_mode():
 
 
 def done(tool, out):
-    tools.push_undo(f"DazBlenderMCP {tool}")
+    tools.push_undo(f"Ropeway {tool}")
     return tools.reply(out)
 
 

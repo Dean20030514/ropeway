@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The child Blender of render_image (protocol/SPEC.md rule B11), never imported by the extension:
+"""The child Blender of render_image (spec/SERVER.md rule B11), never imported by the extension:
 `blender -b <copy.blend> --python renderchild.py -- <file> <record> [<devices>]`.
 
 It renders the copy's scene as saved (render.py set the settings first) on the parent session's Cycles devices

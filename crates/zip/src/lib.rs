@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Zip archives (PKWARE APPNOTE 6.3), the parts both sides' release builds need (root plan item 57: Ferry's xtask
-//! `zip.rs`, of which DazBlenderMCP's xtask had a copy): writing one with deflated files and a fixed time (1980-01-01
+//! Zip archives (PKWARE APPNOTE 6.3), the parts the release build and the installer need: writing one with deflated files and a fixed time (1980-01-01
 //! 00:00, so two builds of the same files are the same bytes), and reading the names and contents of one (the
 //! extension zip Blender builds; the tests). No ZIP64: a release is far below 4 GiB and 65535 files.
 
@@ -20,7 +18,7 @@ const UTF8: u16 = 0x0800; // general purpose flag bit 11: the name is UTF-8
 const DOS_DATE: u16 = (1 << 5) | 1; // 1980-01-01
 const DOS_TIME: u16 = 0;
 
-/// The CRC-32 of `data` (zip's; PNG uses the same, as DazBlenderMCP's tests do).
+/// The CRC-32 of `data` (zip's; PNG uses the same, as the tests do).
 pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = flate2::Crc::new();
     crc.update(data);
@@ -260,7 +258,7 @@ mod tests {
         })
     }
 
-    /// Negative control (Ferry plan item 25 acceptance 2, DazBlenderMCP plan item 36): Python's zipfile accepts what
+    /// Negative control (Ferry plan item 25 acceptance 2, mcp plan item 36): Python's zipfile accepts what
     /// we write and reports a wrong CRC, so its acceptance of a release zip means the CRCs are right. Skipped without
     /// a Python on PATH.
     #[test]

@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 34 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance,
+//! `cargo xtask accept daz 34 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance,
 //! Blender's cameras to Daz Studio (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2 with --blender 5.2,
 //! started from its check). Ported from tests/daz/accept_item34.py and check_item34.py (plan item 37). The driver,
-//! install check and isolation are item 12's (instance McItem34); --bridge must hold DazBlenderBridge 0.4.0 or later.
+//! install check and isolation are item 12's (instance McItem34); --transfer must hold Ferry 0.4.0 or later.
 //!
-//! The check (rules B14, D12, S18; DazBlenderBridge's plan item 19.3):
+//! The check (rules B14, D12, S18; Ferry plan item 19.3):
 //!   Genesis 9 with a shirt goes to Blender (send_to_blender); Blender gets two cameras of its own;
 //!   the figure and one camera, the scene camera at a landscape render size, go back in one send_to_daz: the export lists
 //!       the camera, Daz Studio loads it with the pose, makes it the viewport's camera and takes its render size, the
 //!       result gives the viewport camera and render settings Daz Studio had before (as read in Daz Studio), and the
-//!       camera's focal length, frame width and place are the package's within DazBlenderBridge's read-back tolerances;
+//!       camera's focal length, frame width and place are the package's within the transfer's read-back tolerances;
 //!   the other camera alone, at a portrait render size (a package of cameras only, no content directory): the same, and
 //!       `before` is what the first send left;
 //!   a copy of the first package whose pose cannot find its figure fails after the camera was shown: the call is failed,
@@ -35,7 +34,7 @@ use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::Path;
 
-/// DazBlenderBridge's CAMERA_TOLERANCE (dbb_import.js): place in cm, values relative.
+/// The transfer's CAMERA_TOLERANCE (dbb_import.js): place in cm, values relative.
 const CM: f64 = 0.01;
 const VALUE: f64 = 1e-3;
 
@@ -170,7 +169,7 @@ fn judge(c: &mut DazCheck, n: u32, d: &Value, spec: &Camera, st0: &Value, st1: &
         rows.len() == 1 && get(&rows[0], "label") == spec.name && py_eq(&get(e, "cameras_total"), &json!(1)),
         json!(rows));
     let row_id = rows.first().map_or(Value::Null, |r| get(r, "id"));
-    c.check(&format!("send {n}: Daz Studio loaded it and DazBlenderBridge's read-back found nothing off (rule D12)"),
+    c.check(&format!("send {n}: Daz Studio loaded it and the transfer's read-back found nothing off (rule D12)"),
         loaded.len() == 1 && py_eq(&get(&loaded[0], "id"), &row_id) && !truthy(&get(&loaded[0], "problems"))
             && !truthy(&get(&loaded[0], "local_dimensions")) && !truthy(&get(&loaded[0], "point_at")), json!(loaded));
     let scene = get(i, "scene");
@@ -201,7 +200,7 @@ fn judge(c: &mut DazCheck, n: u32, d: &Value, spec: &Camera, st0: &Value, st1: &
             "render_size": get(r, "render_size")})
     });
     c.check(&format!("send {n}: the camera's place, focal length and frame width in Daz Studio are the package's, \
-        within {CM} cm and {VALUE} (DazBlenderBridge's read-back tolerances)"),
+        within {CM} cm and {VALUE} (the transfer's read-back tolerances)"),
         truthy(&off) && get(&off, "cm").as_f64().is_some_and(|v| v <= CM) && within("focal_length")
             && within("frame_width"), json!({"off": off, "record": record, "daz": cam}));
     let undo = get(&op(c, "state")?, "undo_caption");
@@ -259,7 +258,7 @@ fn alone(c: &mut DazCheck, side: &Side) -> Result<Value, Stop> {
     Ok(d)
 }
 
-/// A copy of send 1's package whose pose finds no figure: DazBlenderBridge's loader still loads and shows the camera,
+/// A copy of send 1's package whose pose finds no figure: the loader still loads and shows the camera,
 /// then reports the failure; the call puts everything back.
 fn failed(c: &mut DazCheck, first_send: &Value) -> Step {
     let folder = c.run.join("pkg-broken");
@@ -268,7 +267,7 @@ fn failed(c: &mut DazCheck, first_send: &Value) -> Step {
     let mut m = read_json(Path::new(&manifest)).unwrap_or_else(|| panic!("{manifest}: missing or not JSON"));
     if let Some(Value::Array(assets)) = m.get_mut("assets") {
         for a in assets.iter_mut().filter(|a| get(a, "type") == "pose") {
-            a["target_geometry_url"] = json!("/data/DazBlenderMCP/none/none.dsf");
+            a["target_geometry_url"] = json!("/data/Ropeway/none/none.dsf");
             a["target_label"] = json!("No Such Figure");
         }
     }

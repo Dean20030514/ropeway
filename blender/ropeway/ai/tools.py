@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Blender's tools (protocol/SPEC.md rules B3 to B5), run by listen.py on Blender's main thread.
+"""Blender's tools (spec/SERVER.md rules B3 to B5), run by listen.py on Blender's main thread.
 
 Each handler takes a mailbox Call and returns Content blocks; an expected failure raises ToolError. Every tool runs
 inside a context override of the largest 3D viewport (B2), so context members and operators work as in the UI.
@@ -26,7 +25,7 @@ MAX_TEXT = 200  # B3: text from the file
 MAX_PATH = 500
 MAX_VALUE = 1000  # B3: characters of JSON one custom property's list or object is given in, at most
 GEOMETRY = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES", "GREASEPENCIL", "LATTICE"}
-UNDO_NAME = "DazBlenderMCP script"
+UNDO_NAME = "Ropeway script"
 
 
 def _listen():
@@ -164,7 +163,7 @@ def describe(value):
 
 def from_file(value, limit):
     """A custom property's value as B3 gives text from the file: strings cut at 200 characters, lists and objects at
-    `limit` entries, a last one saying how many more (DazBlenderBridge's own keep hundreds of its morphs)."""
+    `limit` entries, a last one saying how many more (the transfer's own keep hundreds of its morphs)."""
     if isinstance(value, str):
         return clip(value)
     if isinstance(value, list):

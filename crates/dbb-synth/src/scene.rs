@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What a package has beside its objects: cameras (plan item 19.1), lights and the environment (19.2), and the assets of
@@ -16,7 +16,7 @@ use dbb_format::record::matrix_value;
 use dbb_format::value::Value;
 use dbb_format::{Result, package};
 
-// ------------------------------------------------------------------ cameras (format/SPEC.md "Cameras")
+// ------------------------------------------------------------------ cameras (spec/FORMAT.md "Cameras")
 
 /// A camera's world matrix in Daz space: at `eye`, its -Z axis towards `target`, its +Y as near world +Y as it can be,
 /// then turned `roll` degrees about its view axis (counter-clockwise seen from behind the camera).
@@ -73,7 +73,7 @@ impl Default for Camera {
     }
 }
 
-/// A Camera record (format/SPEC.md "Camera").
+/// A Camera record (spec/FORMAT.md "Camera").
 pub fn camera(id: &str, matrix: &M4, c: Camera) -> Value {
     let mut rec = dict! {
         "id" => id, "name" => id, "label" => id.replace('_', " "), "parent" => c.parent,
@@ -155,7 +155,7 @@ pub fn add_cube_cameras(manifest: &mut Value) -> Result<()> {
     set(manifest, "cameras", cameras)
 }
 
-// ------------------------------------------------------------------ lights (format/SPEC.md "Lights and environment")
+// ------------------------------------------------------------------ lights (spec/FORMAT.md "Lights and environment")
 
 /// What a Light record has besides its id and matrix; scale: Intensity Scale, by default Daz's for the kind
 #[derive(Clone, Debug)]
@@ -189,7 +189,7 @@ impl Default for Light {
     }
 }
 
-/// A Light record (format/SPEC.md "Light").
+/// A Light record (spec/FORMAT.md "Light").
 pub fn light(id: &str, matrix: &M4, l: Light) -> Value {
     let scale = l.scale.unwrap_or(if l.kind == "point" { 1000.0 } else { 1.0 });
     let spot = l.kind == "spot";
@@ -228,7 +228,7 @@ impl Default for Environment {
     }
 }
 
-/// An Environment record (format/SPEC.md "Environment").
+/// An Environment record (spec/FORMAT.md "Environment").
 pub fn environment(e: Environment) -> Value {
     dict! {
         "mode" => e.mode, "intensity" => e.intensity, "tint" => e.tint, "map" => e.image, "rotation" => e.rotation,
@@ -236,7 +236,7 @@ pub fn environment(e: Environment) -> Value {
     }
 }
 
-/// A SunSky record (format/SPEC.md "SunSky"): Daz's defaults (Salt Lake City, 2015-03-10, 18:00 local).
+/// A SunSky record (spec/FORMAT.md "SunSky"): Daz's defaults (Salt Lake City, 2015-03-10, 18:00 local).
 pub fn sun_sky(time: f64, sun_node: Option<&str>) -> Value {
     dict! {
         "latitude" => 40.764259338378906, "longitude" => -111.89722442626953, "day" => 2457092, "time" => time,
@@ -245,7 +245,7 @@ pub fn sun_sky(time: f64, sun_node: Option<&str>) -> Value {
     }
 }
 
-/// A ToneMapping record (format/SPEC.md "ToneMapping"); a new Daz scene renders with iso 100, shutter 128, f_stop 8 and
+/// A ToneMapping record (spec/FORMAT.md "ToneMapping"); a new Daz scene renders with iso 100, shutter 128, f_stop 8 and
 /// cm2 1.
 pub fn tone_mapping(iso: f64, shutter: f64, f_stop: f64, cm2: f64, enabled: bool) -> Value {
     dict! {
@@ -286,7 +286,7 @@ pub const CONTENT_DIR: &str = "C:/Temp/DbbContent";
 pub const PACKAGE_DIR: &str = "C:/Temp/DbbPackage";
 const CUBE_GEOMETRY: &str = "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure-1";
 
-/// An AssetEntry of a displacement map of the cube figure (format/SPEC.md "Displacement maps").
+/// An AssetEntry of a displacement map of the cube figure (spec/FORMAT.md "Displacement maps").
 pub fn displacement_asset(content_dir: &str, material: &str) -> Value {
     let name = format!("Cube_Figure_{material}_20261205-120000");
     dict! {
@@ -298,7 +298,7 @@ pub fn displacement_asset(content_dir: &str, material: &str) -> Value {
     }
 }
 
-/// An AssetEntry of clothing for the cube figure (format/SPEC.md "Clothing").
+/// An AssetEntry of clothing for the cube figure (spec/FORMAT.md "Clothing").
 pub fn clothing_asset(content_dir: &str, package_dir: &str, saved: bool) -> Value {
     let saved = saved.then(|| format!("{content_dir}/People/Cube Figure/Clothing/DazBlenderBridge/Skirt.duf"));
     dict! {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `dbb_format.dson` (plan item 29.3): DSON assets Daz Studio loads, `.dsf` morph assets and `.duf` presets and props.
@@ -229,7 +229,7 @@ fn shape_duf<'py>(
     to_py(py, &ok(py, out)?, None)
 }
 
-/// An animated DSON pose preset (dict; format/SPEC.md "Animation", plan item 10.2).
+/// An animated DSON pose preset (dict; spec/FORMAT.md "Animation", plan item 10.2).
 ///
 /// `frames`: per frame from `start_frame` on, a dict with the `pose_duf` arguments `bones`, `figure` (optional) and
 /// `morphs`, every frame the same properties. Each property gets one key `[frame / fps, value]` per frame, or a
@@ -258,7 +258,7 @@ fn animated_pose_duf<'py>(
     to_py(py, &ok(py, out)?, None)
 }
 
-/// `AssetEntry.shown` of a pose preset (format/SPEC.md "DSON assets written by Blender to Daz"): preset URL -> what
+/// `AssetEntry.shown` of a pose preset (spec/FORMAT.md "DSON assets written by Blender to Daz"): preset URL -> what
 /// Daz shows at each frame, for the channels whose own value (`own`) differs from it (`shown`) at some frame by more
 /// than CONSTANT_TOLERANCE; a single value when it is the same at every frame. `shown` and `own`: frames as
 /// `animated_pose_duf` takes them (`bones`, `figure`); a single pose is one frame.
@@ -339,7 +339,7 @@ fn split_faces<'py>(py: Python<'py>, faces: &Bound<'py, PyAny>) -> PyResult<Boun
 }
 
 /// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
-/// Studio itself saves scenes (format/SPEC.md "DSON assets written by Blender to Daz").
+/// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
 ///
 /// `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
 /// `face_group_indices`, `face_materials` (index into `materials`), optional `uv` ({"name", "coords",
@@ -418,7 +418,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add(
         "__doc__",
         "Write DSON assets Daz Studio loads: `.dsf` morph assets and `.duf` pose presets.\n\nField shapes follow \
-         format/SPEC.md \"DSON assets written by Blender to Daz\", taken from Genesis 9 morphs and pose presets that \
+         spec/FORMAT.md \"DSON assets written by Blender to Daz\", taken from Genesis 9 morphs and pose presets that \
          Daz Studio ships and loads.",
     )?;
     m.add("DSF_FILE_VERSION", D::DSF_FILE_VERSION)?;

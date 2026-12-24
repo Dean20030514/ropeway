@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask synth <command>`: the generated test data (crates/dbb-synth) for the tests that are not Rust and for
-//! DazBlenderMCP's checks (plan item 29.4). Exit code 0 = done, 1 = failed (the error on stderr), 2 = usage error.
+//! the AI tools' checks (plan item 29.4). Exit code 0 = done, 1 = failed (the error on stderr), 2 = usage error.
 //!
-//! - `call <function>`: one generator by its name, as bridge/tests/_synth.py calls it. Reads
+//! - `call <function>`: one generator by its name, as tests/_synth.py calls it. Reads
 //!   `{"args": [...], "kwargs": {...}, "rng": state or null}` from stdin and writes `{"result": ..., "rng": ...}`. The
 //!   state is `list(random.Random.getstate())`; the `rng` argument itself is null among `args`. An error is written as
 //!   Python writes the exception's last line: `ValueError: ...`.
@@ -115,7 +114,7 @@ fn call(name: &str, request: &str) -> Result<String> {
     json::dumps(&dict! { "result" => result, "rng" => rng.map(|r| r.state()) }, false)
 }
 
-/// `synth bvh`: what the check of DazBlenderMCP's BVH import opens
+/// `synth bvh`: what the check of the AI tools' BVH import opens
 fn bvh(mut args: Vec<String>) -> Done {
     let prefix = take_value(&mut args, "--prefix").ok()?;
     let seed = take_value(&mut args, "--seed").ok()?.map_or(Ok(51), |v| v.parse()).ok()?;
@@ -137,7 +136,7 @@ fn write_bvh(file: &str, seed: i64, prefix: &str, frames: i64) -> Result<String>
     json::dumps(&dict! { "joints" => skeleton.len(), "frames" => moves.len(), "fps" => fps }, false)
 }
 
-/// `synth package`: what the checks of DazBlenderMCP's scene tools import
+/// `synth package`: what the checks of the AI tools' scene tools import
 fn write_package(what: &str, folder: &str) -> Done {
     let made = match what {
         "cameras" => scene::two_cameras_package().map(|manifest| (manifest, dict! {})),

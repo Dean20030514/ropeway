@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Sculpted detail to displacement maps (format/SPEC.md "Displacement maps", plan item 8.3, Blender to Daz).
+"""Sculpted detail to displacement maps (spec/FORMAT.md "Displacement maps", plan item 8.3, Blender to Daz).
 
 Detail sculpted on a Multires modifier above the base resolution cannot become a Daz morph (Daz's HD morphs, .dhdm,
 are not written). bake() measures it against a reference, along the reference's normals, and rasterizes it per
@@ -56,7 +55,7 @@ def _hd_record(obj):
         raise BakeError(f"{obj.name}: the package its Daz HD shape came from ({folder or 'unknown'}) is gone; the "
                         "detail is measured from that shape, so import the figure again")
     try:
-        rec = package.read_object(folder, oid, buffers=True)  # its faces are in the array file (SPEC.md "Array files")
+        rec = package.read_object(folder, oid, buffers=True)  # its faces are in the array file (FORMAT.md "Array files")
     except package.PackageError as e:
         raise BakeError(f"{obj.name}: the package its Daz HD shape came from cannot be read any more ({e}); import "
                         "the figure again") from None

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
 name = "xtask"
@@ -9,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "The development tools of both sides: cargo xtask <command> (root plan item 68.2), never shipped"
+description = "The development tools: cargo xtask <command>, never shipped"
 publish = false
 
 # From outside this repository the same crates as what is shipped, and no others (mcp plan item 36, Ferry plan item 25).
@@ -17,7 +16,7 @@ publish = false
 # reads and prints every number as written.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-# the repository's own, shared by both sides (root plan item 57): SHA-256, zip archives, and daz-run itself with the
+# the repository's own: SHA-256, zip archives, and daz-run itself with the
 # helpers it shares with the other commands (util re-exports them)
 sha256 = { package = "dazblender-sha256", path = "../crates/sha256" }
 zip = { package = "dazblender-zip", path = "../crates/zip" }
@@ -25,11 +24,11 @@ daz_run = { package = "dazblender-daz-run", path = "../crates/daz-run" }
 # the mailbox and its records (mcp plan item 42, root plan item 69)
 dazblender-mailbox = { path = "../crates/mailbox" }
 # validate: the exchange format library's package reader (Ferry plan item 29.2)
-dbb-format = { path = "../bridge/crates/dbb-format" }
+dbb-format = { path = "../crates/dbb-format" }
 # synth: the generated test data (Ferry plan item 29.4)
-dbb-synth = { path = "../bridge/crates/dbb-synth" }
+dbb-synth = { path = "../crates/dbb-synth" }
 
-# mcp's part (the live acceptances above all) is Windows only
+# the AI tools' part (the live acceptances above all) is Windows only
 [target.'cfg(windows)'.dependencies]
 # PNG pixels: the pictures the tools return
 flate2 = "1.1.11"

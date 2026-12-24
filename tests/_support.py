@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Shared test setup: puts src/ on sys.path (tests run with `python -I`, which leaves it off). The check scripts of
-tests/blender (Blender's Python, through _ext.py) import it too."""
+"""Shared test setup: puts build/python/, where `cargo xtask check` builds the module dbb_format, on sys.path (tests run
+with `python -I`, which leaves it off). The check scripts of tests/blender (Blender's Python, through _ext.py) import it
+too."""
 
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "src")
-if SRC not in sys.path:
-    sys.path.insert(0, SRC)
+MODULE = os.path.join(ROOT, "build", "python")
+if MODULE not in sys.path:
+    sys.path.insert(0, MODULE)
 
 import _synth as synth  # noqa: E402
 from dbb_format import schema  # noqa: E402

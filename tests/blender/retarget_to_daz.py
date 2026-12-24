@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 27 acceptance 2, Blender side: motion retargeted onto Genesis 9 and Genesis 8 Female goes back to Daz.
@@ -16,7 +16,7 @@ as tests/daz/anim_to_daz_g9.dsa turns Daz's off) and, on each figure, at 30 fps:
   - rigify (Genesis 9): the mixamo motion after "Add Rigify Control Rig": the keys moved onto the controls by plan item
     10.4's transfer, its FK measure within 0.001 cm.
 Without Rigify, every mapped figure bone turns in the world as the retarget's formula asks, within 0.01 degrees at every
-frame, as Blender evaluates the keys: Daz's formulas (Ferry's drivers) included, such as Genesis 8's metatarsals,
+frame, as Blender evaluates the keys: Daz's formulas (Ropeway's drivers) included, such as Genesis 8's metatarsals,
 which follow the toes they carry.
 Each is exported with Export to Daz (animation on) and every frame recorded as plan item 10.2 records it
 (Figure.snapshot: vertices, bone points, morph and driven values). Also the time to retarget 30 s of the motion at
@@ -82,7 +82,7 @@ def vec_deg(a, b):
 
 def as_asked(mo, source, arm, mapping, r):
     """Worst angle (degrees, and where) over the keyed frames between each mapped figure bone's world rotation as
-    Blender evaluates the keys (Daz's formulas, Ferry's drivers, included; limits are off) and the one the retarget's
+    Blender evaluates the keys (Daz's formulas, Ropeway's drivers, included; limits are off) and the one the retarget's
     formula asks for (motion.Setup.world). A Bend bone whose twist went to its Twist bone: its limb's direction, and
     the Twist's whole turn."""
     setup = mo.Setup(source, arm, mapping)
@@ -295,7 +295,7 @@ def main():
             checks["g9_time_frames"] = r["frames"] == 30 * FPS
             os.remove(long_bvh)
 
-            # ---- rigify: the mixamo walk onto Ferry's control rig
+            # ---- rigify: the mixamo walk onto Ropeway's control rig
             clean()
             addon_utils.enable("rigify", default_set=True)
             rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]

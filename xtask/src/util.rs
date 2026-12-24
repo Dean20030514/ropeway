@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! What the commands share: the repository root and its two sides, finding programs, temporary folders, arguments,
+//! What the commands share: the repository root, finding programs, temporary folders, arguments,
 //! running a program with a time limit, copying folders. What daz-run needs too (finding programs, arguments, waiting,
 //! JSON for Daz) is the root's crates/daz-run (root plan item 57): the commands use it from here.
 
@@ -23,17 +22,6 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask is a folder of the repository").to_path_buf()
 }
 
-/// DazBlenderMCP's folder.
-#[cfg(windows)]
-pub fn mcp() -> PathBuf {
-    crate::side::Side::Mcp.root()
-}
-
-/// DazBlenderBridge's (Ferry's) folder.
-pub fn bridge() -> PathBuf {
-    crate::side::Side::Bridge.root()
-}
-
 /// The cargo that runs this program, else the one on PATH.
 pub fn cargo() -> OsString {
     env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
@@ -45,7 +33,7 @@ pub fn mailbox_env(folder: &Path) -> [(String, OsString); 3] {
     dazblender_mailbox::mailbox::ENVS.map(|name| (name.to_string(), folder.into()))
 }
 
-/// The variables whose value 0 keeps the Daz plugin from listening (mcp's protocol/SPEC.md D1): the name since root
+/// The variables whose value 0 keeps the Daz plugin from listening (spec/SERVER.md D1): the name since root
 /// plan item 69, and the one before it. This and the two below are always set under both names: an installed plugin
 /// from before item 70 reads only the old ones.
 pub const LISTEN: [&str; 2] = ["ROPEWAY_LISTEN", "DBMCP_LISTEN"];

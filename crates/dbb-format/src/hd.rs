@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The HD shape file of an Object (format/SPEC.md "HD shapes"; plan item 8.3; was `src/dbb_format/hd.py`, plan item
+//! The HD shape file of an Object (spec/FORMAT.md "HD shapes"; plan item 8.3; was `src/dbb_format/hd.py`, plan item
 //! 29.2): the points of its mesh after `level` Catmull-Clark steps, in Daz space (cm, Y up) and in Daz's order of the
 //! subdivided points, as little-endian float32 x, y, z.
 

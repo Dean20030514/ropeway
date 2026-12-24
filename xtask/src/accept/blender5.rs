@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the Blender drivers of plan items 5a to 5d share, ported from tests/blender/accept_item5a.py (plan item 37).
 //!
@@ -62,7 +61,7 @@ def _state():
 "#;
 
 pub fn scene() -> PathBuf {
-    util::mcp().join("tests").join("blender").join("item5a_scene.py")
+    util::root().join("tests").join("blender").join("item5a_scene.py")
 }
 
 fn undos(n: usize) -> String {
@@ -82,7 +81,7 @@ pub struct Options {
 
 /// The newest `<run>/<folder>` that holds a manifest.json among the Daz runs of `item` (work/daz-runs/*-<item>).
 pub fn newest(item: &str, folder: &str) -> Option<PathBuf> {
-    let runs = util::mcp().join("work").join("daz-runs");
+    let runs = util::root().join("work").join("daz-runs");
     let suffix = format!("-{item}");
     let mut found: Vec<PathBuf> = fs::read_dir(runs).ok()?.flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(&suffix))

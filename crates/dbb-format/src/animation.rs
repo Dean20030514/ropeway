@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Animation of a daz_to_blender package (format/SPEC.md "Animation", plan item 10.1), one value per frame (was
+//! Animation of a daz_to_blender package (spec/FORMAT.md "Animation", plan item 10.1), one value per frame (was
 //! src/dbb_format/animation.py, plan item 29.3).
 //!
 //! `figure_keys` turns a figure and the figures fitted to it into what an importer keys: the bone channels as the
@@ -436,7 +436,7 @@ pub struct Keys {
     /// (bone, kind) -> [x, y, z] per frame, Daz axes: the user's channel values (sliders' parts taken out); "scale"
     /// is scale * general_scale, over the parent's scale for a bone that does not inherit it
     pub bones: Ordered<(Value, Value), Vec<Vec<f64>>>,
-    /// (bone, channel, axis) of the channels Daz drives (format/SPEC.md "Controls"): importers drive them
+    /// (bone, channel, axis) of the channels Daz drives (spec/FORMAT.md "Controls"): importers drive them
     pub driven: Ordered<(Value, Value, Value), ()>,
     /// control id -> own values
     pub sliders: Ordered<Value, Vec<f64>>,

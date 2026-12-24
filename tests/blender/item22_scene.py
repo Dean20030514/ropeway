@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 22 live checks, inside Blender: install the extension into this run's throwaway profile, build a known
@@ -22,7 +22,7 @@ truth.json "probes": Blender's own behaviour, found on a scratch object before t
                     "Phys" has it ("Physics"), or no such modifier.
   armature_pointer  an Armature modifier's object set to a mesh: whether Blender raises, or takes it; then set to an
                     armature.
-Rules: protocol/SPEC.md B20 and B21 (named by `cargo xtask accept blender 22`, which checks what this script sets up).
+Rules: spec/SERVER.md B20 and B21 (named by `cargo xtask accept blender 22`, which checks what this script sets up).
 """
 
 import json

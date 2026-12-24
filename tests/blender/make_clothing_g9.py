@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 8.4 acceptance, step 2 of 4: a top and a skirt made around Genesis 9 in Blender, exported as clothing.
@@ -193,7 +193,7 @@ def obj_from_duf(duf, name):
     override = {(p, v): u for p, v, u in uvset.get("polygon_vertex_indices", [])}
     groups = geo["polygon_groups"]["values"]
     mats = geo["polygon_material_groups"]["values"]
-    lines = [f"# DazBlenderBridge acceptance: {name}, centimetres, Y up", f"o {name}"]
+    lines = [f"# Ropeway acceptance: {name}, centimetres, Y up", f"o {name}"]
     lines += ["v %.17g %.17g %.17g" % tuple(v) for v in geo["vertices"]["values"]]
     lines += ["vt %.17g %.17g" % tuple(c) for c in uvset["uvs"]["values"]]
     group = mat = None

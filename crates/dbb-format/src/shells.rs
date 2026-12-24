@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Geometry shells (format/SPEC.md "Shells"): which faces of its target a shell draws.
+//! Geometry shells (spec/FORMAT.md "Shells"): which faces of its target a shell draws.
 
 /// Per face of the target Object's mesh: true when the shell draws it, i.e. both the face's material and its face
 /// group are shown. `materials[m]`: the shell's `materials` entry is not null; `groups[g]`: its `face_groups` entry is

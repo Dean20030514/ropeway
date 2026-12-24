@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 20 probe, Blender side: reads a run of tests/daz/probe_smoothing.dsa and records, for the G9 Base Shirt
 and G9 Base Shorts at rest and in pose3, how many vertices lie more than 0.1 cm inside the body (as
 check_clothing_g9.py counts them) in each recorded state: as loaded (Interactive Update off), Interactive Update on,

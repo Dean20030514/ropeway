@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The Daz Studio plugin's end of the mailbox (spec/MAILBOX.md): a listener of `crates/mailbox` behind the C interface
 //! declared in `include/ropeway_mailbox.h`; `qt/RopewayMailbox.h` wraps it for Qt.
@@ -496,7 +495,7 @@ mod tests {
             assert_eq!(rw_listener_next(handle, &mut out), 0, "nothing yet");
             assert_eq!(rw_listener_finish(handle, s(""), s("")), 0, "nothing claimed");
             let arguments: Value = serde_json::from_str(r#"{"node": "Genesis 9 中", "b": 1, "a": 0.1}"#).unwrap();
-            let sender = json!({"app": "DazBlenderMCP", "app_version": "1", "plugin_version": "1"});
+            let sender = json!({"app": "Ropeway", "app_version": "1", "plugin_version": "1"});
             let sent = mailbox::send(Path::new(&folder), "daz", 77, "snap", &arguments, &sender, 30.0).unwrap();
             let id = sent["id"].as_str().unwrap();
             assert_eq!(rw_listener_next(handle, &mut out), 1);

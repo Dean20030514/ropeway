@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 9b [--repo-scripts]`: plan item 9b's acceptance in an isolated Daz Studio instance (heavy:
 //! one Daz run with Genesis 9). Ported from tests/daz/accept_item9b.py and check_item9b.py (plan item 37).
@@ -19,7 +18,7 @@
 //! are unchanged or put back, and the instance folder and key are gone. Daz's own welcome (sign-in) wizard is left
 //! unanswered: daz-run then kills this instance after 90 s. --repo-scripts runs the repository's tool script
 //! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
-//! work/daz-runs/item9b-<time>.json; exit 0 = everything passed, 3 = a Daz is open. Rules: protocol/SPEC.md (named in
+//! work/daz-runs/item9b-<time>.json; exit 0 = everything passed, 3 = a Daz is open. Rules: spec/SERVER.md (named in
 //! each check).
 
 use super::daz::{DazCheck, Step, Stop, app_tools, drive_prompted, run_steps_with};

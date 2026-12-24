@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 22 [--repo-scripts]`: plan item 22's acceptance, Daz side, in an isolated Daz Studio
 //! instance (heavy: one Daz run with Genesis 9). Ported from tests/daz/accept_item22.py and check_item22.py (plan
@@ -68,7 +67,7 @@ const PER_NODE: usize = 100; // max_results of exact comparisons: rows of about 
 const DEFAULT_MAX: f64 = 50.0; // find_properties' default max_results
 const FRAME: i64 = 6;
 const SURFACE: &str = "Body";
-// Iray Uber on all seven of Genesis 9's surfaces, mappable, no map on the base figure (DazBlenderBridge's
+// Iray Uber on all seven of Genesis 9's surfaces, mappable, no map on the base figure (the transfer's
 // platform-facts.md, "Daz: displacement maps")
 const MAP_PROPERTY: &str = "Displacement Strength";
 const WATCH: [(&str, &str); 5] = [("Body", "Glossy Roughness"), ("Body", "Diffuse Color"), ("Body", MAP_PROPERTY),
@@ -1089,7 +1088,7 @@ fn surface_list(c: &mut DazCheck, s: &mut S22) -> Step {
         note); no undo step (rule D19)", ok, if d.ok() { listing } else { json!(clip(&d.text, 400)) });
     let shaders: Map<String, Value> = surfaces.iter().map(|m| (py_str(at(m, "name")), at(m, "shader").clone())).collect();
     let (body_shader, head_shader) = (rd(&shaders, "Body"), rd(&shaders, "Head"));
-    c.check("Genesis 9's Body and Head are Iray Uber surfaces (DazBlenderBridge's platform-facts)",
+    c.check("Genesis 9's Body and Head are Iray Uber surfaces (platform-facts)",
         py_eq(body_shader, head_shader) && head_shader == "Iray Uber", Value::Object(shaders.clone()));
     let d = tool(c, "set_surface", json!({"node": FIGURE_NODE, "surfaces": [SURFACE]}), 90.0);
     let body = list_of(&d.d(), "surfaces");

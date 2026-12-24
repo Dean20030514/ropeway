@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Write DSON assets Daz Studio loads: `.dsf` morph assets and `.duf` pose presets (was src/dbb_format/dson.py, plan
 //! item 29.3).
 //!
-//! Field shapes follow format/SPEC.md "DSON assets written by Blender to Daz", taken from Genesis 9 morphs and pose
+//! Field shapes follow spec/FORMAT.md "DSON assets written by Blender to Daz", taken from Genesis 9 morphs and pose
 //! presets that Daz Studio ships and loads. Paths are made as Python's `os.path` made them (ntpath on Windows,
 //! posixpath elsewhere).
 //!
@@ -566,7 +566,7 @@ fn close(a: &Value, b: &Value) -> Result<bool> {
     Ok((number(a)? - number(b)?).abs() <= CONSTANT_TOLERANCE)
 }
 
-/// An animated DSON pose preset (dict; format/SPEC.md "Animation", plan item 10.2).
+/// An animated DSON pose preset (dict; spec/FORMAT.md "Animation", plan item 10.2).
 ///
 /// `frames`: per frame from `start_frame` on, a dict with the `pose_duf` arguments `bones`, `figure` (optional) and
 /// `morphs`, every frame the same properties. Each property gets one key `[frame / fps, value]` per frame, or a single
@@ -635,7 +635,7 @@ pub fn animated_pose_duf(asset_id: &Value, frames: &[Value], fps: &Value, start_
     Ok(preset(asset_id, animations, author, modified, "preset_pose"))
 }
 
-/// `AssetEntry.shown` of a pose preset (format/SPEC.md "DSON assets written by Blender to Daz"): preset URL -> what
+/// `AssetEntry.shown` of a pose preset (spec/FORMAT.md "DSON assets written by Blender to Daz"): preset URL -> what
 /// Daz shows at each frame, for the channels whose own value (`own`) differs from it (`shown`) at some frame by more
 /// than CONSTANT_TOLERANCE; a single value when it is the same at every frame. `shown` and `own`: frames as
 /// `animated_pose_duf` takes them (`bones`, `figure`); a single pose is one frame.
@@ -921,7 +921,7 @@ fn uv_name(name: &str) -> String {
 }
 
 /// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
-/// Studio itself saves scenes (format/SPEC.md "DSON assets written by Blender to Daz").
+/// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
 ///
 /// `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
 /// `face_group_indices`, `face_materials` (index into `materials`), optional `uv` (name, coords, per face and corner

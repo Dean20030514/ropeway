@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 5a live checks, inside Blender: install the extension into this run's throwaway profile and enable it,
@@ -11,7 +11,7 @@ BLENDER_USER_RESOURCES and a scratch ROPEWAY_MAILBOX; this script refuses to ins
   blender --factory-startup --no-window-focus --python item5a_scene.py
 ROPEWAY_TEST_DIR is this Blender's folder in the run. A test timer plays the user through trigger files in that folder:
 `allow-python` clicks the sidebar switch, `stop` quits Blender.
-Rule: protocol/SPEC.md B13 (named by xtask/src/accept/blender5a.rs, which checks what this script sets up).
+Rule: spec/SERVER.md B13 (named by xtask/src/accept/blender5a.rs, which checks what this script sets up).
 """
 
 import json

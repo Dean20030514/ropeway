@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The cube figure: a box "figure" (bones `lower`, `upper` and a driven `tip`) and what goes on it: a prop, a cap
@@ -17,7 +17,7 @@ use dbb_format::{Error, Result, hd, join_path, strands, subd};
 pub const BEND_KEYS: [[f64; 2]; 3] = [[0.0, 0.0], [45.0, 0.6], [90.0, 1.0]];
 pub const TIP_SCALAR: f64 = -0.5;
 
-// sliders of the cube figure (format/SPEC.md "Sliders"): their own values as exported
+// sliders of the cube figure (spec/FORMAT.md "Sliders"): their own values as exported
 pub const SMILE: f64 = 0.5;
 pub const HAPPY: f64 = 0.25;
 /// Smile = clamp(own + 0.8 * Happy, -1, 1), a preset driving a face control
@@ -35,7 +35,7 @@ pub const UPPER_CENTER_PER_SMILE: f64 = 2.0;
 ///
 /// With `sliders` also the sliders Smile and Happy (Smile reads Happy): expression morphs Grin (= Smile) and Squint (a
 /// spline of Smile), an offset on upper's Z rotation (20 * Smile) and on tip's Y translation (1.5 * Happy), and
-/// upper's centre moved by both (format/SPEC.md "Sliders"). `own`: the sliders' own values (id -> value; SMILE and
+/// upper's centre moved by both (spec/FORMAT.md "Sliders"). `own`: the sliders' own values (id -> value; SMILE and
 /// HAPPY when None).
 pub fn cube_controls(sliders: bool, own: Option<&Value>) -> Value {
     let own_value = |id: &str, default: f64| own.and_then(|o| o.get(id)).map_or(Value::Float(default), Value::clone);
@@ -99,7 +99,7 @@ fn shown_rotation(shown: &[Value], src: &Value) -> Result<Num> {
 
 /// (BonePose dicts, control values): what Daz shows once a pose preset set the own values `own_pose` and the sliders'
 /// own values `slider_own` (id -> value; their `value` when None) on the figure record `fig` (plan items 17.2 and
-/// 17.3, format/SPEC.md "Controls"): each channel its formulas drive clamp((own + what the formula adds) * its
+/// 17.3, spec/FORMAT.md "Controls"): each channel its formulas drive clamp((own + what the formula adds) * its
 /// multiply inputs), an offset channel's control `value` among what it adds and a driven channel clamped to its
 /// control's limits, the inputs read from what Daz shows; other channels their own values; then each rotation channel
 /// clamped to its bone's `rotation_limits` (not with `limits` false: Daz's limits off).
@@ -202,7 +202,7 @@ pub fn add_rotation_limits(fig: &mut Value, limits: Option<&Value>) -> Result<()
 pub const CONSTANT_Y: f64 = 3.0;
 
 /// Gives the cube figure record `fig` a formula on lower's Y rotation that adds `degrees` in every pose (Genesis 9's
-/// eyes): an offset channel with a constant control (format/SPEC.md "Sliders", plan item 17.2); the pose shows it.
+/// eyes): an offset channel with a constant control (spec/FORMAT.md "Sliders", plan item 17.2); the pose shows it.
 pub fn add_constant_offset(fig: &mut Value, degrees: Num) -> Result<()> {
     list_mut(fig, "controls")?.push(ctl("lower:YRotate", "Lower Twist", degrees, -180.0, 180.0, false, list![],
         "/General/Transforms/Rotation", false));
@@ -555,7 +555,7 @@ pub fn cube_shirt(fig: Option<&Value>, grin: bool) -> Result<Value> {
               Some("ShirtFix:Value")),
     ];
     if grin {
-        // float32 values, as array files store them (format/SPEC.md "Array files"), so they read back equal
+        // float32 values, as array files store them (spec/FORMAT.md "Array files"), so they read back equal
         let deltas = [(8, -1.125, 0.0, 0.0), (9, 1.125, 0.0, 0.0)];
         morphs.push(morph("Grin", "Grin", &format!("{TESTS}/Face"), "expression", one, deltas, None));
     }
@@ -614,7 +614,7 @@ pub(crate) fn alone(mut fig: Value, target: &Value) -> Result<Package> {
 }
 
 /// (manifest, objects) with only the cube shirt, fitted to the cube figure `fig` (the default cube figure), which the
-/// package does not carry (format/SPEC.md "Fitted to a figure not in the package").
+/// package does not carry (spec/FORMAT.md "Fitted to a figure not in the package").
 pub fn cube_shirt_alone_package(fig: Option<&Value>) -> Result<Package> {
     let target = fig.filter(|f| f.truthy()).cloned().map_or_else(|| cube_figure(false, None), Ok)?;
     alone(cube_shirt(None, false)?, &target)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check load-graft <run folder>` (plan item 8.1): compares a tests/daz/load_graft.dsa run with the
 //! expected.json files that tests/blender/export_graft_to_daz.py wrote, one per Blender version. (was
@@ -9,7 +8,7 @@
 //!
 //! Per package (one per geograft and Blender version):
 //!   - the morph is on the target and on the graft, labelled with the shape key's name, at the shape key's value;
-//!   - Daz's welded mesh (the target's vertices, then the graft's unpaired ones: format/SPEC.md "Geografts") moves as
+//!   - Daz's welded mesh (the target's vertices, then the graft's unpaired ones: spec/FORMAT.md "Geografts") moves as
 //!     Blender's did, within 0.001 cm; as a negative control, leaving out either side's movement is further off than
 //!     that;
 //!   - both morphs back at 0 give the shape from before loading.

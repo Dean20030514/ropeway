@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]`: build the Daz Studio plugin (daz/plugin:
-//! dsp_Ropeway.dll, for both sides, root plan item 70) and run its tests, on Qt's offscreen platform, so no window shows.
+//! dsp_Ropeway.dll, root plan item 70) and run its tests, on Qt's offscreen platform, so no window shows.
 //!   --qt   Qt 6.10 msvc2022_64 devkit (default: $ROPEWAY_QT_DIR, else the first of
 //!          %USERPROFILE%/Qt/6.10.3/msvc2022_64 and %USERPROFILE%/Dev/Qt/6.10.3/msvc2022_64 that exists)
 //!   --sdk  Daz Studio 6 SDK folder (default: $DAZ_SDK_DIR, else the DS 6.26 SDK where Daz Install Manager puts it).

@@ -1,12 +1,12 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Probe (plan item 8.2): how does Daz move dForce render strands with a pose? G9 Base dForce Pixie Hair moves each block
 // of 8 consecutive render strands rigidly (tests/daz/export_strands.dsa runs), so this records, at rest and in the same
 // three seeded poses as export_strands.dsa: the hair's strands as Daz caches them with "Preview PR Hairs" off
-// (guides-<state>.bin, the strand file layout of SPEC.md "Strands" with every point), the follow target's cached mesh
+// (guides-<state>.bin, the strand file layout of FORMAT.md "Strands" with every point), the follow target's cached mesh
 // (cap-<state>.bin: uint32 vertex count, float32 xyz), and once the modifiers' properties (result.json).
 // Loads Genesis 9 and the hair read only; writes into the run folder (work/, not committed).
 // Run: cargo xtask daz-run --script tests\daz\probe_guides.dsa --instance Guides --timeout 900

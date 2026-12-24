@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `pose`: posed bone transforms from Daz channels (was tests/test_pose.py; plan item 29.3). dbb-synth's figures
@@ -34,7 +34,7 @@ fn quat(axis: usize, degrees: f64) -> [f64; 4] {
 
 const NO_TURN: [f64; 4] = [1.0, 0.0, 0.0, 0.0];
 
-/// A Bone record (format/SPEC.md "Bone")
+/// A Bone record (spec/FORMAT.md "Bone")
 fn bone(name: &str, parent: Option<&str>, center: [f64; 3], end: [f64; 3], orientation: [f64; 4], order: &str) -> Value {
     let parent = parent.map_or("null".to_string(), |p| format!("{p:?}"));
     j(&format!(
@@ -245,7 +245,7 @@ fn uniform_scale_scales_about_the_centre() {
 }
 
 // ------------------------------------------------------------------ InheritsScaleTest: bones with inherits_scale
-// false (every Genesis 9 bone but the hip; format/SPEC.md "Space and units")
+// false (every Genesis 9 bone but the hip; spec/FORMAT.md "Space and units")
 
 fn chain(inherits: bool) -> Vec<Bone> {
     let b = with(plain("b", Some("a"), [0.0, 10.0, 0.0], [0.0, 20.0, 0.0]), "inherits_scale", &inherits.to_string());
@@ -338,7 +338,7 @@ fn figure_scale_reaches_every_bone() {
 }
 
 // ------------------------------------------------------------------ PivotTest: joint centres that sliders move
-// (format/SPEC.md "Sliders")
+// (spec/FORMAT.md "Sliders")
 
 #[test]
 fn moved_centre_is_conjugated_local_part() {

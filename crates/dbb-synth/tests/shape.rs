@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The shape figure of plan item 21.1 (`shape::shape_figure_package`) and its reference (`pose`, `formula`): a package
-//! sent with the shape sliders at A and dialled to B shows what one sent at B shows (format/SPEC.md "Sliders": the rest
+//! sent with the shape sliders at A and dialled to B shows what one sent at B shows (spec/FORMAT.md "Sliders": the rest
 //! shape and the skeleton at the values sent, `base`, centres and ends absolute). (was tests/test_shape_synth.py)
 
 // the helpers of dbb-format's integration tests: paths into records, closeness, validating

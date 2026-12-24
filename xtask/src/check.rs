@@ -1,32 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask check [--only-this-python] [--require-blender]`: all of a side's tests, at the repository root both
-//! sides'. First what the tests need is built: the Python module dbb_format (`pymodule.rs`, into bridge/src/, which git
-//! ignores) and for mcp ropeway.exe. Then the Rust tests (`cargo test`) of the side's packages, of this program and of
-//! crates/, then every `tests/test_*.py` of the side with this Python (`python` on PATH) and with the Python inside each
+//! `cargo xtask check [--only-this-python] [--require-blender]`: all of the repository's tests. First what they need is
+//! built: the Python module dbb_format (`pymodule.rs`, into build/python/) and ropeway.exe. Then the Rust tests (`cargo
+//! test`) of every crate, then every `tests/test_*.py` with this Python (`python` on PATH) and with the Python inside each
 //! installed Blender (5.2, 5.3; `blender.rs` says where). One that failed does not stop the rest. Exit code 0 = all
 //! passed.
 //!
 //! Starts no Blender, only its bundled interpreter: the extension's module must load in Blender's Python 3.13. A Blender
 //! not found is skipped with a warning, or fails with --require-blender (CI). The Python tests get `ROPEWAY_XTASK` (this
-//! program: it assembles the extension for them and makes Ferry's test data) and `ROPEWAY_EXE` (the debug ropeway.exe).
+//! program: it assembles the extension for them and makes the test data) and `ROPEWAY_EXE` (the debug ropeway.exe).
+//!
+//! The MCP server is a Windows program: elsewhere (CI runs on Linux) its crate is left out and said so, and the Python
+//! tests that need it or its mailbox skip themselves (tests/_mailbox.py).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::pymodule;
-use crate::side::{self, Side};
 use crate::util::{self, take_flag};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A side's packages, and those of neither side. Each group is tested by a cargo run of its own, never --workspace: that
-/// would unify the dependency features of one group into another's (root plan item 56). dbb-format-py is the Python
-/// module: `pymodule` builds it as one, and the Python tests test it.
-const MCP: [&str; 1] = ["ropeway"];
-const BRIDGE: [&str; 2] = ["dbb-format", "dbb-synth"];
-const SHARED: [&str; 8] = ["xtask", "dazblender-installer", "dazblender-sha256", "dazblender-zip", "dazblender-win",
+/// The workspace's packages in groups, each tested by a cargo run of its own, never --workspace: that would unify the
+/// dependency features of one group into another's (root plan item 56). dbb-format-py is the Python module: `pymodule`
+/// builds it as one, and the Python tests test it.
+const SERVER: [&str; 1] = ["ropeway"];
+const FORMAT: [&str; 2] = ["dbb-format", "dbb-synth"];
+const OTHERS: [&str; 8] = ["xtask", "dazblender-installer", "dazblender-sha256", "dazblender-zip", "dazblender-win",
     "dazblender-daz-run", "dazblender-mailbox", "dazblender-mailbox-c"];
 
 fn cargo(args: &[&str]) -> bool {
@@ -43,12 +43,12 @@ fn cargo_test(packages: &[&str]) -> bool {
     cargo(&args)
 }
 
-/// Builds what the tests of `sides` need.
-fn build(sides: &[Side]) -> Result<(), String> {
-    if sides.contains(&Side::Mcp) && !cargo(&["build", "--package", "ropeway"]) {
-        return Err("cargo build (mcp's tests need ropeway.exe)".into());
+/// Builds what the tests need.
+fn build() -> Result<(), String> {
+    if cfg!(windows) && !cargo(&["build", "--package", "ropeway"]) {
+        return Err("cargo build (the tests need ropeway.exe)".into());
     }
-    // both sides' Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
+    // the Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
     println!("== pymodule");
     let path = pymodule::build().map_err(|e| format!("pymodule (the Python tests need it): {e}"))?;
     println!("built {}", path.display());
@@ -81,20 +81,20 @@ fn interpreters(only_this: bool, require: bool) -> Vec<(String, Option<PathBuf>)
     found
 }
 
-/// The side's Python tests with the interpreter `exe`.
-fn python_tests(side: Side, label: &str, exe: &Path) -> bool {
+/// The Python tests with the interpreter `exe`.
+fn python_tests(label: &str, exe: &Path) -> bool {
     let version = Command::new(exe)
         .args(["-I", "-c", "import sys; print(sys.version.split()[0])"])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
-    println!("== {}, {label} ({version}): {}", side.folder(), exe.display());
+    println!("== {label} ({version}): {}", exe.display());
     let mut tests = Command::new(exe);
-    tests.args(["-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]).current_dir(side.root());
+    tests.args(["-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]).current_dir(util::root());
     if let Ok(xtask) = std::env::current_exe() {
         tests.env("ROPEWAY_XTASK", xtask);
     }
-    if side == Side::Mcp {
+    if cfg!(windows) {
         tests.env("ROPEWAY_EXE", util::target_dir().join("debug").join("ropeway.exe"));
     }
     matches!(tests.status(), Ok(s) if s.success())
@@ -108,33 +108,25 @@ pub fn main(args: &[String]) -> u8 {
         println!("usage: cargo xtask check [--only-this-python] [--require-blender]");
         return 2;
     }
-    let sides = match side::sides() {
-        Ok(sides) => sides,
-        Err(code) => return code,
-    };
-    if let Err(e) = build(&sides) {
+    if let Err(e) = build() {
         println!("FAILED: {e}");
         return 1;
     }
     let mut failed: Vec<String> = Vec::new();
-    for side in &sides {
-        let packages: &[&str] = match side {
-            Side::Mcp => &MCP,
-            Side::Bridge => &BRIDGE,
-        };
-        if !cargo_test(packages) {
-            failed.push(format!("cargo test ({})", side.folder()));
-        }
+    if !cfg!(windows) {
+        println!("ropeway, the MCP server, is left out: it needs Windows");
+    } else if !cargo_test(&SERVER) {
+        failed.push("cargo test (the server)".into());
     }
-    if !cargo_test(&SHARED) {
-        failed.push("cargo test (xtask and crates)".into());
+    if !cargo_test(&FORMAT) {
+        failed.push("cargo test (the exchange format)".into());
     }
-    let interpreters = interpreters(only_this, require);
-    for side in &sides {
-        for (label, exe) in &interpreters {
-            if !exe.as_ref().is_some_and(|exe| python_tests(*side, label, exe)) {
-                failed.push(format!("{}, {label}", side.folder()));
-            }
+    if !cargo_test(&OTHERS) {
+        failed.push("cargo test (xtask and the other crates)".into());
+    }
+    for (label, exe) in &interpreters(only_this, require) {
+        if !exe.as_ref().is_some_and(|exe| python_tests(label, exe)) {
+            failed.push(label.clone());
         }
     }
     if failed.is_empty() {
@@ -164,7 +156,7 @@ mod tests {
             crates.insert(name.to_string());
         }
         assert!(crates.remove("dbb-format-py"), "{crates:?}"); // the Python module, tested by the Python tests
-        let tested: BTreeSet<String> = MCP.iter().chain(&BRIDGE).chain(&SHARED).map(|s| s.to_string()).collect();
+        let tested: BTreeSet<String> = SERVER.iter().chain(&FORMAT).chain(&OTHERS).map(|s| s.to_string()).collect();
         assert_eq!(crates, tested);
     }
 }

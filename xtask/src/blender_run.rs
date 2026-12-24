@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask blender-run [--version 5.2|5.3|all] <script.py> [-- script args...]`: a Python script inside headless
 //! Blender (5.2 and 5.3 by default) with a throwaway user profile.
@@ -65,7 +64,7 @@ fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[Str
         return None;
     }
     let profiles = util::env_nonempty("ROPEWAY_BLENDER_PROFILES").map(PathBuf::from);
-    let work = util::bridge().join("work");
+    let work = util::root().join("work");
     if let Some(p) = &profiles
         && !is_under(p, &work)
     {
@@ -185,11 +184,11 @@ mod tests {
 
     #[test]
     fn profiles_must_be_under_work() {
-        let work = util::bridge().join("work");
+        let work = util::root().join("work");
         assert!(is_under(&work.join("release-runs").join("x"), &work));
         assert!(is_under(&work, &work));
         assert!(!is_under(&work.join("..").join("elsewhere"), &work));
-        assert!(!is_under(&util::bridge().join("workshop"), &work));
+        assert!(!is_under(&util::root().join("workshop"), &work));
         if cfg!(windows) {
             assert!(is_under(Path::new(&work.to_string_lossy().to_uppercase()), &work));
         }

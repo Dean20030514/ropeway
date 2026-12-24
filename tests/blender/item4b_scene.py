@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 4b live checks, inside Blender: install the extension into this run's throwaway profile, build a known
@@ -11,7 +11,7 @@ set a temporary BLENDER_USER_RESOURCES; this script refuses to install anywhere 
   background: blender -b --factory-startup --python item4b_scene.py --command ropeway --max-seconds N --allow-python
 ROPEWAY_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
 that folder: `allow-python` clicks the sidebar switch, `stop` quits Blender.
-Rules: protocol/SPEC.md B6 to B12 (named by xtask/src/accept/blender4b.rs, which checks what this script sets up).
+Rules: spec/SERVER.md B6 to B12 (named by xtask/src/accept/blender4b.rs, which checks what this script sets up).
 """
 
 import json

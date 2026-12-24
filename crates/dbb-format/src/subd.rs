@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The vertex order of Daz Studio's subdivided mesh (format/SPEC.md "HD shapes"; plan item 8.3).
+//! The vertex order of Daz Studio's subdivided mesh (spec/FORMAT.md "HD shapes"; plan item 8.3).
 //!
 //! Daz Studio 6.26 subdivides with OpenSubdiv's Catmark scheme and numbers each level the way OpenSubdiv's uniform
 //! refinement does. Measured on Genesis 9 at levels 1-3 (`tests/daz/probe_hd2.dsa`, `accept daz-check hd-order`):

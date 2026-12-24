@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `dbb_format.animation` (plan item 29.3): what importers key for an animated package, and AnimatedChannel records
-//! from per-frame values (format/SPEC.md "Animation"). Dicts keyed by tuples come and go as Python dicts with tuple
+//! from per-frame values (spec/FORMAT.md "Animation"). Dicts keyed by tuples come and go as Python dicts with tuple
 //! keys; `figure_keys` converts only the record fields it reads.
 
 use crate::value::{to_py, to_value};
@@ -187,7 +187,7 @@ const FAMILY_FIELDS: &[&str] = &[
 /// - "bones": (bone, kind) -> [x, y, z] per frame, Daz axes: the user's channel values (sliders' parts taken out);
 ///   "scale" is scale * general_scale, over the parent's scale for a bone that does not inherit it (Blender's bones
 ///   inherit it). Kinds with no animated channel, no changing slider part and no changing parent scale are left out.
-/// - "driven": {(bone, kind, axis)} channels Daz drives (format/SPEC.md "Controls"): importers drive them, not key them.
+/// - "driven": {(bone, kind, axis)} channels Daz drives (spec/FORMAT.md "Controls"): importers drive them, not key them.
 /// - "sliders": control id -> own values; "morphs": (record id, morph name) -> values.
 /// - "poses": per frame, bone name -> BonePose-like dict as Daz shows it; "centers": per frame, moved joint centres.
 /// - "warnings": what is approximated.
@@ -256,7 +256,7 @@ fn figure_keys<'py>(
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "animation")?;
-    m.add("__doc__", "Animation of a daz_to_blender package (format/SPEC.md \"Animation\", plan item 10.1), one value per frame.")?;
+    m.add("__doc__", "Animation of a daz_to_blender package (spec/FORMAT.md \"Animation\", plan item 10.1), one value per frame.")?;
     m.add("KINDS", PyTuple::new(py, A::KINDS)?)?;
     m.add("SAME", A::SAME)?;
     m.add("UNIFORM", A::UNIFORM)?;

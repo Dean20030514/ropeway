@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The tool definitions sent to clients (protocol/tools-<app>.json, the source ropeway.exe embeds): their size, their
+//! The tool definitions sent to clients (spec/tools-<app>.json, the source ropeway.exe embeds): their size, their
 //! layout and form, and that changing the wording never changes an argument. Ported from
 //! tests/test_tool_definitions.py (plan item 37).
 //!
@@ -60,7 +60,7 @@ fn apps() -> impl Iterator<Item = &'static str> {
 }
 
 fn path_of(app: &str) -> PathBuf {
-    common::repo().join("protocol").join(format!("tools-{app}.json"))
+    common::repo().join("spec").join(format!("tools-{app}.json"))
 }
 
 fn snapshot() -> PathBuf {
@@ -68,7 +68,7 @@ fn snapshot() -> PathBuf {
 }
 
 fn data(app: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path_of(app)).expect("protocol/tools-<app>.json")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(path_of(app)).expect("spec/tools-<app>.json")).unwrap()
 }
 
 /// The tool definitions of the server for `app`, in their order, with our "_" keys.
@@ -285,12 +285,12 @@ fn snapshot_comparison_catches_a_changed_default() {
 
 #[test]
 fn files_keep_their_layout() {
-    // plan item 30.4: protocol/tools-<app>.json are the source, edited by hand; ropeway.exe embeds them. One layout keeps
+    // plan item 30.4: spec/tools-<app>.json are the source, edited by hand; ropeway.exe embeds them. One layout keeps
     // diffs small, and a duplicate key (the reader keeps the last) shows up here
     for app in apps() {
         let written = std::fs::read_to_string(path_of(app)).unwrap();
         let data: Value = serde_json::from_str(&written).unwrap();
-        assert!(written == pretty(&data, 2), "protocol/tools-{app}.json: lay it out as serde_json's pretty printer does");
+        assert!(written == pretty(&data, 2), "spec/tools-{app}.json: lay it out as serde_json's pretty printer does");
         assert_eq!(data.as_object().unwrap().keys().collect::<Vec<_>>(), ["app", "instructions", "tools"]);
         assert_eq!(data["app"], app);
     }
@@ -376,8 +376,10 @@ fn the_sizes_are_counted_as_before() {
     // characters) that run_daz_script's description names became "Ropeway" (7), 6 fewer in both of daz's. Item 71: the
     // sidebar tab "MCP" became "Ropeway", 4 more, and what only another extension's version decided went out of four
     // descriptions, 140 fewer (31 + 42 + 15 + 15 + 37), 136 fewer in both of blender's
+    // Item 73: the product's name in five descriptions and two default folders, and the version notes 0.2.0+ to 0.4.0+
+    // out of export_to_blender's, 56 fewer in both of daz's (6 + 9 + 8 + 6 + 26 + 9 - 8), 18 fewer in blender's (9 + 9)
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20542, 17091, 25110, 21391]);
+    assert_eq!(sizes, [20486, 17035, 25092, 21373]);
 }
 
 #[test]

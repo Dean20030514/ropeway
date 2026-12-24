@@ -1,13 +1,12 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Small helpers shared by the exporter, the importer and the mailbox link, so that dbb_link.js runs without loading
 // the whole exporter (plan item 34). CommonJS module: const util = require("./dbb_util.js");
 // No state: require() loads a file once per run, so anything kept here would be shared by every module that loads it.
-// dbb_export.js exports the same names (DazBlenderMCP calls them there).
+// dbb_export.js exports the same names (the AI tools call them there).
 "use strict";
 
 const PLUGIN_VERSION = "0.5.0";

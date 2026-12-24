@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The server as a separate process over stdio (protocol/SPEC.md rule S1), with a fake Daz Studio on a thread.
+//! The server as a separate process over stdio (spec/SERVER.md rule S1), with a fake Daz Studio on a thread.
 //! Ported from tests/test_stdio.py (plan item 37).
 
 mod common;

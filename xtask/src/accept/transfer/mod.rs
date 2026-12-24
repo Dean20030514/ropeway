@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept <name> [options]` in bridge\: Ferry's live acceptances (root plan item 68.3, Ferry plan item 38:
-//! they replaced tests/*.py that started Daz Studio and the checks in tests/daz/*.py). The Daz scripts they run stay in
+//! `cargo xtask accept <name> [options]`: the live acceptances of what moves content between Daz Studio and Blender (root
+//! plan item 68.3, Ferry plan item 38: they replaced tests/*.py that started Daz Studio and the checks in
+//! tests/daz/*.py). The Daz scripts they run stay in
 //! tests/daz, the Blender ones in tests/blender. `accept daz-check <check> <run folder>` reads what a Daz run left;
 //! `daz-run --then-check <check>` starts it while Daz Studio is still open. Commands and what each proves:
-//! docs/ai/agents/acceptance-commands.md. Everything that starts Daz Studio or Blender is heavy: one at a time, never in
+//! docs/ai/agents/acceptance-transfer.md. Everything that starts Daz Studio or Blender is heavy: one at a time, never in
 //! a subagent. Exit code 0 = every check passed, 1 = one failed, 2 = it could not start.
 
 mod anim;
@@ -43,7 +43,7 @@ pub(super) use link::main as link_main;
 pub(super) use menu::main as menu_main;
 pub(super) use real_daz::{installed_scripts, real_content_dirs, refusal};
 
-use super::daz::{DazRun, daz_run_in};
+use super::daz::{DazRun, daz_run_as};
 use crate::live::{indented, normcase, truthy};
 use crate::util;
 use serde_json::{Map, Value, json};
@@ -51,7 +51,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const USAGE: &str = "usage: cargo xtask accept <name> [options]   (in bridge\\)
+pub const USAGE: &str = "usage: cargo xtask accept <name> [options]: content between Daz Studio and Blender
   menu [--content <content directory>]
       the plugin's File > Send To items in an isolated Daz (plan item 11.1)
   link [--plugin] [--quick] [--installed <content directory> --profiles <folder>]
@@ -121,6 +121,12 @@ fn check(name: &str) -> Option<fn(Vec<String>) -> u8> {
         "scale" => scale::main,
         _ => return None,
     })
+}
+
+/// Whether `accept daz-check <name>` is one of these.
+#[cfg(test)]
+pub(super) fn has_check(name: &str) -> bool {
+    check(name).is_some()
 }
 
 fn usage() -> u8 {
@@ -281,16 +287,16 @@ fn norm(path: &str) -> String {
     normcase(&absolute.to_string_lossy()).trim_end_matches('\\').to_string()
 }
 
-/// bridge\work, as [`norm`] writes it: no content directory of Daz may be in it.
+/// work\, as [`norm`] writes it: no content directory of Daz may be in it.
 fn work() -> String {
-    norm(&util::bridge().join("work").to_string_lossy())
+    norm(&util::root().join("work").to_string_lossy())
 }
 
 // ---------------------------------------------------------------- what the drivers start
 
-/// A new folder bridge\work\<kind>\<local time>.
+/// A new folder work\<kind>\<local time>.
 fn new_run(kind: &str) -> PathBuf {
-    let run = util::bridge().join("work").join(kind).join(win::local_compact());
+    let run = util::root().join("work").join(kind).join(win::local_compact());
     fs::create_dir_all(&run).unwrap_or_else(|e| panic!("{}: {e}", run.display()));
     run
 }
@@ -304,11 +310,11 @@ fn write_job(run: &Path, job: &Value) -> PathBuf {
 
 /// One isolated Daz run of tests\daz\<script> as instance Bx<instance>, `more` after it.
 fn daz_run(script: &str, instance: &str, job: &Path, timeout_s: u32, more: &[&str]) -> DazRun {
-    let script = util::bridge().join("tests").join("daz").join(script);
+    let script = util::root().join("tests").join("daz").join(script);
     let mut args = vec!["--script".to_string(), script.to_string_lossy().into(), "--instance".into(), instance.into(),
         "--job".into(), job.to_string_lossy().into(), "--timeout".into(), timeout_s.to_string()];
     args.extend(more.iter().map(|s| s.to_string()));
-    daz_run_in(&util::bridge(), &args)
+    daz_run_as("transfer", &args)
 }
 
 /// daz-run's exit code when a Daz Studio is already open (never closed here).
@@ -318,10 +324,10 @@ const DAZ_IS_OPEN: i32 = 3;
 pub(super) fn blender_run(version: &str, script: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new(std::env::current_exe().expect("this program's path"));
     cmd.args(["blender-run", "--version", version])
-        .arg(util::bridge().join("tests").join("blender").join(script))
+        .arg(util::root().join("tests").join("blender").join(script))
         .arg("--")
         .args(args)
-        .current_dir(util::bridge());
+        .current_dir(util::root());
     cmd
 }
 
@@ -385,7 +391,7 @@ mod tests {
         assert_eq!(norm(r"c:\users\x"), norm("C:/USERS/x"));
         assert_ne!(norm("C:/Users/x"), norm("C:/Users/y"));
         assert_eq!(norm(""), norm("."));
-        assert!(work().ends_with(r"\bridge\work"), "{}", work());
+        assert!(work().ends_with(r"\work"), "{}", work());
     }
 
     #[test]

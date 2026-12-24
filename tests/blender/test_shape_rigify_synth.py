@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 21.2 acceptance 1 (21.2b): the shape applied to a figure posed by Ferry's Rigify rig.
+"""Plan item 21.2 acceptance 1 (21.2b): the shape applied to a figure posed by Ropeway's Rigify rig.
 
 Run: cargo xtask blender-run --version all tests/blender/test_shape_rigify_synth.py
 No Daz content involved: the stick person with shape sliders (synth.person_shape_package), sent at
-synth.PERSON_SHAPE_OWN, given Ferry's Rigify rig (rigify_rig.add_rigify), whose controls are keyed at random over
+synth.PERSON_SHAPE_OWN, given Ropeway's Rigify rig (rigify_rig.add_rigify), whose controls are keyed at random over
 FRAMES frames (each limb at IK or FK at random). Unlock Shape, a random shape v1, Apply Shape to Rest Pose:
 - the animation converted back (the acceptance): at every frame the Daz bones as the rebuilt rig moves them are where
   their own keys put them (its constraints muted), at each bone's head, tail and a point one length off its axis
@@ -47,7 +47,7 @@ ANIM_TOL_CM = 1e-3  # plan.md 21.2 acceptance 1 (10.4's FK measure)
 # at a fingertip); after, the armature object holds it. Measured up to 0.0018 cm over 8 seeds; a lost or wrong pose
 # is a centimetre (the negative controls)
 KEPT_TOL_CM = 5e-3
-REST_TOL_CM = 1e-4  # the rig made again against a fresh one: the Ferry helpers' whole frames, the rig's world matrix
+REST_TOL_CM = 1e-4  # the rig made again against a fresh one: the Ropeway helpers' whole frames, the rig's world matrix
 # Rigify's own bones (head, turn): with 3 of 8 seeds its foot bones come out 0.034 degrees turned, their heads up to
 # 5e-4 cm apart, when it makes the rig again in place (the metarigs the same to 1e-6 degrees; also with the rig's
 # transform reset before generating; the cause is not found). The Daz bones follow the helpers
@@ -122,7 +122,7 @@ def main():
 
     def rig_error(a, b, strict=False):
         """Between two rig_rest records: {"helpers": (cm, bone): whole frames (points 10 cm along each axis) of the
-        world matrix and the Ferry helpers (DBB-, DBL-, the twist controls; of every bone when `strict`), "rigify":
+        world matrix and the Ropeway helpers (DBB-, DBL-, the twist controls; of every bone when `strict`), "rigify":
         (cm, bone, degrees, bone): head and turn of every other bone}."""
         if sorted(a) != sorted(b):
             return {"bones": sorted(set(a) ^ set(b))[:5]}

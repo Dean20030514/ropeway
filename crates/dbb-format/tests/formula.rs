@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Daz ERC formulas: evaluation rules and the Blender expressions built from them. (was tests/test_formula.py)
@@ -890,7 +890,7 @@ fn graph() -> Graph {
 
 const ROOTS: [&str; 4] = ["jcm", "variant", "twist", "linear"];
 
-/// Sliders (format/SPEC.md "Sliders"): a preset driving face controls, a face control read by a spline, a morph that
+/// Sliders (spec/FORMAT.md "Sliders"): a preset driving face controls, a face control read by a spline, a morph that
 /// also depends on the pose, a long sum of sliders, and a control that is constant (not exported as a slider).
 fn slider_graph() -> Graph {
     let mut g = Graph::of(vec![

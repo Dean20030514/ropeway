@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""render_image (protocol/SPEC.md rule B11): render the scene into a new file with the scene's settings changed for
+"""render_image (spec/SERVER.md rule B11): render the scene into a new file with the scene's settings changed for
 that render only, run by listen.py on Blender's main thread.
 
 The render blocks the main thread; the mailbox listener's heartbeat thread keeps the presence fresh meanwhile (B2).

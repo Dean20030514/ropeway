@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Windows calls of both sides of the DazBlender repository (root plan item 57), one copy of what were four:
-//! `ropeway.exe` (the server's content search, the installer) and both sides' xtask, now one.
+//! The repository's Windows calls: `ropeway.exe`'s (the server's content search, the installer) and xtask's.
 //! The registry (values read, HKCU keys also listed and deleted), running processes (names; ids with their parents;
 //! paths and start times; CPU time), waiting for a process, a process and everything it starts killed together (a
 //! job object), closing a program's main window, running a program as administrator (the user answers the UAC
 //! prompt), the events of a log, the console, 8.3 paths, reparse tags, the local time.
 //!
 //! Elsewhere the functions are stand-ins that find nothing (no values, keys, processes or events; UAC, logs and job
-//! objects answer an error) and the local time is UTC, so Ferry's platform-independent code still builds and tests on
-//! Linux (its CI).
+//! objects answer an error) and the local time is UTC, so the platform-independent code still builds and tests on
+//! Linux (CI).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -382,7 +380,7 @@ mod imp {
     }
 
     /// A process and every process it starts from now on, killed together: a Windows job object. daz-run puts its
-    /// check in one, DazBlenderMCP's live checks their Blenders, so one killed at its time limit leaves nothing it
+    /// check in one, the live checks their Blenders, so one killed at its time limit leaves nothing it
     /// started behind. Closing the job (dropping this) kills nothing: a process that ends by itself ends as it would
     /// without one.
     pub struct ProcessTree(HANDLE);

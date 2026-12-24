@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 10.3, Blender side: play a vertex cache (format/SPEC.md "Vertex caches") and check every frame.
+"""Plan item 10.3, Blender side: play a vertex cache (spec/FORMAT.md "Vertex caches") and check every frame.
 
 Run: cargo xtask blender-run tests/blender/test_vertex_cache_synth.py
 No Daz content involved (crates/dbb-synth): the animated cube figure (it moves and turns over 13 frames) gets a PC2

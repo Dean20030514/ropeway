@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The camera model both ways (`camera`), without Blender: a Daz camera taken to Blender's values and back is the same
@@ -71,7 +71,7 @@ impl Cam {
         }
     }
 
-    /// synth.camera: a Camera record (format/SPEC.md "Camera")
+    /// synth.camera: a Camera record (spec/FORMAT.md "Camera")
     fn record(&self) -> Value {
         let mut d = Dict::new();
         for (k, v) in [

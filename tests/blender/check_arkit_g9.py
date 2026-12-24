@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 9.3a acceptance, Blender side: ARKit name combinations for tests/daz/sliders_g9.dsa.
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (check_sliders_g9.Figure; every pose control group kept
-adjustable, so all 52 ARKit names reach a Genesis 9 slider, format/SPEC.md "ARKit names"). Daz is given each
+adjustable, so all 52 ARKit names reach a Genesis 9 slider, spec/FORMAT.md "ARKit names"). Daz is given each
 combination as the sliders' own values "Blender to Daz" sends (arkit.own_values: the user's value plus the names,
 clamped as Daz clamps an own value) and the user's bone channels, and reproduces it:
   - sign: each name that turns a signed control (jaw and mouth sideways, jaw forward, the eyes' looks) at 1 alone, and
@@ -71,7 +71,7 @@ def mirrored(name):
 def evidence(name, figure):
     """What Genesis 9's own formulas show in Daz with `name` at 1 alone, as changes from the neutral record: [{"ids":
     alternative ids, "want": "+" (goes up), "-" (goes down), "0" (stays) or "off" (does not go up)}]
-    (docs/调研-2026-12.md 9.3: the jaw and mouth controls drive hidden per-side morphs; the eye controls turn the eye
+    (docs/调研.md part 3, 9.3: the jaw and mouth controls drive hidden per-side morphs; the eye controls turn the eye
     bones, X up, Y inwards on the left eye and outwards on the right one, and hidden lid controls read them)."""
     def morph(word, want):
         return {"ids": [f"facs_bs_{word}:Value"], "want": want}

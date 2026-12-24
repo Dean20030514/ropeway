@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Blender's end of the mailbox (spec/MAILBOX.md; mcp/protocol/SPEC.md rules B1 and B2): one listener for the tool
+"""Blender's end of the mailbox (spec/MAILBOX.md; spec/SERVER.md rules B1 and B2): one listener for the tool
 calls of AI assistants (ai/tools.py) and for the packages Daz Studio's "Send to Blender" asks for (link.py), each with
 its switch in the preferences (follow()).
 

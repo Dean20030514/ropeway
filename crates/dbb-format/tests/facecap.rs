@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `facecap`: Live Link Face CSV and Face Cap TXT recordings as ARKit name curves (plan item 9.3b; was
@@ -55,7 +55,7 @@ fn refused(text: &str) {
     }
 }
 
-/// What is wrong with the head conventions (format/SPEC.md "ARKit names"): Live Link Face yaw to the figure's right,
+/// What is wrong with the head conventions (spec/FORMAT.md "ARKit names"): Live Link Face yaw to the figure's right,
 /// pitch chin up, roll top to the right; Face Cap x chin down, y to the figure's left, z top to the right
 fn axis_problems(llf: &dyn Fn(f64, f64, f64) -> M, fc: &dyn Fn(f64, f64, f64) -> M) -> Vec<&'static str> {
     let mut out = Vec::new();

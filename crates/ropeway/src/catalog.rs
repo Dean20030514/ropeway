@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The tools each server offers (MCP tools/list), from protocol/tools-<app>.json, and a small argument check.
+//! The tools each server offers (MCP tools/list), from spec/tools-<app>.json, and a small argument check.
 //!
 //! Keys starting with "_" are ours and never sent to clients, apart from MCP's own `_meta`: `_runs` is "server"
 //! (answered at once), "local" (answered here on a worker thread; it may ask the app something) or "app" (sent through
@@ -17,12 +17,12 @@ use serde_json::{Map, Value};
 pub const JOB_WAIT_S: i64 = 45; // S17: wait_for_job waits at most this long
 pub const MAX_ERRORS: usize = 20;
 
-const DAZ: &str = include_str!("../../protocol/tools-daz.json");
-const BLENDER: &str = include_str!("../../protocol/tools-blender.json");
+const DAZ: &str = include_str!("../../../spec/tools-daz.json");
+const BLENDER: &str = include_str!("../../../spec/tools-blender.json");
 
 fn file(app: &str) -> Value {
     let text = if app == "daz" { DAZ } else { BLENDER };
-    serde_json::from_str(text).expect("protocol/tools-<app>.json is valid JSON")
+    serde_json::from_str(text).expect("spec/tools-<app>.json is valid JSON")
 }
 
 /// The tool definitions of the server for `app`, in a fixed order, with our "_" keys.

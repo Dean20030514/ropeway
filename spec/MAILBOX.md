@@ -4,9 +4,9 @@ How the programs of this repository talk to each other on one computer: small JS
 request (their `action`) go through it:
 
 - `run_tool`: the MCP server (`ropeway.exe`) asks a chosen Daz Studio or Blender to run one of its tools
-  (`mcp/protocol/SPEC.md` has the tools);
+  (`SERVER.md` has the tools);
 - `import_package`: Daz Studio or Blender, having written an exchange package, asks the other program to bring it in
-  (one-click send; `bridge/format/SPEC.md` has the package format).
+  (one-click send; `FORMAT.md` has the package format).
 
 Format `ropeway-mailbox`, version `0.1` (root plan item 69). It replaces `dazblender-mcp-mailbox` 0.1 and
 `dazblender-mailbox` 0.2, whose folders it neither reads nor removes. The implementation is the Rust crate
@@ -15,8 +15,8 @@ below; its test `records_match_the_spec` keeps them equal). `ropeway.exe`, Daz S
 `crates/mailbox-c`) and the Blender extension are built with it. DAZ Script cannot call it: `daz/scripts/dbb_link.js`
 has the sending side and the claim of a package request in its own code, and follows the same rules.
 
-Rules are numbered `M`; every rule is covered by a test that names it, in the crate, in `mcp/tests/`,
-`mcp/rust/tests/` or in a live check (`xtask/src/accept/`); `xtask/src/spec_sync.rs` checks that.
+Rules are numbered `M`; every rule is covered by a test that names it, in the crate, in `tests/`,
+`crates/ropeway/tests/` or in a live check (`xtask/src/accept/`); `xtask/src/spec_sync.rs` checks that.
 
 ## Folder
 
@@ -68,7 +68,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   rename and a delete for 23 to 33).
 - **M8 Sending a tool call.** The server sends only to a program with a fresh presence that lists `run_tool`, into that
   program's inbox. `deadline` is `created` plus the tool's timeout: 600 s, and for `render_image` its longest
-  `max_seconds` (3600) plus 300 s. The client gets its answer within about 50 s all the same (`mcp/protocol/SPEC.md`,
+  `max_seconds` (3600) plus 300 s. The client gets its answer within about 50 s all the same (`SERVER.md`,
   S17).
 - **M9 Withdrawing.** A sender that stops waiting withdraws the request by creating its marker as in M7; when that
   succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
@@ -151,7 +151,7 @@ and a reader ignores it.
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `app` | string | yes | `DAZ Studio`, `Blender`, `DazBlenderMCP` | The program. |
+| `app` | string | yes | `DAZ Studio`, `Blender`, `Ropeway` | The program. |
 | `app_version` | string | yes | | Its version, e.g. `6.26.2026.30901` or `5.3.0`. |
 | `plugin_version` | string | yes | | Version of this product's part inside it. |
 

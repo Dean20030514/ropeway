@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""set_modifiers (protocol/SPEC.md rule B20), run by listen.py on Blender's main thread inside the context override
+"""set_modifiers (spec/SERVER.md rule B20), run by listen.py on Blender's main thread inside the context override
 of B2.
 
 Every change is checked against the object's modifier stack as it will be when its turn comes, before anything

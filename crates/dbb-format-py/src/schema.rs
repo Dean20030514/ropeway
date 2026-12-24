@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.schema`: the records of the exchange package format and their validator (format/SPEC.md).
+//! `dbb_format.schema`: the records of the exchange package format and their validator (spec/FORMAT.md).
 
 use crate::ok;
 use crate::value::{to_dict, to_value};
@@ -44,7 +44,7 @@ impl Field {
     }
 }
 
-/// `RECORDS`: record name -> field name -> Field, in format/SPEC.md's order
+/// `RECORDS`: record name -> field name -> Field, in spec/FORMAT.md's order
 fn records(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let out = PyDict::new(py);
     for (name, fields) in S::RECORDS {
@@ -70,7 +70,7 @@ fn extend(errors: &Bound<'_, PyList>, found: Vec<String>) -> PyResult<()> {
     Ok(())
 }
 
-/// True when a reader of version `own` accepts `version` (SPEC.md "Versions").
+/// True when a reader of version `own` accepts `version` (FORMAT.md "Versions").
 #[pyfunction]
 // the shown default is FORMAT_VERSION; tests/test_core.py checks the two agree
 #[pyo3(signature = (version, own = S::FORMAT_VERSION.to_string()), text_signature = "(version, own='0.12')")]
@@ -138,7 +138,7 @@ fn validate_package_data(py: Python<'_>, manifest: &Bound<'_, PyAny>, objects: &
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "schema")?;
-    m.add("__doc__", "Records of the exchange package format and their validator (format/SPEC.md).")?;
+    m.add("__doc__", "Records of the exchange package format and their validator (spec/FORMAT.md).")?;
     for (name, value) in [
         ("FORMAT", S::FORMAT),
         ("FORMAT_VERSION", S::FORMAT_VERSION),

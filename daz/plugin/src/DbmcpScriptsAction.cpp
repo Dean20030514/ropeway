@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 #include "DbmcpScriptsAction.h"
 
@@ -28,7 +27,7 @@ void setSwitchReady()
 
 DbmcpAllowScriptsAction::DbmcpAllowScriptsAction()
     : DzAction(QStringLiteral("Allow AI Scripts (This Session)"),
-               QStringLiteral("Lets AI assistants connected through DazBlenderMCP run DAZ Script in Daz Studio until "
+               QStringLiteral("Lets AI assistants connected through Ropeway run DAZ Script in Daz Studio until "
                               "Daz Studio closes. Off whenever Daz Studio starts."))
 {
     setObjectName(QStringLiteral("DbmcpAllowScriptsAction"));

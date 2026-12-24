@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 19.1, Blender side: import cameras and check them against Daz's camera model (dbb_format.camera,
-measured on Iray renders; format/SPEC.md "Cameras").
+measured on Iray renders; spec/FORMAT.md "Cameras").
 
 Run: cargo xtask blender-run --version all tests/blender/test_camera_synth.py
 No Daz content involved. A package of cameras alone (random orientations; landscape, portrait and square images;

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 27, acceptance 1: motion files onto Genesis figures (motion.py), on generated data only.
@@ -75,7 +75,7 @@ def rot(m):
 
 
 class Fixture:
-    """A generated Genesis person imported by Ferry, and what the reference needs of its package."""
+    """A generated Genesis person imported by Ropeway, and what the reference needs of its package."""
 
     def __init__(self, importer, tmp, kind, tag):
         manifest, objects = synth.genesis_person_package(kind)
@@ -415,7 +415,7 @@ def main():
                                           "facing_turn_deg": r["facing_turn_deg"], "scale": r["scale"]}
             checks[f"{kind}_round_trip"] = len(m["map"]) == len(b.bones) and worst_rot <= TOL_DEG and \
                 worst_pos <= 1e-3
-        # Ferry's Rigify rig: the keys go onto its controls (plan item 10.4's transfer and its FK measure)
+        # Ropeway's Rigify rig: the keys go onto its controls (plan item 10.4's transfer and its FK measure)
         rigify_rig = importlib.import_module(_ext.MODULE + ".rigify_rig")
         fx = Fixture(importer, tmp, "genesis9", "rigify")
         added = rigify_rig.add_rigify(bpy.context, fx.arm)

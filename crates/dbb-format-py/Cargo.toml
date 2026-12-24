@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
@@ -24,6 +24,6 @@ doctest = false
 # ship 3.13.13), so one module serves every Python from 3.13 on
 [dependencies]
 dbb-format = { path = "../dbb-format" }
-dazblender-mailbox = { path = "../../../crates/mailbox" }
+dazblender-mailbox = { path = "../mailbox" }
 pyo3 = { version = "0.30.1", features = ["abi3-py313"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

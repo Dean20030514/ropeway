@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Motion files onto Genesis figures (plan item 27): a Mixamo (FBX or BVH) or other BVH animation keyed on an imported
-Genesis 9, 8 or 3 figure's own bones, ready for "Blender to Daz" (plan item 10.2) or Ferry's Rigify rig (10.4).
+Genesis 9, 8 or 3 figure's own bones, ready for "Blender to Daz" (plan item 10.2) or Ropeway's Rigify rig (10.4).
 
 The file goes through Blender's own importer (`import_anim.bvh`, `wm.fbx_import`) into a "motion" armature; its bones
 are matched by name (dbb_format.retarget; what the tables do not know is listed, and can be set by hand in the motion
@@ -21,15 +20,15 @@ directly (plan.md item 27, the way changed by "已答复" 44):
   - the hip moves as the motion's hip moves from its rest, scaled by the ratio of the hip heights (above the lowest foot
     or toe joint); "in place" keeps only its up and down;
   - Genesis 8 and 3: the Bend bones' turn about the limb moves to their Twist bones (retarget.TWISTS): the Euler angle
-    about Y, which Ferry's rotation modes apply first, as Diffeomorphic's FixGenesis38 moves that F-curve. Genesis 9's
+    about Y, which Ropeway's rotation modes apply first, as Diffeomorphic's FixGenesis38 moves that F-curve. Genesis 9's
     twist bones follow their limb through Daz's formulas (drivers): a channel a driver sets is never keyed, a bone
     whose every rotation channel drivers set is never matched.
 Daz's formulas change the pose after the keys: drivers on bone channels (Genesis 8's metatarsals follow the toes they
 carry) and the slider parts' constraints (Genesis 9's eyes are turned 3 degrees by a constant). Where they act on a
 keyed bone or above it, the keys are settled frame by frame: the pose is set, evaluated with only those constraints on,
 and the channels corrected by what the evaluated bones lack, until they turn as the formula asks (`_settle`). Daz's
-limits (Ferry's Limit Rotation), a Rigify rig and other constraints act on the keys afterwards, as on any keys. Keys
-are linear, one per frame, replacing those in the range; the figure's other keys stay. A figure with Ferry's Rigify rig
+limits (Ropeway's Limit Rotation), a Rigify rig and other constraints act on the keys afterwards, as on any keys. Keys
+are linear, one per frame, replacing those in the range; the figure's other keys stay. A figure with Ropeway's Rigify rig
 then gets the keys onto its controls (rigify_rig.transfer_animation).
 """
 
@@ -367,7 +366,7 @@ def apply_motion(context, motion, figure, mapping=None, in_place=False, frame_st
     cover the motion's keys (or `frame_start` to `frame_end`). `mapping` {motion bone: figure bone} defaults to
     motion.dbb_motion_bones (match_bones). The switches turn single steps off (the tests' negative controls):
     `calibrate` the reference pose, `scale` the hip's scaling, `align` the facing turn, `twist` the Bend/Twist split,
-    `settle` the correction for Daz's formulas, `rigify` the transfer onto Ferry's Rigify rig. Returns a report."""
+    `settle` the correction for Daz's formulas, `rigify` the transfer onto Ropeway's Rigify rig. Returns a report."""
     t0 = time.monotonic()
     report: dict = {"warnings": [], "motion": motion.name, "figure": figure.name}
     if mapping is None:
@@ -534,7 +533,7 @@ def _channels(pb, q, prev):
 
 def _swing(pb, q, prev):
     """A Bend bone's local rotation `q` without its turn about the limb (Y): with the Euler angle about Y, which
-    Ferry's modes apply first, at 0 (returned as (rotation, its Euler, the whole Euler)); else without the twist part
+    Ropeway's modes apply first, at 0 (returned as (rotation, its Euler, the whole Euler)); else without the twist part
     of the quaternion (rotation, None, None). `prev`: an Euler near the whole one."""
     if _y_first(pb):
         full = q.to_euler(pb.rotation_mode, prev) if prev is not None else q.to_euler(pb.rotation_mode)

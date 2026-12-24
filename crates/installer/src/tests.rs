@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The installer against a fake package, a fake Blender and temporary folders standing in for the user's real content
 //! directory and Daz Studio. Nothing here starts Daz Studio or Blender or touches the real setup: the registry, the
 //! process list, the programs run and elevation all go through [`Fake`]. The program itself, with its options and the
-//! clients' configurations, is tested in mcp/rust/tests/installer.rs.
+//! clients' configurations, is tested in crates/ropeway/tests/installer.rs.
 
 mod status;
 

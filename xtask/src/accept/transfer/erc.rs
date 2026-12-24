@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check erc <run> [--negative]` (plan item 6): checks the ERC rules of crates/dbb-format/src/formula.rs
 //! against Daz Studio. (was tests/daz/check_erc.py)
@@ -44,7 +43,7 @@ enum Rule {
     MultiplyFirst,
 }
 
-/// The figure's properties as controls (format/SPEC.md "Controls").
+/// The figure's properties as controls (spec/FORMAT.md "Controls").
 #[derive(Default)]
 struct Graph {
     names: Vec<String>,

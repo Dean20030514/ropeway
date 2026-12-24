@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Validator: the cross-field rules of SPEC.md from rule 18 on, and lists checked as a whole (plan item 15.1). (was
+//! Validator: the cross-field rules of FORMAT.md from rule 18 on, and lists checked as a whole (plan item 15.1). (was
 //! tests/test_schema.py: RuleTest from test_18_strands on, and BlockCheckTest; RuleTest's earlier tests are in
 //! schema.rs)
 //!
@@ -119,7 +119,7 @@ fn strs(root: &Value, path: &str, key: &str) -> Vec<String> {
     get(root, path).items().iter().map(|x| get(x, key).as_str().expect("a str").to_string()).collect()
 }
 
-// ------------------------------------------------------------------ RuleTest: SPEC.md "Rules across fields", one
+// ------------------------------------------------------------------ RuleTest: FORMAT.md "Rules across fields", one
 // test per rule
 
 #[test]
@@ -1011,7 +1011,7 @@ fn rows(values: &Value, n: Option<usize>) -> Option<Vec<&[Value]>> {
     rows.map(|r| r.filter(|r| n.is_none_or(|n| r.len() == n))).collect()
 }
 
-/// `values`, a list of `type_` items, as the reader gives it from an array file (format/SPEC.md "Array files"); None
+/// `values`, a list of `type_` items, as the reader gives it from an array file (spec/FORMAT.md "Array files"); None
 /// when an array file cannot hold them (a bool, null, a str or a dict, a negative or fractional index, a row of
 /// another length, an int beyond 64 bits, a number float32 does not hold exactly; names stay in the JSON file)
 fn as_arr(values: &Value, type_: &str) -> Option<Value> {

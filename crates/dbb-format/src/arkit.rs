@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! ARKit face-capture names on top of a figure's face sliders (format/SPEC.md "ARKit names", plan item 9.3; was
+//! ARKit face-capture names on top of a figure's face sliders (spec/FORMAT.md "ARKit names", plan item 9.3; was
 //! src/dbb_format/arkit.py, plan item 29.3).
 //!
 //! The 52 names are Apple's (ARFaceAnchor.BlendShapeLocation); Left and Right are the face's own sides, as in Genesis 9.
@@ -12,7 +12,7 @@
 //! side-to-side control is positive inwards, the right eye's outwards). The table was made from Apple's names, the
 //! controls of a Genesis 9 exported from Daz Studio 6.26 and the signs in Genesis 9's own formulas, and compared with
 //! Diffeomorphic's `data/facs/genesis9.json` (GPL-2.0-or-later) and daz3d/DazToRoblox (Apache-2.0); see
-//! docs/调研-2026-12.md 9.3.
+//! docs/调研.md part 3, 9.3.
 
 use crate::num::{self, Float};
 use crate::record::{compared, field, float, get, items, num_value, number, unpack};

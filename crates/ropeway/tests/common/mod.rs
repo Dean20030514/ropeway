@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the black-box tests of ropeway.exe share (plan item 37; they were Python, under tests/): the exe as a separate
@@ -36,16 +36,16 @@ pub fn modern() -> Value {
 /// Python's truth of a JSON value (what the Python tests' `x or {}` meant).
 pub use dazblender_mailbox::text::truthy;
 
-/// The tool definitions of the server for `app` in protocol/tools-<app>.json, in their order, with our "_" keys.
+/// The tool definitions of the server for `app` in spec/tools-<app>.json, in their order, with our "_" keys.
 pub fn tools(app: &str) -> Vec<Value> {
-    let path = repo().join("protocol").join(format!("tools-{app}.json"));
-    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("protocol/tools-<app>.json")).unwrap();
+    let path = repo().join("spec").join(format!("tools-{app}.json"));
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("spec/tools-<app>.json")).unwrap();
     data["tools"].as_array().expect("tools").clone()
 }
 
-/// This side's folder, mcp\.
+/// The repository.
 pub fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("rust/ has a parent").to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("crates/ropeway is in the repository")
 }
 
 /// A temporary folder, removed when dropped.
@@ -106,10 +106,10 @@ impl Default for ToolOpts {
     }
 }
 
-/// The longest wait for an app tool's reply (rule S17): get_app_info's `_timeout_s` in protocol/tools-daz.json.
+/// The longest wait for an app tool's reply (rule S17): get_app_info's `_timeout_s` in spec/tools-daz.json.
 pub fn default_timeout_s() -> f64 {
-    let path = repo().join("protocol").join("tools-daz.json");
-    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("protocol/tools-daz.json")).unwrap();
+    let path = repo().join("spec").join("tools-daz.json");
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("spec/tools-daz.json")).unwrap();
     let tools = data["tools"].as_array().expect("tools");
     let info = tools.iter().find(|t| t["name"] == "get_app_info").expect("get_app_info");
     info["_timeout_s"].as_f64().expect("_timeout_s")

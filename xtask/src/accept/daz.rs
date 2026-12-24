@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the Daz drivers and their checks share (plan item 37: from tests/daz/accept_item2.py and the Check of
 //! tests/daz/check_item2.py). A driver runs this program's `daz-run` with `--then-check <item>`, so the check runs as
@@ -27,11 +26,11 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime};
 
-/// Daz Studio's plugin (`daz_plugin::DLL`), one for both sides since root plan item 70.
+/// Daz Studio's plugin (`daz_plugin::DLL`), one since root plan item 70.
 pub const INSTALLED: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_Ropeway.dll";
 /// What the checks send through the mailbox themselves (rules M10, M13, M15, D1).
 pub fn sender() -> Value {
-    json!({"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"})
+    json!({"app": "Ropeway", "app_version": "0.1.0", "plugin_version": "check"})
 }
 
 pub fn built() -> PathBuf {
@@ -86,15 +85,15 @@ impl DazRun {
 }
 
 pub fn daz_run(args: &[String]) -> DazRun {
-    daz_run_in(&util::mcp(), args)
+    daz_run_as("ai", args)
 }
 
-/// [`daz_run`] for the side whose folder `root` is.
-pub fn daz_run_in(root: &Path, args: &[String]) -> DazRun {
-    println!("> cargo xtask daz-run {}", args.join(" "));
+/// A `daz-run` of `kind`, `ai` or `transfer`.
+pub fn daz_run_as(kind: &str, args: &[String]) -> DazRun {
+    println!("> cargo xtask daz-run {kind} {}", args.join(" "));
     let started = Instant::now();
     let exe = std::env::current_exe().expect("this program's path");
-    let out = Command::new(exe).arg("daz-run").args(args).current_dir(root).output();
+    let out = Command::new(exe).args(["daz-run", kind]).args(args).current_dir(util::root()).output();
     let seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     match out {
         Ok(o) => {
@@ -382,7 +381,7 @@ pub fn drive(mut record: Map<String, Value>, item: &str, scene: &str, instance: 
     let tmp = util::TempDir::new(&format!("dbmcp-item{item}-")).expect("a temporary folder");
     let job_file = tmp.path().join("job.json");
     fs::write(&job_file, util::ascii_json(job)).expect("job.json");
-    let scene = util::mcp().join("tests").join("daz").join(scene);
+    let scene = util::root().join("tests").join("daz").join(scene);
     let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
         instance.into(), "--job".into(), job_file.display().to_string(), "--timeout".into(), "300".into(),
         "--then-check".into(), item.into(), "--then-timeout".into(), then_s.to_string()];
@@ -571,7 +570,7 @@ pub fn finish_record(record: Map<String, Value>, name: &str, label: &str, extra:
         println!("note {}", py_str(n));
     }
     let started = py_str(&record.get("started").cloned().unwrap_or(Value::Null));
-    let path = util::mcp().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
+    let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
     let _ = fs::create_dir_all(path.parent().unwrap());
     crate::live::write_json(&path, &Value::Object(record));
     let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);

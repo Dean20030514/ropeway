@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (format/SPEC.md "Controls").
+//! Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (spec/FORMAT.md "Controls").
 //!
 //! Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `accept daz-check erc`): a property's value
 //! is
@@ -447,7 +447,7 @@ pub enum Folding {
 /// Fold what depends neither on the pose nor on a slider: the node of each root and of every control they read, in
 /// the order they were found. A node is a constant (the control reads no bone and no slider, or a constant factor of
 /// 0 cancels what it reads) or own value (0 for a slider) plus constant additive inputs, whether the slider's own
-/// value is added as a variable (`own`, see format/SPEC.md "Sliders"), product of the constant multiplicative inputs,
+/// value is added as a variable (`own`, see spec/FORMAT.md "Sliders"), product of the constant multiplicative inputs,
 /// and the inputs that are still live (sources: bones or non-constant controls). Its value is
 /// clamp((own variable + value + live additive inputs) * factor * live multiplicative inputs). `sliders`: the ids of
 /// the slider controls.
@@ -774,7 +774,7 @@ pub enum Product {
 }
 
 /// A node like those of `fold` for the product of the controls `factors` divided by the controls `divisors`: what an
-/// importer scales a bone by (format/SPEC.md "Sliders", scale channels). Constant controls are folded into a constant
+/// importer scales a bone by (spec/FORMAT.md "Sliders", scale channels). Constant controls are folded into a constant
 /// factor; a constant when nothing is live. Its inputs use the op "divide" (`true` here), which only such nodes have.
 pub fn product_node(folded: &mut dyn Folded, factors: &[Id], divisors: &[Id], names: &dyn Names) -> FResult<Product> {
     let mut k = 1.0f64;

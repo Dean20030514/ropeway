@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask pymodule`: builds `crates/dbb-format-py` (Ferry plan item 29, release profile; the exchange format and,
-//! since root plan item 71, the mailbox of the whole extension) and puts the module into `bridge/src/` as
-//! `dbb_format.pyd` (Windows) or `dbb_format.abi3.so` (Linux), where both sides' Python tests import it. `src/` holds
-//! nothing else and is not committed (`.gitignore`). `check` runs this first. The extension takes the module from
-//! `target/` instead (`compile`, `blender_ext.rs`): a Python process that imported dbb_format from src/ keeps that copy
-//! open on Windows.
+//! since root plan item 71, the mailbox of the whole extension) and puts the module into `build/python/` as
+//! `dbb_format.pyd` (Windows) or `dbb_format.abi3.so` (Linux), where the Python tests import it; that folder holds
+//! nothing else. `check` runs this first. The extension takes the module from `target/` instead (`compile`,
+//! `blender_ext.rs`): a Python process that imported dbb_format from build/python/ keeps that copy open on Windows.
 
 use crate::util;
 use sha256::Sha256;
@@ -19,16 +17,16 @@ use std::process::Command;
 use std::fs;
 
 /// What the module is built from in this repository, besides Cargo.lock: its crate and the crates that one uses
-const CRATES: [&str; 3] = ["bridge/crates/dbb-format-py", "bridge/crates/dbb-format", "crates/mailbox"];
+const CRATES: [&str; 3] = ["crates/dbb-format-py", "crates/dbb-format", "crates/mailbox"];
 
 /// The module's file name on this platform
 pub fn file_name() -> &'static str {
     if cfg!(windows) { "dbb_format.pyd" } else { "dbb_format.abi3.so" }
 }
 
-/// Where the Python tests import the module from: bridge/src
+/// Where the Python tests import the module from
 fn folder() -> PathBuf {
-    util::bridge().join("src")
+    util::root().join("build").join("python")
 }
 
 /// The build the sources in the repository at `root` make: the extension's version and a hash of what the module is
@@ -70,12 +68,12 @@ pub fn compile() -> Result<(PathBuf, String), String> {
     Ok((util::target_dir().join("release").join(name), id))
 }
 
-/// Builds the module and copies it into `bridge/src/`; its path there.
+/// Builds the module and copies it into `build/python/`; its path there.
 pub fn build() -> Result<PathBuf, String> {
     let (built, _) = compile()?;
-    let src = folder();
-    fs::create_dir_all(&src).map_err(|e| format!("creating {}: {e}", src.display()))?;
-    let dest = src.join(file_name());
+    let dir = folder();
+    fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    let dest = dir.join(file_name());
     install(&built, &dest).map_err(|e| format!("copying {} to {}: {e}", built.display(), dest.display()))?;
     Ok(dest)
 }

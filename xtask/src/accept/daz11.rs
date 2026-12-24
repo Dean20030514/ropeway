@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 11`: plan item 11's acceptance, Daz side, in an isolated Daz Studio instance (heavy: one
 //! Daz run with Genesis 9 and a 90 s Iray render). Ported from tests/daz/accept_item11.py and check_item11.py (plan
@@ -17,7 +16,7 @@
 //! presence stayed fresh and busy, and the render settings, viewport and undo list are as before. Afterwards, with
 //! Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and token file are
 //! unchanged, and the instance folder and key are gone. Writes work/daz-runs/item11-<time>.json; exit 0 = everything
-//! passed, 3 = a Daz is open. Rules: protocol/SPEC.md S17 with D2, D10, M13.
+//! passed, 3 = a Daz is open. Rules: spec/SERVER.md S17 with D2, D10, M13.
 
 use super::daz::{DazCheck, SetOnDrop, Step, drive, plugin_is_this_build, record_start, run_steps};
 use super::daz4a::{FIGURE, colours, settings_kept, start};

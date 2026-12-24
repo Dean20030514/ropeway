@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 9.1 acceptance, Blender side: slider combinations for tests/daz/sliders_g9.dsa (mode "check").
@@ -179,7 +179,7 @@ class Figure:
     def user_channels(self):
         """What Daz is given: the channels with the slider constraints muted (offset channels: the user's own part),
         except the rotation of a bone with slider offsets: the total Blender's drivers read minus what its "offset"
-        helper adds, as the Daz loader sets it from an exported pose (format/SPEC.md "DSON assets written by Blender to
+        helper adds, as the Daz loader sets it from an exported pose (spec/FORMAT.md "DSON assets written by Blender to
         Daz", Sliders), so that Daz shows that total. Read muted instead, a total past 180 degrees comes to Daz as an
         unwrapped sum its correctives read while Blender's drivers read it wrapped: a bone a constraint turns (Rigify)
         has no own channels to keep the reading near (plan item 9.3a rerun after 10.4, rigify-20: l_thigh X -136.3 with

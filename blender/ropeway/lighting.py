@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Lights, the Iray environment and the tone mapper of a daz_to_blender package (plan item 19.2, format/SPEC.md "Lights
+"""Lights, the Iray environment and the tone mapper of a daz_to_blender package (plan item 19.2, spec/FORMAT.md "Lights
 and environment"): Blender lights that light as Iray's do (dbb_format.lights holds the measured model), parented as in
 Daz; and, when asked, the scene's world from the environment and its view exposure from the tone mapper."""
 

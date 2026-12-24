@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.formula`: Daz ERC formulas, their evaluation and Blender driver expressions (format/SPEC.md
+//! `dbb_format.formula`: Daz ERC formulas, their evaluation and Blender driver expressions (spec/FORMAT.md
 //! "Controls"). The caller's ids (any hashable, as its dicts key them) are interned; its records are read field by
 //! field, an error reading one raised where the Python version used the field; callbacks are called with the objects
 //! the Python version passed (the caller's own source records, `{"slider": id}`, `{"control": id}`).
@@ -670,7 +670,7 @@ fn plan_drivers<'py>(
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "formula")?;
-    m.add("__doc__", "Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (format/SPEC.md \"Controls\").")?;
+    m.add("__doc__", "Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (spec/FORMAT.md \"Controls\").")?;
     m.add("OPS", PyTuple::new(py, F::OPS)?)?;
     m.add("INTERPOLATIONS", PyTuple::new(py, F::INTERPOLATIONS)?)?;
     m.add("DIGITS", F::DIGITS)?;

@@ -1,10 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Blender to Daz": loads the morphs, the pose, the clothing and the cameras that the DazBlenderBridge Blender add-on
+// "Blender to Daz": loads the morphs, the pose, the clothing and the cameras that the Ropeway Blender extension
 // wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
 // When Blender's Send to Daz left a package in the mailbox (spec/MAILBOX.md), it offers that one first;
 // otherwise, or on request, pick the package's manifest.json.
@@ -26,7 +25,7 @@
         let start = settings.getStringValue("lastManifest", "");
         if (!start) {
             const parent = new DzAppSettings("DazBlenderBridge/SendToBlender").getStringValue("folderParent", "");
-            start = parent || App.getDocumentsPath() + "/DazBlenderBridge";
+            start = parent || App.getDocumentsPath() + "/Ropeway";
         }
         const path = FileDialog.doFileDialog(true, caption + ": pick manifest.json", start, "Exchange package (manifest.json)");
         if (!path) {

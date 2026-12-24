@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 10.1, Blender side: import the animated cube figure and check every frame against Daz's model.
 
 Run: cargo xtask blender-run tests/blender/test_animation_synth.py
-No Daz content involved (crates/dbb-synth, `animated=True`, format/SPEC.md "Animation"). Over 13 frames the figure
+No Daz content involved (crates/dbb-synth, `animated=True`, spec/FORMAT.md "Animation"). Over 13 frames the figure
 moves and turns, lower turns, moves and grows (upper does not inherit its scale), upper bends on all three axes, tip
 stretches, the sliders Smile (to its clamp) and Happy change (offsets on upper Z and tip Y, upper's centre, expression
 morphs), Stretch changes and the hat bobs. At every frame Blender's bones (head, tail, end), the figure's vertices and

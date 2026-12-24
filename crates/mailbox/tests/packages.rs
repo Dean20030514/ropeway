@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Package transfers through the mailbox (spec/MAILBOX.md), function by function, as Ferry's Blender extension uses it.
+//! Package transfers through the mailbox (spec/MAILBOX.md), function by function, as Ropeway's Blender extension uses it.
 
 mod common;
 
@@ -16,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::thread::scope;
 
-/// A rename-based claim lost about half of these on Windows (Ferry's history.md item 7, 2026-12-05).
+/// A rename-based claim lost about half of these on Windows (history.md, Ferry item 7, 2026-12-05).
 const RACE_TRIALS: usize = 1000;
 
 fn id_of(message: &Value) -> String {

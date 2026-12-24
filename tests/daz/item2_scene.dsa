@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 2 acceptance, Daz side (cargo xtask accept daz 2 runs it through cargo xtask daz-run): builds a small
@@ -49,7 +49,7 @@
         writeJson("done.json", {});
         step("modal", function () {
             const dlg = new DzBasicDialog();
-            dlg.caption = "DazBlenderMCP modal test";
+            dlg.caption = "Ropeway modal test";
             // what the presence must report (xtask/src/accept/daz2.rs MODAL_*): never answered by the plugin
             const first = new DzLabel(dlg);
             first.text = "Line one of the test dialog.";

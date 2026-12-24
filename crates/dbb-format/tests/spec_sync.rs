@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! format/SPEC.md record tables and `schema::RECORDS` must say the same thing. (was tests/test_spec_sync.py)
+//! spec/FORMAT.md record tables and `schema::RECORDS` must say the same thing. (was tests/test_spec_sync.py)
 
 use dbb_format::schema;
 use dbb_format::text::{self, repr_str};
@@ -53,7 +53,7 @@ impl<V> Ordered<V> {
 type Tables = Ordered<Ordered<Row>>;
 
 fn spec_path() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../format/SPEC.md")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/FORMAT.md")
 }
 
 /// `re.split(r"(?<!\\)\|", s)`: `s` split at every '|' that does not follow a '\'
@@ -147,7 +147,7 @@ fn differences(spec: &Tables, code: &Tables) -> Vec<String> {
     let records: BTreeSet<&str> = spec.keys().into_iter().chain(code.keys()).collect();
     for r in records {
         let Some(c) = code.get(r) else {
-            out.push(format!("record {r} only in SPEC.md"));
+            out.push(format!("record {r} only in FORMAT.md"));
             continue;
         };
         let Some(s) = spec.get(r) else {
@@ -157,7 +157,7 @@ fn differences(spec: &Tables, code: &Tables) -> Vec<String> {
         let fields: BTreeSet<&str> = s.keys().into_iter().chain(c.keys()).collect();
         for f in fields {
             if s.get(f) != c.get(f) {
-                out.push(format!("{r}.{f}: SPEC.md {} vs schema.rs {}", row_repr(s.get(f)), row_repr(c.get(f))));
+                out.push(format!("{r}.{f}: FORMAT.md {} vs schema.rs {}", row_repr(s.get(f)), row_repr(c.get(f))));
             }
         }
         if s.keys() != c.keys() {

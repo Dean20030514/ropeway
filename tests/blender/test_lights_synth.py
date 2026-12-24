@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 19.2, Blender side: import lights, the environment and the tone mapper (format/SPEC.md "Lights and
+"""Plan item 19.2, Blender side: import lights, the environment and the tone mapper (spec/FORMAT.md "Lights and
 environment") and check them against Daz's light model (dbb_format.lights, measured on Iray renders).
 
 Run: cargo xtask blender-run --version all tests/blender/test_lights_synth.py
@@ -165,7 +165,7 @@ def main():
         checks["exposure"] = abs(scene.view_settings.exposure - L.exposure(manifest["tone_mapping"])) < TOL
         checks["report_scene"] = report["scene"].get("world") == ["User World", world.name] and \
             "exposure" in report["scene"]
-        # Blender drops a data-block without users when the file is saved (19.2, found by DazBlenderMCP)
+        # Blender drops a data-block without users when the file is saved (19.2, found by the AI side)
         info["own_world"] = {"users": own.users, "fake_user": own.use_fake_user}
         checks["own_world_kept"] = own.users > 0 and scene.world != own
 

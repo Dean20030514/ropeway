@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The installer in ropeway.exe (plan item 30.2, root plan item 72): `ropeway install|uninstall|status` and the program
@@ -725,7 +725,7 @@ fn install_registers_everywhere_and_uninstall_takes_it_away() {
     assert_eq!(parse(&adds[0][3]), json!({"type": "stdio", "command": ps(&t.installed), "args": ["serve", "--app", "daz"]}));
     // the registered command starts the copied server from a path with spaces and Chinese
     let r = initialize(&t.installed, &["serve", "--app", "blender"]);
-    assert_eq!(r["result"]["serverInfo"]["name"], "dazblender-mcp-blender");
+    assert_eq!(r["result"]["serverInfo"]["name"], "ropeway-blender");
     let before = t.configs();
     assert_eq!(t.action("install", &[]).0, 0); // again: nothing changes
     assert_eq!(t.configs(), before);

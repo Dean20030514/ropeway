@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Cameras of a daz_to_blender package (plan item 19.1, format/SPEC.md "Cameras"): Blender cameras that render what
+"""Cameras of a daz_to_blender package (plan item 19.1, spec/FORMAT.md "Cameras"): Blender cameras that render what
 Iray renders through the Daz cameras (dbb_format.camera holds the measured model), parented as in Daz, keyed when
 they move or zoom, and optionally the scene's camera at the package's render size.
 
@@ -225,7 +224,7 @@ def _differs(a, b, eps=1e-6):
 
 
 def camera_records(context, objs, frames=None):
-    """Camera records (format/SPEC.md "Cameras", direction blender_to_daz) of the camera objects `objs` as they are at
+    """Camera records (spec/FORMAT.md "Cameras", direction blender_to_daz) of the camera objects `objs` as they are at
     the current frame, at the scene's render size; with `frames` (scene frames) also `animation` over them, for the
     cameras where anything Daz can key changes. Daz names: a camera that came from Daz keeps its Daz node name (Load
     from Blender updates that camera), any other is named and labelled as the object. Returns (records, warnings): what

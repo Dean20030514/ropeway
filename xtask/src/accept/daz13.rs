@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 13`: plan item 13's acceptance, Daz side, in an isolated Daz Studio instance (heavy: one
 //! Daz run with Genesis 9). Ported from tests/daz/accept_item13.py and check_item13.py (plan item 37).
@@ -15,7 +14,7 @@
 //! frame, remove deletes keys (all of them once: what Daz Studio leaves is recorded), one undo takes each call back,
 //! the first call's undo restores the timeline and every key, and a call with one bad item changes nothing.
 //! Afterwards, as for item 11. Writes work/daz-runs/item13-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
-//! Rules: protocol/SPEC.md D17 with D3, D6, D8.
+//! Rules: spec/SERVER.md D17 with D3, D6, D8.
 
 use super::daz::{Called, DazCheck, Step, Stop, run_steps};
 use super::daz11::drive_plain;
@@ -125,7 +124,7 @@ fn prepare(c: &mut DazCheck, s: &mut S13) -> Step {
     s.props = vec![("x", fid.clone(), "XTranslate".into()), ("y", fid.clone(), "YTranslate".into()),
         ("arm", aid, "YRotate".into())];
     // a figure control with a name of its own (a morph's value property is named "Value" on its modifier, found
-    // only by label): Genesis 9's controls alias their morph's value, and keying one keys both (DazBlenderBridge's
+    // only by label): Genesis 9's controls alias their morph's value, and keying one keys both (the transfer's
     // live-testing.md)
     for word in MORPH_WORDS {
         let d = c.called("get_node_details",

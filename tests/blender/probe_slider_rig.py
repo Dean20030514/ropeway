@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Probe the Blender facts plan item 9.1's slider rig relies on (format/SPEC.md "Sliders").
+"""Probe the Blender facts plan item 9.1's slider rig relies on (spec/FORMAT.md "Sliders").
 
 Run: cargo xtask blender-run --version all tests/blender/probe_slider_rig.py
 No Daz content involved. Prints one JSON line per fact and reports not ok when one does not hold (measured

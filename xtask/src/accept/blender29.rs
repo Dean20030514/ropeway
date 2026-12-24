@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Plan item 29 acceptance, Blender side: rule B5's notes after code that loads a file (29c) and rule S21's notes on
 //! a Blender that restarted or listens anew (29a), ported from tests/blender/accept_item29.py (plan item 37).
@@ -32,7 +31,7 @@ const ANEW: &str = "重新开始了监听"; // S21: the same process listens ane
 const NAME: &str = "live-check"; // the client name tests/mcp_client.py gave
 
 fn scene() -> PathBuf {
-    util::mcp().join("tests").join("blender").join("item29_scene.py")
+    util::root().join("tests").join("blender").join("item29_scene.py")
 }
 
 /// Asks the scene script for `name` and waits for its answer `answer` or `<name>.error`: the answer's JSON (an
@@ -142,7 +141,7 @@ fn factory(run: &mut Run, v: &str, client: &Client, inst: &Instance, before: u32
     let (r, d) = python(client, "bpy.ops.wm.read_factory_settings()\n'done'");
     let n = notes(&d);
     let ok = value_is(&d, "done") && n.len() == 3 && n[1].contains("had no unsaved changes") && n[2].contains("enable it again");
-    run.check(&format!("Blender {v}: read_factory_settings is told, with enabling DazBlenderMCP again (rule B5)"), ok,
+    run.check(&format!("Blender {v}: read_factory_settings is told, with enabling Ropeway again (rule B5)"), ok,
         json!(clip(&text_of(&r), 1500)));
     let gone = wait_until(|| inst.presence().is_none().then_some(()), 5.0, 0.2).is_some();
     let (r, _) = client.tool("get_app_info", json!({}));
@@ -150,7 +149,7 @@ fn factory(run: &mut Run, v: &str, client: &Client, inst: &Instance, before: u32
         gone && is_error(&r) && text_of(&r).contains("没有找到正在监听的 Blender"), json!(clip(&text_of(&r), 300)));
     let enabled = trigger(inst, "enable", "enable.done", 10.0) == Some(json!(true))
         && wait_until(|| inst.presence(), 10.0, 0.2).is_some();
-    run.check(&format!("Blender {v}: the user enables DazBlenderMCP again"), enabled, json!(""));
+    run.check(&format!("Blender {v}: the user enables Ropeway again"), enabled, json!(""));
     let (r, _) = client.tool("get_app_info", json!({}));
     let t = text_of(&r);
     run.check(&format!("Blender {v}: the same process listening anew is told once (rule S21)"),

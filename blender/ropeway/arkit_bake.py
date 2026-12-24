@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""52 ARKit shape keys baked from a figure's ARKit names (plan item 9.3d; format/SPEC.md "ARKit names").
+"""52 ARKit shape keys baked from a figure's ARKit names (plan item 9.3d; spec/FORMAT.md "ARKit names").
 
 For tools and engines that drive mesh shape keys by ARKit name (face capture apps, game engines through FBX): copies
 of the meshes the figure's armature deforms (the figure, its eyes, mouth, lashes, brows, tear, clothing), each with a
@@ -12,7 +11,7 @@ drivers, no custom properties). The keys hold what the figure shows with that na
 (the user's bone pose cleared, Rigify's constraints muted, the animation set aside, every name at 0 but the one): the
 morphs it dials and what the jaw, eye and lid bones it turns do to the skin. The Basis is the figure as shaped now
 (its sliders at their values) at rest. The copies carry no drivers, no modifier but the Armature one, and none of the
-bridge's custom properties; the original objects end exactly as they were.
+the extension's custom properties; the original objects end exactly as they were.
 """
 
 import time

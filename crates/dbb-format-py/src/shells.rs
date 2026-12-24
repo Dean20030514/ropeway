@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.shells`: geometry shells (format/SPEC.md "Shells").
+//! `dbb_format.shells`: geometry shells (spec/FORMAT.md "Shells").
 
 use crate::items;
 use dbb_format::shells as S;
@@ -34,7 +34,7 @@ fn drawn_faces<'py>(py: Python<'py>, target: &Bound<'py, PyAny>, shell: &Bound<'
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "shells")?;
-    m.add("__doc__", "Geometry shells (format/SPEC.md \"Shells\"): which faces of its target a shell draws.")?;
+    m.add("__doc__", "Geometry shells (spec/FORMAT.md \"Shells\"): which faces of its target a shell draws.")?;
     m.add_function(wrap_pyfunction!(drawn_faces, &m)?)?;
     Ok(m)
 }

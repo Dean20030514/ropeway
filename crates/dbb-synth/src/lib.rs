@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Generated test data: figures, packages, motion and recordings with no Daz content in them. dbb-format's tests, the
-//! Blender tests (through `cargo xtask synth` and bridge/tests/_synth.py) and DazBlenderMCP's checks use the same ones.
+//! Blender tests (through `cargo xtask synth` and tests/_synth.py) and the AI tools' checks use the same ones.
 //!
-//! Every function gives the records of format/SPEC.md as [`Value`](dbb_format::value::Value)s. By name, with JSON
+//! Every function gives the records of spec/FORMAT.md as [`Value`](dbb_format::value::Value)s. By name, with JSON
 //! arguments: [`call()`].
 
 pub mod call;

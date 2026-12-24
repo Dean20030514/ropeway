@@ -1,9 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// How Daz composes bone transforms with scale channels and inherits_scale (format/SPEC.md "Space and units"). Loads
+// How Daz composes bone transforms with scale channels and inherits_scale (spec/FORMAT.md "Space and units"). Loads
 // Genesis 9 (read only; every bone but the hip has inherits_scale false), records its skeleton as dbb_export.js writes
 // it, then sets the poses in POSES (scale per axis and general, translation, rotation on the hip, spine, an arm and a
 // leg) and records each bone's channels and world transform. `accept daz-check scale` compares them with

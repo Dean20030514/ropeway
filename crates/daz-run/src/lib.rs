@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask daz-run`, one driver for both sides of the DazBlender repository (root plan item 57; it was a copy
-//! on each): run one DAZ Script in an isolated Daz Studio 6 instance, optionally check it from outside while it runs,
-//! and clean up after it. xtask describes each side with a [`Side`]: its instance prefix (`Mc`, `Bx`), its
-//! own options, and the environment Daz and the check get.
+//! The driver of `cargo xtask daz-run <kind>` (root plan item 57): run one DAZ Script in an isolated Daz Studio 6
+//! instance, optionally check it from outside while it runs, and clean up after it. xtask describes each kind of run
+//! with a [`RunKind`]: its instance prefix (`Mc`, `Bx`), its own options, and the environment Daz and the check get.
 //!
-//! `daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-//! [--then-check <item>] [--then-timeout <side's>] [--then-at-start] [--prompts] [--keep] [<side's options>]`
-//! (--then-check and --prompts only on a side that allows them; anything else is refused)
+//! `daz-run <kind> --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
+//! [--then-check <item>] [--then-timeout <the kind's>] [--then-at-start] [--prompts] [--keep] [<the kind's options>]`
+//! (--then-check and --prompts only for a kind that allows them; anything else is refused)
 //!
-//! The script is copied to `<side>\work\daz-runs\<time>-<Name>\job.dsa` (with job.json next to it: `repoRoot`, the
-//! side's folder, and `dazScripts`, the transfer's Daz scripts in the repository, plus the --job file's fields; and the
-//! side's other files) and opened by Daz with -instanceName <prefix><Name> -noPrompt -noCMSWarning. It finds its folder
+//! The script is copied to `work\daz-runs\<time>-<Name>\job.dsa` (with job.json next to it: `repoRoot`, the repository,
+//! and `dazScripts`, the transfer's Daz scripts in it, plus the --job file's fields; and the
+//! kind's other files) and opened by Daz with -instanceName <prefix><Name> -noPrompt -noCMSWarning. It finds its folder
 //! with getScriptFileName(), writes result.json ({"ok": true|false, ...}) and then done.json. With --then, `python -I
 //! <check.py> <run folder>` runs next while Daz is still open (at most --then-timeout seconds); with --then-check (a
-//! side that has its own checks) `<this program> <side's command> <item> <run folder>`. Its output goes to then.txt and
-//! a non-zero exit code fails the run. Daz is then
+//! kind that has its own checks) `<this program> <the kind's command> <item> <run folder>`. Its output goes to then.txt
+//! and a non-zero exit code fails the run. Daz is then
 //! closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself). The check
 //! runs in a job object: one killed at its time limit takes the programs it started with it. --prompts leaves out
 //! -noPrompt, so dialogs can open; a fresh instance may then show the Improvement Program consent prompt, which is
@@ -62,21 +60,23 @@ const SHARED_KEY: &str = r"Software\DAZ 3D\DazScriptServer";
 const SETTINGS: &str = "DazScriptServer settings";
 const TOKEN: &str = "DazScriptServer token file";
 
-/// What one side's daz-run is.
-pub struct Side {
-    /// The instance name's prefix (`Mc`, `Bx`): a side cleans up and reports only instances with its own.
+/// One kind of daz-run.
+pub struct RunKind {
+    /// What follows `daz-run` on the command line (`ai`, `transfer`).
+    pub name: &'static str,
+    /// The instance name's prefix (`Mc`, `Bx`): a run cleans up and reports only instances with it.
     pub prefix: &'static str,
     /// --then-timeout when it is not given, in seconds.
     pub then_timeout: u64,
     /// What follows this program's path for --then-check, before `<item> <run folder>`; None: no --then-check.
     pub check: Option<&'static [&'static str]>,
-    /// Whether --prompts may be given (a side whose checks rely on -noPrompt refuses it).
+    /// Whether --prompts may be given (a kind whose checks rely on -noPrompt refuses it).
     pub prompts: bool,
     /// What may be left after the cleanup.
     pub cleanup: Cleanup,
-    /// The side's own options, given to [`Side::environment`].
+    /// Its own options, given to [`RunKind::environment`].
     pub extras: &'static [Extra],
-    /// Files copied into the run folder: (path under the side's folder, name in the run folder).
+    /// Files copied into the run folder: (path in the repository, name in the run folder).
     pub copies: &'static [(&'static str, &'static str)],
     /// The environment Daz and the check get: (variables to set, variables to remove); notes go into summary.json.
     pub environment: fn(&Run, &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>),
@@ -89,18 +89,18 @@ pub struct Side {
 pub enum Cleanup {
     /// This run's instance folder and key, when still there.
     Instance,
-    /// Every folder and key of an instance with the side's prefix, any run's.
+    /// Every folder and key of an instance with the prefix, any run's.
     Prefix,
 }
 
-/// One of a side's own options.
+/// One of a kind's own options.
 pub struct Extra {
     pub name: &'static str,
-    pub kind: Kind,
+    pub takes: Takes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Kind {
+pub enum Takes {
     /// `--name`.
     Flag,
     /// `--name <path>`, made absolute.
@@ -109,7 +109,7 @@ pub enum Kind {
     Folder,
 }
 
-/// A side's own options as given: (name, None) for a flag, (name, Some(path)) for a path or folder.
+/// A kind's own options as given: (name, None) for a flag, (name, Some(path)) for a path or folder.
 #[derive(Debug, Default, PartialEq)]
 pub struct Extras(Vec<(&'static str, Option<PathBuf>)>);
 
@@ -125,24 +125,24 @@ impl Extras {
     }
 }
 
-/// What [`Side::environment`] decides from.
+/// What [`RunKind::environment`] decides from.
 pub struct Run<'a> {
     /// job.json as Daz reads it: `repoRoot`, `dazScripts` and the --job file's fields.
     pub job: &'a Value,
     pub extras: &'a Extras,
     pub run_dir: &'a Path,
-    /// The side's folder (`mcp`, `bridge`).
+    /// The repository.
     pub root: &'a Path,
 }
 
-/// Runs `cargo xtask daz-run <args>` for `side`, whose folder is `root`.
-pub fn main(side: &Side, root: &Path, args: &[String]) -> u8 {
+/// Runs `cargo xtask daz-run <kind> <args>` in the repository `root`.
+pub fn main(kind: &RunKind, root: &Path, args: &[String]) -> u8 {
     if !cfg!(windows) {
         println!("daz-run needs Windows (Daz Studio)");
         return 2;
     }
     let mut args = args.to_vec();
-    if take_flag(&mut args, "--inner") { inner(side, root, args) } else { outer(side, root, args) }
+    if take_flag(&mut args, "--inner") { inner(kind, root, args) } else { outer(kind, root, args) }
 }
 
 // ---- what a run decides, apart from the system (unit tests run these on made-up snapshots) ----
@@ -161,24 +161,24 @@ pub struct Options {
     pub extras: Extras,
 }
 
-/// Takes `side`'s options out of `args` (what is left is not an option of daz-run).
-pub fn take_options(side: &Side, args: &mut Vec<String>) -> Result<Options, String> {
+/// Takes `kind`'s options out of `args` (what is left is not an option of daz-run).
+pub fn take_options(kind: &RunKind, args: &mut Vec<String>) -> Result<Options, String> {
     let mut seconds = |name: &str, default: u64| -> Result<u64, String> {
         match take_value(args, name)? {
             Some(t) => t.parse().map_err(|_| format!("{name} must be a number of seconds: {t}")),
             None => Ok(default),
         }
     };
-    let (timeout, then_timeout) = (seconds("--timeout", 300)?, seconds("--then-timeout", side.then_timeout)?);
+    let (timeout, then_timeout) = (seconds("--timeout", 300)?, seconds("--then-timeout", kind.then_timeout)?);
     let mut extras = Vec::new();
-    for e in side.extras {
-        match e.kind {
-            Kind::Flag => {
+    for e in kind.extras {
+        match e.takes {
+            Takes::Flag => {
                 if take_flag(args, e.name) {
                     extras.push((e.name, None));
                 }
             }
-            Kind::Path | Kind::Folder => {
+            Takes::Path | Takes::Folder => {
                 if let Some(v) = take_value(args, e.name)? {
                     extras.push((e.name, Some(PathBuf::from(v))));
                 }
@@ -189,10 +189,10 @@ pub fn take_options(side: &Side, args: &mut Vec<String>) -> Result<Options, Stri
         instance: take_value(args, "--instance")?.unwrap_or_else(|| "Smoke".into()),
         timeout,
         then: take_value(args, "--then")?.map(PathBuf::from),
-        then_check: if side.check.is_some() { take_value(args, "--then-check")? } else { None },
+        then_check: if kind.check.is_some() { take_value(args, "--then-check")? } else { None },
         then_timeout,
         then_at_start: take_flag(args, "--then-at-start"),
-        prompts: side.prompts && take_flag(args, "--prompts"),
+        prompts: kind.prompts && take_flag(args, "--prompts"),
         keep: take_flag(args, "--keep"),
         extras: Extras(extras),
     })
@@ -224,12 +224,12 @@ pub fn option_args(o: &Options) -> Vec<String> {
 }
 
 /// The outer part's arguments: --script, --job and the options; Err (with the usage) for anything else.
-fn outer_args(side: &Side, args: &mut Vec<String>) -> Result<(Option<String>, Option<String>, Options), String> {
+fn outer_args(kind: &RunKind, args: &mut Vec<String>) -> Result<(Option<String>, Option<String>, Options), String> {
     let script = take_value(args, "--script")?;
     let job = take_value(args, "--job")?;
-    let options = take_options(side, args)?;
+    let options = take_options(kind, args)?;
     if !args.is_empty() {
-        return Err(format!("unknown arguments: {}\n{}", args.join(" "), side.usage));
+        return Err(format!("unknown arguments: {}\n{}", args.join(" "), kind.usage));
     }
     Ok((script, job, options))
 }
@@ -258,10 +258,10 @@ fn new_items(before: &[String], after: &[String], prefix: &str, instance: &str) 
 }
 
 /// What `state` holds after the cleanup that fails the run (see [`Cleanup`]).
-fn left_after_cleanup(state: &[String], side: &Side, instance: &str) -> Vec<String> {
-    match side.cleanup {
-        Cleanup::Instance => instance_items(state, side.prefix, instance),
-        Cleanup::Prefix => prefix_items(state, side.prefix),
+fn left_after_cleanup(state: &[String], kind: &RunKind, instance: &str) -> Vec<String> {
+    match kind.cleanup {
+        Cleanup::Instance => instance_items(state, kind.prefix, instance),
+        Cleanup::Prefix => prefix_items(state, kind.prefix),
     }
 }
 
@@ -354,7 +354,7 @@ struct Check {
 }
 
 /// The check's command: `python -I <check.py> <run folder>` or, with --then-check, this program's
-/// `<side's command> <item> <run folder>`.
+/// `<the kind's command> <item> <run folder>`.
 enum CheckCommand<'a> {
     Python(&'a Path, &'a Path),
     Own(&'static [&'static str], &'a str),
@@ -387,18 +387,18 @@ fn start_check(check: &CheckCommand, run_dir: &Path, environment: &dyn Fn(&mut C
     }
 }
 
-fn inner(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
+fn inner(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
     let parsed = (|| -> Result<(PathBuf, Option<PathBuf>, Options), String> {
         let run_dir = PathBuf::from(take_value(&mut args, "--run-dir")?.ok_or("--run-dir is missing")?);
         let python = take_value(&mut args, "--python")?.map(PathBuf::from);
-        let options = take_options(side, &mut args)?;
+        let options = take_options(kind, &mut args)?;
         if !args.is_empty() {
             return Err(format!("unknown arguments: {}", args.join(" ")));
         }
         Ok((run_dir, python, options))
     })();
     let Ok((run_dir, python, opts)) = parsed else { return 2 };
-    let outcome = std::panic::catch_unwind(|| run_inner(side, root, &opts, &run_dir, python.as_deref()));
+    let outcome = std::panic::catch_unwind(|| run_inner(kind, root, &opts, &run_dir, python.as_deref()));
     let error = match outcome {
         Ok(Ok(())) => return 0,
         Ok(Err(e)) => e,
@@ -409,9 +409,9 @@ fn inner(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
     0
 }
 
-fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), String> {
+fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), String> {
     let io = |what: &str, p: &Path, e: std::io::Error| format!("{what} {}: {e}", p.display());
-    let name = format!("{}{}", side.prefix, o.instance);
+    let name = format!("{}{}", kind.prefix, o.instance);
     let mut summary = Map::new();
     summary.insert("instance".into(), json!(name));
     summary.insert("runDir".into(), json!(run_dir.to_string_lossy()));
@@ -419,7 +419,7 @@ fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Opti
     let started = Instant::now();
     let appdata = env_path("APPDATA")?;
     let real = appdata.join("DAZ 3D").join("Studio6");
-    let (folder, key) = instance_targets(side.prefix, &o.instance);
+    let (folder, key) = instance_targets(kind.prefix, &o.instance);
     let inst_dir = appdata.join("DAZ 3D").join(&folder);
     let key_shown = format!("HKCU:\\{key}");
     let backup = run_dir.join("backup-real");
@@ -450,7 +450,7 @@ fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Opti
     let job_text = fs::read_to_string(run_dir.join("job.json")).map_err(|e| format!("job.json: {e}"))?;
     let job: Value = serde_json::from_str(&job_text).map_err(|e| format!("job.json: {e}"))?;
     let run = Run { job: &job, extras: &o.extras, run_dir, root };
-    let (set, unset) = (side.environment)(&run, &mut summary);
+    let (set, unset) = (kind.environment)(&run, &mut summary);
     let environment = |cmd: &mut Command| {
         for (k, v) in &set {
             cmd.env(k, v);
@@ -463,7 +463,7 @@ fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Opti
         (Some(_), _, Some(_)) => return Err("--then or --then-check, not both".into()),
         (Some(check), Some(python), None) => Some(CheckCommand::Python(check.as_path(), python)),
         (Some(_), None, None) => return Err("--then needs --python".into()),
-        (None, _, Some(item)) => side.check.map(|command| CheckCommand::Own(command, item)),
+        (None, _, Some(item)) => kind.check.map(|command| CheckCommand::Own(command, item)),
         (None, _, None) => None,
     };
 
@@ -563,7 +563,7 @@ fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Opti
     compare_shared(&shared_before, &shared_state(&token_file), &mut profile, &mut summary);
     summary.insert("realProfile".into(), Value::Object(profile));
     let after = daz_state();
-    summary.insert("instanceCreated".into(), json!(instance_items(&after, side.prefix, &o.instance)));
+    summary.insert("instanceCreated".into(), json!(instance_items(&after, kind.prefix, &o.instance)));
     if !o.keep {
         if inst_dir.exists() {
             fs::remove_dir_all(&inst_dir).map_err(|e| io("removing", &inst_dir, e))?;
@@ -573,8 +573,8 @@ fn run_inner(side: &Side, root: &Path, o: &Options, run_dir: &Path, python: Opti
         }
         summary.insert("instanceRemoved".into(), json!(!(inst_dir.exists() || win::key_exists(&key))));
     }
-    summary.insert("newItems".into(), json!(new_items(&before, &after, side.prefix, &o.instance)));
-    summary.insert("leftAfterCleanup".into(), json!(left_after_cleanup(&daz_state(), side, &o.instance)));
+    summary.insert("newItems".into(), json!(new_items(&before, &after, kind.prefix, &o.instance)));
+    summary.insert("leftAfterCleanup".into(), json!(left_after_cleanup(&daz_state(), kind, &o.instance)));
     summary.insert("finished".into(), json!(win::local_stamp()));
     write_json(&run_dir.join("summary.json"), &Value::Object(summary))
 }
@@ -602,8 +602,8 @@ fn start_outside_package(command_line: &str, cwd: &Path) -> Result<u32, String> 
     }
 }
 
-fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
-    let (script, job, mut o) = match outer_args(side, &mut args) {
+fn outer(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
+    let (script, job, mut o) = match outer_args(kind, &mut args) {
         Ok(p) => p,
         Err(e) => {
             println!("{e}");
@@ -611,7 +611,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
         }
     };
     let Some(script) = script.filter(|s| Path::new(s).is_file()) else {
-        println!("{}", side.usage);
+        println!("{}", kind.usage);
         return 2;
     };
     if o.instance.is_empty() || !o.instance.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -621,7 +621,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     for (name, value) in &mut o.extras.0 {
         let Some(path) = value else { continue };
-        let folder = side.extras.iter().any(|e| e.name == *name && e.kind == Kind::Folder);
+        let folder = kind.extras.iter().any(|e| e.name == *name && e.takes == Takes::Folder);
         if folder && !path.is_dir() {
             println!("no such folder: {}", path.display());
             return 2;
@@ -658,7 +658,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
     let prepared = (|| -> Result<(), String> {
         fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
         fs::copy(&script, run_dir.join("job.dsa")).map_err(|e| format!("{script}: {e}"))?;
-        for (from, to) in side.copies {
+        for (from, to) in kind.copies {
             let from = root.join(from);
             fs::copy(&from, run_dir.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
         }
@@ -675,7 +675,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
             None => Map::new(),
         };
         data.insert("repoRoot".into(), json!(util::slashes(root)));
-        data.insert("dazScripts".into(), json!(util::slashes(&root.with_file_name("daz").join("scripts"))));
+        data.insert("dazScripts".into(), json!(util::slashes(&root.join("daz").join("scripts"))));
         fs::write(run_dir.join("job.json"), util::ascii_json(&Value::Object(data))).map_err(|e| e.to_string())
     })();
     if let Err(e) = prepared {
@@ -690,7 +690,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
             return 2;
         }
     };
-    let mut words: Vec<String> = vec![exe.to_string_lossy().into_owned(), "daz-run".into(), "--inner".into(),
+    let mut words: Vec<String> = vec![exe.to_string_lossy().into_owned(), "daz-run".into(), kind.name.into(), "--inner".into(),
         "--run-dir".into(), run_dir.to_string_lossy().into_owned()];
     if let Some(p) = &python {
         words.extend(["--python".into(), p.to_string_lossy().into_owned()]);
@@ -762,22 +762,24 @@ mod tests {
         (Vec::new(), Vec::new())
     }
 
-    /// A side with its own checks, prompts allowed, flags and folders; only this run's instance must be gone.
-    const MC: Side = Side {
+    /// A kind with its own checks, prompts allowed, flags and folders; only this run's instance must be gone.
+    const MC: RunKind = RunKind {
+        name: "Mc",
         prefix: "Mc",
         then_timeout: 300,
         check: Some(&["accept", "daz-check"]),
         prompts: true,
         cleanup: Cleanup::Instance,
-        extras: &[Extra { name: "--no-listen", kind: Kind::Flag }, Extra { name: "--scripts-folder", kind: Kind::Path },
-            Extra { name: "--bridge-scripts", kind: Kind::Folder }],
+        extras: &[Extra { name: "--no-listen", takes: Takes::Flag }, Extra { name: "--scripts-folder", takes: Takes::Path },
+            Extra { name: "--transfer-scripts", takes: Takes::Folder }],
         copies: &[],
         environment: nothing,
         usage: "usage: mc",
     };
 
-    /// A side with no checks or options of its own and no prompts; every instance with its prefix must be gone.
-    const BX: Side = Side {
+    /// A kind with no checks or options of its own and no prompts; every instance with its prefix must be gone.
+    const BX: RunKind = RunKind {
+        name: "Bx",
         prefix: "Bx",
         then_timeout: 120,
         check: None,
@@ -808,8 +810,8 @@ mod tests {
         let after = items(&[
             REAL_DIR,
             r"dir: C:\Users\u\AppData\Roaming\DAZ 3D\Studio6 [McSmoke]",
-            r"dir: C:\Users\u\AppData\Roaming\DAZ 3D\Studio6 [BxTools]", // the other side's
-            r"dir: C:\Users\u\AppData\Roaming\DAZ 3D\Studio6 [McSmoke2]", // another run of this side
+            r"dir: C:\Users\u\AppData\Roaming\DAZ 3D\Studio6 [BxTools]", // the other kind's
+            r"dir: C:\Users\u\AppData\Roaming\DAZ 3D\Studio6 [McSmoke2]", // another run of this kind
             REAL_KEY,
             r"key: HKEY_CURRENT_USER\Software\DAZ\Studio6[McSmoke]",
             r"key: HKEY_CURRENT_USER\Software\DAZ\Studio6[ZhCheck]", // a sibling's (DAZ汉化)
@@ -818,26 +820,26 @@ mod tests {
         assert_eq!(new_items(&before, &after, "Mc", "Smoke"), [after[2].clone(), after[3].clone(), after[6].clone()]);
         assert_eq!(new_items(&before, &after, "Bx", "Tools"), [after[1].clone(), after[3].clone(), after[5].clone(),
             after[6].clone()]);
-        // after the cleanup: Instance looks for this run's only, Prefix for any of the side's
+        // after the cleanup: Instance looks for this run's only, Prefix for any of the kind's
         let cleaned = items(&[REAL_DIR, &after[2], &after[3], REAL_KEY, &after[6]]);
         assert!(left_after_cleanup(&cleaned, &MC, "Smoke").is_empty());
         assert_eq!(left_after_cleanup(&cleaned, &MC, "Smoke2"), [after[3].clone()]);
         assert_eq!(left_after_cleanup(&cleaned, &BX, "Other"), [after[2].clone()]);
         assert!(left_after_cleanup(&items(&[REAL_DIR, &after[3], REAL_KEY, &after[6]]), &BX, "Tools").is_empty());
-        let mc_strict = Side { cleanup: Cleanup::Prefix, ..MC };
+        let mc_strict = RunKind { cleanup: Cleanup::Prefix, ..MC };
         assert_eq!(left_after_cleanup(&cleaned, &mc_strict, "Smoke"), [after[3].clone()], "Prefix: any Mc instance");
     }
 
     #[test]
     fn the_options_reach_the_inner_part() {
         let mut given = args(&["--instance", "Item2Modal", "--timeout", "300", "--then", r"C:\r\check.py",
-            "--then-timeout", "420", "--prompts", "--then-at-start", "--no-listen", "--bridge-scripts", r"C:\b s"]);
+            "--then-timeout", "420", "--prompts", "--then-at-start", "--no-listen", "--transfer-scripts", r"C:\b s"]);
         let o = take_options(&MC, &mut given).unwrap();
         assert!(given.is_empty(), "{given:?}");
         assert_eq!((o.instance.as_str(), o.timeout, o.then_timeout), ("Item2Modal", 300, 420));
         assert!(o.prompts && o.then_at_start && !o.keep);
-        assert!(o.extras.flag("--no-listen") && !o.extras.flag("--bridge-scripts"));
-        assert_eq!(o.extras.path("--bridge-scripts"), Some(Path::new(r"C:\b s")));
+        assert!(o.extras.flag("--no-listen") && !o.extras.flag("--transfer-scripts"));
+        assert_eq!(o.extras.path("--transfer-scripts"), Some(Path::new(r"C:\b s")));
         assert_eq!(o.extras.path("--scripts-folder"), None);
         let mut again = option_args(&o);
         assert_eq!(take_options(&MC, &mut again).unwrap(), o);
@@ -848,20 +850,20 @@ mod tests {
         assert_eq!(take_options(&MC, &mut option_args(&r)).unwrap(), r);
         let defaults = take_options(&MC, &mut Vec::new()).unwrap();
         assert_eq!((defaults.instance.as_str(), defaults.timeout, defaults.then_timeout), ("Smoke", 300, 300));
-        assert_eq!(take_options(&BX, &mut Vec::new()).unwrap().then_timeout, 120, "the side's default");
+        assert_eq!(take_options(&BX, &mut Vec::new()).unwrap().then_timeout, 120, "the kind's default");
         assert!(take_options(&MC, &mut args(&["--timeout", "soon"])).is_err());
         assert!(take_options(&MC, &mut args(&["--then"])).is_err());
-        assert!(take_options(&MC, &mut args(&["--bridge-scripts"])).is_err());
+        assert!(take_options(&MC, &mut args(&["--transfer-scripts"])).is_err());
     }
 
-    /// Negative control: what a side does not have is an unknown argument, as any other.
+    /// Negative control: what a kind does not have is an unknown argument, as any other.
     #[test]
-    fn a_side_takes_only_its_own_options() {
+    fn a_kind_takes_only_its_own_options() {
         let script = ["--script", "job.dsa"];
         let mc: &[&str] = &["--then-check", "2", "--prompts", "--no-listen"];
         assert!(outer_args(&MC, &mut args(&[&script[..], mc].concat())).is_ok());
         let others: [&[&str]; 5] =
-            [&["--then-check", "2"], &["--prompts"], &["--no-listen"], &["--bridge-scripts", "C:/b"], &["--then-at"]];
+            [&["--then-check", "2"], &["--prompts"], &["--no-listen"], &["--transfer-scripts", "C:/b"], &["--then-at"]];
         for other in others {
             let e = outer_args(&BX, &mut args(&[&script[..], other].concat())).unwrap_err();
             assert!(e.starts_with(&format!("unknown arguments: {}", other.join(" "))) && e.ends_with("usage: bx"), "{e}");

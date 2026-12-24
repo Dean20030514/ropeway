@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 19.3 acceptance 2 and 3, Blender side: cameras made in Blender, sent to Daz, render there as in Cycles.
@@ -44,7 +44,7 @@ sys.path.insert(0, HERE)
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 from dbb_format import axes  # noqa: E402
 
-# cm, Daz axes: the centre of the markers and the width of their front layer (xtask/src/accept/bridge/camera_job.rs)
+# cm, Daz axes: the centre of the markers and the width of their front layer (xtask/src/accept/transfer/camera_job.rs)
 TARGET, LATTICE_WIDTH = (0.0, 100.0, -20.0), 96.0
 LAND, PORT, SQUARE = (800, 450), (450, 800), (600, 600)
 SAMPLES = 64

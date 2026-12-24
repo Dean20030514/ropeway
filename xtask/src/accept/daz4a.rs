@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 4a [--repo-scripts]`: plan item 4a's acceptance in an isolated Daz Studio instance
 //! (heavy: one Daz run with Genesis 9 and Iray renders). Ported from tests/daz/accept_item4a.py and check_item4a.py
@@ -19,7 +18,7 @@
 //!
 //! The check uses the tools of plan item 4a on the user's content library (read only) and compares what they say with
 //! what Daz Studio reads, one undo step per change included (rule D6). The "new figure or preset?" case comes last.
-//! Rules: protocol/SPEC.md (named in each check).
+//! Rules: spec/SERVER.md (named in each check).
 
 use super::daz::{Called, DazCheck, Step, Stop, app_tools, drive_prompted, run_steps};
 use crate::live::{at, b64decode, get, is_error, jpeg_size, nth, png_pixels, png_size, py_eq, py_str, truthy, wait_until};
@@ -33,7 +32,7 @@ pub const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/
 
 /// Rule D6: the undo step of a tool.
 pub fn ours(tool: &str) -> String {
-    format!("DazBlenderMCP {tool}")
+    format!("Ropeway {tool}")
 }
 
 // ---------------------------------------------------------------- the driver
@@ -411,7 +410,7 @@ fn frame(c: &mut DazCheck, s: &S4a) -> Step {
 /// The server's longest wait for a reply past the answer (rule S17).
 pub fn default_timeout_s() -> f64 {
     let tools = catalog::tools("daz");
-    let info = tools.iter().find(|t| t["name"] == "get_app_info").expect("get_app_info in protocol/tools-daz.json");
+    let info = tools.iter().find(|t| t["name"] == "get_app_info").expect("get_app_info in spec/tools-daz.json");
     info["_timeout_s"].as_f64().expect("get_app_info's _timeout_s")
 }
 

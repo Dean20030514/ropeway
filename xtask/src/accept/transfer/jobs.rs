@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept make-job <job> <folder>`: the inputs of Daz runs, written here (no Daz content in them), with the job.json
 //! `daz-run --job` takes:
@@ -132,7 +131,7 @@ impl Skirt {
     }
 
     fn obj(&self) -> String {
-        let mut out = String::from("# DazBlenderBridge probe skirt, centimetres, Y up\no DbbObjSkirt\n");
+        let mut out = String::from("# Ropeway probe skirt, centimetres, Y up\no DbbObjSkirt\n");
         out.extend(self.vertices.iter().map(|[x, y, z]| format!("v {x:.6} {y:.6} {z:.6}\n")));
         out.extend(self.coords.iter().map(|[u, v]| format!("vt {u:.6} {v:.6}\n")));
         let mut group = None;

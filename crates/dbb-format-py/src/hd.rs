@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format.hd`: the HD shape file of an Object (format/SPEC.md "HD shapes").
+//! `dbb_format.hd`: the HD shape file of an Object (spec/FORMAT.md "HD shapes").
 
 use crate::{HDError, bytes_of, num, ok, py_num, typed_array, typed_values};
 use dbb_format::hd as H;
@@ -76,7 +76,7 @@ fn read<'py>(py: Python<'py>, folder: &Bound<'py, PyAny>, obj: &Bound<'py, PyAny
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "hd")?;
-    m.add("__doc__", "The HD shape file of an Object (format/SPEC.md \"HD shapes\"; plan item 8.3).")?;
+    m.add("__doc__", "The HD shape file of an Object (spec/FORMAT.md \"HD shapes\"; plan item 8.3).")?;
     m.add("HD_DIR", H::HD_DIR)?;
     m.add("HDError", py.get_type::<HDError>())?;
     m.add_function(wrap_pyfunction!(file_name, &m)?)?;

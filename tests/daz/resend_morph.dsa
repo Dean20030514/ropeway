@@ -1,10 +1,10 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 39: a shape key sent back to Daz again updates the morph Ferry loaded before, however Daz now names it,
-// and a morph of the same name that Ferry did not write is still refused. job.package: a Blender to Daz package
+// Plan item 39: a shape key sent back to Daz again updates the morph Ropeway loaded before, however Daz now names it,
+// and a morph of the same name that Ropeway did not write is still refused. job.package: a Blender to Daz package
 // with a morph for Genesis 9 (its first morph is used, its other assets are left out). In the run folder the test
 // writes that morph again for each send, its deltas times a factor, as Blender would after a change to the shape key:
 // - fixed: an unmapped content directory, the same file each send (three sends);
@@ -20,7 +20,7 @@
 // after each send. Self-checking: result.json's ok is the verdict, its failed lists the checks that failed.
 // Negative control: job.scripts, a folder with the scripts before plan item 39 (sends after the first fail).
 // Run: cargo xtask daz-run --script tests\daz\resend_morph.dsa --instance ResendMorph --job <job.json> --timeout 1200
-//      job {"package": "<package>/manifest.json"} (and "scripts": "<old DazBlenderBridge folder>")
+//      job {"package": "<package>/manifest.json"} (and "scripts": "<a folder with older scripts>")
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
@@ -169,7 +169,7 @@
         if (!new DzFileInfo(path).exists()) { throw new Error("no scene written: " + path); }
     }
 
-    // ---- a morph of the same name that Ferry did not write: refused, kept as it is
+    // ---- a morph of the same name that Ropeway did not write: refused, kept as it is
     ["user_file", "user_local", "user_scene"].forEach(function (mode) {
         step(mode, function () {
             const rec = {};
@@ -226,7 +226,7 @@
         });
     });
 
-    // ---- Ferry's own morph sent again
+    // ---- Ropeway's own morph sent again
     ["fixed", "moving", "mapped"].forEach(function (mode) {
         step(mode, function () {
             const rec = {};

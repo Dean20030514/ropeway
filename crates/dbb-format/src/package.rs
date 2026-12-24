@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Read and write exchange packages (format/SPEC.md "Package layout"; was `src/dbb_format/package.py`, plan item
+//! Read and write exchange packages (spec/FORMAT.md "Package layout"; was `src/dbb_format/package.py`, plan item
 //! 29.2). Paths are joined as Python's `os.path.join` joined them ([`crate::join_path`]), so messages name the same
 //! paths.
 
@@ -242,7 +242,7 @@ pub fn write_package(folder: &str, manifest: &Value, mut objects: Dict, strict: 
     dump_json(manifest, &join_path(folder, &["manifest.json"]), true)
 }
 
-/// The Object `object_id` of the package in `folder` with its arrays in place (format/SPEC.md "Array files"), not
+/// The Object `object_id` of the package in `folder` with its arrays in place (spec/FORMAT.md "Array files"), not
 /// validated. Problems with its array file go into `errors`, or are a PackageError when it is None.
 pub fn read_object(folder: &str, object_id: &str, errors: Option<&mut Vec<String>>, strict: bool) -> Result<Value> {
     let json_name = format!("objects/{object_id}.json");

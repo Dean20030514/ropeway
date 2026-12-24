@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Face capture recordings on a figure's ARKit names (plan item 9.3b): a Live Link Face CSV or a Face Cap TXT
-(dbb_format.facecap) keyed on the armature's ARKit name properties (format/SPEC.md "ARKit names"), and on request the
+(dbb_format.facecap) keyed on the armature's ARKit name properties (spec/FORMAT.md "ARKit names"), and on request the
 head rotation on Genesis 9's neck and head.
 
 Rows become keys at their own times in scene frames (the first row at the start frame, so a 60 fps recording in a

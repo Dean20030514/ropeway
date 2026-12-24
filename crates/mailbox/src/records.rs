@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Mailbox records (spec/MAILBOX.md "Records") and their checks, for every program that writes or reads them. The
 //! record tables in MAILBOX.md and RECORDS say the same thing (`records_match_the_spec` below).
@@ -63,7 +62,7 @@ pub const RECORDS: [(&str, &[Field]); 7] = [
     (
         "Program",
         &[
-            one_of("app", "string", Need::Yes, &["DAZ Studio", "Blender", "DazBlenderMCP"]),
+            one_of("app", "string", Need::Yes, &["DAZ Studio", "Blender", "Ropeway"]),
             f("app_version", "string"),
             f("plugin_version", "string"),
         ],
@@ -386,7 +385,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// (field, type, required, values) as SPEC.md's tables write them.
+    /// (field, type, required, values) as SERVER.md's tables write them.
     type Row = (String, String, String, Vec<String>);
 
     /// The `### <Record>` tables under `## Records` in spec/MAILBOX.md: (record, its rows).
@@ -481,7 +480,7 @@ mod tests {
     fn request() -> Value {
         json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-0a1b2c3d4e5f",
             "created": "2026-12-05T10:00:00.000Z", "deadline": "2026-12-05T10:00:55.000Z",
-            "sender": {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"}, "sender_pid": 77,
+            "sender": {"app": "Ropeway", "app_version": "0.1.0", "plugin_version": "0.1.0"}, "sender_pid": 77,
             "action": "run_tool", "tool": "get_app_info", "arguments": {}})
     }
 

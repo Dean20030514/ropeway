@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The PC2 vertex cache (format/SPEC.md "Vertex caches", crates/dbb-format/src/pointcache.rs), rule 23 and the package
+//! The PC2 vertex cache (spec/FORMAT.md "Vertex caches", crates/dbb-format/src/pointcache.rs), rule 23 and the package
 //! checks (plan item 10.3). (was tests/test_pointcache.py; dbb-synth's samples from common/samples.rs)
 
 mod common;

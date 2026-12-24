@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The Daz Studio side of the extension: exchange packages between Daz Studio and Blender (format/SPEC.md), as
-operators, menu entries and the panels of 3D View sidebar > Ropeway. It was Ferry's extension until root plan item 71.
+"""The Daz Studio side of the extension: exchange packages between Daz Studio and Blender (spec/FORMAT.md), as
+operators, menu entries and the panels of 3D View sidebar > Ropeway. An extension of its own until root plan item 71.
 
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
@@ -39,7 +38,7 @@ TRANSLATIONS = {
     ("*", "Daz Exchange Package (manifest.json)"): "Daz 交换包 (manifest.json)",
     ("Operator", "Import Daz Exchange Package"): "导入 Daz 交换包",
     ("*", "Import Daz Exchange Package"): "导入 Daz 交换包",
-    ("*", "Import a package written by Ferry's Daz script"): "导入 Ferry 的 Daz 脚本写出的交换包",
+    ("*", "Import a package written by Ropeway's Daz script"): "导入 Ropeway 的 Daz 脚本写出的交换包",
     ("*", "Apply Daz Pose"): "套用 Daz 姿势",
     ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
     ("*", "Subdivision"): "细分",
@@ -125,8 +124,8 @@ TRANSLATIONS = {
     ("*", "No Daz content directory yet: Send to Daz asks"): "还没有 Daz 内容目录：发送到 Daz 时会问",
     ("*", "Listening"): "正在接收",
     ("*", "Not listening"): "未在接收",
-    ("*", "Versions differ: install both sides from one Ferry release"):
-        "两端版本不同：请用同一个 Ferry 发布包重装两端",
+    ("*", "Versions differ: install both sides from one Ropeway release"):
+        "两端版本不同：请用同一个 Ropeway 发布包重装两端",
     ("*", "Import Daz Package..."): "导入 Daz 交换包...",
     ("*", "Daz Clothing"): "Daz 服装",
     ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
@@ -321,7 +320,7 @@ def export_defaults(context, obj, prefs):
 
 
 class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
-    """Import a package written by Ferry's Daz script"""
+    """Import a package written by Ropeway's Daz script"""
 
     bl_idname = "import_scene.dbb_package"
     bl_label = "Import Daz Exchange Package"
@@ -772,7 +771,7 @@ class DBB_PT_link(bpy.types.Panel):
             col.label(text=link.daz_status(root))
             others = link.daz_versions_differ(root)
             if others:
-                col.label(text="Versions differ: install both sides from one Ferry release", icon="ERROR")
+                col.label(text="Versions differ: install both sides from one Ropeway release", icon="ERROR")
                 col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}")
         layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
         target = _send_target(context, prefs)
@@ -1089,13 +1088,13 @@ ARKIT_GROUP = "ARKit"
 
 
 def slider_items(rig):
-    """What the Daz Sliders panel lists: the ARKit names (format/SPEC.md "ARKit names") first, then the sliders."""
+    """What the Daz Sliders panel lists: the ARKit names (spec/FORMAT.md "ARKit names") first, then the sliders."""
     names = [{"prop": n, "id": n, "label": n, "key": ARKIT_GROUP} for n in importer.arkit_layer(rig)["names"]]
     return names + list(rig["dbb_sliders"])
 
 
 class DBB_PT_sliders(bpy.types.Panel):
-    """The figure's Daz sliders by group (format/SPEC.md "Sliders"): the armature's custom properties."""
+    """The figure's Daz sliders by group (spec/FORMAT.md "Sliders"): the armature's custom properties."""
 
     bl_label = "Daz Sliders"
     bl_idname = "VIEW3D_PT_dbb_sliders"

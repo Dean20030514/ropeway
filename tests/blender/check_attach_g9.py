@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 12.4 acceptance (2) and (3), Blender side: the packages of a tests/daz/attach_g9.dsa run.
@@ -12,7 +12,7 @@ Checks:
     to its armature (no new armature, parented to it), and their vertices equal what Daz computed within 0.001 cm (the
     hair every hair_step-th vertex);
   - the shirt sent after a body morph was dialled on Genesis 9 (pkg-shirt-changed) comes in on its own with a warning;
-  - plan item 14.1: Genesis 9 at rest given Ferry's Rigify rig, then the shirt alone: it attaches to the Daz armature,
+  - plan item 14.1: Genesis 9 at rest given Ropeway's Rigify rig, then the shirt alone: it attaches to the Daz armature,
     and in 3 random poses of the controls its vertices equal, within 0.001 cm, those of the shirt attached without
     Rigify when the Daz bones the rig poses are given the same pose, with the Daz limits off as the rig turns them
     off (plan item 17.3; negative control: with them on the random poses get clamped, more than 0.01 cm off).
@@ -139,7 +139,7 @@ def main():
     checks["changed_shape_on_own"] = "attached_to" not in ec and len(armatures()) == 2 and any(
         "imported on its own" in w and "another shape" in w for w in rc["warnings"])
 
-    # plan item 14.1: Genesis 9 given Ferry's Rigify rig, then the shirt alone: it attaches and follows the controls as
+    # plan item 14.1: Genesis 9 given Ropeway's Rigify rig, then the shirt alone: it attaches and follows the controls as
     # the shirt attached to Genesis 9 without Rigify (checked against Daz above) follows the same pose of the Daz bones
     rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
     follow = list(rigify_rig.plan()[1])  # the Daz bones the Rigify rig poses, parents first

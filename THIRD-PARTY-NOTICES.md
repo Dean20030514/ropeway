@@ -1,6 +1,6 @@
 # 第三方声明
 
-Ropeway（由 Ferry 和 DazBlenderMCP 合成）以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 节附加许可（见 `LICENSE-EXCEPTION-Ferry.txt` 和 `LICENSE-EXCEPTION-DazBlenderMCP.txt`，内容相同，分别对应两部分的代码；仓库里是 `bridge`、`mcp` 文件夹下的 `LICENSE-EXCEPTION.txt`），允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发。每个源码文件开头都写明许可（SPDX 标识）、版权人和这条附加许可。
+Ropeway 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 节附加许可（见 `LICENSE-EXCEPTION.txt`），允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发。每个源码文件开头都写明许可（SPDX 标识）、版权人和这条附加许可。
 
 ## 不随发布包分发的组件
 
@@ -51,8 +51,8 @@ Ropeway（由 Ferry 和 DazBlenderMCP 合成）以 GPL-3.0-or-later 发布（见
 
 ## 参考过、没有拿代码的项目
 
-- Daz 3D 的 Daz to Blender 桥（daz3d/DazToBlender，Apache-2.0）和 Diffeomorphic DAZ Importer（GPL-2.0-or-later）：材质换算、骨骼和形变的做法只作参考，没有拿它们的代码（`bridge/crates/dbb-format/src/material.rs` 开头注明）。
-- ARKit 52 个面捕名字是 Apple ARKit 的公开名称（`ARFaceAnchor.BlendShapeLocation`）；与 Genesis 9 滑块的对应表由本项目自己从 DAZ Studio 导出的数据做出，和 Diffeomorphic 的 `data/facs/genesis9.json`、daz3d/DazToRoblox（Apache-2.0）对照过（`bridge/crates/dbb-format/src/arkit.rs` 开头注明）。
+- Daz 3D 的 Daz to Blender 桥（daz3d/DazToBlender，Apache-2.0）和 Diffeomorphic DAZ Importer（GPL-2.0-or-later）：材质换算、骨骼和形变的做法只作参考，没有拿它们的代码（`crates/dbb-format/src/material.rs` 开头注明）。
+- ARKit 52 个面捕名字是 Apple ARKit 的公开名称（`ARFaceAnchor.BlendShapeLocation`）；与 Genesis 9 滑块的对应表由本项目自己从 DAZ Studio 导出的数据做出，和 Diffeomorphic 的 `data/facs/genesis9.json`、daz3d/DazToRoblox（Apache-2.0）对照过（`crates/dbb-format/src/arkit.rs` 开头注明）。
 - iFacialMocap 的 UDP 收发格式按其公开说明实现，没有用它的代码。
 
 ## DAZ 内容

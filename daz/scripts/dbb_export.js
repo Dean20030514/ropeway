@@ -1,10 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures, props, cameras,
+// "Daz to Blender" exporter: writes an exchange package (spec/FORMAT.md, format 0.12) for figures, props, cameras,
 // lights, Iray's environment and its tone mapper.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
@@ -13,18 +12,18 @@
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
 // animation: { fps, frames, objects, caches } or null, cameras: [{ id, label, animated }], lights: [{ id, label }] }.
 // animation: the play range
-// frame by frame (format/SPEC.md "Animation"); simulation (with animation): the shape of every simulated object at
-// every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, format/SPEC.md "Cameras");
+// frame by frame (spec/FORMAT.md "Animation"); simulation (with animation): the shape of every simulated object at
+// every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
 // allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
 // nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
-// updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, format/SPEC.md "Lights
+// updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, spec/FORMAT.md "Lights
 // and environment"): a scene Daz has not rendered yet may have neither node, and the package then goes without them,
 // with no warning (Iray has nothing set up to carry; a warning would cost the one-click send its quiet ending).
-// poseOnly (plan item 14.2, format/SPEC.md "Pose updates"): the figures of the selection (a selected follower's own
+// poseOnly (plan item 14.2, spec/FORMAT.md "Pose updates"): the figures of the selection (a selected follower's own
 // figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
 // and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
 // sliders should be chosen as for the whole send: they decide the rest shape Blender recognises the figure by.
-// slidersOnly (plan item 14.3, format/SPEC.md "Slider updates"): the same figures as slider updates adding the groups
+// slidersOnly (plan item 14.3, spec/FORMAT.md "Slider updates"): the same figures as slider updates adding the groups
 // `sliders` names (only the new ones) to figures sent without them: controls as a whole send with only those groups
 // has them, the expression morphs, no geometry, materials, skin weights or animation; update "sliders". The figure is
 // recognised by its rest shape with every pose control that could be a slider at 0.
@@ -32,7 +31,7 @@
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
 
-// the same as dbb_util.js's (xtask release versions() checks): DazBlenderMCP reads the version from this line
+// the same as dbb_util.js's (xtask release versions() checks): the AI tools read the version from this line
 const PLUGIN_VERSION = "0.5.0";
 const FORMAT = "dazblender-exchange";
 const FORMAT_VERSION = "0.12";
@@ -94,7 +93,7 @@ function prepareFolder(folder, keepFiles) {
 
 // ---------------------------------------------------------------- array files
 
-// format/SPEC.md "Array files" (plan item 15.3): the large arrays of an Object go to objects/<id>.bin, and its JSON
+// spec/FORMAT.md "Array files" (plan item 15.3): the large arrays of an Object go to objects/<id>.bin, and its JSON
 // file holds a Block ({ offset, count }) in their place. Typed arrays are little-endian on Windows.
 const ARRAY_SUFFIX = ".bin";
 
@@ -346,7 +345,7 @@ function collectEntries(roots, warnings) {
 
     function add(node, conform, parent) {
         const key = nodeKey(node);
-        // Strand-Based Hair has no shape geometry; it is written as strands (SPEC.md "Strands")
+        // Strand-Based Hair has no shape geometry; it is written as strands (FORMAT.md "Strands")
         if (byKey[key] || (!geometryOf(node) && !node.inherits("DzStrandHairNode"))) {
             return byKey[key] || null;
         }
@@ -419,7 +418,7 @@ function collectEntries(roots, warnings) {
             addTree(r);
         }
     }
-    // a figure fitted to a figure that is not exported (plan item 12.4, format/SPEC.md "Fitted to a figure not in the
+    // a figure fitted to a figure that is not exported (plan item 12.4, spec/FORMAT.md "Fitted to a figure not in the
     // package"): that figure joins as a reference, measured with it as in a whole export but not written, so the
     // fitted one comes out as it would with its figure and names it in fitted_to. Not for geografts, strands or a
     // figure fitted to a fitted one: those lose their target.
@@ -549,7 +548,7 @@ function makePoseDrivenTest() {
 }
 
 function makeSliderDrivenTest(sliderIds) {
-    // A property is slider-driven when it is one of the sliders (format/SPEC.md "Sliders"; sliderIds: control id ->
+    // A property is slider-driven when it is one of the sliders (spec/FORMAT.md "Sliders"; sliderIds: control id ->
     // true) or an ERC, link or follow link leads to one, directly or through other properties.
     const driven = makeDrivenTest(function (p) { return !!sliderIds[controlIdOf(resolveProperty(p))]; });
     return function (prop) {
@@ -646,7 +645,7 @@ function makeDriverKeys(keyOf) {
 }
 
 function controlIdOf(prop) {
-    // format/SPEC.md Control.id: <owner>:<property>
+    // spec/FORMAT.md Control.id: <owner>:<property>
     const o = prop.getOwner ? prop.getOwner() : null;
     return (o ? String(o.getName()) : "?") + ":" + String(prop.getName());
 }
@@ -663,7 +662,7 @@ function resolveProperty(prop) {
     return prop;
 }
 
-// ---------------------------------------------------------------- sliders (format/SPEC.md "Sliders")
+// ---------------------------------------------------------------- sliders (spec/FORMAT.md "Sliders")
 
 function sliderGroupOf(path) {
     // the group a control is offered under in Send to Blender: /Pose Controls/Head/<group> for the face,
@@ -680,7 +679,7 @@ function sliderGroupOf(path) {
 }
 
 function isShapeKey(key) {
-    // a shape group's key (sliderGroupOf): its sliders are shape sliders (format/SPEC.md "Sliders", Control.shape)
+    // a shape group's key (sliderGroupOf): its sliders are shape sliders (spec/FORMAT.md "Sliders", Control.shape)
     return String(key).indexOf("/Actor/") === 0;
 }
 
@@ -766,7 +765,7 @@ function shapeGroups(nodes) {
     // control that moves something of the figure itself (the others act on fitted figures only and stay baked, as
     // exportPackage() leaves them). count: those controls; morphs: the shape keys they drive (the figure's and its
     // fitted figures' morphs with deltas); bytes: what those shape keys take in Blender; helpers: the helper bones
-    // Blender adds for them (format/SPEC.md "Sliders"; the Blender importer's add_slider_helpers). A shape key or bone
+    // Blender adds for them (spec/FORMAT.md "Sliders"; the Blender importer's add_slider_helpers). A shape key or bone
     // that several groups drive counts in each. Fitted figures' projected morphs that Daz has not made yet are not
     // counted.
     const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
@@ -915,7 +914,7 @@ function setRaw(prop, value, saved) {
 
 function zeroPoseSliders(sliders, saved) {
     // the pose sliders' own values at 0, for measuring the rest shape and the skeleton; shape sliders stay at their
-    // value (format/SPEC.md "Sliders"). sliders: control id -> { prop, shape, ... }; saved is for restorePose()
+    // value (spec/FORMAT.md "Sliders"). sliders: control id -> { prop, shape, ... }; saved is for restorePose()
     Object.keys(sliders || {}).forEach(function (id) {
         if (!sliders[id].shape) {
             setRaw(sliders[id].prop, 0, saved);
@@ -986,7 +985,7 @@ function finishKeys(journal) {
     return fixed;
 }
 
-// ---------------------------------------------------------------- controls (format/SPEC.md "Controls")
+// ---------------------------------------------------------------- controls (spec/FORMAT.md "Controls")
 
 const ERC_OPS = { 0: "add", 5: "add", 3: "multiply", 6: "spline" }; // DeltaAdd, Add, Multiply, Keyed
 const ERC_INTERPOLATION = { 0: "linear", 1: "constant", 2: "tcb" };
@@ -1028,7 +1027,7 @@ const CONSTANT_PART = 1e-6; // degrees or cm: a constant formula that adds no mo
 
 function exportControls(figure, morphs, nv, warnings, ctx) {
     // The figure's morphs that the pose or the sliders drive (correctives and expression morphs), the bone channels
-    // and joint centres its formulas drive, with every control they read, and the sliders (format/SPEC.md "Controls",
+    // and joint centres its formulas drive, with every control they read, and the sliders (spec/FORMAT.md "Controls",
     // "Sliders"): { controls: [Control], driven: [DrivenChannel], offsets: [DrivenChannel], pivots: [DrivenPivot],
     // correctives: { morph name: control id }, kinds: { morph name: "corrective" or "expression" } }. Controls that
     // depend neither on the pose nor on a slider become constants at their current value; morphs that are then
@@ -1158,7 +1157,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     const constants = {};
     function constOf(id) {
         // the control's value when it is the same in every pose and for every slider value, else null
-        // (format/SPEC.md "Controls"; a spline is taken to be live)
+        // (spec/FORMAT.md "Controls"; a spline is taken to be live)
         if (id in constants) {
             return constants[id];
         }
@@ -1187,7 +1186,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     const flags = {};
     function flagsOf(id) {
         // { slider, shape, bone }: whether the exported control is a slider or reads one, a shape slider or reads
-        // one, and whether it reads a bone, directly or through other controls (format/SPEC.md rules 13 and 14 check
+        // one, and whether it reads a bone, directly or through other controls (spec/FORMAT.md rules 13 and 14 check
         // the same)
         if (flags[id]) {
             return flags[id];
@@ -1239,7 +1238,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     const scales = [];
     const targetBones = ctx.targetBones || {};
     function scaleChannel(c, bone, axis) {
-        // a scale that a slider gives but not the pose: the general one a scale channel (format/SPEC.md "Sliders"),
+        // a scale that a slider gives but not the pose: the general one a scale channel (spec/FORMAT.md "Sliders"),
         // a per-axis one stays at its value in BonePose (Genesis 9's shape controls have none)
         const where = bone === null ? "the figure's" : bone;
         if (!isSliderDriven(c) || isPoseDriven(c)) {
@@ -1287,7 +1286,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
                 return; // a fitted figure's own bones get the sliders' parts only
             }
             if (!isDriven) {
-                // the slider's part, added to the user's own value (format/SPEC.md "Sliders")
+                // the slider's part, added to the user's own value (spec/FORMAT.md "Sliders")
                 controls[id].value = 0;
                 controls[id].clamped = false;
             }
@@ -1319,7 +1318,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             pivots.push({ bone: bone, axis: g[1], control: id });
             roots.push(id);
         });
-        // ends a shape slider moves: written for plan item 21.2, they move no vertex (format/SPEC.md "Sliders")
+        // ends a shape slider moves: written for plan item 21.2, they move no vertex (spec/FORMAT.md "Sliders")
         END_GETTERS.forEach(function (g) {
             const p = b[g[0]] ? b[g[0]]() : null;
             if (!p || !p.getNumControllers || !p.getNumControllers() || !isSliderDriven(p)) {
@@ -1602,7 +1601,7 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     const isSliderDriven = makeSliderDrivenTest(sliders);
     // the root's correctives and expression morphs; on followers also every follower's own (a geograft follows its
     // target's), with their kinds (the root's first); those that read a shape slider stay in the rest shape at their
-    // value there, their `base` (format/SPEC.md "Sliders")
+    // value there, their `base` (spec/FORMAT.md "Sliders")
     const rootSet = {}, anySet = {}, kindOf = {}, basedSet = {};
     family.forEach(function (f, fi) {
         Object.keys(f.corr ? f.corr.correctives : {}).forEach(function (n) {
@@ -2006,7 +2005,7 @@ function sortedBones(figure) {
 
 function exportFigureData(node, nv, warnings, sliders, noWeights) {
     // sliders: the root figure's (control id -> { prop, ... }); centres and end points are read with the pose sliders
-    // at 0 and the shape sliders as they are, the pose as Daz shows it (format/SPEC.md "Sliders"); noWeights (a pose
+    // at 0 and the shape sliders as they are, the pose as Daz shows it (spec/FORMAT.md "Sliders"); noWeights (a pose
     // update): the skinning method without weights
     const bones = sortedBones(node);
     const skeleton = [];
@@ -2130,7 +2129,7 @@ function exportGraft(node) {
 // ---------------------------------------------------------------- shells
 
 function exportShell(node, materials, idOf, warnings) {
-    // A geometry shell (SPEC.md "Shells"): the target's deformed mesh, pushed out along its normals by the shell's own
+    // A geometry shell (FORMAT.md "Shells"): the target's deformed mesh, pushed out along its normals by the shell's own
     // push modifier "Offset", without the target material groups and face groups the shell hides. Null when its target
     // is not exported.
     const target = node.getTarget();
@@ -2231,7 +2230,7 @@ function writeBinary(path, buffers) {
 const SBH_LINE_SIDES = 1; // Strand-Based Hair caches polylines with 0 or 1 render line sides, nothing with 3 (DS 6.26)
 
 function exportStrands(node, root, folder, id, mats, surface, warnings) {
-    // Hair as the strands Daz renders (SPEC.md "Strands"), with the hair's root figure in its rest pose and morphs at
+    // Hair as the strands Daz renders (FORMAT.md "Strands"), with the hair's root figure in its rest pose and morphs at
     // their values: dForce hair with its render generator's "Preview PR Hairs" on; Strand-Based Hair with "Preview PR
     // Hairs" on and polylines (SBH_LINE_SIDES). Everything switched is put back afterwards.
     // mats: exportMaterials() of the hair; the strands' material groups are matched to it by name.
@@ -2305,7 +2304,7 @@ function exportStrands(node, root, folder, id, mats, surface, warnings) {
 }
 
 const HD_DIR = "hd";
-const HD_MAX_LEVEL = 4; // SPEC.md "HD shapes": levels 1 to 4
+const HD_MAX_LEVEL = 4; // FORMAT.md "HD shapes": levels 1 to 4
 
 function hdLevel(obj) {
     // the deepest level that an HD morph which is on (value not 0) has detail at; 0 when none is on
@@ -2373,7 +2372,7 @@ function isIdentity(m) {
 }
 
 function exportHD(node, root, folder, id, mesh, worldMatrix, warnings, sliders) {
-    // The subdivided shape Daz shows at High Resolution (SPEC.md "HD shapes"): the root figure in its rest pose, the
+    // The subdivided shape Daz shows at High Resolution (FORMAT.md "HD shapes"): the root figure in its rest pose, the
     // sliders (the root's: control id -> { prop, ... }) at 0 like the rest shape, morphs at their values, at the
     // deepest level of an HD morph that is on. Daz subdivides its cached mesh only from the
     // event loop after the level changed (measured in 6.26, tests/daz/probe_hd2.dsa). The cached mesh is in world
@@ -2460,7 +2459,7 @@ function warnUnsupportedModifiers(node, warnings) {
 
 // ---------------------------------------------------------------- package
 
-// ---------------------------------------------------------------- animation (format/SPEC.md "Animation")
+// ---------------------------------------------------------------- animation (spec/FORMAT.md "Animation")
 
 const TICKS_PER_SECOND = 4800; // DzTime
 const SAME_VALUE = 1e-6;
@@ -2487,7 +2486,7 @@ function animatedProperties(element, into) {
     }
 }
 
-// ---------------------------------------------------------------- vertex caches (format/SPEC.md "Vertex caches")
+// ---------------------------------------------------------------- vertex caches (spec/FORMAT.md "Vertex caches")
 
 const CACHE_DIR = "cache";
 const CACHE_HEADER_BYTES = 32;
@@ -2561,7 +2560,7 @@ function writeCache(folder, id, c, timeline) {
     return { file: CACHE_DIR + "/" + id + ".pc2", vertex_count: c.n, frame_count: timeline.frame_count };
 }
 
-// ---------------------------------------------------------------- cameras (plan item 19.1, format/SPEC.md "Cameras")
+// ---------------------------------------------------------------- cameras (plan item 19.1, spec/FORMAT.md "Cameras")
 
 // CameraAnimation's focal_length, focal_distance and f_stop, by property name (tests/daz/probe_cameras.dsa: "Depth of
 // Field" is labelled Focal Distance, "Aperature" F/Stop; the boolean "DOF" is labelled Depth of Field)
@@ -2818,7 +2817,7 @@ function renderProp(holders, name) {
 
 function environmentRecords(warnings) {
     // { environment, mapTexture, tone_mapping } of Iray's render settings, each null when Daz has none: no
-    // Environment or Tonemapper node in the scene yet (a scene not rendered yet, found by DazBlenderMCP), another
+    // Environment or Tonemapper node in the scene yet (a scene not rendered yet, found by the AI side), another
     // renderer, a Daz without Iray; environment.map is filled in when the package is written
     const hs = renderHolders();
     const missing = [];
@@ -2863,7 +2862,7 @@ function environmentRecords(warnings) {
             shutter_speed: value("Shutter Speed", 128),
             f_stop: value("Aperture", 8),
             cm2_factor: value("cm2 Factor", 1),
-            // fallbacks: DS 6.26's defaults (a new Tonemapper Options node; measured by DazBlenderMCP)
+            // fallbacks: DS 6.26's defaults (a new Tonemapper Options node; measured by the AI side)
             burn_highlights: value("Burn Highlights", 1),
             crush_blacks: value("Crush Blacks", 0),
             saturation: value("Saturation", 1),
@@ -3095,7 +3094,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
     return { timeline: tl, byKey: byKey, caches: cacheByKey, cameras: cameraAnims };
 }
 
-// Daz Studio's content directories in its Content Directory Manager's order, absolute with "/" (format/SPEC.md
+// Daz Studio's content directories in its Content Directory Manager's order, absolute with "/" (spec/FORMAT.md
 // Manifest.content_dirs, plan item 12.2): "Blender to Daz" saves into the first that exists when the user set none.
 // `given` (exportPackage's opts.contentDirs) replaces them: tests list folders of their own, never the user's.
 function contentDirs(given) {
@@ -3171,7 +3170,7 @@ function exportPackageNow(opts) {
     }
     const folder = String(opts.folder).replace(/\\/g, "/").replace(/\/+$/, "");
     const poseOnly = !!opts.poseOnly;
-    // plan item 14.3 (format/SPEC.md "Slider updates"): only the slider groups opts.sliders names, added to figures
+    // plan item 14.3 (spec/FORMAT.md "Slider updates"): only the slider groups opts.sliders names, added to figures
     // already in Blender
     const slidersOnly = !!opts.slidersOnly && !poseOnly;
     const update = poseOnly ? "pose" : (slidersOnly ? "sliders" : null);
@@ -3287,7 +3286,7 @@ function exportPackageNow(opts) {
     entries.forEach(function (e) {
         idOf[nodeKey(e.node)] = e.id;
         // dForce hair and Strand-Based Hair: written as render strands on a prop (dForce hair: not as a figure of
-        // guides; SPEC.md "Strands")
+        // guides; FORMAT.md "Strands")
         if (isStrands(e.node)) {
             e.strands = true;
             e.type = "prop";
@@ -3307,7 +3306,7 @@ function exportPackageNow(opts) {
     }
 
     // sliders: every root figure's visible pose controls in the groups opts.sliders names, and its shape controls in
-    // the shape groups it names (format/SPEC.md "Sliders"; none without opts.sliders)
+    // the shape groups it names (spec/FORMAT.md "Sliders"; none without opts.sliders)
     const sliderKeys = {};
     (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
     if (slidersOnly && Object.keys(sliderKeys).some(isShapeKey)) {
@@ -3371,7 +3370,7 @@ function exportPackageNow(opts) {
     }
     const figures = entries.filter(function (e) { return e.type === "figure" && opts.correctives !== false; });
     // the root figures first: their shape sliders that move nothing of the figure itself are left out before the
-    // fitted figures read the sliders (they stay baked, format/SPEC.md "Sliders")
+    // fitted figures read the sliders (they stay baked, spec/FORMAT.md "Sliders")
     figures.filter(function (e) { return !e.conform; }).concat(figures.filter(function (e) { return !!e.conform; }))
         .forEach(function (e) {
         // fitted figures are read again below; this pass only finds their own correctives to prime
@@ -3446,11 +3445,11 @@ function exportPackageNow(opts) {
     });
     timings.morphs = Date.now() - t;
 
-    // the play range, frame by frame (opts.animation; format/SPEC.md "Animation"), with the scene's own keys: the
+    // the play range, frame by frame (opts.animation; spec/FORMAT.md "Animation"), with the scene's own keys: the
     // values changed above were set back at the current time, and Daz keys a property changed at a time other than
     // 0 even when it had no keys (4 keys left on a keyed control, 377 controls of Genesis 9 keyed at frame 7 in
     // tests/daz/anim_g9.dsa), so the keys are put back first
-    // with opts.simulation, the shape of every simulated object at every frame (format/SPEC.md "Vertex caches")
+    // with opts.simulation, the shape of every simulated object at every frame (spec/FORMAT.md "Vertex caches")
     const cacheKeys = {};
     if (opts.simulation && !opts.animation && !update) {
         warnings.push("simulation results are exported with the animation only");
@@ -3527,17 +3526,17 @@ function exportPackageNow(opts) {
                     ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: poseOnly ? 0 : nv },
                 world_matrix: restWorldMatrix(node),
-                // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
+                // the frame of the node's own channels, for the way back (spec/FORMAT.md "Animation", plan item 10.2)
                 node: { center: vec3(node.getOrigin()), orientation: quatHamilton(node.getOrientation()),
                     rotation_order: String(node.getRotationOrder()) },
                 mesh: mesh,
                 materials: mats.materials,
                 morphs: morphs,
             };
-            if (poseOnly) { // format/SPEC.md "Pose updates": the figure in Blender it updates, by its rest shape
+            if (poseOnly) { // spec/FORMAT.md "Pose updates": the figure in Blender it updates, by its rest shape
                 record.update = "pose";
                 record.update_of = record.conform_target ? null : fittedToOf(f, slidersOf[rootKeyOf(e)] || {});
-            } else if (slidersOnly) { // format/SPEC.md "Slider updates": the rest shape with every candidate at 0
+            } else if (slidersOnly) { // spec/FORMAT.md "Slider updates": the rest shape with every candidate at 0
                 const moved = {};
                 morphs.forEach(function (m) { m.deltas.forEach(function (d) { moved[d[0]] = true; }); });
                 record.update = "sliders";
@@ -3587,7 +3586,7 @@ function exportPackageNow(opts) {
                 record.driven_channels = corr ? corr.driven : [];
                 record.offset_channels = corr ? corr.offsets : [];
                 record.driven_pivots = corr ? corr.pivots : [];
-                if (corr && corr.scales.length && slidersOnly) { // format/SPEC.md rule 26
+                if (corr && corr.scales.length && slidersOnly) { // spec/FORMAT.md rule 26
                     warnings.push(record.label + ": sliders only: the scales the added sliders give are not added; "
                         + "their current values are used");
                 } else if (corr && corr.scales.length) {

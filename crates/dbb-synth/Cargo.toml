@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
@@ -8,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "Ferry's generated test data (plan item 29.4): what src/dbb_format/synth.py made in Python; never shipped"
+description = "Generated test data (exchange packages, a stick person, a phone's face data); never shipped"
 publish = false
 
 # dbb-format: the records, and the library's own arithmetic, writers and formulas, which the test data is made with

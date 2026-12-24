@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Blender materials from Daz materials: builds the node set-up that dbb_format.material.recipe describes.
 
@@ -606,7 +605,7 @@ def set_bump_distances(me):
 
 
 def build_material(rec, owner_label, report, images, uv_names=(), strands=False, area=None):
-    """A Blender material for a package Material record (format/SPEC.md); `strands`: for hair curves. `area`: m^2 of
+    """A Blender material for a package Material record (spec/FORMAT.md); `strands`: for hair curves. `area`: m^2 of
     the faces that use it (emission given in lm or W is per area; plan item 19.2)."""
     folder = report.folder
     r = M.recipe(rec, resolve=lambda p: package.resolve_image(folder, p))

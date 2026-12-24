@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept ...`: the live acceptances of the side whose folder it is run in. Ferry's are in `bridge/` (root
-//! plan item 68.3); this file dispatches DazBlenderMCP's.
+//! `cargo xtask accept ...`: the live acceptances, in Blender, Daz Studio or of the installer.
+//! - `accept blender|daz <item> [options]`, here: the tools AI assistants call, a plan item's checks each (mcp plan item
+//!   37: the Rust drivers that replaced tests/blender/accept_*.py, tests/daz/accept_*.py and
+//!   tests/install/accept_item6.py). The command and isolation of each: docs/ai/agents/acceptance-ai.md.
+//! - `accept <name> [options]`, in `transfer/`: what moves content between Daz Studio and Blender.
+//! - `accept install`, in `install/`: the release package.
 //!
-//! `cargo xtask accept <side> <item> [options]` in mcp\: a plan item's live acceptance in Blender, Daz Studio or the
-//! installer (plan item 37: the Rust drivers that replaced tests/blender/accept_*.py, tests/daz/accept_*.py and
-//! tests/install/accept_item6.py). Each is heavy: one at a time, never in a subagent. The command and
-//! isolation of each: docs/ai/agents/acceptance.md. Exit code 0 = every check passed, 2 = it could not start.
+//! Each is heavy: one at a time, never in a subagent. Exit code 0 = every check passed, 2 = it could not start.
 
 mod blender11;
 mod blender11claude;
@@ -26,7 +26,6 @@ mod blender5b;
 mod blender5c;
 mod blender5d;
 mod blender9a;
-mod bridge;
 mod daz;
 mod daz11;
 mod daz12;
@@ -48,12 +47,12 @@ mod daz5d;
 mod daz9b;
 mod install;
 mod scene;
+mod transfer;
 
 use crate::live::blender::blender_exe;
-use crate::side::{self, Side};
 use crate::util;
 
-pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options], or, from any folder,
+pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]: the tools AI assistants call
        cargo xtask accept install [--zip <release zip>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]
       root plan item 72: the release zip installed, used, moved to from the old products and removed
   blender 3 [--only window,background] [--versions 5.2,5.3]
@@ -83,69 +82,69 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options], or, 
   blender 46 [--only window,background] [--versions 5.2,5.3]
       plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)
   blender 51 [--package <folder>] [--versions 5.2,5.3]
-      plan item 51: apply_motion of a Mixamo BVH onto Genesis 9 against DazBlenderBridge directly (rules B22, B14)
+      plan item 51: apply_motion of a Mixamo BVH onto Genesis 9 against the transfer directly (rules B22, B14)
   daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
   daz 4a [--repo-scripts]
       plan item 4a: search, load, change, create, frame and render in Daz, each undone in one step (rules D6-D10, S15)
-  daz 5a [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]
-      plan item 5a, Daz side: export_to_blender against DazBlenderBridge's own export, its cameras and lights (D11)
-  daz 5b [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]
+  daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]
+      plan item 5a, Daz side: export_to_blender against the transfer's own export, its cameras and lights (D11)
+  daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]
       plan item 5b, Daz side: load_from_blender of the packages Blender sent, each undone in one step (D12)
-  daz 5c [--bridge <repo>] [--repo-scripts]
+  daz 5c [--transfer <repo>] [--repo-scripts]
       plan item 5c, Daz side: export_to_blender with the animation and the timeline (D11)
-  daz 5d [--handoff <file>] [--bridge <repo>] [--repo-scripts]
+  daz 5d [--handoff <file>] [--transfer <repo>] [--repo-scripts]
       plan item 5d, Daz side: load_from_blender of Blender's animation, the timeline and undo (D12)
   daz 9b [--repo-scripts]
       plan item 9b: set_environment, export_file, save_scene and delete_nodes, every guard of the confirmation (S16)
   daz 11
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
-  daz 12 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 12 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 12: send_to_blender and send_to_daz with both programs open, against the two steps (rule S18)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
-  daz 19 [--bridge <repo>] [--versions 5.2,5.3]
+  daz 19 [--transfer <repo>] [--versions 5.2,5.3]
       plan item 19: clothing sent alone attaches in Blender, dForce caches go out, two Blenders at once (D11, B13)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
-  daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]
+  daz 24 [--before <commit>] [--transfer <repo>] [--blender 5.2|5.3]
       plan item 24: the read tools' answers before and after it on one scene, 25% shorter, nothing lost (S20)
-  daz 25 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 25 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
       plan item 29d: stopping an Iray render, a job's and a cancelled call's (rules M17, S12, S17, D10)
-  daz 33 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 33 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 33: shape groups to Blender, the shape back to Daz and a pose update after it (D11, D12, B14)
-  daz 34 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 34 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
-  daz 51 [--handoff <file>] [--bridge <repo>] [--repo-scripts]
+  daz 51 [--handoff <file>] [--transfer <repo>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
 pub fn main(args: &[String]) -> u8 {
     match args {
-        // both sides', from any folder
         [name, rest @ ..] if name == "install" => return install::main(rest.to_vec()),
         [name, rest @ ..] if name == "install-window" => return install::window_main(rest.to_vec()),
         _ => {}
     }
-    match side::one("accept") {
-        Ok(Side::Mcp) => mcp(args),
-        Ok(Side::Bridge) => bridge::main(args),
-        Err(code) => code,
+    if let [program, item, rest @ ..] = args
+        && let Some(run) = ai(program, item)
+    {
+        return run(rest.to_vec());
+    }
+    match args.first().map(String::as_str) {
+        None | Some("blender" | "daz") => {
+            println!("{USAGE}\n\n{}", transfer::USAGE);
+            2
+        }
+        Some(_) => transfer::main(args),
     }
 }
 
-fn mcp(args: &[String]) -> u8 {
-    let (side, item, rest) = match args {
-        [side, item, rest @ ..] => (side.as_str(), item.as_str(), rest.to_vec()),
-        _ => {
-            println!("{USAGE}");
-            return 2;
-        }
-    };
-    let run = match (side, item) {
+/// The driver of the AI tools' acceptance `item` in `program` (blender, daz), or its check for a Daz run (daz-check).
+fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
+    Some(match (program, item) {
         ("blender", "3") => blender3::main,
         ("blender", "4b") => blender4b::main,
         ("blender", "5a") => blender5a::main,
@@ -197,12 +196,8 @@ fn mcp(args: &[String]) -> u8 {
         ("daz", "51") => daz51::main,
         ("daz-check", "51") => daz51::check_main,
         ("daz-check", "install") => install::check_main,
-        _ => {
-            println!("{USAGE}");
-            return 2;
-        }
-    };
-    run(rest)
+        _ => return None,
+    })
 }
 
 /// `--<name> a,b`: the comma-separated values, else `default`.
@@ -248,4 +243,33 @@ pub fn leftover(args: &[String]) -> bool {
     }
     println!("unknown options {args:?}\n{USAGE}");
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_daz_check_goes_to_the_side_that_has_it() {
+        // both kinds of Daz run start their checks as `accept daz-check <name>`: no name may be both's
+        for item in ["2", "4a", "5a", "11", "24", "51", "install"] {
+            assert!(ai("daz-check", item).is_some() && !transfer::has_check(item), "{item}");
+        }
+        for name in ["load-g9", "link-g9", "undo-clothing", "scale"] {
+            assert!(ai("daz-check", name).is_none() && transfer::has_check(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_item_starts_nothing() {
+        let run = |args: &[&str]| main(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!((run(&[]), run(&["blender"]), run(&["daz", "99"]), run(&["nothing"])), (2, 2, 2, 2));
+        // every item the usage lists is there
+        for line in USAGE.lines().filter_map(|l| l.strip_prefix("  ")).filter(|l| !l.starts_with(' ')) {
+            let mut words = line.split_whitespace();
+            if let (Some(program @ ("blender" | "daz")), Some(item)) = (words.next(), words.next()) {
+                assert!(ai(program, item).is_some(), "{line}");
+            }
+        }
+    }
 }

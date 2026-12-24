@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """dbb_format, the compiled module (plan item 29): its modules stand where the Python modules stood, with their
@@ -72,7 +72,7 @@ SIGNATURES = {
              "faces_at": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)",
              "grid": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)"},
     # plan item 29.2; the old modules' regex constants (ABSOLUTE_PATH_PATTERN and so on) and pointcache.HEADER had no
-    # user outside them, here or in DazBlenderMCP, and are gone
+    # user outside them, here or in the AI tools, and are gone
     "schema": {"check_record": "(value, record, path, errors, strict)",
                "check_type": "(value, type_, path, errors, strict)", "image_path_problem": "(image)",
                "is_compatible": f"(version, own={schema.FORMAT_VERSION!r})",
@@ -98,7 +98,7 @@ SIGNATURES = {
                 "resolve_image": "(folder, image)", "utc_now": "()", "write_bytes": "(data, path)",
                 "write_package": "(folder, manifest, objects, strict=True)"},
     # plan item 29.3; dson's NAME_PATTERN and FOLDER_PATTERN (regex constants) and camera's _C had no user outside them,
-    # here or in DazBlenderMCP, and are gone
+    # here or in the AI tools, and are gone
     "camera": {"blender_matrix": "(matrix)", "blender_settings": "(cam, frame=None)", "daz_camera": "(settings, matrix, size)",
                "daz_matrix": "(matrix)", "fitted": "(settings, size)", "frame_values": "(cam, frame=None)",
                "object_matrix": "(matrix)", "ortho_height": "(focal, focal_distance)",
@@ -150,7 +150,7 @@ SIGNATURES = {
                   "world_series": "(obj, count)"},
     # plan item 29.3's third commit; recipe's default resolve was `lambda path: path` (None now, the same); the old
     # private helpers (_mul, _div, _add, _sub, _lerp, _product, _Props, _uber...) and volume (whose first argument was
-    # a _Props) had no user outside the module and its tests, here or in DazBlenderMCP, and are gone
+    # a _Props) had no user outside the module and its tests, here or in the AI tools, and are gone
     "material": {"_mean": "(v)", "_mix": "(fac, a, b)", "_mono": "(ch, mode)", "_one_minus": "(ch)",
                  "_quotient": "(a, b)", "_reduce": "(v, mode)", "_sum": "(*terms)", "_times": "(a, b)",
                  "bias_and_gain": "(t, bias, gain)", "constant": "(ch)", "describe": "(r)", "family": "(shader)",
@@ -158,7 +158,7 @@ SIGNATURES = {
                  "nominal": "(ch)", "recipe": "(material, resolve=None)",
                  "root_to_tip_mean": "(bias, gain, samples=256)", "textures": "(ch)"},
     # the shared mailbox crate (root plan items 69 and 71): the sending side of package transfers as functions; what a
-    # claim, a reply or a presence takes is Listener's, which mcp/tests/test_pyd.py covers with its Call
+    # claim, a reply or a presence takes is Listener's, which tests/test_pyd.py covers with its Call
     "mailbox": {"default_root": "(environ=None)", "inbox_path": "(root, app)",
                 "is_claimed": "(root, app, request_id)", "listeners": "(root, app, clean=True)",
                 "other_versions": "(found, mine)", "pending": "(root, app)", "read_message": "(path, record)",
@@ -232,7 +232,7 @@ class ModulesTest(unittest.TestCase):
     def test_one_file(self):
         """dbb_format is the module `cargo xtask pymodule` built, not a folder left from before plan item 29.4 (one with
         an __init__.py would be imported instead)."""
-        src = os.path.join(_support.ROOT, "src")
+        src = _support.MODULE
         name = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
         self.assertTrue(os.path.samefile(dbb_format.__file__, os.path.join(src, name)), dbb_format.__file__)
         self.assertFalse(os.path.exists(os.path.join(src, "dbb_format")))

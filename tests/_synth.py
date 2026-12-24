@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The generated test data (crates/dbb-synth, plan item 29.4) for the Python tests: `import _synth as synth`, then
@@ -15,7 +15,7 @@ import subprocess
 
 # the program blender-run and check run from (ROPEWAY_XTASK), else the workspace's: `cargo build -p xtask`
 XTASK = os.environ.get("ROPEWAY_XTASK") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "..", "target", "debug",
+    os.path.dirname(os.path.abspath(__file__)), "..", "target", "debug",
     "xtask" + (".exe" if os.name == "nt" else ""))
 
 

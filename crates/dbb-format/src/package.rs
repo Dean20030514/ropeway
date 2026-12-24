@@ -197,14 +197,14 @@ pub fn load_json(path: &str) -> Result<Value> {
 }
 
 /// Writes `data` to `path` through `path + ".tmp"`, replacing what was there
-pub fn write_bytes(data: &[u8], path: &str) -> Result<()> {
+fn write_bytes(data: &[u8], path: &str) -> Result<()> {
     let tmp = format!("{path}.tmp");
     std::fs::write(&tmp, data).map_err(|e| crate::io_error(e, &tmp))?;
     std::fs::rename(&tmp, path).map_err(|e| crate::io_error(e, &tmp))
 }
 
 /// Pure ASCII (SPEC "Package layout"): DAZ Script's DzFile handles text as Latin-1.
-pub fn dump_json(data: &Value, path: &str, pretty: bool) -> Result<()> {
+fn dump_json(data: &Value, path: &str, pretty: bool) -> Result<()> {
     let mut text = json::dumps(data, pretty)?;
     text.push('\n');
     write_bytes(text.as_bytes(), path)

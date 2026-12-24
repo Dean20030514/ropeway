@@ -21,7 +21,7 @@ use std::rc::Rc;
 pub const FORMAT: &str = "dazblender-exchange";
 pub const FORMAT_VERSION: &str = "0.12";
 
-pub const TEXTURE_DIR: &str = "textures";
+const TEXTURE_DIR: &str = "textures";
 /// AssetEntry.projection of clothing: the figure itself or a kind of projection template (spec/FORMAT.md "Clothing")
 pub const PROJECTIONS: [&str; 7] =
     ["figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves"];
@@ -29,22 +29,22 @@ pub const PROJECTIONS: [&str; 7] =
 /// clothing (spec/FORMAT.md "Clothing")
 pub const SMOOTHING_TYPES: [&str; 2] = ["base_shape_matching", "generic"];
 pub const FACE_GROUPS: [&str; 2] = ["figure", "blender"];
-pub const CONTENT_TYPE_ROOT: &str = "Follower/Wardrobe";
+const CONTENT_TYPE_ROOT: &str = "Follower/Wardrobe";
 /// AnimatedChannel.channel (spec/FORMAT.md "Animation"): the BonePose channels
-pub const ANIMATED_BONE_CHANNELS: [&str; 4] = ["rotation", "translation", "scale", "general_scale"];
-pub const ROTATION_ORDERS: [&str; 6] = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
+const ANIMATED_BONE_CHANNELS: [&str; 4] = ["rotation", "translation", "scale", "general_scale"];
+const ROTATION_ORDERS: [&str; 6] = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
 /// Light.kind, Light.shape and Environment.mode (spec/FORMAT.md "Lights and environment"): Daz's light classes, the
 /// items of Light Geometry and of Environment Mode
-pub const LIGHT_KINDS: [&str; 3] = ["point", "spot", "distant"];
-pub const LIGHT_SHAPES: [&str; 5] = ["point", "rectangle", "disc", "sphere", "cylinder"];
-pub const ENVIRONMENT_MODES: [&str; 4] = ["dome_and_scene", "dome_only", "sun_sky_only", "scene_only"];
+const LIGHT_KINDS: [&str; 3] = ["point", "spot", "distant"];
+const LIGHT_SHAPES: [&str; 5] = ["point", "rectangle", "disc", "sphere", "cylinder"];
+const ENVIRONMENT_MODES: [&str; 4] = ["dome_and_scene", "dome_only", "sun_sky_only", "scene_only"];
 /// Object.update (spec/FORMAT.md "Pose updates", "Slider updates")
-pub const UPDATES: [&str; 2] = ["pose", "sliders"];
-pub const DISPLACEMENT_FIELDS: [&str; 4] = ["material", "displacement_min", "displacement_max", "detail_level"];
+const UPDATES: [&str; 2] = ["pose", "sliders"];
+const DISPLACEMENT_FIELDS: [&str; 4] = ["material", "displacement_min", "displacement_max", "detail_level"];
 /// the most Daz's "SubD Displacement Level" takes (DS 6.26, Iray Uber)
-pub const MAX_DETAIL_LEVEL: i64 = 12;
-pub const CLOTHING_FIELDS: [&str; 2] = ["projection", "saved_path"];
-pub const CLOTHING_OPTIONAL: [&str; 3] = ["smoothing", "face_groups", "content_type"];
+const MAX_DETAIL_LEVEL: i64 = 12;
+const CLOTHING_FIELDS: [&str; 2] = ["projection", "saved_path"];
+const CLOTHING_OPTIONAL: [&str; 3] = ["smoothing", "face_groups", "content_type"];
 pub const BASE_TYPES: [&str; 12] =
     ["string", "integer", "number", "boolean", "vec2", "vec3", "quat", "mat4", "polygon", "delta", "weight", "value"];
 
@@ -370,7 +370,7 @@ fn digit(c: char) -> bool {
 }
 
 /// `^[A-Za-z0-9_.-]+$`
-pub fn id_ok(s: &str) -> bool {
+fn id_ok(s: &str) -> bool {
     dollar(s).iter().any(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)))
 }
 
@@ -381,7 +381,7 @@ pub fn absolute(s: &str) -> bool {
 }
 
 /// `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$`
-pub fn created_ok(s: &str) -> bool {
+pub(crate) fn created_ok(s: &str) -> bool {
     fn one(s: &str) -> bool {
         let c: Vec<char> = s.chars().collect();
         let shape = "dddd-dd-ddTdd:dd:dd";
@@ -590,7 +590,7 @@ pub fn block_ok(values: &Value, inner: &str) -> Result<bool> {
     Ok(errors.is_empty())
 }
 
-pub fn check_type(value: &Value, type_: &str, path: &str, errors: &mut Vec<String>, strict: bool) -> Result<()> {
+fn check_type(value: &Value, type_: &str, path: &str, errors: &mut Vec<String>, strict: bool) -> Result<()> {
     let mut type_ = type_;
     if let Some(t) = type_.strip_suffix("|null") {
         if value.is_null() {
@@ -681,7 +681,7 @@ pub fn check_record(value: &Value, record_name: &str, path: &str, errors: &mut V
 }
 
 /// Rule 11: why `image` (MaterialValue.image) is not allowed, or None when it is.
-pub fn image_path_problem(image: Option<&str>) -> Option<String> {
+fn image_path_problem(image: Option<&str>) -> Option<String> {
     let image = image?;
     if image.is_empty() || image.contains('\\') {
         return Some("must be non-empty and use '/'".into());

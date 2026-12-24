@@ -142,11 +142,7 @@ pub fn num_value(n: Num) -> Value {
     }
 }
 
-pub fn floats_value(xs: &[f64]) -> Value {
-    Value::List(xs.iter().map(|&x| Value::Float(x)).collect())
-}
-
-pub fn nums_value(xs: &[Num]) -> Value {
+fn nums_value(xs: &[Num]) -> Value {
     Value::List(xs.iter().map(|&x| num_value(x)).collect())
 }
 

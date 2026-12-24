@@ -10,7 +10,7 @@
 //! so.
 
 use crate::value::{to_py, to_value};
-use crate::{Raised, float, items, ok, unpack};
+use crate::{Raised, float, items, ok};
 use dbb_format::Result as CrateResult;
 use dbb_format::material::{self as M, Channel, Const};
 use dbb_format::value::Value;
@@ -54,21 +54,10 @@ fn same(py: Python<'_>, a: &[&Py<PyAny>], b: &[&Py<PyAny>]) -> PyResult<bool> {
     PyTuple::new(py, a.iter().map(|x| x.bind(py)))?.eq(PyTuple::new(py, b.iter().map(|x| x.bind(py)))?)
 }
 
-/// `(type(self), (fields...))`: copy and pickle make the node again from its fields
-fn reduce<'py, T: PyClass>(slf: &Bound<'py, T>, fields: &[&Py<PyAny>]) -> PyResult<Bound<'py, PyTuple>> {
-    let py = slf.py();
-    let args = PyTuple::new(py, fields.iter().map(|x| x.bind(py)))?;
-    PyTuple::new(py, [slf.as_any().get_type().into_any(), args.into_any()])
-}
-
-fn repr(py: Python<'_>, x: &Py<PyAny>) -> PyResult<String> {
-    Ok(x.bind(py).repr()?.to_str()?.to_string())
-}
-
 /// A constant channel value.
-#[pyclass(name = "Value", module = "dbb_format.material")]
+#[pyclass(name = "Value", module = "dbb_format.material", frozen)]
 pub(crate) struct ValueNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     v: Py<PyAny>,
 }
 
@@ -94,23 +83,14 @@ impl ValueNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Value({})", repr(py, &self.v)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.v])
-    }
 }
 
 /// An image map. `data` = True for non-colour data (weights, roughness, normals).
-#[pyclass(name = "Texture", module = "dbb_format.material")]
+#[pyclass(name = "Texture", module = "dbb_format.material", frozen)]
 pub(crate) struct TextureNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     path: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     data: Py<PyAny>,
 }
 
@@ -131,21 +111,12 @@ impl TextureNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Texture({}, data={})", repr(py, &self.path)?, self.data.bind(py).str()?.to_str()?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.path, &s.data])
-    }
 }
 
 /// Value times textures (Daz: a property value multiplies its map).
-#[pyclass(name = "Product", module = "dbb_format.material")]
+#[pyclass(name = "Product", module = "dbb_format.material", frozen)]
 pub(crate) struct ProductNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     factors: Py<PyAny>,
 }
 
@@ -163,20 +134,11 @@ impl ProductNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Product({})", repr(py, &self.factors)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.factors])
-    }
 }
 
-#[pyclass(name = "OneMinus", module = "dbb_format.material")]
+#[pyclass(name = "OneMinus", module = "dbb_format.material", frozen)]
 pub(crate) struct OneMinusNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     x: Py<PyAny>,
 }
 
@@ -194,25 +156,16 @@ impl OneMinusNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("OneMinus({})", repr(py, &self.x)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.x])
-    }
 }
 
 /// Linear blend a + (b - a) * fac.
-#[pyclass(name = "Mix", module = "dbb_format.material")]
+#[pyclass(name = "Mix", module = "dbb_format.material", frozen)]
 pub(crate) struct MixNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     fac: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     a: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     b: Py<PyAny>,
 }
 
@@ -233,20 +186,11 @@ impl MixNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Mix({}, {}, {})", repr(py, &self.fac)?, repr(py, &self.a)?, repr(py, &self.b)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.fac, &s.a, &s.b])
-    }
 }
 
-#[pyclass(name = "Sum", module = "dbb_format.material")]
+#[pyclass(name = "Sum", module = "dbb_format.material", frozen)]
 pub(crate) struct SumNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     terms: Py<PyAny>,
 }
 
@@ -264,24 +208,15 @@ impl SumNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Sum({})", repr(py, &self.terms)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.terms])
-    }
 }
 
 /// A colour reduced to one value per pixel: "average" or "max" of R, G and B (MDL base::blend_color_layers'
 /// mono_average; its color_layer_color mode keeps the HSV value, the largest channel).
-#[pyclass(name = "Mono", module = "dbb_format.material")]
+#[pyclass(name = "Mono", module = "dbb_format.material", frozen)]
 pub(crate) struct MonoNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     x: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     mode: Py<PyAny>,
 }
 
@@ -302,23 +237,14 @@ impl MonoNode {
         };
         Ok(compare(py, eq, op))
     }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Mono({}, {})", repr(py, &self.x)?, repr(py, &self.mode)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.x, &s.mode])
-    }
 }
 
 /// a / b, with b kept at QUOTIENT_FLOOR or above.
-#[pyclass(name = "Quotient", module = "dbb_format.material")]
+#[pyclass(name = "Quotient", module = "dbb_format.material", frozen)]
 pub(crate) struct QuotientNode {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     a: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     b: Py<PyAny>,
 }
 
@@ -338,15 +264,6 @@ impl QuotientNode {
             Err(_) => None,
         };
         Ok(compare(py, eq, op))
-    }
-
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        Ok(format!("Quotient({}, {})", repr(py, &self.a)?, repr(py, &self.b)?))
-    }
-
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
-        let s = slf.borrow();
-        reduce(slf, &[&s.a, &s.b])
     }
 }
 
@@ -458,21 +375,6 @@ fn constant<'py>(py: Python<'py>, ch: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
     }
 }
 
-/// A scalar size of the channel: its value with textures counted as 1 (decides which lobe dominates).
-#[pyfunction]
-fn nominal(py: Python<'_>, ch: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let c = channel(ch, &mut Objects::default(), 0)?;
-    ok(py, M::nominal(&c))
-}
-
-/// Every Texture in a channel tree.
-#[pyfunction]
-fn textures<'py>(py: Python<'py>, ch: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let mut objs = Objects::default();
-    let c = channel(ch, &mut objs, 0)?;
-    PyList::new(py, M::textures(&c).into_iter().map(|t| to_object(py, t, &objs)).collect::<PyResult<Vec<_>>>()?)
-}
-
 fn floats(t: &Bound<'_, PyTuple>) -> PyResult<Vec<f64>> {
     t.iter().map(|x| x.extract::<f64>()).collect()
 }
@@ -534,50 +436,6 @@ fn mono<'py>(py: Python<'py>, ch: &Bound<'py, PyAny>, mode: &str) -> PyResult<Bo
 #[pyfunction(name = "_quotient")]
 fn quotient<'py>(py: Python<'py>, a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     on_channels(py, &[a, b], |c| M::quotient(&c[0], &c[1]))
-}
-
-#[pyfunction]
-fn family(py: Python<'_>, shader: &Bound<'_, PyAny>) -> PyResult<&'static str> {
-    ok(py, M::family(&to_value(shader)?))
-}
-
-/// Daz's root-to-tip curve (basic.mdl get_bias_and_gain: Schlick's bias, then gain built from it).
-#[pyfunction]
-fn bias_and_gain(t: f64, bias: f64, gain: f64) -> f64 {
-    M::bias_and_gain(t, bias, gain)
-}
-
-/// How far towards the tip colour a hair is on average along its length (0 root, 1 tip).
-#[pyfunction]
-#[pyo3(signature = (bias, gain, samples = 256))]
-fn root_to_tip_mean(py: Python<'_>, bias: f64, gain: f64, samples: i64) -> PyResult<f64> {
-    ok(py, M::root_to_tip_mean(bias, gain, samples))
-}
-
-/// IOR of a dielectric whose normal reflectance is Iray's 0.08 * reflectivity (0.5 -> 4 %, IOR 1.5).
-#[pyfunction]
-fn ior_from_reflectivity(py: Python<'_>, r: f64) -> PyResult<f64> {
-    ok(py, M::ior_from_reflectivity(r))
-}
-
-/// IOR of a dielectric with normal reflectance f0.
-#[pyfunction]
-fn ior_from_f0(py: Python<'_>, f0: f64) -> PyResult<f64> {
-    ok(py, M::ior_from_f0(f0))
-}
-
-/// Share of the light entering the volume (sigma_a, reduced sigma_s per channel, per cm; None: none) that comes back
-/// out through the same surface, per channel.
-#[pyfunction]
-fn interior_reflectance<'py>(py: Python<'py>, vol: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let vol = if vol.is_none() {
-        None
-    } else {
-        let [sa, ss] = unpack::<2>(vol)?;
-        let f = |s: &Bound<'py, PyAny>| items(s)?.iter().map(|x| x.extract::<f64>()).collect::<PyResult<Vec<_>>>();
-        Some((f(&sa)?, f(&ss)?))
-    };
-    PyTuple::new(py, ok(py, M::interior_reflectance(vol.as_ref()))?)
 }
 
 fn opt<'py>(py: Python<'py>, d: Option<Bound<'py, PyDict>>) -> Bound<'py, PyAny> {
@@ -713,26 +571,9 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_class::<MonoNode>()?;
     m.add_class::<QuotientNode>()?;
     m.add("QUOTIENT_FLOOR", M::QUOTIENT_FLOOR)?;
-    m.add("FAMILY_UBER", M::FAMILY_UBER)?;
-    m.add("FAMILY_PBRSKIN", M::FAMILY_PBRSKIN)?;
-    m.add("FAMILY_HAIR", M::FAMILY_HAIR)?;
-    m.add("FAMILY_GENERIC", M::FAMILY_GENERIC)?;
-    m.add("DEFAULT_RADIUS", PyTuple::new(py, M::DEFAULT_RADIUS)?)?;
-    m.add("DEFAULT_SSS_SCALE_M", M::DEFAULT_SSS_SCALE_M)?;
-    m.add("MIN_SSS_SCALE_M", M::MIN_SSS_SCALE_M)?;
-    m.add("MAX_SSS_SCALE_M", M::MAX_SSS_SCALE_M)?;
     m.add("RECIPE_VERSION", M::RECIPE_VERSION)?;
-    m.add("REFLECTIVITY_F0", M::REFLECTIVITY_F0)?;
-    m.add("LAYER_DARKENING", M::LAYER_DARKENING)?;
-    m.add("LAYER_DARKENING_PBRSKIN", M::LAYER_DARKENING_PBRSKIN)?;
-    m.add("LAYER_DARKENING_PBRSKIN_COAT", M::LAYER_DARKENING_PBRSKIN_COAT)?;
-    m.add("VOLUME_PASSES_SPECULAR", M::VOLUME_PASSES_SPECULAR)?;
-    m.add("VOLUME_PASSES_PBRSKIN", M::VOLUME_PASSES_PBRSKIN)?;
-    m.add("VOLUME_PASSES_COAT", M::VOLUME_PASSES_COAT)?;
     m.add("BUMP_PIXELS", M::BUMP_PIXELS)?;
     m.add_function(wrap_pyfunction!(constant, &m)?)?;
-    m.add_function(wrap_pyfunction!(nominal, &m)?)?;
-    m.add_function(wrap_pyfunction!(textures, &m)?)?;
     m.add_function(wrap_pyfunction!(mean, &m)?)?;
     m.add_function(wrap_pyfunction!(reduce_values, &m)?)?;
     m.add_function(wrap_pyfunction!(times, &m)?)?;
@@ -741,12 +582,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(sum, &m)?)?;
     m.add_function(wrap_pyfunction!(mono, &m)?)?;
     m.add_function(wrap_pyfunction!(quotient, &m)?)?;
-    m.add_function(wrap_pyfunction!(family, &m)?)?;
-    m.add_function(wrap_pyfunction!(bias_and_gain, &m)?)?;
-    m.add_function(wrap_pyfunction!(root_to_tip_mean, &m)?)?;
-    m.add_function(wrap_pyfunction!(ior_from_reflectivity, &m)?)?;
-    m.add_function(wrap_pyfunction!(ior_from_f0, &m)?)?;
-    m.add_function(wrap_pyfunction!(interior_reflectance, &m)?)?;
     m.add_function(wrap_pyfunction!(recipe, &m)?)?;
     m.add_function(wrap_pyfunction!(describe, &m)?)?;
     Ok(m)

@@ -47,9 +47,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("__doc__", "iFacialMocap live frames as ARKit name values (plan item 9.3c; spec/FORMAT.md \"ARKit names\").")?;
     m.add("PORT", I::PORT)?;
     m.add("RATE", I::RATE)?;
-    m.add("TOKEN", I::TOKEN)?;
     m.add("START", I::START)?;
-    m.add("TCP_END", I::TCP_END)?;
     m.add("MAX_DATAGRAM", I::MAX_DATAGRAM)?;
     m.add_function(wrap_pyfunction!(slots, &m)?)?;
     m.add_function(wrap_pyfunction!(parse_frame, &m)?)?;

@@ -24,18 +24,18 @@ use crate::value::{Dict, Value};
 use crate::{Error, Result};
 
 /// cm of view height per (Focal Distance in cm / Focal Length in mm)
-pub const ORTHO_VIEW: f64 = 34.0;
+const ORTHO_VIEW: f64 = 34.0;
 /// Daz's F/Stop over the Cycles f-stop that blurs as much (measured 9.99 at f/16 and f/32)
 pub const DOF_FSTOP_SCALE: f64 = 10.0;
 /// frame mm per Lens Shift mm: this much per focal length mm ...
-pub const SHIFT_PER_FOCAL: f64 = 1.0 / 20.0;
+const SHIFT_PER_FOCAL: f64 = 1.0 / 20.0;
 /// ... less this much per Frame Width mm (measured 1.7333, 2.4833, 4.2333 at 35, 50 and 85 mm with a 36 mm frame,
 /// 2.4889 at 50 mm with a 24 mm frame; all within 0.001)
-pub const SHIFT_PER_FRAME: f64 = 1.0 / 2160.0;
+const SHIFT_PER_FRAME: f64 = 1.0 / 2160.0;
 /// mm of image per mm of Lens Shift below which Daz's Lens Shift cannot carry a shift
-pub const SHIFT_MIN: f64 = 1e-6;
+const SHIFT_MIN: f64 = 1e-6;
 /// how far from orthogonal a camera's axes may be before daz_matrix says it straightened them
-pub const SKEW: f64 = 1e-6;
+const SKEW: f64 = 1e-6;
 
 pub type Rows = [[Num; 4]; 3];
 pub type M4 = [[Num; 4]; 4];
@@ -189,7 +189,7 @@ fn dot(a: [Num; 3], b: [Num; 3]) -> Num {
 /// (metres, Z up). Blender and Cycles render a scaled camera as an unscaled one, so the axes are normalised; axes
 /// that are not orthogonal (a camera under a parent scaled unevenly), or a mirrored camera, are straightened keeping
 /// the view direction (-Z) and then +Y, and `skewed` is true.
-pub fn daz_matrix(matrix: &Rows) -> (M4, bool) {
+fn daz_matrix(matrix: &Rows) -> (M4, bool) {
     let col = |j: usize| [matrix[0][j], matrix[1][j], matrix[2][j]];
     let (x, y, z) = (unit(col(0)), unit(col(1)), unit(col(2)));
     let skewed = dot(x, y).abs() > SKEW || dot(x, z).abs() > SKEW || dot(y, z).abs() > SKEW || dot(cross(x, y), z) < 0.0;

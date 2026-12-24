@@ -53,10 +53,6 @@ pub fn quat_from_daz(q: Quat) -> Quat {
     quat_conj(q)
 }
 
-pub fn quat_to_daz(q: Quat) -> Quat {
-    quat_conj(q)
-}
-
 /// axis 0, 1, 2 = X, Y, Z
 pub fn axis_angle_quat(axis: usize, degrees: Num) -> Result<Quat> {
     let h = num::radians(degrees.f()) / 2.0;

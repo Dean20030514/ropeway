@@ -13,10 +13,10 @@
 use crate::num::Num;
 use crate::{Error, Result, axes};
 
-pub const CACHE_DIR: &str = "cache";
-pub const MAGIC: &[u8; 12] = b"POINTCACHE2\0";
+const CACHE_DIR: &str = "cache";
+const MAGIC: &[u8; 12] = b"POINTCACHE2\0";
 pub const VERSION: i32 = 1;
-pub const HEADER_SIZE: usize = 32;
+const HEADER_SIZE: usize = 32;
 
 pub fn file_name(object_id: &str) -> String {
     format!("{CACHE_DIR}/{object_id}.pc2")
@@ -134,17 +134,6 @@ pub fn from_daz(points: &[f64]) -> Result<Vec<f32>> {
     Ok(out)
 }
 
-/// Flat Daz-space points (cm, Y up) from flat Blender-frame points.
-pub fn to_daz(points: &[f64]) -> Result<Vec<f64>> {
-    let s = axes::BLENDER_TO_DAZ_SCALE;
-    let mut out = vec![0f64; points.len()];
-    let xs = every_third(points, 0).map(|x| x * s).collect();
-    let ys = every_third(points, 2).map(|z| z * s).collect();
-    let zs = every_third(points, 1).map(|y| -y * s).collect();
-    slices(&mut out, [xs, ys, zs], "sequence")?;
-    Ok(out)
-}
-
 /// Writes the file at `path` from flat Blender-frame points (its folder made first).
 pub fn write(path: &str, points: &[f32], vertex_count: i64, frame_count: i64, start_frame: f64) -> Result<()> {
     let data = pack(points, vertex_count, frame_count, start_frame)?;
@@ -185,16 +174,6 @@ pub fn check_file(path: &str, file: &str, vertex_count: &crate::value::Value, fr
     Ok(None)
 }
 
-/// The cache of an Object from the file at `path` (`file` its name in the package), checked against its record.
-pub fn read(path: &str, file: &str, vertex_count: Num, frame_count: Num) -> Result<Vec<f32>> {
-    let data = std::fs::read(path).map_err(|e| crate::io_error(e, path))?;
-    let points = unpack(&data, vertex_count, frame_count)?;
-    if !points.iter().all(|x| x.is_finite()) {
-        return Err(Error::Cache(format!("{file}: a coordinate is not finite")));
-    }
-    Ok(points)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,7 +195,6 @@ mod tests {
     #[test]
     fn frames_of_axes() {
         assert_eq!(from_daz(&[100.0, 200.0, 300.0]).unwrap(), [1.0, -3.0, 2.0]);
-        assert_eq!(to_daz(&[1.0, -3.0, 2.0]).unwrap(), [100.0, 200.0, 300.0]);
         assert!(from_daz(&[0.0; 4]).is_ok());
         let e = from_daz(&[0.0; 5]).unwrap_err().to_string();
         assert_eq!(e, "attempt to assign array of size 1 to extended slice of size 2");

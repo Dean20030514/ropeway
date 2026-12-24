@@ -5,16 +5,15 @@
 //! `dbb_format.arrays`: the array file of an Object (spec/FORMAT.md "Array files"), and its arrays as the buffers
 //! Blender's `foreach_set` copies whole (plan item 29.2).
 
-use crate::value::{arr_to_py, to_py, to_value};
-use crate::{bytes_of, float, items, nums, ok, typed_array};
-use dbb_format::arrays as A;
+use crate::value::arr_to_py;
+use crate::{float, items, nums, ok, typed_array};
 use dbb_format::buffers as B;
 use dbb_format::value::Arr;
 use pyo3::basic::CompareOp;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyIterator, PyList, PyTuple};
+use pyo3::types::{PyIterator, PyList, PyTuple};
 use std::sync::OnceLock;
 
 /// An array of an array file as it was read (`package.read_package(..., buffers=True)`). It reads as the list the
@@ -68,66 +67,11 @@ impl Buffer {
         };
         Ok(self.list(py)?.as_any().rich_compare(other, op)?.unbind())
     }
-
-    /// The list the reader gives by default (a new one each call).
-    fn tolist<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        arr_to_py(py, &self.arr)
-    }
-
-    fn __repr__(&self) -> String {
-        format!("<dbb_format.arrays.Buffer of {} items>", self.arr.len())
-    }
-
-    fn __copy__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
-        slf
-    }
-
-    fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
-        slf
-    }
 }
 
 /// The array a Buffer holds, None for anything else
 pub(crate) fn buffer_arr<'a, 'py>(o: &'a Bound<'py, PyAny>) -> Option<&'a Bound<'py, Buffer>> {
     o.cast::<Buffer>().ok()
-}
-
-#[pyfunction]
-fn file_name(object_id: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(A::file_name(&object_id.str()?.to_cow()?))
-}
-
-/// (record, bytes): a copy of the Object `obj` with its FIELDS as Blocks, and its array file. `obj` must be valid
-/// (write_package validates first): indices fit uint32, numbers are finite.
-#[pyfunction]
-fn encode<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let (rec, data) = ok(py, A::encode(to_value(obj)?))?;
-    PyTuple::new(py, [to_py(py, &rec, None)?, PyBytes::new(py, &data).into_any()])
-}
-
-/// Put the arrays of `data` (the array file) in place of the Blocks of `rec` (an Object read from its JSON file), in
-/// place. A Block that cannot be read is left as it is, with the problem in `errors`.
-#[pyfunction]
-#[pyo3(signature = (rec, data, path, errors, strict = false))]
-fn decode<'py>(
-    py: Python<'py>,
-    rec: &Bound<'py, PyDict>,
-    data: &Bound<'py, PyAny>,
-    path: &str,
-    errors: &Bound<'py, PyList>,
-    strict: bool,
-) -> PyResult<Bound<'py, PyDict>> {
-    let mut value = to_value(rec.as_any())?;
-    let mut found = Vec::new();
-    A::decode(&mut value, &bytes_of(data)?, path, &mut found, strict);
-    for e in found {
-        errors.append(e)?;
-    }
-    // the record keeps its identity (the old code changed it in place)
-    let back = to_py(py, &value, None)?;
-    rec.clear();
-    rec.update(back.cast::<PyDict>()?.as_mapping())?;
-    Ok(rec.clone())
 }
 
 /// Flat x, y, z of a Mesh.vertices (a Buffer, or a list of [x, y, z])
@@ -144,7 +88,7 @@ fn points(o: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     Ok(out)
 }
 
-/// Mesh.vertices (Daz cm) as Blender's `MeshVertex.co`: `axes.points_to_blender_flat` in one buffer, float32
+/// Mesh.vertices (Daz cm) as Blender's `MeshVertex.co`: `axes.point_to_blender` of each in one buffer, float32
 /// (array('f')), or with `double` the doubles themselves (array('d'), the basis of key_coordinates).
 #[pyfunction]
 #[pyo3(signature = (vertices, double = false))]
@@ -257,13 +201,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "arrays")?;
     m.add("__doc__", "The array file of an Object: its large arrays in binary (spec/FORMAT.md \"Array files\"), and those \
                       arrays as the buffers Blender copies whole.")?;
-    m.add("SUFFIX", A::SUFFIX)?;
-    m.add("ALIGN", A::ALIGN)?;
-    m.add("FIELDS", PyTuple::new(py, A::FIELDS)?)?;
-    m.add("Buffer", py.get_type::<Buffer>())?;
-    m.add_function(wrap_pyfunction!(file_name, &m)?)?;
-    m.add_function(wrap_pyfunction!(encode, &m)?)?;
-    m.add_function(wrap_pyfunction!(decode, &m)?)?;
     m.add_function(wrap_pyfunction!(blender_points, &m)?)?;
     m.add_function(wrap_pyfunction!(loops, &m)?)?;
     m.add_function(wrap_pyfunction!(uv_loops, &m)?)?;

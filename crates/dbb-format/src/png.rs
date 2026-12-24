@@ -98,7 +98,7 @@ fn zlib_decompress(data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// (width, height, values) of the bytes of a file `encode_gray16` wrote; `name` (the path) starts each message.
-pub fn decode_gray16(data: &[u8], name: &str) -> Result<(u32, u32, Vec<u16>)> {
+fn decode_gray16(data: &[u8], name: &str) -> Result<(u32, u32, Vec<u16>)> {
     if !data.starts_with(SIGNATURE) {
         return Err(Error::Png(format!("{name}: not a PNG file")));
     }

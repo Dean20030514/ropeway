@@ -285,18 +285,6 @@ pub fn mat_inverse(m: &M4) -> Result<[[f64; 4]; 4]> {
     Ok(std::array::from_fn(|i| std::array::from_fn(|j| a[i][j + 4])))
 }
 
-/// Inverse of a rotation + translation matrix.
-pub fn rigid_inverse(m: &M4) -> M4 {
-    let r: [[Num; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| m[j][i]));
-    let t: [Num; 3] = std::array::from_fn(|i| -num::sum((0..3).map(|k| r[i][k] * m[k][3])));
-    [
-        [r[0][0], r[0][1], r[0][2], t[0]],
-        [r[1][0], r[1][1], r[1][2], t[1]],
-        [r[2][0], r[2][1], r[2][2], t[2]],
-        [f(0.0), f(0.0), f(0.0), f(1.0)],
-    ]
-}
-
 fn scale_matrix(orientation: Quat, s: &[Num]) -> Result<M4> {
     let o = axes::quat_to_matrix(orientation);
     let oi = axes::quat_to_matrix(rotation::quat_conj(orientation));
@@ -403,7 +391,7 @@ fn with_linear(a: &M3, point: [Num; 3], image: [Num; 3]) -> M4 {
 /// The bone's transform from its parent's and its local one (`local_matrix`): parent * local, or for a bone that
 /// does not inherit scale the same centre with the parent's rotation in place of its linear part (measured in Daz
 /// Studio 6.26 on Genesis 9, 2026-12-06: within 2.7e-5 cm with scaled parents, full inheritance up to 17.7 cm off).
-pub fn compose(bone: &Bone, parent: &M4, local: &M4, center: Option<[Num; 3]>) -> Result<M4> {
+fn compose(bone: &Bone, parent: &M4, local: &M4, center: Option<[Num; 3]>) -> Result<M4> {
     let full = mat_mul(parent, local);
     if bone.inherits_scale {
         return Ok(full);
@@ -458,7 +446,7 @@ pub fn world_matrices(
 }
 
 /// Inverse of `compose`: the local transform (`local_matrix` with `Bone.center`) that puts the bone at `world`.
-pub fn local_from_world(bone: &Bone, parent: &M4, world: &M4) -> Result<M4> {
+fn local_from_world(bone: &Bone, parent: &M4, world: &M4) -> Result<M4> {
     let rot = if bone.inherits_scale { None } else { scale_free(parent)? };
     let Some(rot) = rot else { return Ok(mat_mul(&nums4(&mat_inverse(parent)?), world)) };
     let c = bone.center()?;

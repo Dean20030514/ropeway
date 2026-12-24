@@ -10,8 +10,7 @@
 use crate::num::{self, Num};
 use crate::{Error, Result, slice_bounds};
 
-pub const STRAND_DIR: &str = "strands";
-pub const MIN_POINTS: i64 = 2;
+const MIN_POINTS: i64 = 2;
 
 /// A strand file's contents: point counts and material indices per strand, coordinates flat (x, y, z, x, ...).
 #[derive(Debug, Default, PartialEq)]
@@ -19,10 +18,6 @@ pub struct Strands {
     pub counts: Vec<u32>,
     pub materials: Vec<u32>,
     pub points: Vec<f32>,
-}
-
-pub fn file_name(object_id: &str) -> String {
-    format!("{STRAND_DIR}/{object_id}.bin")
 }
 
 pub fn file_size(strand_count: Num, point_count: Num) -> Num {

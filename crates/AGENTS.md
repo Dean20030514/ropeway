@@ -25,8 +25,9 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
 ## The exchange format (`crates/dbb-format`, `-py`, `dbb-synth`)
 
 - `crates/dbb-format` is the logic, `crates/dbb-format-py` its Python names and types (module `dbb_format`; it puts its
-  submodules into `sys.modules`; `tests/test_core.py`). A changed binding needs `cargo xtask pymodule` before Python
-  tests run by hand see it.
+  submodules into `sys.modules`). It holds only the names the extension or `tests/blender` uses: `tests/test_core.py`
+  fails for a name nothing uses and for one that is used but missing; what is tested only goes into the crate's own
+  Rust tests. A changed binding needs `cargo xtask pymodule` before Python tests run by hand see it.
 - A change to what a package holds changes the record tables in `spec/FORMAT.md` and `RECORDS` in
   `crates/dbb-format/src/schema.rs` together, and follows the specification's "Versions": the version is also in
   `daz/scripts` (`crates/dbb-format/tests/daz_versions.rs`).
@@ -61,4 +62,4 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
 - 2026-12-08 (mcp 16), 2026-12-23 (root 73): one license header for every source file: SPDX GPL-3.0-or-later, `Copyright
   (C) 2026 Dean20030514 and Ropeway contributors`, the section 7 line.
 - 2026-12-17 (Ferry 29, history.md "已答复" 46): the format library is a pure crate plus a PyO3 module, the only crate
-  allowed `pyo3`; the Python names and module paths stay.
+  allowed `pyo3`. The module paths stay; since 2026-12-24 (root plan item 77) not the names nobody uses.

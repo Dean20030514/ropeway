@@ -22,19 +22,9 @@ use crate::schema;
 use crate::value::{Arr, Dict, Value};
 use crate::{Error, Result};
 
-pub const SUFFIX: &str = ".bin";
+const SUFFIX: &str = ".bin";
 /// every Block starts at a multiple of 4 bytes; Mesh.vertices (float64) at a multiple of 8
-pub const ALIGN: i64 = 4;
-pub const FIELDS: [&str; 8] = [
-    "Mesh.vertices",
-    "Mesh.faces",
-    "Mesh.face_group_indices",
-    "Mesh.face_materials",
-    "UVSet.coords",
-    "UVSet.face_indices",
-    "Skin.weights",
-    "Morph.deltas",
-];
+const ALIGN: i64 = 4;
 
 pub fn file_name(object_id: &str) -> String {
     format!("objects/{object_id}{SUFFIX}")

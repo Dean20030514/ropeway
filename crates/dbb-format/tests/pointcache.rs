@@ -12,7 +12,6 @@ use dbb_format::num::{self, Num};
 use dbb_format::pointcache as P;
 use dbb_format::value::{Dict, Value};
 use dbb_format::{Error, Result, axes, join_path, package};
-use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 const GROUP: &str = "pointcache";
@@ -69,13 +68,17 @@ fn file_path(folder: &str, file: &str) -> String {
     join_path(folder, &file.split('/').collect::<Vec<_>>())
 }
 
-/// `pointcache.read(folder, obj)` as the binding calls it: the file of `obj["cache"]` in `folder`, checked against that
-/// record
+/// Blender-frame points (metres) in Daz's (cm): the inverse of `P::from_daz`
+fn to_daz(points: &[f32]) -> Vec<f64> {
+    points.chunks_exact(3).flat_map(|p| [p[0], p[2], -p[1]].map(|c| f64::from(c) * 100.0)).collect()
+}
+
+/// The points of `obj["cache"]`'s file in `folder`, checked against that record
 fn read(folder: &str, obj: &Value) -> Result<Vec<f32>> {
     let rec = get(obj, "cache");
     let file = get(rec, "file").as_str().unwrap();
     let (n, frames) = (get(rec, "vertex_count").num().unwrap(), get(rec, "frame_count").num().unwrap());
-    P::read(&file_path(folder, file), file, n, frames)
+    P::unpack(&std::fs::read(file_path(folder, file)).unwrap(), n, frames)
 }
 
 // ------------------------------------------------------------------ FileTest
@@ -124,7 +127,7 @@ fn blender_frame() {
         let want: Vec<f64> = want.iter().map(|v| py_round(v.f(), 6)).collect();
         assert_eq!(got, want, "point {i}");
     }
-    let back = P::to_daz(&out.iter().map(|&v| f64::from(v)).collect::<Vec<_>>()).unwrap();
+    let back = to_daz(&out);
     assert_eq!(back.iter().map(|&v| py_round(v, 4)).collect::<Vec<_>>(), daz);
 }
 
@@ -260,7 +263,7 @@ fn read_back() {
     assert_eq!(pts.len(), 3 * 12 * frames);
     // last = synth.ANIM_START + synth.ANIM_FRAMES - 1
     let want = sample(GROUP, "cube_cache_object_points(ANIM_START + ANIM_FRAMES - 1)");
-    let got = P::to_daz(&pts[3 * 12 * (frames - 1)..].iter().map(|&x| f64::from(x)).collect::<Vec<_>>()).unwrap();
+    let got = to_daz(&pts[3 * 12 * (frames - 1)..]);
     let worst = (0..12)
         .flat_map(|i| (0..3).map(move |k| (i, k)))
         .map(|(i, k)| (got[3 * i + k] - get(&want, &format!("{i}/{k}")).num().unwrap().f()).abs())
@@ -281,15 +284,4 @@ fn missing_truncated_or_other_file() {
     // a cache of another object: its counts in the header
     std::fs::write(&path, P::pack(&vec![0.0; 3 * 13 * frames as usize], 13, frames, 0.0).unwrap()).unwrap();
     assert_in("the header has 13 vertices", &package_error(package::read_package(t.dir(), false)));
-}
-
-#[test]
-fn reader_refuses_non_finite() {
-    let t = Pkg::new("reader_refuses_non_finite");
-    let path = t.write_cube_cache();
-    let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-    f.seek(SeekFrom::Start(40)).unwrap();
-    f.write_all(&f32::INFINITY.to_le_bytes()).unwrap();
-    drop(f);
-    cache_error(read(t.dir(), get(&t.root, "objects/CubeFigure")), "an infinite coordinate");
 }

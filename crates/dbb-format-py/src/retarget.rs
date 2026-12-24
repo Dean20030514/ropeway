@@ -171,26 +171,17 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "retarget")?;
     m.add("__doc__", "Bone name tables of motion skeletons and figures (plan item 27).")?;
     let t = T::tables();
-    m.add("SIDES", PyTuple::new(py, T::SIDES)?)?;
-    m.add("FINGERS", PyTuple::new(py, T::FINGERS)?)?;
-    m.add("ESSENTIAL", PyTuple::new(py, T::ESSENTIAL)?)?;
-    m.add("UP_FROM", PyTuple::new(py, T::UP_FROM)?)?;
     m.add("UP_TO", PyTuple::new(py, T::UP_TO)?)?;
     m.add("LEFT", pairs(py, &T::LEFT)?)?;
     m.add("CALIBRATED", pairs(py, &T::CALIBRATED)?)?;
     m.add("FEET", PyTuple::new(py, T::FEET)?)?;
-    m.add("G38_MIDDLE", pairs(py, &T::G38_MIDDLE)?)?;
-    m.add("G38_SIDE", pairs(py, &T::G38_SIDE)?)?;
     m.add("SOURCES", tables_dict(py, &t.sources)?)?;
     m.add("SOURCE_LABELS", labels(py, &T::SOURCE_LABELS)?)?;
     m.add("TARGETS", tables_dict(py, &t.targets)?)?;
-    m.add("TARGET_LABELS", labels(py, &T::TARGET_LABELS)?)?;
     let fingerprints = PyDict::new(py);
     for (k, bones) in T::FINGERPRINTS {
         fingerprints.set_item(k, PyTuple::new(py, bones)?)?;
     }
-    m.add("FINGERPRINTS", fingerprints)?;
-    m.add("TWISTS", tables_dict(py, &t.twists)?)?;
     m.add_function(wrap_pyfunction!(normalize, &m)?)?;
     m.add_function(wrap_pyfunction!(is_leaf, &m)?)?;
     m.add_function(wrap_pyfunction!(target_kind, &m)?)?;

@@ -50,12 +50,6 @@ fn unquote(url: &str) -> String {
     D::unquote(url)
 }
 
-/// '/data/a%20b/x.dsf#id' -> ('/data/a b/x.dsf', 'id') with both parts decoded.
-#[pyfunction]
-fn split_url(url: &str) -> (String, String) {
-    D::split_url(url)
-}
-
 /// Where a morph for the figure goes: (file path, asset id).
 ///
 /// `<content dir>/data/<figure folder>/Morphs/<author>/<name>.dsf`; Daz Studio loads morphs from the figure's
@@ -421,16 +415,11 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
          spec/FORMAT.md \"DSON assets written by Blender to Daz\", taken from Genesis 9 morphs and pose presets that \
          Daz Studio ships and loads.",
     )?;
-    m.add("DSF_FILE_VERSION", D::DSF_FILE_VERSION)?;
-    m.add("DUF_FILE_VERSION", D::DUF_FILE_VERSION)?;
     m.add("DEFAULT_AUTHOR", D::DEFAULT_AUTHOR)?;
-    m.add("DELTA_THRESHOLD", D::DELTA_THRESHOLD)?;
-    m.add("CONSTANT_TOLERANCE", D::CONSTANT_TOLERANCE)?;
-    let channels = D::POSE_CHANNELS
+    let _channels = D::POSE_CHANNELS
         .iter()
         .map(|(c, axes)| PyTuple::new(py, [c.into_pyobject(py)?.into_any(), PyTuple::new(py, axes)?.into_any()]))
         .collect::<PyResult<Vec<_>>>()?;
-    m.add("POSE_CHANNELS", PyTuple::new(py, channels)?)?;
     let uber = PyDict::new(py);
     for (id, (kind, label, lo, hi)) in D::UBER_CHANNELS {
         uber.set_item(
@@ -441,17 +430,14 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
             )?,
         )?;
     }
-    m.add("UBER_CHANNELS", uber)?;
     let uber_type = PyDict::new(py);
     for (k, v) in D::UBER_TYPE {
         uber_type.set_item(k, v)?;
     }
-    m.add("UBER_TYPE", uber_type)?;
     m.add("DsonError", py.get_type::<DsonError>())?;
     m.add("MorphMismatch", py.get_type::<MorphMismatch>())?;
     m.add_function(wrap_pyfunction!(quote, &m)?)?;
     m.add_function(wrap_pyfunction!(unquote, &m)?)?;
-    m.add_function(wrap_pyfunction!(split_url, &m)?)?;
     m.add_function(wrap_pyfunction!(morph_asset_location, &m)?)?;
     m.add_function(wrap_pyfunction!(content_asset_id, &m)?)?;
     m.add_function(wrap_pyfunction!(topology_fingerprint, &m)?)?;

@@ -4,7 +4,7 @@
 
 //! `dbb_format.axes`: Daz (cm, Y up) and Blender (m, Z up) axes.
 
-use crate::{at, float_rows, items, matrix_list, num, nums, num_tuple, rows};
+use crate::{at, matrix_list, num, nums, num_tuple, rows};
 use dbb_format::axes as A;
 use dbb_format::num::Num;
 use pyo3::prelude::*;
@@ -30,24 +30,6 @@ fn point_to_blender<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bou
 #[pyfunction]
 fn point_to_daz<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
     num_tuple(py, &A::point_to_daz(nums(p)?))
-}
-
-/// point_to_blender of every point, flattened: [x0, y0, z0, x1, ...] (the same doubles, one call in all).
-#[pyfunction]
-fn points_to_blender_flat<'py>(py: Python<'py>, points: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let ps = items(points)?.iter().map(nums::<3>).collect::<PyResult<Vec<_>>>()?;
-    PyList::new(py, A::points_to_blender_flat(&ps))
-}
-
-/// Quaternion [w, x, y, z]: the rotation axis changes like a vector.
-#[pyfunction]
-fn quat_to_blender<'py>(py: Python<'py>, q: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    num_tuple(py, &A::quat_to_blender(nums(q)?))
-}
-
-#[pyfunction]
-fn quat_to_daz<'py>(py: Python<'py>, q: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    num_tuple(py, &A::quat_to_daz(nums(q)?))
 }
 
 /// 4x4 row-major transform (column vectors) from Daz space to Blender space.
@@ -82,16 +64,10 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "axes")?;
     m.add("__doc__", "Daz (cm, Y up) and Blender (m, Z up) axes.")?;
     m.add("DAZ_TO_BLENDER_SCALE", A::DAZ_TO_BLENDER_SCALE)?;
-    m.add("BLENDER_TO_DAZ_SCALE", A::BLENDER_TO_DAZ_SCALE)?;
-    m.add("_C", float_rows(py, &A::C)?)?;
-    m.add("_CT", float_rows(py, &A::CT)?)?;
     m.add_function(wrap_pyfunction!(vector_to_blender, &m)?)?;
     m.add_function(wrap_pyfunction!(vector_to_daz, &m)?)?;
     m.add_function(wrap_pyfunction!(point_to_blender, &m)?)?;
     m.add_function(wrap_pyfunction!(point_to_daz, &m)?)?;
-    m.add_function(wrap_pyfunction!(points_to_blender_flat, &m)?)?;
-    m.add_function(wrap_pyfunction!(quat_to_blender, &m)?)?;
-    m.add_function(wrap_pyfunction!(quat_to_daz, &m)?)?;
     m.add_function(wrap_pyfunction!(matrix_to_blender, &m)?)?;
     m.add_function(wrap_pyfunction!(matrix_to_daz, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_point, &m)?)?;

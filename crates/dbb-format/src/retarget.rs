@@ -36,7 +36,6 @@ pub const FINGERS: [(&str, &str, &str); 5] = [
 /// left)
 pub const ESSENTIAL: [&str; 9] =
     ["hip", "l_thigh", "r_thigh", "l_shin", "r_shin", "l_upperarm", "r_upperarm", "l_forearm", "r_forearm"];
-pub const UP_FROM: [&str; 1] = ["hip"];
 /// the first the two skeletons share
 pub const UP_TO: [&str; 5] = ["head", "neck1", "spine4", "spine3", "spine2"];
 pub const LEFT: [(&str, &str); 3] = [("l_thigh", "r_thigh"), ("l_upperarm", "r_upperarm"), ("l_shoulder", "r_shoulder")];
@@ -67,7 +66,6 @@ pub const SOURCE_LABELS: [(&str, &str); 5] = [
     ("genesis9", "Genesis 9"),
     ("genesis38", "Genesis 8/3"),
 ];
-pub const TARGET_LABELS: [(&str, &str); 2] = [("genesis9", "Genesis 9"), ("genesis38", "Genesis 8/3")];
 /// bones that tell a figure's kind apart (all of them present)
 pub const FINGERPRINTS: [(&str, [&str; 3]); 2] =
     [("genesis9", ["spine1", "l_upperarm", "r_upperarm"]), ("genesis38", ["abdomenLower", "lShldrBend", "rShldrBend"])];

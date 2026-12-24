@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Python module `dbb_format`: the Python face of `crates/dbb-format` (plan item 29). Each submodule keeps the
-//! name, the functions, the constants and the exceptions of the Python module it replaced, and stands in
-//! `sys.modules` as `dbb_format.<name>`. Arguments are read as the Python code read them (unpacking, indexing,
-//! `float()`), numbers keep Python's int/float distinction ([`Num`]); what comes back is plain Python data.
+//! The Python module `dbb_format`: the Python face of `crates/dbb-format`, for the Blender extension and its tests in
+//! Blender (`tests/blender`). It holds the names they use and no others (user decision 2026-12-24;
+//! `tests/test_core.py` checks it). Each submodule stands in `sys.modules` as `dbb_format.<name>`. Arguments are read as
+//! Python code reads them (unpacking, indexing, `float()`), numbers keep Python's int/float distinction ([`Num`]); what
+//! comes back is plain Python data.
 
 use dbb_format::num::Num;
 use dbb_format::{Error, IoError};
@@ -30,7 +31,6 @@ mod mailbox;
 mod material;
 mod package;
 mod png;
-mod pointcache;
 mod pose;
 mod retarget;
 mod rotation;
@@ -197,6 +197,11 @@ pub(crate) fn float_tuple<'py>(py: Python<'py>, xs: &[f64]) -> PyResult<Bound<'p
     PyTuple::new(py, xs)
 }
 
+/// `os.fspath(o)`
+pub(crate) fn fspath(o: &Bound<'_, PyAny>) -> PyResult<String> {
+    o.py().import("os")?.call_method1("fspath", (o,))?.extract()
+}
+
 /// The items of an iterable
 pub(crate) fn items<'py>(o: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py, PyAny>>> {
     o.try_iter()?.collect()
@@ -256,11 +261,6 @@ pub(crate) fn rows<const R: usize, const C: usize>(m: &Bound<'_, PyAny>) -> PyRe
 /// A matrix as a list of lists
 pub(crate) fn matrix_list<'py, const C: usize>(py: Python<'py>, m: &[[Num; C]]) -> PyResult<Bound<'py, PyList>> {
     PyList::new(py, m.iter().map(|r| num_list(py, r)).collect::<PyResult<Vec<_>>>()?)
-}
-
-/// A matrix of floats as a tuple of tuples
-pub(crate) fn float_rows<'py, const C: usize>(py: Python<'py>, m: &[[f64; C]]) -> PyResult<Bound<'py, PyTuple>> {
-    PyTuple::new(py, m.iter().map(|r| float_tuple(py, r)).collect::<PyResult<Vec<_>>>()?)
 }
 
 /// A plain value an `array.array` holds
@@ -340,7 +340,6 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         schema::module(py)?,
         arrays::module(py)?,
         hd::module(py)?,
-        pointcache::module(py)?,
         package::module(py)?,
         camera::module(py)?,
         dson::module(py)?,
@@ -366,19 +365,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         loaded.set_item(&path, sub)?;
         names.push(name);
     }
-    for (from, public) in PUBLIC {
-        for name in public {
-            m.add(*name, m.getattr(from)?.getattr(*name)?)?;
-        }
-    }
     m.add("MODULES", PyTuple::new(py, names)?)?;
     m.add("BUILD", BUILD)?;
-    // `add` lists every name in __all__
-    m.setattr("__all__", PyList::new(py, PUBLIC.map(|(_, public)| public).concat())?)
+    Ok(())
 }
-
-/// What `dbb_format` itself has, from its submodules
-const PUBLIC: [(&str, &[&str]); 2] = [
-    ("schema", &["FORMAT", "FORMAT_VERSION", "is_compatible", "validate_manifest", "validate_object", "validate_package_data"]),
-    ("package", &["Package", "PackageError", "new_manifest", "read_package", "write_package"]),
-];

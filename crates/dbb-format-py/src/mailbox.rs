@@ -449,12 +449,9 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("VERSION", records::VERSION)?;
     m.add("ENV", M::ENV)?;
     m.add("ENVS", PyTuple::new(py, M::ENVS)?)?;
-    m.add("REFRESH_S", M::REFRESH_S)?;
-    m.add("STALE_S", M::STALE_S)?;
     m.add("CLAIM_WAIT_S", M::CLAIM_WAIT_S)?;
     m.add("MailboxError", py.get_type::<MailboxError>())?;
     m.add_class::<PyListener>()?;
-    m.add_class::<PyCall>()?;
     m.add_function(wrap_pyfunction!(default_root, &m)?)?;
     m.add_function(wrap_pyfunction!(read_message, &m)?)?;
     m.add_function(wrap_pyfunction!(listeners, &m)?)?;

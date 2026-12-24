@@ -73,15 +73,3 @@ fn handedness_kept() {
     let cross = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
     close_n(&cross, &z, 1e-12);
 }
-
-#[test]
-fn flat_points_are_exact() {
-    // plan item 15.2: points_to_blender_flat gives the doubles of point_to_blender, bit for bit
-    let mut rng = Rng::new(1502);
-    let mut points: Vec<[Num; 3]> = (0..2000).map(|_| f(rng.floats(-200.0, 200.0))).collect();
-    points.push(f([0.0, -0.0, 1e-30]));
-    points.push(f([123456.789, -1e-7, 3.0]));
-    let old: Vec<u64> = points.iter().flat_map(|&p| A::point_to_blender(p)).map(|n| n.f().to_bits()).collect();
-    let flat: Vec<u64> = A::points_to_blender_flat(&points).iter().map(|x| x.to_bits()).collect();
-    assert_eq!(flat, old);
-}

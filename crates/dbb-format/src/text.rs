@@ -199,7 +199,7 @@ pub fn splitlines(s: &str) -> Vec<&str> {
 }
 
 /// `c.isprintable()`: the characters `repr` keeps as they are
-pub fn is_printable(c: char) -> bool {
+fn is_printable(c: char) -> bool {
     let c = c as u32;
     let i = NOT_PRINTABLE.partition_point(|&(a, _)| a <= c);
     !(i > 0 && c <= NOT_PRINTABLE[i - 1].1)

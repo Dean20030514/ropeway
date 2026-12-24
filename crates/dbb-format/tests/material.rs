@@ -296,6 +296,18 @@ fn neg_log(cs: [f64; 3], d: f64) -> Vec<f64> {
 
 // ------------------------------------------------------------------ families and helpers
 
+/// Every Texture in a channel tree
+fn textures<O>(ch: &Channel<O>) -> Vec<&Channel<O>> {
+    match ch {
+        Channel::Texture { .. } => vec![ch],
+        Channel::Product(xs) | Channel::Sum(xs) => xs.iter().flat_map(textures).collect(),
+        Channel::OneMinus(x) | Channel::Mono(x, _) => textures(x),
+        Channel::Mix(fac, a, b) => [fac, a, b].into_iter().flat_map(|x| textures(x)).collect(),
+        Channel::Quotient(a, b) => [a, b].into_iter().flat_map(|x| textures(x)).collect(),
+        Channel::Value(_) | Channel::Other(_) => vec![],
+    }
+}
+
 #[test]
 fn family() {
     let f = |s: &str| M::family(&Value::str(s)).unwrap();
@@ -347,11 +359,11 @@ fn channels_fold() {
     let t = tex("C:/t/a.jpg", true);
     assert_eq!(M::constant(&mix_of(v(0.5), v(0.0), v(1.0))).unwrap(), Some(Const::S(0.5)));
     assert_eq!(M::constant(&prod(vec![v(0.5), t.clone()])).unwrap(), None);
-    assert_eq!(M::textures(&mix_of(t.clone(), v(1.0), one_minus(t.clone()))), vec![&t, &t]);
+    assert_eq!(textures(&mix_of(t.clone(), v(1.0), one_minus(t.clone()))), vec![&t, &t]);
     assert_eq!(M::nominal(&prod(vec![v(0.5), t.clone()])).unwrap(), 0.5);
     let sum = Channel::Sum(vec![v(0.25), v3([0.5, 0.25, 0.0])]);
     assert_eq!(M::constant(&sum).unwrap(), Some(Const::T(vec![0.75, 0.5, 0.25])));
-    assert_eq!(M::textures(&Channel::Sum(vec![t.clone(), prod(vec![v(2.0), t.clone()])])), vec![&t, &t]);
+    assert_eq!(textures(&Channel::Sum(vec![t.clone(), prod(vec![v(2.0), t.clone()])])), vec![&t, &t]);
     assert_eq!(M::nominal(&Channel::Sum(vec![t.clone(), v(0.5)])).unwrap(), 1.5);
     // a texture under OneMinus counts 0.5
     assert_eq!(M::nominal(&one_minus(t.clone())).unwrap(), 0.5);
@@ -363,7 +375,7 @@ fn channels_fold() {
     assert_eq!(M::constant(&q).unwrap(), Some(Const::T(vec![0.2 / 1e-4, 0.4 / 1e-4])));
     assert_eq!(M::quotient(&c, &v(0.5)).unwrap(), prod(vec![c.clone(), v(2.0)]));
     let q = M::quotient(&c, &M::mono(&c, "max").unwrap()).unwrap();
-    assert_eq!(M::textures(&q), vec![&c, &c]);
+    assert_eq!(textures(&q), vec![&c, &c]);
     assert_eq!(M::constant(&q).unwrap(), None);
 }
 
@@ -557,7 +569,7 @@ fn volume_skin_with_dual_lobe() {
     let ss = [2.0; 3]; // SSS Amount 1 over 0.5 cm
     let k = albedo(&sa, &ss);
     let m = maps([("C:/t/tw.jpg", [0.5; 3]), ("C:/t/d.jpg", [0.6, 0.4, 0.3]), ("C:/t/sss.jpg", [0.9, 0.5, 0.4])]);
-    let mut found: Vec<&str> = M::textures(input(&r, "Base Color"))
+    let mut found: Vec<&str> = textures(input(&r, "Base Color"))
         .into_iter()
         .map(|t| match t {
             Channel::Texture { path, .. } => path.as_str(),

@@ -35,8 +35,8 @@ pub const LLF_FIXED: [&str; 2] = ["Timecode", "BlendShapeCount"];
 pub const LLF_HEAD: [&str; 3] = ["HeadYaw", "HeadPitch", "HeadRoll"];
 pub const LLF_EYES: [&str; 6] = ["LeftEyeYaw", "LeftEyePitch", "LeftEyeRoll", "RightEyeYaw", "RightEyePitch", "RightEyeRoll"];
 /// k, time, head position (3), head rotation (3), left eye (2), right eye (2)
-pub const FACECAP_FIXED: usize = 12;
-pub const RATES: [i64; 10] = [24, 25, 30, 48, 50, 60, 72, 90, 100, 120];
+const FACECAP_FIXED: usize = 12;
+const RATES: [i64; 10] = [24, 25, 30, 48, 50, 60, 72, 90, 100, 120];
 /// Genesis 9's neck and head under the chest (spine4), and the share of the head rotation each one turns
 pub const HEAD_SPLIT: [(&str, f64); 3] = [("neck1", 0.4), ("neck2", 0.4), ("head", 0.2)];
 
@@ -232,7 +232,7 @@ fn int_digits(s: &str) -> Result<u128> {
 }
 
 /// `(hours, minutes, seconds, frames)` of `HH:MM:SS:FF` (`;` before the frames too; frames with decimals)
-pub fn timecode_parts(tc: &str) -> Result<(u128, u128, u128, f64)> {
+fn timecode_parts(tc: &str) -> Result<(u128, u128, u128, f64)> {
     let bad = || Error::Value(format!("timecode {} is not HH:MM:SS:FF", repr_str(tc)));
     let s = strip(tc);
     let mut fields = Vec::new();
@@ -259,7 +259,7 @@ pub fn timecode_parts(tc: &str) -> Result<(u128, u128, u128, f64)> {
 }
 
 /// The smallest common rate above every frame field (FF < rate).
-pub fn timecode_rate(frame_fields: &[f64]) -> Result<Num> {
+fn timecode_rate(frame_fields: &[f64]) -> Result<Num> {
     // max(frame_fields, default=0.0): the first of the largest
     let mut top = 0.0;
     for (k, &f) in frame_fields.iter().enumerate() {
@@ -290,7 +290,7 @@ enum State {
 
 /// The rows `csv.reader(io.StringIO(text))` gives: lines split after each `\n`, fields as CPython 3.13's `_csv.c`
 /// parses them with the excel dialect (delimiter `,`, quote `"` doubled inside quotes, not strict).
-pub fn csv_rows(text: &str) -> Result<Vec<Vec<String>>> {
+fn csv_rows(text: &str) -> Result<Vec<Vec<String>>> {
     let mut rows = Vec::new();
     let mut fields: Vec<String> = Vec::new();
     let mut field = String::new();
@@ -396,7 +396,7 @@ fn short_list(xs: &[usize]) -> String {
     format!("[{}]", xs.iter().take(5).map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
-pub fn read_llf(text: &str) -> Result<Capture> {
+fn read_llf(text: &str) -> Result<Capture> {
     let rows: Vec<Vec<String>> =
         csv_rows(text)?.into_iter().filter(|r| !r.is_empty() && r.iter().any(|x| !strip(x).is_empty())).collect();
     let Some(first) = rows.first() else { return Err(Error::Value("empty file".into())) };
@@ -460,7 +460,7 @@ pub fn read_llf(text: &str) -> Result<Capture> {
     Ok(Capture { format: "llf", times, names, head: rot, eyes, unknown, rate: Some(rate) })
 }
 
-pub fn read_facecap(text: &str) -> Result<Capture> {
+fn read_facecap(text: &str) -> Result<Capture> {
     let (mut shapes, mut rows): (Option<Vec<&str>>, Vec<(usize, Vec<&str>)>) = (None, Vec::new());
     for (n, line) in splitlines(text).into_iter().enumerate() {
         let n = n + 1;

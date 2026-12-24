@@ -4,7 +4,7 @@
 
 //! `dbb_format.subd`: Daz Studio's vertex and face order of a subdivided quad mesh (plan item 8.3).
 
-use crate::{SubdError, at, items, num, ok, py_num, typed_array, unpack};
+use crate::{at, items, ok, typed_array, unpack};
 use dbb_format::subd as D;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
@@ -44,28 +44,6 @@ fn buffer_quads(sizes: &[u32], corners: &[u32]) -> D::Quads {
         at += 4;
     }
     D::Quads::new(out)
-}
-
-/// (vertices, faces, edges) of a quad mesh after `level` uniform Catmull-Clark steps.
-#[pyfunction]
-fn counts<'py>(
-    py: Python<'py>,
-    nv: &Bound<'py, PyAny>,
-    nf: &Bound<'py, PyAny>,
-    ne: &Bound<'py, PyAny>,
-    level: i64,
-) -> PyResult<Bound<'py, PyTuple>> {
-    let (a, b, c) = D::counts(num(nv)?, num(nf)?, num(ne)?, level);
-    PyTuple::new(py, [py_num(py, a), py_num(py, b), py_num(py, c)])
-}
-
-/// (face_edges, forward, edge_count) of a quad mesh: face_edges[4j + k] is the edge from corner k to corner k + 1
-/// of face j, forward[4j + k] is 1 when corner k is that edge's first vertex.
-#[pyfunction]
-fn base_edges<'py>(py: Python<'py>, faces: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let q = quads(faces)?;
-    let (fe, fwd, n) = ok(py, D::base_edges(&q))?;
-    PyTuple::new(py, [typed_array(py, "i", &fe)?, typed_array(py, "b", &fwd)?, n.into_pyobject(py)?.into_any()])
 }
 
 /// (size, table, vertex_count): table[(i * (size + 1) + y) * (size + 1) + x] is Daz's index of the level-`level`
@@ -124,13 +102,6 @@ fn faces_at<'py>(
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "subd")?;
     m.add("__doc__", "Daz Studio's vertex and face order of a subdivided quad mesh (plan item 8.3).")?;
-    m.add("MAX_LEVEL", D::MAX_LEVEL)?;
-    m.add("INTERIOR_FROM_FACE", D::INTERIOR_FROM_FACE)?;
-    m.add("HALVES_FROM_MID", D::HALVES_FROM_MID)?;
-    m.add("CORNERS", PyTuple::new(py, D::CORNERS.iter().map(|&(x, y)| (x, y)))?)?;
-    m.add("SubdError", py.get_type::<SubdError>())?;
-    m.add_function(wrap_pyfunction!(counts, &m)?)?;
-    m.add_function(wrap_pyfunction!(base_edges, &m)?)?;
     m.add_function(wrap_pyfunction!(grid, &m)?)?;
     m.add_function(wrap_pyfunction!(blender_order, &m)?)?;
     m.add_function(wrap_pyfunction!(faces_at, &m)?)?;

@@ -67,7 +67,6 @@ fn orientation_conjugates_the_axes() {
 fn daz_quaternion_is_conjugate() {
     let q = R::axis_angle_quat(1, Int(30)).unwrap();
     assert_eq!(R::quat_from_daz(q), [q[0], -q[1], -q[2], -q[3]]);
-    assert_eq!(R::quat_to_daz(R::quat_from_daz(q)), q);
 }
 
 #[test]

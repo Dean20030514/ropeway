@@ -24,15 +24,13 @@ use crate::{Error, Result, io_error, join_path};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 
-pub const DSF_FILE_VERSION: &str = "0.6.1.0";
+const DSF_FILE_VERSION: &str = "0.6.1.0";
 pub const DUF_FILE_VERSION: &str = "0.6.0.0";
 pub const DEFAULT_AUTHOR: &str = "DazBlenderBridge";
 /// cm; smaller offsets are not written
 pub const DELTA_THRESHOLD: f64 = 1e-5;
 /// degrees, cm or scale units: a series closer than this to its first value is one key
-pub const CONSTANT_TOLERANCE: f64 = 1e-7;
-pub const NAME_PATTERN: &str = r"^[A-Za-z0-9_]+$";
-pub const FOLDER_PATTERN: &str = r"^[A-Za-z0-9_][A-Za-z0-9_ .-]*$";
+const CONSTANT_TOLERANCE: f64 = 1e-7;
 pub const POSE_CHANNELS: [(&str, [&str; 3]); 3] =
     [("rotation", ["x", "y", "z"]), ("translation", ["x", "y", "z"]), ("scale", ["x", "y", "z"])];
 
@@ -163,12 +161,12 @@ fn check_folder(folder: &Value) -> Result<()> {
 // ------------------------------------------------------------------ os.path
 
 /// `ntpath.isabs(p)` (Python 3.13: a drive with a root, or a UNC or device path)
-pub fn nt_isabs(p: &str) -> bool {
+fn nt_isabs(p: &str) -> bool {
     let head: Vec<char> = p.chars().take(3).map(|c| if c == '/' { '\\' } else { c }).collect();
     (head.get(1) == Some(&':') && head.get(2) == Some(&'\\')) || head.starts_with(&['\\', '\\'])
 }
 
-pub fn isabs(p: &str) -> bool {
+fn isabs(p: &str) -> bool {
     if cfg!(windows) { nt_isabs(p) } else { p.starts_with('/') }
 }
 
@@ -196,7 +194,7 @@ fn normcase(s: &str) -> String {
 }
 
 /// `os.path.relpath(path, start)`
-pub fn relpath(path: &str, start: &str) -> Result<String> {
+fn relpath(path: &str, start: &str) -> Result<String> {
     if path.is_empty() {
         return Err(Error::Value("no path specified".into()));
     }
@@ -677,12 +675,6 @@ pub fn shown_values(shown: &[Value], own: &[Value]) -> Result<Vec<(String, Vec<V
 }
 
 // ------------------------------------------------------------------ static props (plan item 8.4)
-
-/// One Iray Uber channel of `uber_channels`: its value and image (a path or None)
-pub struct Channel {
-    pub value: Value,
-    pub image: Value,
-}
 
 /// The arguments of `uber_channels`, Python's defaults in `Default`
 pub struct Uber {

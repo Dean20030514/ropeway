@@ -193,8 +193,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
         "Sliders (spec/FORMAT.md \"Sliders\"): the names importers give their properties, and what they add to bone \
          channels.",
     )?;
-    m.add("NAME_BYTES", S::NAME_BYTES)?;
-    m.add("SAME", S::SAME)?;
     m.add_function(wrap_pyfunction!(property_name, &m)?)?;
     m.add_function(wrap_pyfunction!(hidden_name, &m)?)?;
     m.add_function(wrap_pyfunction!(helper_name, &m)?)?;

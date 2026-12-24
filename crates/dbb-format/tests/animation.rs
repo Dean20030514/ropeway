@@ -12,7 +12,7 @@ use common::*;
 use dbb_format::animation::{self as A, Keys, Ordered};
 use dbb_format::num::Num;
 use dbb_format::pose::{self as P, M4};
-use dbb_format::record::{floats_value, rows};
+use dbb_format::record::rows;
 use dbb_format::value::Value;
 use dbb_format::{Error, Result};
 use std::collections::HashSet;
@@ -21,6 +21,10 @@ const TOL: f64 = 1e-9;
 
 fn close(a: &Value, b: &Value, tol: f64) -> bool {
     A::same(a, b, tol).unwrap()
+}
+
+fn floats_value(xs: &[f64]) -> Value {
+    Value::List(xs.iter().map(|&x| Value::Float(x)).collect())
 }
 
 fn m4_value(m: &M4) -> Value {

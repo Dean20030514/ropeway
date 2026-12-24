@@ -9,10 +9,9 @@
 use crate::num::Num;
 use crate::{Error, Result, axes, subd};
 
-pub const HD_DIR: &str = "hd";
 
 pub fn file_name(object_id: &str) -> String {
-    format!("{HD_DIR}/{object_id}.bin")
+    format!("hd/{object_id}.bin")
 }
 
 pub fn file_size(vertex_count: Num) -> Num {

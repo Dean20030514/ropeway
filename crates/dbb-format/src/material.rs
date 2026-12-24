@@ -271,31 +271,6 @@ pub fn nominal<O>(ch: &Channel<O>) -> Result<f64> {
     })
 }
 
-/// Every Texture in a channel tree.
-pub fn textures<O>(ch: &Channel<O>) -> Vec<&Channel<O>> {
-    let mut out = Vec::new();
-    collect_textures(ch, &mut out);
-    out
-}
-
-fn collect_textures<'a, O>(ch: &'a Channel<O>, out: &mut Vec<&'a Channel<O>>) {
-    match ch {
-        C::Texture { .. } => out.push(ch),
-        C::Product(xs) | C::Sum(xs) => xs.iter().for_each(|x| collect_textures(x, out)),
-        C::OneMinus(x) | C::Mono(x, _) => collect_textures(x, out),
-        C::Mix(fac, a, b) => {
-            collect_textures(fac, out);
-            collect_textures(a, out);
-            collect_textures(b, out);
-        }
-        C::Quotient(a, b) => {
-            collect_textures(a, out);
-            collect_textures(b, out);
-        }
-        C::Value(_) | C::Other(_) => {}
-    }
-}
-
 /// value * texture, folded: no texture -> Value; value 1 -> the texture alone.
 fn product<O>(value: Const, texture: Option<Channel<O>>) -> Channel<O> {
     match texture {
@@ -533,16 +508,16 @@ pub const FAMILY_HAIR: &str = "hair";
 pub const FAMILY_GENERIC: &str = "generic";
 
 /// Blender's default Subsurface Radius (red scatters farthest in skin)
-pub const DEFAULT_RADIUS: [f64; 3] = [1.0, 0.2, 0.1];
-pub const DEFAULT_SSS_SCALE_M: f64 = 0.005;
-pub const MIN_SSS_SCALE_M: f64 = 0.0001;
-pub const MAX_SSS_SCALE_M: f64 = 0.02;
+const DEFAULT_RADIUS: [f64; 3] = [1.0, 0.2, 0.1];
+const DEFAULT_SSS_SCALE_M: f64 = 0.005;
+const MIN_SSS_SCALE_M: f64 = 0.0001;
+const MAX_SSS_SCALE_M: f64 = 0.02;
 /// Plan item 18.2: the version of these recipes, kept on each material (`dbb_recipe`); materials are built at import
 /// only, so a scene keeps what it was imported with. 3: emission in Iray's measured units (plan item 19.2).
 pub const RECIPE_VERSION: i64 = 3;
 /// Daz's reflectivity sliders (0-1) are MDL normal reflectances up to 0.08 (pbr_skin.mdl specularlevel's hard range;
 /// Iray Uber's 0.5 is 4 %, the Principled BSDF's 0.5 at IOR 1.5)
-pub const REFLECTIVITY_F0: f64 = 0.08;
+const REFLECTIVITY_F0: f64 = 0.08;
 /// Measured (plan item 18.2, swatches of `accept make-job render`): what Iray layers under a custom-curve
 /// specular layer (Uber glossy layer and top coat, PBRSkin dual lobe and top coat) is darker than Blender's layering
 /// (which takes off only what the layer reflects towards the viewer) by this share x weight x F90 per pass (1 - share
@@ -553,15 +528,15 @@ pub const REFLECTIVITY_F0: f64 = 0.08;
 /// specular swatches together (Cycles within 8 %).
 pub const LAYER_DARKENING: f64 = 0.050;
 pub const LAYER_DARKENING_PBRSKIN: f64 = 0.072;
-pub const LAYER_DARKENING_PBRSKIN_COAT: f64 = 0.055;
+const LAYER_DARKENING_PBRSKIN_COAT: f64 = 0.055;
 /// Passes of light that comes back out of a volume. Cycles' random walk already takes a subsurface base through the
 /// Principled BSDF's specular layer twice (a level 0.5 layer took 4.2 % more off a subsurface base than off a diffuse
 /// one; EEVEE treats them alike), so the main specular layer's darkening counts twice (PBRSkin's dual lobe 1.75,
 /// fitted), the coat's three times (the occluded PBRSkin swatch, mostly coat). EEVEE shows translucent skin under a
 /// specular layer brighter for it (plan item 18.2).
-pub const VOLUME_PASSES_SPECULAR: f64 = 2.0;
+const VOLUME_PASSES_SPECULAR: f64 = 2.0;
 pub const VOLUME_PASSES_PBRSKIN: f64 = 1.75;
-pub const VOLUME_PASSES_COAT: f64 = 3.0;
+const VOLUME_PASSES_COAT: f64 = 3.0;
 /// Iray's bump scales with the size of the map's pixels (plan item 18.1: maps of 128 and 512 pixels over the same
 /// plate differ 3.35x): the Bump node's distance is the Base Bump value x this many pixel sizes
 pub const BUMP_PIXELS: f64 = 2.0;

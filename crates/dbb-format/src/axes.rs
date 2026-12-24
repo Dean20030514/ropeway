@@ -37,15 +37,6 @@ pub fn point_to_daz([x, y, z]: [Num; 3]) -> [Num; 3] {
     [x * s, z * s, -y * s]
 }
 
-/// point_to_blender of every point, flattened: [x0, y0, z0, x1, ...] (the same doubles)
-pub fn points_to_blender_flat(points: &[[Num; 3]]) -> Vec<f64> {
-    let mut out = Vec::with_capacity(points.len() * 3);
-    for p in points {
-        out.extend(point_to_blender(*p).map(Num::f));
-    }
-    out
-}
-
 /// Quaternion [w, x, y, z]: the rotation axis changes like a vector.
 pub fn quat_to_blender([w, x, y, z]: [Num; 4]) -> [Num; 4] {
     [w, x, -z, y]

@@ -10,7 +10,7 @@ use crate::axes::DAZ_TO_BLENDER_SCALE;
 use crate::{Error, Result};
 
 /// Daz points (cm, Y up; x, y, z of each) as Blender coordinates (m, Z up), flat doubles:
-/// `axes.points_to_blender_flat` (x * s, -z * s, y * s)
+/// `axes::point_to_blender` of each (x * s, -z * s, y * s)
 pub fn points_to_blender(xyz: &[f64]) -> Vec<f64> {
     let s = DAZ_TO_BLENDER_SCALE;
     let mut out = Vec::with_capacity(xyz.len());

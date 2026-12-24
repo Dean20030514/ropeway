@@ -1346,7 +1346,6 @@ fn product_node() {
     let targets = ["jaw/head", "1/head"];
     let p = s.plan(&mut nodes, &targets).unwrap();
     assert!(p.drivers["1/head"].0.starts_with("1.0/"), "{}", p.drivers["1/head"].0);
-    let jaw_head = nodes.0[&s.name_id("jaw/head")].clone();
     let mut rng = Rng::new(4);
     for _ in 0..100 {
         let own = face_own(&mut rng);
@@ -1355,8 +1354,6 @@ fn product_node() {
         let ratio = want["jaw"].f() * 0.3 / want["head"].f();
         within(got["jaw/head"], ratio, 1e-6, "jaw/head");
         within(got["1/head"], 1.0 / want["head"].f(), 1e-9, "1/head");
-        let v = F::node_value(&jaw_head, &mut |id| Ok(want[&s.name(id)])).unwrap();
-        within(v.f(), ratio, 1e-9, "node_value");
     }
     let mut zero = Nodes::default();
     zero.insert(s.name_id("z"), FNode::Const(0.0));

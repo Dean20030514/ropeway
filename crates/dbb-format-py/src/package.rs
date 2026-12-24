@@ -4,19 +4,17 @@
 
 //! `dbb_format.package`: read and write exchange packages (spec/FORMAT.md "Package layout").
 
-use crate::ok;
+use crate::{fspath, ok};
 use crate::value::{buffer, to_dict, to_py, to_value};
 use dbb_format::package as P;
 use dbb_format::value::{Dict, Value};
-use pyo3::exceptions::{PyException, PyTypeError};
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
-/// A package that cannot be read or written; `errors` lists every problem found.
+/// A package that cannot be read or written; its text lists every problem found.
 #[pyclass(extends = PyException, module = "dbb_format.package", subclass)]
 pub(crate) struct PackageError {
-    #[pyo3(get, set)]
-    errors: Py<PyList>,
     text: String,
 }
 
@@ -24,17 +22,12 @@ pub(crate) struct PackageError {
 impl PackageError {
     #[new]
     #[pyo3(signature = (message, errors = None))]
-    fn new(py: Python<'_>, message: String, errors: Option<&Bound<'_, PyAny>>) -> PyResult<PackageError> {
-        let list = match errors {
-            Some(e) => PyList::new(py, crate::items(e)?)?,
-            None => PyList::empty(py),
-        };
-        let mut found = Vec::with_capacity(list.len());
-        for e in list.iter() {
+    fn new(message: String, errors: Option<&Bound<'_, PyAny>>) -> PyResult<PackageError> {
+        let mut found = Vec::new();
+        for e in errors.map(crate::items).transpose()?.unwrap_or_default() {
             found.push(e.str()?.to_string());
         }
-        let text = P::error(message, found).to_string();
-        Ok(PackageError { errors: list.unbind(), text })
+        Ok(PackageError { text: P::error(message, found).to_string() })
     }
 
     fn __str__(&self) -> String {
@@ -51,21 +44,17 @@ pub(crate) fn package_error(py: Python<'_>, message: String, errors: Vec<String>
     made().unwrap_or_else(|e| e)
 }
 
-#[pyclass(module = "dbb_format.package")]
+/// What read_package gives: the manifest and its Object records (id -> Object).
+#[pyclass(module = "dbb_format.package", frozen)]
 pub(crate) struct Package {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     manifest: Py<PyAny>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     objects: Py<PyAny>,
 }
 
 #[pymethods]
 impl Package {
-    #[new]
-    fn new(manifest: Py<PyAny>, objects: Py<PyAny>) -> Package {
-        Package { manifest, objects }
-    }
-
     /// Objects in manifest order.
     fn object_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let objects = self.objects.bind(py);
@@ -77,10 +66,6 @@ impl Package {
     }
 }
 
-fn fspath(o: &Bound<'_, PyAny>) -> PyResult<String> {
-    o.py().import("os")?.call_method1("fspath", (o,))?.extract()
-}
-
 /// Absolute OS path of a MaterialValue.image: package-relative paths (rule 11) are joined to `folder`.
 #[pyfunction]
 fn resolve_image(folder: &Bound<'_, PyAny>, image: Option<String>) -> PyResult<Option<String>> {
@@ -88,11 +73,6 @@ fn resolve_image(folder: &Bound<'_, PyAny>, image: Option<String>) -> PyResult<O
         None => Ok(None),
         Some(image) => Ok(Some(P::resolve_image(&fspath(folder)?, &image))),
     }
-}
-
-#[pyfunction]
-fn utc_now() -> String {
-    P::utc_now()
 }
 
 /// A Manifest record. `objects` are Object records (entries are derived) or ObjectEntry records.
@@ -142,21 +122,6 @@ pub(crate) fn pk<T>(py: Python<'_>, r: dbb_format::Result<T>) -> PyResult<T> {
 fn load_json<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let v = pk(py, P::load_json(&fspath(path)?))?;
     to_py(py, &v, None)
-}
-
-#[pyfunction]
-#[pyo3(signature = (data, path, pretty = false))]
-fn dump_json(py: Python<'_>, data: &Bound<'_, PyAny>, path: &Bound<'_, PyAny>, pretty: bool) -> PyResult<()> {
-    let path = path.extract::<String>().map_err(|_| PyTypeError::new_err(format!(
-        "unsupported operand type(s) for +: '{}' and 'str'", crate::type_name(path))))?;
-    pk(py, P::dump_json(&to_value(data)?, &path, pretty))
-}
-
-#[pyfunction]
-fn write_bytes(py: Python<'_>, data: &Bound<'_, PyAny>, path: &Bound<'_, PyAny>) -> PyResult<()> {
-    let path = path.extract::<String>().map_err(|_| PyTypeError::new_err(format!(
-        "unsupported operand type(s) for +: '{}' and 'str'", crate::type_name(path))))?;
-    pk(py, P::write_bytes(&crate::bytes_of(data)?, &path))
 }
 
 /// Validate, then write `manifest` and the Object records (dict id -> Object or list) into `folder`. Nothing is
@@ -227,13 +192,9 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "package")?;
     m.add("__doc__", "Read and write exchange packages (spec/FORMAT.md \"Package layout\").")?;
     m.add("PackageError", py.get_type::<PackageError>())?;
-    m.add("Package", py.get_type::<Package>())?;
     m.add_function(wrap_pyfunction!(resolve_image, &m)?)?;
-    m.add_function(wrap_pyfunction!(utc_now, &m)?)?;
     m.add_function(wrap_pyfunction!(new_manifest, &m)?)?;
     m.add_function(wrap_pyfunction!(load_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(dump_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(write_bytes, &m)?)?;
     m.add_function(wrap_pyfunction!(write_package, &m)?)?;
     m.add_function(wrap_pyfunction!(read_object, &m)?)?;
     m.add_function(wrap_pyfunction!(read_package, &m)?)?;

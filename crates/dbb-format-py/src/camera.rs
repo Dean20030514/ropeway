@@ -7,30 +7,14 @@
 //! mathutils.Matrix).
 
 use crate::value::{to_py, to_value};
-use crate::{matrix_list, nums, num, ok, py_num, rows};
+use crate::{matrix_list, nums, ok, py_num, rows};
 use dbb_format::camera as C;
 use dbb_format::value::Value;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyList, PyTuple};
+use pyo3::types::{PyList, PyTuple};
 
 fn frame_of(frame: Option<&Bound<'_, PyAny>>) -> PyResult<Option<i64>> {
     frame.filter(|f| !f.is_none()).map(|f| f.extract::<i64>()).transpose()
-}
-
-/// How many mm the image moves on the frame (Frame Width tall) per mm of Lens Shift.
-#[pyfunction]
-fn shift_offset<'py>(py: Python<'py>, focal: &Bound<'py, PyAny>, frame_width: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py_num(py, C::shift_offset(num(focal)?, num(frame_width)?)))
-}
-
-/// The view height (cm) of an orthographic camera.
-#[pyfunction]
-fn ortho_height<'py>(
-    py: Python<'py>,
-    focal: &Bound<'py, PyAny>,
-    focal_distance: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py_num(py, ok(py, C::ortho_height(num(focal)?, num(focal_distance)?))?))
 }
 
 /// (world matrix, focal length, focal distance, f-stop) of a Camera record at index `frame` of its animation (None:
@@ -65,14 +49,6 @@ fn project<'py>(
     }
 }
 
-/// The Daz-space matrix whose axes.matrix_to_blender is the Blender camera object's world matrix: a camera keeps its
-/// own axes through the change of axes (Blender's cameras look down -Z with +Y up too), so that object's rotation is
-/// C @ R rather than C @ R @ C^T, which is matrix_to_blender of R @ C.
-#[pyfunction]
-fn object_matrix<'py>(py: Python<'py>, matrix: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    matrix_list(py, &C::object_matrix(&rows::<3, 4>(matrix)?))
-}
-
 /// The Blender camera object's world matrix for a Daz camera's world matrix.
 #[pyfunction]
 fn blender_matrix<'py>(py: Python<'py>, matrix: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
@@ -87,26 +63,6 @@ fn blender_matrix<'py>(py: Python<'py>, matrix: &Bound<'py, PyAny>) -> PyResult<
 fn blender_settings<'py>(py: Python<'py>, cam: &Bound<'py, PyAny>, frame: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     let out = ok(py, C::blender_settings(&to_value(cam)?, frame_of(frame)?))?;
     to_py(py, &Value::Dict(out), None)
-}
-
-/// Inverse of `blender_matrix`: (the Daz camera's world matrix, skewed) for a Blender camera object's world matrix
-/// (metres, Z up). Blender and Cycles render a scaled camera as an unscaled one, so the axes are normalised; axes that
-/// are not orthogonal (a camera under a parent scaled unevenly), or a mirrored camera, are straightened keeping the
-/// view direction (-Z) and then +Y, and `skewed` is True.
-#[pyfunction]
-fn daz_matrix<'py>(py: Python<'py>, matrix: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let (m, skewed) = C::daz_matrix(&rows::<3, 4>(matrix)?);
-    PyTuple::new(py, [matrix_list(py, &m)?.into_any(), PyBool::new(py, skewed).to_owned().into_any()])
-}
-
-/// (sensor mm the image's height spans, image heights per unit of Blender's shift) of a Blender camera rendering
-/// `size` (width, height) in square pixels. Blender's shift and sensor size are measured along the fitted dimension:
-/// Horizontal the width, Vertical the height, Auto the longer one (the width when square) with the sensor width.
-#[pyfunction]
-fn fitted<'py>(py: Python<'py>, settings: &Bound<'py, PyAny>, size: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let size = nums::<2>(size)?;
-    let (a, b) = ok(py, C::fitted(&to_value(settings)?, size))?;
-    PyTuple::new(py, [py_num(py, a), py_num(py, b)])
 }
 
 /// The Camera record's view fields for a Blender camera: `settings` its data values (attribute path -> value, the
@@ -135,21 +91,11 @@ fn daz_camera<'py>(
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "camera")?;
     m.add("__doc__", "Daz Studio's cameras as Iray renders them, and the Blender cameras that render as much.")?;
-    m.add("ORTHO_VIEW", C::ORTHO_VIEW)?;
     m.add("DOF_FSTOP_SCALE", C::DOF_FSTOP_SCALE)?;
-    m.add("SHIFT_PER_FOCAL", C::SHIFT_PER_FOCAL)?;
-    m.add("SHIFT_PER_FRAME", C::SHIFT_PER_FRAME)?;
-    m.add("SHIFT_MIN", C::SHIFT_MIN)?;
-    m.add("SKEW", C::SKEW)?;
-    m.add_function(wrap_pyfunction!(shift_offset, &m)?)?;
-    m.add_function(wrap_pyfunction!(ortho_height, &m)?)?;
     m.add_function(wrap_pyfunction!(frame_values, &m)?)?;
     m.add_function(wrap_pyfunction!(project, &m)?)?;
-    m.add_function(wrap_pyfunction!(object_matrix, &m)?)?;
     m.add_function(wrap_pyfunction!(blender_matrix, &m)?)?;
     m.add_function(wrap_pyfunction!(blender_settings, &m)?)?;
-    m.add_function(wrap_pyfunction!(daz_matrix, &m)?)?;
-    m.add_function(wrap_pyfunction!(fitted, &m)?)?;
     m.add_function(wrap_pyfunction!(daz_camera, &m)?)?;
     Ok(m)
 }

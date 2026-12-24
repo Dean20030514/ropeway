@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–76 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–77 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -819,6 +819,20 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 不做：把几十个测试脚本里相似的小函数合起来（要全部重跑实测才能证明没改坏）、删只作依据的旧探测脚本。
 
 验收：对外行为不变（合成测试全过，工具列表的黄金文件不变）；版本检查那条测旧、新、没有版本和相同四种；隔离 DAZ 跑一次 AI 工具的导出和载入（用现在装着的 DLL 加仓库里的脚本，不装新 DLL）；列出删掉的行数。
+
+### 77. 缩小编译模块的接口（精2）（2026-12-24 完成）
+
+- `dbb_format`（扩展里的编译模块）删掉 109 个函数、115 个常量和类，`pointcache` 子模块整个去掉；`crates\dbb-format` 里约 88 个只有自己用的 `pub` 收回去，没人用的函数连同测试删掉。57 个文件，+289/−2,119 行。包里装什么、怎么读写都没变。
+- 新规矩（改 2026-12-17 “Python 接口的名字不变”）：绑定里只留扩展或 `tests\blender` 真的用到的名字，只有测试要用的放进 crate 自己的 Rust 测试。`tests\test_core.py` 的 `NamesTest` 守着两个方向：没人用的名字会失败，用到了却没有的也会失败。
+- 读点缓存的那个检查 `tests\blender\check_sim_g9.py` 不再用 `pointcache`；它要真实的 Genesis 9 模拟，这次没有实跑。
+- 检查：`cargo xtask check` 退出 0；负向对照（加一个没人用的名字、删一个在用的名字）都变红再还原；`tests\blender` 43 份合成测试在 5.2 和 5.3 上全过。其中 `test_content_dirs_synth` 第一次失败，是因为用来验证的副本放在系统临时文件夹里（那里本来就允许写，测试要的“拒绝”不成立），挪到 `work\` 下重跑通过。
+
+原来的范围和验收（从规划挪来）：
+
+- 删掉 `dbb_format` 里扩展和 Blender 测试都不用的 109 个函数、116 个常量和类；`pointcache` 子模块整个去掉；Rust 库里只剩自己用的 `pub` 收回去，没人用的删掉。
+- 改 2026-12-17 “Python 接口的名字不变”的裁决：那时外面还有 DazBlenderMCP 在用，现在只有自己的扩展。新规矩：只留扩展或 `tests\blender` 真的用到的名字，由一个测试守着。
+
+验收：`cargo xtask check`，两个版本的合成测试全过；守护测试对一个没人用的名字会变红。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

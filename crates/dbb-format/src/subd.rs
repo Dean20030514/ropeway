@@ -30,7 +30,7 @@ pub const INTERIOR_FROM_FACE: bool = true;
 /// and of each half of a parent edge: the parent's edge point (true) or the parent's end (false)
 pub const HALVES_FROM_MID: bool = true;
 /// corner m of a face sits at these grid positions (x along corner 0 -> 1, y along corner 0 -> 3), in units of its size
-pub const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
+const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
 
 /// A mesh's faces as the caller read them: the faces up to the first that is not a quad, and that face's index and
 /// corner count (every function here refuses such a mesh).

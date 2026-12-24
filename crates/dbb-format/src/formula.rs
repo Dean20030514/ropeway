@@ -36,7 +36,7 @@ pub const INTERPOLATIONS: [&str; 3] = ["linear", "tcb", "constant"];
 pub const DIGITS: i64 = 10;
 pub const EXPRESSION_LIMIT: i64 = 255;
 /// expand pieces into powers of the variable only near 0 (radians), where no precision is lost
-pub const EXPAND_LIMIT: f64 = 4.0;
+const EXPAND_LIMIT: f64 = 4.0;
 
 /// an interned control id (or other key) of the caller's
 pub type Id = usize;
@@ -312,7 +312,7 @@ fn clamp(v: Num, lo: Num, hi: Num) -> Num {
 }
 
 /// A control's value from its inputs' contributions (same order as its inputs); `value`: its own value.
-pub fn combine(value: Num, control: &Control, contributions: &[Num]) -> Result<Num> {
+fn combine(value: Num, control: &Control, contributions: &[Num]) -> Result<Num> {
     let mut total = value;
     let mut factor = Float(1.0);
     for (inp, &c) in field(&control.inputs)?.iter().zip(contributions) {
@@ -637,7 +637,7 @@ pub fn spline_expression(keys: &F<Vec<Key>>, interpolation: &F<Interp>, var: &st
     Ok(format!("({} if {var}<={} else {expr})", n(low_value)?, n(start)?))
 }
 
-pub fn input_expression(inp: &Input, var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
+fn input_expression(inp: &Input, var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
     match op_of(inp)? {
         Op::Spline => spline_expression(&inp.keys, &inp.interpolation, var, scale, digits),
         Op::Add | Op::Multiply | Op::Divide => {
@@ -793,41 +793,6 @@ pub fn product_node(folded: &mut dyn Folded, factors: &[Id], divisors: &[Id], na
         }
     }
     Ok(if inputs.is_empty() { Product::Const(k) } else { Product::Node { factor: k, inputs } })
-}
-
-/// The value of a node for control values `values(id)` and bone sources read as 0: what a driver made from it gives.
-/// Splines of bones are not supported (ValueError).
-pub fn node_value(node: &FNode, values: &mut dyn FnMut(Id) -> FResult<Num>) -> FResult<Num> {
-    let n = match node {
-        FNode::Const(x) => return Ok(Float(*x)),
-        FNode::Node(n) => n,
-    };
-    let mut total = field(&n.value)?;
-    let mut factor = field(&n.factor)?;
-    if field(&n.own)? {
-        return Err(FErr::E(Error::Value("a slider's own node: read its value from `values`".into())));
-    }
-    for inp in field(&n.inputs)? {
-        let Source::Control(sub) = field(&inp.source)? else {
-            return Err(FErr::E(Error::Value("node_value reads controls only".into())));
-        };
-        let op = op_of(&inp)?.clone();
-        let x = if op != Op::Divide {
-            input_value(&inp, values(sub)?)?
-        } else {
-            field(&inp.scalar)? * values(sub)? + field(&inp.addend)?
-        };
-        match op {
-            Op::Multiply => factor = factor * x,
-            Op::Divide => factor = factor.div(x)?,
-            _ => total = total + x,
-        }
-    }
-    let mut v = total * factor;
-    if field(&n.clamped)? {
-        v = clamp(v, field(&n.min)?, field(&n.max)?);
-    }
-    Ok(v)
 }
 
 pub fn variable_name(i: i64) -> Result<String> {

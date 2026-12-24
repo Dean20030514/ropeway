@@ -168,12 +168,6 @@ fn deviation_reports_a_wrong_world_matrix() {
 }
 
 #[test]
-fn rigid_inverse() {
-    let m = P::mat_mul(&P::translation(i([1, 2, 3])), &quat_matrix(quat(0, 40.0)));
-    assert!(close(&P::mat_mul(&P::rigid_inverse(&m), &m), &IDENTITY, 1e-12));
-}
-
-#[test]
 fn channels_from_world_round_trip() {
     let sk = skeleton(vec![
         bone("hip", None, [0.0, 100.0, 0.0], [0.0, 90.0, 0.0], NO_TURN, "YZX"),

@@ -307,32 +307,7 @@ fn segments<'py>(py: Python<'py>, keys: &Bound<'py, PyAny>, interpolation: &Boun
     )
 }
 
-#[pyfunction]
-fn spline(py: Python<'_>, keys: &Bound<'_, PyAny>, interpolation: &Bound<'_, PyAny>, x: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let st = State::new(py);
-    let interp = interp_of(interpolation)?;
-    crate::ok(py, F::spline(&key_list(&st, keys), &Ok(interp), num(x)?))
-}
-
 // ------------------------------------------------------------------ evaluation
-
-/// What one input contributes when its source has the value x.
-#[pyfunction]
-fn input_value<'py>(py: Python<'py>, inp: &Bound<'py, PyAny>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let st = State::new(py);
-    let input = st.input(inp);
-    Ok(py_num(py, crate::ok(py, F::input_value(&input, num(x)?))?))
-}
-
-/// A control's value from its inputs' contributions (same order as control["inputs"]).
-#[pyfunction]
-fn combine<'py>(py: Python<'py>, control: &Bound<'py, PyAny>, contributions: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let st = State::new(py);
-    let c = st.control(control);
-    let value = crate::ok(py, c.value.clone())?;
-    let contributions = items(contributions)?.iter().map(num).collect::<PyResult<Vec<_>>>()?;
-    Ok(py_num(py, crate::ok(py, F::combine(value, &c, &contributions))?))
-}
 
 /// Values of every control, or with `roots` (control ids) of those and the controls they read. `controls` maps id
 /// to Control records; `read_source(source)` gives the value of a source that is not a control (a bone channel);
@@ -445,87 +420,6 @@ fn num_(py: Python<'_>, x: &Bound<'_, PyAny>, digits: Option<&Bound<'_, PyAny>>)
     crate::ok(py, F::num_expr(x, digits_of(digits)?))
 }
 
-/// The spline of a source whose Daz value is `scale * var`, as an expression in `var`.
-#[pyfunction]
-#[pyo3(signature = (keys, interpolation, var, scale=None, digits=None), text_signature = "(keys, interpolation, var, scale=1.0, digits=None)")]
-fn spline_expression(
-    py: Python<'_>,
-    keys: &Bound<'_, PyAny>,
-    interpolation: &Bound<'_, PyAny>,
-    var: &Bound<'_, PyAny>,
-    scale: Option<&Bound<'_, PyAny>>,
-    digits: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
-    let st = State::new(py);
-    let scale = match scale {
-        Some(s) => num(s)?,
-        None => Num::Float(1.0),
-    };
-    let interp = interp_of(interpolation)?;
-    let var = var.str()?.to_string();
-    crate::ok(py, F::spline_expression(&key_list(&st, keys), &Ok(interp), &var, scale, digits_of(digits)?))
-}
-
-#[pyfunction]
-#[pyo3(signature = (inp, var, scale=None, digits=None), text_signature = "(inp, var, scale=1.0, digits=None)")]
-fn input_expression(
-    py: Python<'_>,
-    inp: &Bound<'_, PyAny>,
-    var: &Bound<'_, PyAny>,
-    scale: Option<&Bound<'_, PyAny>>,
-    digits: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
-    let st = State::new(py);
-    let input = st.input(inp);
-    let scale = match scale {
-        Some(s) => num(s)?,
-        None => Num::Float(1.0),
-    };
-    let var = var.str()?.to_string();
-    crate::ok(py, F::input_expression(&input, &var, scale, digits_of(digits)?))
-}
-
-/// `s` as an operand: unchanged when it is a name, a number or wholly enclosed in one pair of parentheses (a
-/// function call included), else parenthesized.
-#[pyfunction]
-fn atom(s: &str) -> String {
-    F::atom(s)
-}
-
-/// `(var, scale)` from a callback's result
-fn var_scale(r: &Bound<'_, PyAny>) -> PyResult<(String, Num)> {
-    let [v, s] = unpack::<2>(r)?;
-    Ok((v.extract::<String>()?, num(&s)?))
-}
-
-/// The value of `cid` (a node of `fold`) as one simple expression, the controls it reads inlined except those in
-/// `cut`. `var_of(source)` gives (variable name, scale) with the source's Daz value = scale * variable, for a bone
-/// source, `{"slider": id}` and `{"control": id}` (a control in `cut`).
-#[pyfunction]
-#[pyo3(signature = (folded, cid, var_of, digits=Some(F::DIGITS), cut=None), text_signature = "(folded, cid, var_of, digits=10, cut=None)")]
-fn folded_expression<'py>(
-    py: Python<'py>,
-    folded: &Bound<'py, PyAny>,
-    cid: &Bound<'py, PyAny>,
-    var_of: &Bound<'py, PyAny>,
-    digits: Option<i64>,
-    cut: Option<&Bound<'py, PyAny>>,
-) -> PyResult<String> {
-    let st = State::new(py);
-    let cut = st.id_set(cut)?;
-    let cid = st.intern(cid)?;
-    let mut f = py_folded(&st, folded);
-    let mut var = |req: F::VarReq| -> F::FResult<(String, Num)> {
-        let arg = match req {
-            F::VarReq::Slider(id) => st.tagged("slider", id),
-            F::VarReq::Control(id) => st.tagged("control", id),
-            F::VarReq::Source(i) => Ok(st.sources.borrow()[i].clone()),
-        };
-        arg.and_then(|a| var_of.call1((a,))).and_then(|r| var_scale(&r)).map_err(|e| st.keep(e))
-    };
-    st.done(F::folded_expression(&mut f, cid, &mut var, digits, &cut, &st))
-}
-
 fn input_dict<'py>(py: Python<'py>, op: &str, cid: Bound<'py, PyAny>, scalar: f64) -> PyResult<Bound<'py, PyAny>> {
     let d = PyDict::new(py);
     d.set_item("op", op)?;
@@ -596,21 +490,6 @@ fn product_node<'py>(
     })
 }
 
-/// The value of a node of `fold` (or `sum_node`, `product_node`) for control values `values` (id -> value) and
-/// bone sources read as 0: what a driver made from it gives. Splines of bones are not supported (ValueError).
-#[pyfunction]
-fn node_value<'py>(py: Python<'py>, node: &Bound<'py, PyAny>, values: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let st = State::new(py);
-    let n = st.node(node);
-    let mut read = |id: Id| -> F::FResult<Num> { values.get_item(st.obj(id)).and_then(|v| num(&v)).map_err(|e| st.keep(e)) };
-    Ok(py_num(py, st.done(F::node_value(&n, &mut read))?))
-}
-
-#[pyfunction]
-fn variable_name(py: Python<'_>, i: i64) -> PyResult<String> {
-    crate::ok(py, F::variable_name(i))
-}
-
 /// Simple expressions for Blender drivers of `targets`, each at most `limit` characters (see the crate's
 /// `plan_drivers`). `keyof(source)` gives (key, scale) for a bone source or `{"slider": id}`. Returns (drivers, cut):
 /// `drivers` maps every target and every cut control to (expression, {variable: key}), the key of a cut control being
@@ -671,28 +550,14 @@ fn plan_drivers<'py>(
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "formula")?;
     m.add("__doc__", "Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (spec/FORMAT.md \"Controls\").")?;
-    m.add("OPS", PyTuple::new(py, F::OPS)?)?;
-    m.add("INTERPOLATIONS", PyTuple::new(py, F::INTERPOLATIONS)?)?;
-    m.add("DIGITS", F::DIGITS)?;
-    m.add("EXPRESSION_LIMIT", F::EXPRESSION_LIMIT)?;
-    m.add("EXPAND_LIMIT", F::EXPAND_LIMIT)?;
     m.add("FormulaError", py.get_type::<FormulaError>())?;
     m.add_function(wrap_pyfunction!(segments, &m)?)?;
-    m.add_function(wrap_pyfunction!(spline, &m)?)?;
-    m.add_function(wrap_pyfunction!(input_value, &m)?)?;
-    m.add_function(wrap_pyfunction!(combine, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluate, &m)?)?;
     m.add_function(wrap_pyfunction!(order, &m)?)?;
     m.add_function(wrap_pyfunction!(fold, &m)?)?;
     m.add_function(wrap_pyfunction!(num_, &m)?)?;
-    m.add_function(wrap_pyfunction!(spline_expression, &m)?)?;
-    m.add_function(wrap_pyfunction!(input_expression, &m)?)?;
-    m.add_function(wrap_pyfunction!(atom, &m)?)?;
-    m.add_function(wrap_pyfunction!(folded_expression, &m)?)?;
     m.add_function(wrap_pyfunction!(sum_node, &m)?)?;
     m.add_function(wrap_pyfunction!(product_node, &m)?)?;
-    m.add_function(wrap_pyfunction!(node_value, &m)?)?;
-    m.add_function(wrap_pyfunction!(variable_name, &m)?)?;
     m.add_function(wrap_pyfunction!(plan_drivers, &m)?)?;
     Ok(m)
 }

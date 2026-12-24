@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import chunk, evaluated_vertices, folder_size, max_error  # noqa: E402
 from _support import load_json  # noqa: E402
-from dbb_format import package, pointcache  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
 NEGATIVE = 10 * TOL_CM
@@ -124,10 +124,10 @@ def main():
     checks["nosim_no_cache"] = not [r for r in package.read_package(nosim_pkg).object_list() if r.get("cache")] and \
         not (exports["nosim"]["animation"] or {}).get("caches")
     checks["menu_script_package"] = all(same_files(sim_pkg, os.path.join(run, "pkg-action"), sub)
-                                        for sub in ("objects", pointcache.CACHE_DIR))
-    cache_file = os.path.join(sim_pkg, pointcache.file_name(shirt))
+                                        for sub in ("objects", "cache"))
+    cache_file = os.path.join(sim_pkg, cached.get(shirt, {}).get("file", ""))
     info["sizes"] = {"pkg_sim_bytes": folder_size(sim_pkg), "pkg_nosim_bytes": folder_size(nosim_pkg),
-                     "cache_bytes": os.path.getsize(cache_file) if os.path.exists(cache_file) else None,
+                     "cache_bytes": os.path.getsize(cache_file) if os.path.isfile(cache_file) else None,
                      "shirt_vertices": (daz["info"].get("shirt") or {}).get("vertices"), "frames": len(frames)}
 
     # --- pkg-sim imported

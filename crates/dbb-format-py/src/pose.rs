@@ -126,12 +126,6 @@ fn mat_inverse<'py>(py: Python<'py>, m: &Bound<'py, PyAny>) -> PyResult<Bound<'p
     matrix_list(py, &P::nums4(&ok(py, P::mat_inverse(&a))?))
 }
 
-/// Inverse of a rotation + translation matrix.
-#[pyfunction]
-fn rigid_inverse<'py>(py: Python<'py>, m: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    matrix_list(py, &P::rigid_inverse(&rows::<4, 4>(m)?))
-}
-
 /// T(center + translation) * L * S * T(-center) for one bone (its transform relative to its parent's); `center`
 /// replaces `Bone.center` (a centre that sliders moved, spec/FORMAT.md "Sliders").
 #[pyfunction]
@@ -144,21 +138,6 @@ fn local_matrix<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let c = center.filter(|c| !c.is_none()).map(indexed3).transpose()?;
     let m = ok(py, P::local_matrix(&self::bone(py, bone)?, &self::bone_pose(py, bone_pose)?, c))?;
-    matrix_list(py, &m)
-}
-
-/// The bone's rest-to-world matrix for its local matrix and its parent's.
-#[pyfunction]
-#[pyo3(signature = (bone, parent, local, center=None))]
-fn compose<'py>(
-    py: Python<'py>,
-    bone: &Bound<'py, PyAny>,
-    parent: &Bound<'py, PyAny>,
-    local: &Bound<'py, PyAny>,
-    center: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let c = center.filter(|c| !c.is_none()).map(indexed3).transpose()?;
-    let m = ok(py, P::compose(&self::bone(py, bone)?, &rows::<4, 4>(parent)?, &rows::<4, 4>(local)?, c))?;
     matrix_list(py, &m)
 }
 
@@ -181,18 +160,6 @@ fn world_matrices<'py>(
     let obj = object_of(object_matrix)?;
     let cs = by_bone(&sk, centers, indexed3)?;
     matrices(py, &ok(py, P::world_matrices(&sk, &ps, obj.as_ref(), &|n| cs.get(n).copied()))?)
-}
-
-/// Inverse of `compose`: the local transform (`local_matrix` with `Bone.center`) that puts the bone at `world`.
-#[pyfunction]
-fn local_from_world<'py>(
-    py: Python<'py>,
-    bone: &Bound<'py, PyAny>,
-    parent: &Bound<'py, PyAny>,
-    world: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
-    let m = ok(py, P::local_from_world(&self::bone(py, bone)?, &rows::<4, 4>(parent)?, &rows::<4, 4>(world)?))?;
-    matrix_list(py, &m)
 }
 
 /// Bone name -> joint centre (`point` "end": bone end) as `values` (control id -> value) put it, for the bones of
@@ -219,25 +186,6 @@ fn current_centers<'py>(
         d.set_item(name, PyList::new(py, c)?)?;
     }
     Ok(d)
-}
-
-/// Inverse of `local_matrix`: the channels of one bone (BonePose fields without `bone` and `world_matrix`).
-///
-/// The translation is where the joint centre moved; the scale is per axis of the bone orientation with
-/// `general_scale` 1. Raises ValueError for mirrored (negative) or sheared transforms that channels cannot hold.
-/// A rotation has two channel triples: without `near` the one with the middle angle within [-90, 90], with `near`
-/// (rotation channels) the one Blender's drivers read for a bone whose Euler channels are `near`
-/// (`rotation.channels_near`).
-#[pyfunction]
-#[pyo3(signature = (bone, local, near=None))]
-fn channels_from_local<'py>(
-    py: Python<'py>,
-    bone: &Bound<'py, PyAny>,
-    local: &Bound<'py, PyAny>,
-    near: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyDict>> {
-    let near = near.filter(|n| !n.is_none()).map(indexed3).transpose()?;
-    channels(py, &ok(py, P::channels_from_local(&self::bone(py, bone)?, &rows::<4, 4>(local)?, near))?)
 }
 
 /// Bone name -> channels (see `channels_from_local`) that reproduce rest-to-world matrices; bones missing from
@@ -309,13 +257,9 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(mat_mul, &m)?)?;
     m.add_function(wrap_pyfunction!(translation, &m)?)?;
     m.add_function(wrap_pyfunction!(mat_inverse, &m)?)?;
-    m.add_function(wrap_pyfunction!(rigid_inverse, &m)?)?;
     m.add_function(wrap_pyfunction!(local_matrix, &m)?)?;
-    m.add_function(wrap_pyfunction!(compose, &m)?)?;
     m.add_function(wrap_pyfunction!(world_matrices, &m)?)?;
-    m.add_function(wrap_pyfunction!(local_from_world, &m)?)?;
     m.add_function(wrap_pyfunction!(current_centers, &m)?)?;
-    m.add_function(wrap_pyfunction!(channels_from_local, &m)?)?;
     m.add_function(wrap_pyfunction!(channels_from_world, &m)?)?;
     m.add_function(wrap_pyfunction!(deviation, &m)?)?;
     Ok(m)

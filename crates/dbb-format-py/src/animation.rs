@@ -11,8 +11,7 @@ use crate::{items, ok, Raised};
 use dbb_format::animation as A;
 use dbb_format::value::{Dict, Value};
 use pyo3::prelude::*;
-use pyo3::exceptions::PyTypeError;
-use pyo3::types::{PyDict, PyFloat, PyInt, PyList, PySet, PySlice, PyString, PyTuple};
+use pyo3::types::{PyDict, PyFloat, PyList, PySet, PyTuple};
 
 /// A tuple key's items
 fn tuple_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
@@ -64,76 +63,11 @@ fn frames<'py>(py: Python<'py>, timeline: &Bound<'py, PyAny>) -> PyResult<Bound<
     PyList::new(py, ok(py, A::frames(&to_value(timeline)?))?)
 }
 
-/// `count` entries from AnimatedChannel.values or Animation.world_matrices (one entry: the same at every frame).
-#[pyfunction]
-fn series<'py>(py: Python<'py>, values: &Bound<'py, PyAny>, count: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    values_py(py, &ok(py, A::series(&to_value(values)?, &to_value(count)?))?)
-}
-
 /// Object.world_matrix at each of `count` frames.
 #[pyfunction]
 fn world_series<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>, count: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let rec = record_of(obj, &["animation", "world_matrix"])?;
     values_py(py, &ok(py, A::world_series(&rec, &to_value(count)?))?)
-}
-
-/// The numbers of a number, vector or matrix in order, each `float()` of it (an int too large for a float raises
-/// OverflowError, as `float()` did); a str is refused (the old code recursed into it without end)
-fn flat(o: &Bound<'_, PyAny>, out: &mut Vec<f64>) -> PyResult<()> {
-    if o.is_instance_of::<PyInt>() || o.is_instance_of::<PyFloat>() {
-        out.push(o.extract::<f64>()?);
-        return Ok(());
-    }
-    if let Ok(s) = o.cast::<PyString>() {
-        if s.to_str()?.is_empty() {
-            return Ok(());
-        }
-        return Err(PyTypeError::new_err("same() takes numbers and sequences of them, not 'str'"));
-    }
-    for x in o.try_iter()? {
-        flat(&x?, out)?;
-    }
-    Ok(())
-}
-
-fn flattened(o: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
-    let mut out = Vec::new();
-    flat(o, &mut out)?;
-    Ok(out)
-}
-
-/// True when two numbers, vectors or matrices differ by at most `eps` everywhere.
-#[pyfunction]
-#[pyo3(signature = (a, b, eps=A::SAME), text_signature = "(a, b, eps=1e-09)")]
-fn same(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>, eps: f64) -> PyResult<bool> {
-    Ok(A::same_floats(&flattened(a)?, &flattened(b)?, eps))
-}
-
-/// True when the entries of `values` are not all the same.
-#[pyfunction]
-#[pyo3(signature = (values, eps=A::SAME), text_signature = "(values, eps=1e-09)")]
-fn varies(values: &Bound<'_, PyAny>, eps: f64) -> PyResult<bool> {
-    // any(not same(values[0], v, eps) for v in values[1:]): values[0] read only when there is a v, flattened for each
-    let rest = values.get_item(PySlice::new(values.py(), 1, isize::MAX, 1))?;
-    for v in rest.try_iter()? {
-        let v = v?;
-        if !A::same_floats(&flattened(&values.get_item(0)?)?, &flattened(&v)?, eps) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// A hashable key for an AnimatedChannel: ("bone", bone, channel, axis or None), ("control", id), ("morph", name).
-#[pyfunction]
-fn property_key<'py>(py: Python<'py>, ch: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    tuple_py(py, &ok(py, A::property_key(&to_value(ch)?))?)
-}
-
-/// The AnimatedChannel of `property_key` `key` with `values`.
-#[pyfunction]
-fn channel_record<'py>(py: Python<'py>, key: &Bound<'py, PyAny>, values: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    to_py(py, &ok(py, A::channel_record(&tuple_of(key)?, &to_value(values)?))?, None)
 }
 
 /// property_key -> value for BonePose records (every channel of every bone).
@@ -156,17 +90,6 @@ fn to_channels<'py>(py: Python<'py>, static_: &Bound<'py, PyAny>, per_frame: &Bo
     let st = keyed(py, static_)?;
     let frames = items(per_frame)?.iter().map(|f| keyed(py, f)).collect::<PyResult<Vec<_>>>()?;
     values_py(py, &ok(py, A::to_channels(&st, &frames))?)
-}
-
-/// property_key -> values per frame of the record's AnimatedChannels.
-#[pyfunction]
-fn animated<'py>(py: Python<'py>, rec: &Bound<'py, PyAny>, count: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
-    let got = ok(py, A::animated(&record_of(rec, &["animation"])?, &to_value(count)?))?;
-    let out = PyDict::new(py);
-    for (k, v) in got.items {
-        out.set_item(tuple_py(py, &k)?, values_py(py, &v)?)?;
-    }
-    Ok(out)
 }
 
 /// The bones of a figure and the figures fitted to it (their own bones the figure lacks), parents first.
@@ -257,19 +180,10 @@ fn figure_keys<'py>(
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "animation")?;
     m.add("__doc__", "Animation of a daz_to_blender package (spec/FORMAT.md \"Animation\", plan item 10.1), one value per frame.")?;
-    m.add("KINDS", PyTuple::new(py, A::KINDS)?)?;
-    m.add("SAME", A::SAME)?;
-    m.add("UNIFORM", A::UNIFORM)?;
     m.add_function(wrap_pyfunction!(frames, &m)?)?;
-    m.add_function(wrap_pyfunction!(series, &m)?)?;
     m.add_function(wrap_pyfunction!(world_series, &m)?)?;
-    m.add_function(wrap_pyfunction!(same, &m)?)?;
-    m.add_function(wrap_pyfunction!(varies, &m)?)?;
-    m.add_function(wrap_pyfunction!(property_key, &m)?)?;
-    m.add_function(wrap_pyfunction!(channel_record, &m)?)?;
     m.add_function(wrap_pyfunction!(pose_properties, &m)?)?;
     m.add_function(wrap_pyfunction!(to_channels, &m)?)?;
-    m.add_function(wrap_pyfunction!(animated, &m)?)?;
     m.add_function(wrap_pyfunction!(family_skeleton, &m)?)?;
     m.add_function(wrap_pyfunction!(figure_keys, &m)?)?;
     Ok(m)

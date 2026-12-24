@@ -131,8 +131,8 @@ Block before anything else, so the record tables, the rules and every program af
   row is `[0, 0, 0, 1]`.
 - `quat`: `[w, x, y, z]`, unit length (within 1e-4), a Hamilton quaternion that rotates a vector as `q v q*`. Daz
   Studio's `DzQuat` is the conjugate (it rotates as `q* v q`): an exporter writes the conjugate of what DAZ Script
-  returns, and an importer conjugates before handing a quaternion to DAZ Script (`rotation.quat_from_daz` /
-  `quat_to_daz`). `DzMatrix3` from `getWSTransform()` already acts on column vectors.
+  returns, and an importer conjugates before handing a quaternion to DAZ Script (`quat_from_daz` in
+  `crates/dbb-format/src/rotation.rs`). `DzMatrix3` from `getWSTransform()` already acts on column vectors.
 - Angles are degrees, as in Daz Studio.
 - A bone's local rotation from its rotation channels (`BonePose.rotation`) is `O * R * O^-1`, where `O` is
   `Bone.orientation` and `R` applies the axis rotations in `Bone.rotation_order`, first letter first (`"YZX"`:
@@ -1380,7 +1380,7 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     add up to `point_count` and are at least 2, the material indices are in range, and the coordinates are finite.
 19. HD: an object with `hd` has vertices and is not a shell or strands, and its faces are all quads; `hd.file` is
     `hd/<id>.bin`; `level` is 1 to 4; `vertex_count` is the mesh's vertex count after `level` Catmull-Clark steps
-    (`subd.counts`). The reader checks the file's size (`12 × vertex_count`) and that the coordinates are finite.
+    (`counts` in `crates/dbb-format/src/subd.rs`). The reader checks the file's size (`12 × vertex_count`) and that the coordinates are finite.
 20. Assets: a `displacement` asset has `material`, `displacement_min`, `displacement_max` and `detail_level`, a
     `target_geometry_url` and `value` null; its `path` ends in `.png`; `displacement_min` < `displacement_max`;
     `detail_level` is 1 to 12. Other assets have none of these four fields.

@@ -23,12 +23,10 @@ use crate::{Error, Result};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-/// What importers key per bone; "scale" holds scale * general_scale
-pub const KINDS: [&str; 3] = ["rotation", "translation", "scale"];
 /// Values closer than this are the same
 pub const SAME: f64 = 1e-9;
 /// A parent scale whose axes differ by more than this (relative) is not uniform
-pub const UNIFORM: f64 = 1e-6;
+const UNIFORM: f64 = 1e-6;
 
 // ------------------------------------------------------------------ Python dicts
 
@@ -239,12 +237,12 @@ pub fn same(a: &Value, b: &Value, eps: f64) -> Result<bool> {
 }
 
 /// [`same`] of two numbers, vectors or matrices already flattened (`float()` of every number, in order)
-pub fn same_floats(fa: &[f64], fb: &[f64], eps: f64) -> bool {
+fn same_floats(fa: &[f64], fb: &[f64], eps: f64) -> bool {
     fa.len() == fb.len() && fa.iter().zip(fb).all(|(x, y)| (x - y).abs() <= eps)
 }
 
 /// True when the entries of `values` are not all the same
-pub fn varies(values: &[Value], eps: f64) -> Result<bool> {
+fn varies(values: &[Value], eps: f64) -> Result<bool> {
     for v in values.iter().skip(1) {
         if !same(&values[0], v, eps)? {
             return Ok(true);
@@ -264,7 +262,7 @@ fn varies3(values: &[[f64; 3]]) -> bool {
 // ------------------------------------------------------------------ writing
 
 /// A key for an AnimatedChannel: ("bone", bone, channel, axis or None), ("control", id), ("morph", name)
-pub fn property_key(ch: &Value) -> Result<Vec<Value>> {
+fn property_key(ch: &Value) -> Result<Vec<Value>> {
     if contains(ch, "bone")? {
         let (bone, channel) = (field(ch, "bone")?.clone(), field(ch, "channel")?.clone());
         let axis = match ch {
@@ -397,7 +395,7 @@ fn closure(controls: &Ordered<Value, Value>, ids: &[Value]) -> Result<Vec<Value>
 }
 
 /// (s, uniform) for the linear part of a 4x4 matrix: R * P with P near s * I
-pub fn uniform_scale(m: &M4) -> Result<(f64, bool)> {
+fn uniform_scale(m: &M4) -> Result<(f64, bool)> {
     let Some(rot) = P::scale_free(m)? else { return Ok((1.0, true)) };
     let a: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| m[i][j].f()));
     let p: [[f64; 3]; 3] =

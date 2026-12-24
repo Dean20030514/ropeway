@@ -49,14 +49,14 @@ use serde_json::Value;
 /// Blender irradiance per lux (distant 5.063e-5, rectangle/disc/sphere 5.03-5.09e-5, point 5.052e-5)
 pub const LUX: f64 = 5.06e-5;
 /// an Iray point light's emission over an isotropic light's of the same flux
-pub const POINT_FLUX: f64 = 4.0;
+const POINT_FLUX: f64 = 4.0;
 /// a non-photometric spot light's lumen over pi x Intensity (Intensity Scale ignored: 1 and 2)
-pub const SPOT_PLAIN: f64 = 1000.0;
+const SPOT_PLAIN: f64 = 1000.0;
 /// ... and its falloff whatever its Beam Exponent (1, 4, 20 alike at 30-120 degrees)
-pub const SPOT_PLAIN_EXPONENT: f64 = 4.0;
+const SPOT_PLAIN_EXPONENT: f64 = 4.0;
 /// a non-photometric area light's flux over pi x its candela (rectangles 20x20 to 60x60 cm and a 40 cm disc: 1.008
 /// to 1.11, larger ones brighter; within 6% of this)
-pub const PLAIN_AREA: f64 = 1.05;
+const PLAIN_AREA: f64 = 1.05;
 /// a sphere or cylinder spot light as a Height x Height or Width x Height rectangle spot at this share of its power
 /// (fitted at 60 degrees, exponent 4, 100 cm: centre and profile within 4%)
 pub const SPOT_SHAPE_POWER: [(&str, f64); 2] = [("sphere", 0.93), ("cylinder", 0.87)];
@@ -64,18 +64,18 @@ pub const SPOT_SHAPE_POWER: [(&str, f64); 2] = [("sphere", 0.93), ("cylinder", 0
 pub const EMISSION_CD: f64 = 1.5955e-5;
 pub const EMISSION_UNITS: [(&str, f64); 4] = [("cd/m^2", 1.0), ("kcd/m^2", 1000.0), ("cd/ft^2", 10.7639), ("cd/cm^2", 10000.0)];
 /// pixel per unit radiance at ISO 100, Shutter Speed 128 (1/x), F/Stop 8, cm^2 Factor 1; scales with ISO x cm2 / (t N^2)
-pub const TONE_ISO: f64 = 2.688;
+const TONE_ISO: f64 = 2.688;
 /// ... at Film ISO 0, whatever the shutter and f-stop, times cm^2 Factor (about 1 / LUX: cd/m^2)
-pub const TONE_ISO0: f64 = 19980.0;
+const TONE_ISO0: f64 = 19980.0;
 /// ... with Tone Mapping off: the same scale, written without gamma (8-bit, within 2%)
-pub const TONE_OFF: f64 = 19800.0;
+const TONE_OFF: f64 = 19800.0;
 /// Cycles turns an IES file's candela into 4 pi / 177.83 W (intern/cycles/util/ies.cpp); Iray scales a profile to the
 /// flux of a physical source (platform-facts.md "Lights and environment")
-pub const IES_K: f64 = 177.83;
+const IES_K: f64 = 177.83;
 /// Blender sky strength (Multiple Scattering) for Daz's sun and sky at SS Multiplier 0.10132, before SKY_TABLE
-pub const SKY_K: f64 = 0.0424;
+const SKY_K: f64 = 0.0424;
 /// Daz's default SS Multiplier
-pub const SKY_MULTIPLIER: f64 = 0.10132;
+const SKY_MULTIPLIER: f64 = 0.10132;
 
 pub type SkyRow = (f64, [f64; 3], [f64; 3]);
 
@@ -233,7 +233,7 @@ fn luminance_of(rgb: &[f64]) -> Result<f64> {
 }
 
 /// A light's `color` (linear, as the package holds Daz's 8-bit colours), never negative.
-pub fn linear_color(color: &Value) -> Result<Vec<f64>> {
+fn linear_color(color: &Value) -> Result<Vec<f64>> {
     let items: Vec<&Value> = match color {
         Value::Array(a) => a.iter().collect(),
         Value::String(s) => return s.chars().map(|c| float(&Value::String(c.to_string())).map(|x| num::max_f(0.0, x))).collect(),
@@ -329,7 +329,7 @@ pub fn spot_profile(light: &Value, angle: Num) -> Result<f64> {
 }
 
 /// The exponent of a spot light's falloff: its Beam Exponent, or SPOT_PLAIN_EXPONENT when not photometric.
-pub fn spot_exponent(light: &Value) -> Result<Value> {
+fn spot_exponent(light: &Value) -> Result<Value> {
     if truthy(get(light, "photometric")?) {
         Ok(get(light, "beam_exponent")?.clone())
     } else {
@@ -672,7 +672,7 @@ pub fn dome_matrix(env: &Value) -> Result<M3> {
 }
 
 /// Blender's XYZ Euler angles (radians) of a rotation matrix (m = Rz Ry Rx).
-pub fn euler_xyz(m: &M3) -> Result<[f64; 3]> {
+fn euler_xyz(m: &M3) -> Result<[f64; 3]> {
     let sy = num::max(Float(-1.0), num::min(Float(1.0), -m[2][0]));
     let y = num::asin(sy.f())?;
     let (x, z);

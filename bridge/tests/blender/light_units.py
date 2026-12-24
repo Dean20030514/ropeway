@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 19.2: Blender's own light units in Cycles, measured as tests/daz/light_fit.py measures Iray's: a grey
+"""Plan item 19.2: Blender's own light units in Cycles, measured as `accept daz-check light-fit` measures Iray's: a grey
 diffuse plane (albedo 0.5) under a uniform world of strength 1 (calib) and under one light each, E = pi * plane /
 calib (W/m^2 in world units), against what the light's power was meant to give:
   point and sphere: P / (4 pi d^2); spot (centre): the same; sun: its strength; area lights (normalized, one-sided):

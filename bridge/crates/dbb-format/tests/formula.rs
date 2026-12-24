@@ -4,7 +4,7 @@
 
 //! Daz ERC formulas: evaluation rules and the Blender expressions built from them. (was tests/test_formula.py)
 
-// Keys and graphs here are made up; the rules themselves were measured on Genesis 9 (tests/daz/check_erc.py). The
+// Keys and graphs here are made up; the rules themselves were measured on Genesis 9 (`accept daz-check erc`). The
 // graphs are written as the Python test wrote its dicts (`Graph`, `C`, `In`) and handed to the crate the way the binding
 // (crates/dbb-format-py/src/formula.rs) hands Python records over: control ids interned, bone sources by index, fold's
 // nodes holding the caller's input records.

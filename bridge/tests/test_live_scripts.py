@@ -35,7 +35,7 @@ class LiveScriptsImport(unittest.TestCase):
                 finally:
                     sys.path[:] = saved
                 self.assertTrue(callable(getattr(module, "main", None)), f"{name} has no main()")
-        self.assertGreater(len(scripts), 20)
+        self.assertEqual(len(scripts), 13)  # the others are `cargo xtask accept` now (root plan item 68.3)
 
 
 if __name__ == "__main__":

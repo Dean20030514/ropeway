@@ -8,7 +8,7 @@
 // with every rotation channel at 0, then for each package that tests/blender/export_graft_to_daz.py wrote loads its
 // morphs with daz/Scripts/DazBlenderBridge/dbb_import.js and records what Daz shows: each morph's value and label on
 // the target and on the graft, whether the graft's value follows the target's, and the cached base-resolution
-// vertices of both with the morphs as loaded against both at 0 (measured.json). tests/daz/check_load_graft.py builds
+// vertices of both with the morphs as loaded against both at 0 (measured.json). `accept daz-check load-graft` builds
 // the welded movement from these and compares it with expected.json. No content directory is added to Daz.
 // Run: cargo xtask daz-run --script tests\daz\load_graft.dsa --instance LoadGraft
 //          --job work\to-daz-graft\job.json --timeout 900

@@ -138,7 +138,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
 - Timings: loading the morph (loader file, deltas) 0.2 to 0.4 s, the menu script with morph and 138-bone pose 0.25
   to 0.5 s.
 
-## Daz: ERC formulas (DS 6.26, `tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`)
+## Daz: ERC formulas (DS 6.26, `tests/daz/probe_erc.dsa`, `accept daz-check erc`)
 
 - `DzERCLink` fields: `type`, `scalar`, `addend`, `keyInterpolation`, `active`; keys through `getNumKeyValues()`,
   `getKey(i)`, `getKeyValue(i)`, `getKeyParamT/C/B(i)` (all 0 on Genesis 9), `getKeyOpValue(x)` evaluates the spline.
@@ -485,7 +485,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   0.0001 cm, up to 1.09 cm (`tests/daz/export_hd.dsa`, run 20261205-222029-Hd). Exporting with `hd: true` adds about
   5–7 s per package for Genesis 9 and Genesis 9 Mouth (both level 3); Genesis 9's file is 19.3 MB.
 - Subdivided levels 1/2/3 have 100676/402600/1610192 vertices; Daz's order is OpenSubdiv's uniform refinement
-  (`crates/dbb-format/src/subd.rs`), checked facet by facet at levels 1–3 by `tests/daz/check_hd_order.py`
+  (`crates/dbb-format/src/subd.rs`), checked facet by facet at levels 1–3 by `accept daz-check hd-order`
   (the other three edge-orientation rules fail at level 3). Reading level 3: about 1.8 s for the cache, 3.5 s for the
   vertices with `getVertex()` (facets another 16 s; not needed). `getCachedGeom()` is in world space (the exporter takes
   it back with the inverse of the record's `world_matrix`).
@@ -1142,7 +1142,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   viewport. `Scene.setTime(0)` while the animation range starts at frame 10 goes to 0 (not clamped).
 - Measured end to end (`tests/blender/camera_back.py`): see plan.md item 19.3 for the numbers.
 
-## Lights and environment (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.2, `tests/daz/light_compare.dsa`, `tests/daz/light_fit.py`, `tests/blender/light_units.py`)
+## Lights and environment (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.2, `tests/daz/light_compare.dsa`, `accept daz-check light-fit`, `tests/blender/light_units.py`)
 
 Iray renders of a grey plane (Iray Uber, diffuse only) lit by one light, the dome, an emitting plate and the tone
 mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Light`); constants in

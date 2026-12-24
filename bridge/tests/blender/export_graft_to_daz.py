@@ -5,7 +5,7 @@
 """Plan item 8.1 acceptance, Blender side of "a morph across the seam goes back to Daz": imports the rest package of a
 tests/daz/export_graft.dsa run, sculpts a bump across each geograft's seam (a shape key of the same name on the
 target and on the graft), exports each for Daz and writes what Daz's welded mesh must show into expected.json for
-tests/daz/load_graft.dsa and tests/daz/check_load_graft.py.
+tests/daz/load_graft.dsa and `accept daz-check load-graft`.
 
 Run: cargo xtask blender-run --version all tests/blender/export_graft_to_daz.py --
          --src work/daz-runs/<time>-Graft/pkg-rest --out work/to-daz-graft

@@ -10,14 +10,25 @@
 //! docs/ai/agents/acceptance-commands.md. Everything that starts Daz Studio or Blender is heavy: one at a time, never in
 //! a subagent. Exit code 0 = every check passed, 1 = one failed, 2 = it could not start.
 
+mod apply_g9;
+mod erc;
+mod evaluated;
+mod hd_order;
+mod jcm;
+mod light_fit;
 mod link;
 mod link_camera;
 mod link_g9;
 mod load_g9;
+mod load_graft;
 mod menu;
+mod probe;
 mod quick_dialog;
 mod real_daz;
 mod release;
+mod shape_g9;
+mod undo_clothing;
+mod undo_timeline;
 
 use super::daz::{DazRun, daz_run_in};
 use crate::live::{indented, normcase, truthy};
@@ -40,7 +51,8 @@ const USAGE: &str = "usage: cargo xtask accept <name> [options]   (in bridge\\)
       the release zip installed, used and removed, every location redirected (plan item 11 acceptances 3-5)
   daz-check <check> <run folder> [options]
       what a Daz run left (work\\daz-runs\\<run>), also as daz-run --then-check <check>:
-      load-g9 | link-g9";
+      load-g9 | link-g9 | jcm | load-graft | undo-clothing [--baseline <run>] | undo-timeline | probe
+      | hd-order [--negative] | erc [--negative] | shape-g9 | apply-g9 | light-fit [--json <file>]";
 
 pub fn main(args: &[String]) -> u8 {
     let (run, rest): (fn(Vec<String>) -> u8, &[String]) = match args {
@@ -72,6 +84,16 @@ fn check(name: &str) -> Option<fn(Vec<String>) -> u8> {
     Some(match name {
         "load-g9" => load_g9::main,
         "link-g9" => link_g9::main,
+        "jcm" => jcm::main,
+        "load-graft" => load_graft::main,
+        "undo-clothing" => undo_clothing::main,
+        "undo-timeline" => undo_timeline::main,
+        "probe" => probe::main,
+        "hd-order" => hd_order::main,
+        "erc" => erc::main,
+        "shape-g9" => shape_g9::main,
+        "apply-g9" => apply_g9::main,
+        "light-fit" => light_fit::main,
         _ => return None,
     })
 }
@@ -163,6 +185,26 @@ impl Checks {
     }
 }
 
+/// Checks said as they are made: `ok   <label>`, or `FAIL <label>` and under it what was seen.
+#[derive(Default)]
+struct Steps {
+    failed: usize,
+}
+
+impl Steps {
+    fn check(&mut self, label: &str, ok: bool, seen: Value) {
+        let seen = if ok || seen.is_null() { String::new() } else { format!("\n     {seen}") };
+        println!("{}{label}{seen}", if ok { "ok   " } else { "FAIL " });
+        self.failed += usize::from(!ok);
+    }
+
+    /// Prints `passed`, or how many `failed`; the exit code.
+    fn finish(&self, passed: &str, failed: &str) -> u8 {
+        println!("{}", if self.failed == 0 { passed.into() } else { format!("{} {failed}", self.failed) });
+        u8::from(self.failed > 0)
+    }
+}
+
 /// A JSON file the run must have; one that is missing or broken ends the check.
 fn read(path: impl AsRef<Path>) -> Value {
     let path = path.as_ref();
@@ -193,6 +235,11 @@ fn nums(v: &Value) -> Vec<f64> {
 /// The file a path names.
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The JSON file a path names, without `.json`.
+fn file_stem(path: &str) -> &str {
+    file_name(path).trim_end_matches(".json")
 }
 
 /// max(|a - b|) over two points.

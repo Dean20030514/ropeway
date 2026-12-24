@@ -13,7 +13,7 @@ Acceptance 2, for each shape v<i>: pkg-shape imported, its shape sliders set to 
   - in the last pose, exported back to Daz (exporter.export_to_daz: a shape preset with every shape slider, and the
     pose) into apply-<Blender version>/v<i>/ (content directory apply-<Blender version>/content-v<i>: a figure's shape
     preset has the figure's name, so each shape needs a directory of its own here), what Blender shows written to apply-combos-<Blender version>.json for tests/daz/shape_g9.dsa mode "back" and
-    tests/daz/check_apply_g9.py; once written, Blender takes the shape for Daz's;
+    `accept daz-check apply-g9`; once written, Blender takes the shape for Daz's;
   - the .blend size before and after applying (v0; the files are removed).
   Rigify (v1): pkg-shape with Ferry's Rigify rig, its controls keyed at random over FRAMES frames; Unlock Shape, v1,
   Apply (timed): the motion kept (SHAPE_TOL_CM), the shape locked again; the animation converted back, by 10.4's

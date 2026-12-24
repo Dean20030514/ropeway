@@ -4,7 +4,7 @@
 
 //! Daz Studio's subdivided vertex order on the generated cube figure. (was tests/test_subd.py)
 //!
-//! The order itself was measured on Genesis 9 (tests/daz/check_hd_order.py compares every facet Daz lists at levels
+//! The order itself was measured on Genesis 9 (`accept daz-check hd-order` compares every facet Daz lists at levels
 //! 1-3); these tests pin it on the generated cube figure and check the grid's own consistency.
 
 use dbb_format::num::Num;

@@ -5,7 +5,7 @@
 //! Lights, dome, sky and tone mapping against what Iray and Cycles rendered. (was tests/test_lights.py)
 
 // Plan item 19.2. Iray: tests/daz/light_compare.dsa (DS 6.26, runs 20261209-051337 and -052318) and
-// tests/daz/light_fit.py; Cycles: tests/blender/light_units.py.
+// `accept daz-check light-fit`; Cycles: tests/blender/light_units.py.
 
 mod common;
 
@@ -213,9 +213,9 @@ fn colour_tints_but_never_dims() {
 
 #[test]
 fn energies_against_iray() {
-    // Blender power each light needs, from the plane under Iray (light_fit.py): point watts per lumen 2.0209e-4,
-    // rectangle/disc/sphere 5.03-5.09e-5, distant 5.063e-5 per lux; not photometric (Intensity 1): point 0.63
-    // and sphere 0.6297 for Scale 1000, rectangle 60x20 0.1685, distant 5.04e-5 for Scale 1; spot 60/4 centre
+    // Blender power each light needs, from the plane under Iray (`accept daz-check light-fit`): point watts per lumen
+    // 2.0209e-4, rectangle/disc/sphere 5.03-5.09e-5, distant 5.063e-5 per lux; not photometric (Intensity 1): point
+    // 0.63 and sphere 0.6297 for Scale 1000, rectangle 60x20 0.1685, distant 5.04e-5 for Scale 1; spot 60/4 centre
     // 18.1 times the point light of the same flux
     let cases = [
         (light(json!({"flux": 1500.0})), 2.0209e-4 * 1500.0, 0.01),

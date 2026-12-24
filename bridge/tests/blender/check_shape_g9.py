@@ -16,7 +16,7 @@ Acceptance 2:
     sliders' own values, the own rotations, and what Blender evaluates (every object's vertices, every bone's posed
     centre and end, the values of the corrective and expression morphs' controls); vertices that dual-quaternion
     skinning blends from bones of different scales are listed per combination (Daz blends scale otherwise, plan item
-    21.0); then tests/daz/shape_g9.dsa (mode "check") and tests/daz/check_shape_g9.py compare;
+    21.0); then tests/daz/shape_g9.dsa (mode "check") and `accept daz-check shape-g9` compare;
   - import times, package sizes and the frame rate (a shape slider and a few bones animated; pkg-old with the bones).
 Acceptance 3, with the shape dialled in Blender first:
   - 14.2: pkg-pose updates the figure, keeps the shape dialled, and with the shape set back as sent shows what Daz

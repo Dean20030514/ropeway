@@ -140,7 +140,7 @@ Block before anything else, so the record tables, the rules and every program af
 - A bone's local rotation from its rotation channels (`BonePose.rotation`) is `O * R * O^-1`, where `O` is
   `Bone.orientation` and `R` applies the axis rotations in `Bone.rotation_order`, first letter first (`"YZX"`:
   `R = Rx * Rz * Ry`). Its world rotation is the parent's world rotation times the local rotation.
-  `crates/dbb-format/src/rotation.rs` implements this; `tests/daz/check_probe.py` compares it with Daz.
+  `crates/dbb-format/src/rotation.rs` implements this; `accept daz-check probe` compares it with Daz.
 - `Object.world_matrix` and `BonePose.world_matrix` map rest-shape points (`Mesh.vertices`, `Bone.center`) to world
   space: Daz's `getWSTransform()` (which acts on points relative to the node's centre) times a translation by
   `-center`. A bone's matrix is `Object.world_matrix * W`, with `W` following from its channels as
@@ -374,7 +374,7 @@ Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealis
   rest shape with every `shape` Morph at its `value` and every `corrective` and `expression` one at its control's
   value there, subdivided, plus the HD detail.
 - Daz's order is OpenSubdiv's uniform refinement order (`crates/dbb-format/src/subd.rs`; every facet Daz lists for
-  Genesis 9 at levels 1 to 3 is checked by `tests/daz/check_hd_order.py`). Each level lists the parent level's vertices
+  Genesis 9 at levels 1 to 3 is checked by `accept daz-check hd-order`). Each level lists the parent level's vertices
   with their indices, then one vertex per parent face, then one per parent edge. The children of a face are consecutive,
   child k at the face's corner k, and each keeps the face's orientation. The base mesh's edges are numbered as the
   faces and their corners first visit them and run the way they were first visited; a refined level's edges are each
@@ -480,7 +480,7 @@ An AssetEntry of `type` `clothing` lists it.
 ## Controls
 
 A figure's `controls` are the Daz properties (ERC formulas) that make correctives and some bone channels follow the
-pose. Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`), a control's value
+pose. Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `accept daz-check erc`), a control's value
 is
 
     clamp((value + sum of additive inputs) * product of multiplicative inputs, min, max)    (clamp when clamped)

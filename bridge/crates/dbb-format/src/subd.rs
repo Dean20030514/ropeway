@@ -5,7 +5,7 @@
 //! The vertex order of Daz Studio's subdivided mesh (format/SPEC.md "HD shapes"; plan item 8.3).
 //!
 //! Daz Studio 6.26 subdivides with OpenSubdiv's Catmark scheme and numbers each level the way OpenSubdiv's uniform
-//! refinement does. Measured on Genesis 9 at levels 1-3 (`tests/daz/probe_hd2.dsa`, `tests/daz/check_hd_order.py`):
+//! refinement does. Measured on Genesis 9 at levels 1-3 (`tests/daz/probe_hd2.dsa`, `accept daz-check hd-order`):
 //!
 //! - vertices: the parent level's vertices (same indices), then one per parent face (in face order), then one per
 //!   parent edge (in edge order);

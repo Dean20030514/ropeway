@@ -4,7 +4,7 @@
 
 //! Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (format/SPEC.md "Controls").
 //!
-//! Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`): a property's value
+//! Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `accept daz-check erc`): a property's value
 //! is
 //!
 //! ```text

@@ -79,7 +79,7 @@ def draw_text(layout, context, text, icon="NONE"):
     prefs = context.preferences
     scale = prefs.system.ui_scale
     blf.size(0, prefs.ui_styles[0].widget.points * scale)
-    room = context.region.width - (56 + (24 if icon != "NONE" else 0)) * scale  # margins, the tabs, the icon
+    room = context.region.width - (56 + (32 if icon != "NONE" else 0)) * scale  # margins, the tabs, the icon
     col = layout.column(align=True)
     for k, line in enumerate(wrap(text, lambda s: blf.dimensions(0, s)[0] <= room)):
         col.label(text=line, icon=icon if k == 0 or icon == "NONE" else "BLANK1", translate=False)
@@ -229,6 +229,8 @@ MESSAGES = {
     "Blender added sliders to {*}: {}": "Blender 已给{0}补上滑块：{1}",
     "Blender imported {*}: {}": "Blender 已导入{0}：{1}",
     "Blender could not import it: {*}": "Blender 导入不了：{0}",
+    "Sent from Daz Studio at {}, not imported yet: {}": "DAZ Studio 在 {0} 发来，还没有导入：{1}",
+    "The package from Daz Studio is gone: send it again": "DAZ Studio 发来的交换包已经不在了：请重新发送",
     "{*} (warnings: {#})": "{0}（{1} 条警告）",
     "{*} ({#} warnings: {*})": "{0}（{1} 条警告：{2}）",
     "Waiting for Daz Studio to load it": "等 DAZ Studio 载入",

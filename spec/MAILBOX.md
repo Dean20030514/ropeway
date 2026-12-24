@@ -29,6 +29,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   <inbox>/<id>.stop                  Empty marker: the sender asks the receiver to stop request <id> (M17)
   replies/<id>.json                  Reply to request <id>
   results/<id>/<file>                Files the reply's image blocks name (M12)
+  unsent/<app>.json                  The last package written for <app> that no <app> took (M20)
 ```
 
 - **M1 Folder.** `$ROPEWAY_MAILBOX` when set and not empty (every program, tests too), else `$DBMCP_MAILBOX`, else
@@ -127,8 +128,11 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M18 Package transfers.** `import_package`: the receiver brings in the package whose `manifest.json` the request
   names, as its manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
-  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not
-  know. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be
+  `subdivision`, `animation`, `set_timeline`, `set_camera`, `set_world`; Daz Studio: `morphs`, `pose`); receivers
+  ignore options they do not know. Without `set_camera` and `set_world` Blender makes the package's camera, render size,
+  world and exposure the scene's only while the scene has nothing from Daz Studio (no object with `dbb_id`,
+  `dbb_camera` or `dbb_light`): the first package sets them, later ones leave them to the user (user decision
+  2026-12-24). Send to Blender gives both as true when its user ticked that. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be
   read, or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block,
   a line for the user saying what was imported (the error's `message` says why not), and `warnings` are the command's
   warnings: of a package to Blender both programs show them, up to 12 in Daz Studio's report and in Blender's sidebar,
@@ -139,12 +143,20 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   and selection (`dbb_import.js` `loadOrPutBack`). The `message` says so, and names what could not be put back:
   figures a package of updates had partly changed, clothing files already saved.
 - **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
-  `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it, and otherwise waits
-  for the reply. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh
+  `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it (and tells its user
+  what Blender is busy with, M13), and otherwise waits for the reply. Its user may cancel: an unclaimed request is
+  withdrawn, a claimed one goes on without being waited for. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh
   Daz presence lists `import_package` it waits up to 10 s for the claim and then for the reply; otherwise, or when
   nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which loads the
   newest pending request without asking for a file. Daz Studio's presence comes from its plugin; DAZ Script cannot
   listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
+- **M20 Sent, not taken.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
+  request to `unsent/blender.json` instead (an ordinary `import_package` Request, options included), so that Blender's
+  sidebar can offer that package with one click. There is one such file: the next replaces it, and Send to Blender
+  removes it once a Blender took a later package. A user who cancelled the wait gets none. Blender offers it only while
+  the file is younger than 24 hours and the package's `manifest.json` is still there, and removes it when that package
+  has been imported, by the button or by File > Import. No listener claims it, and nothing sweeps it: it is at most one
+  small file.
 
 ## Records
 

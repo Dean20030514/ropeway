@@ -864,6 +864,16 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   opens, so with prompts off they only log ("... was not found ...", "prompts are off (-noPrompt), so ... was not
   run"): `accept menu` triggers them before and after mapping a content directory for the session and reads
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
+- A script's dialog and progress window (root plan item 80, 2026-12-24, `tests/daz/send_dialog.dsa` and
+  `send_dialog_shown.dsa`):
+  - Under `-noPrompt` `show()` ends Daz like `exec()`, and `startProgress()` does nothing (`progressIsActive()` stays
+    false; the background progress works). A dialog that is never shown still answers `checked`, `enabled` and `hidden`,
+    sends its signals, and `grab()` draws it; its size is not worked out anew.
+  - On the screen, `adjustSize()` right after a widget was hidden keeps the old size; `processEvents()` before it helps.
+  - The window's Cancel, pressed by hand (UI Automation): `progressIsCancelled()` is true from then until
+    `finishProgress()`, and `progressIsActive()` stays true. `cancelProgress()` is not the same: afterwards
+    `progressIsCancelled()` is false and `progressIsActive()` true.
+  - `connect()`, `processEvents()` and the progress functions work from a module loaded with `require()`.
 - A job with `"scripts": "content"` makes `daz-run` leave the scripts variables unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
 - Those runs need the real content directories free of Ferry's scripts: an isolated instance lists the real ones and

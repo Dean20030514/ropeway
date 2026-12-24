@@ -23,6 +23,7 @@ Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKi
 
 import json
 import os
+import time
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
@@ -121,6 +122,15 @@ TRANSLATIONS = {
     "Versions differ: install both sides from one Ropeway release":
         "两端版本不同：请用同一个 Ropeway 发布包重装两端",
     "Import Daz Package...": "导入 DAZ 交换包...",
+    "Import Sent Package": "导入发来的包",
+    "Import the last package Daz Studio sent while this Blender was closed, busy or not listening":
+        "导入 DAZ Studio 最近一次发来、而当时 Blender 没开、正忙或没在接收的交换包",
+    "Send with Options...": "带选项发送...",
+    "Add Rigify Control Rig": "添加 Rigify 控制骨架",
+    "Take the Animation Along": "动画一起转过去",
+    ("When the figure's bones have keys, key the new rig's controls to play them, as Transfer Daz Animation to "
+     "Rigify does; without it the figure stands still at the new rig's rest pose"):
+        "人物骨骼带有关键帧时，同时给新骨架的控制器打关键帧来播放它们（同“把 DAZ 动画转到 Rigify”）；不勾时人物停在新骨架的静止姿势",
     "Daz Clothing": "DAZ 服装",
     "Export Clothing to Daz": "导出服装到 DAZ",
     "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility":
@@ -339,6 +349,18 @@ class _StartsFresh:
             if not self.properties.is_property_set(key):
                 setattr(self, key, value)
 
+    def start_dir(self, content_dir):
+        """The content directory the dialog offers; keep_dir remembers another one."""
+        self.start_from({"content_dir": content_dir})
+        self._offered = self.content_dir
+
+    def keep_dir(self, context, content_dir):
+        """Put the content directory the user chose in the dialog into the preferences. One the dialog offered, or one
+        a script or the one-click send gave, does not go there: it would be used for every figure from then on."""
+        offered, prefs = getattr(self, "_offered", None), _prefs(context)
+        if prefs and offered is not None and content_dir != bpy.path.abspath(offered).rstrip("\\/"):
+            prefs.content_dir = content_dir
+
     def start_range(self, context):
         """The custom frame range starts from the scene's."""
         first, last = (max(0, v) for v in exporter.scene_frame_range(context.scene))
@@ -394,12 +416,33 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
             for name in result.get("armatures", {}).values():
                 if name in bpy.data.objects:
                     importer.set_limits(bpy.data.objects[name], False)
+        link.forget_unsent(link.mailbox_root(), os.path.join(folder, "manifest.json"))
         what, seconds = importer.what_imported(result), result["timings"]["total"]
         done = {"pose": f"Posed {what} in {seconds:.1f} s",
                 "sliders": f"Added sliders to {what} in {seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
         _say(self, "INFO", done, result["warnings"][:20])
         return {"FINISHED"}
+
+
+class DBB_OT_import_sent(bpy.types.Operator):
+    """Import the last package Daz Studio sent while this Blender was closed, busy or not listening"""
+
+    bl_idname = "import_scene.dbb_sent_package"
+    bl_label = "Import Sent Package"
+    bl_options = {"REGISTER"}  # link.import_request adds the undo step
+
+    def execute(self, context):
+        root = link.mailbox_root()
+        found = link.unsent(root)
+        if found is None:
+            _say(self, "ERROR", "The package from Daz Studio is gone: send it again")
+            return {"CANCELLED"}
+        ok, message, warnings = link.import_request(found[0])
+        _say(self, "INFO" if ok else "ERROR", message, warnings[:20])
+        if ok:
+            link.forget_unsent(root, found[0]["manifest"])
+        return {"FINISHED"} if ok else {"CANCELLED"}
 
 
 class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
@@ -457,8 +500,9 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         except exporter.ExportError_ as e:
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        self.start_from({k: defaults[k] for k in ("content_dir", "package_dir", "shape_key", "pose_name",
-                                                  "export_pose", "bake_detail")})
+        self.start_from({k: defaults[k] for k in ("package_dir", "shape_key", "pose_name", "export_pose",
+                                                  "bake_detail")})
+        self.start_dir(defaults["content_dir"])
         self.export_pose = self.export_pose and defaults["export_pose"]
         self._left_out = defaults["left_out"]
         self.start_range(context)
@@ -515,9 +559,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         except Exception as e:  # every refusal is a message, not a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        prefs = _prefs(context)
-        if prefs:
-            prefs.content_dir = content_dir
+        self.keep_dir(context, content_dir)
         _report_sent(self, result, self.send, content_dir)
         return {"FINISHED"}
 
@@ -617,8 +659,8 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         defaults = None
         if fig is not None and clothing.is_figure(fig):
             defaults = export_defaults(context, fig, prefs)
-        self.start_from({"content_dir": defaults["content_dir"] if defaults else (prefs.content_dir if prefs else ""),
-                         "package_dir": defaults["package_dir"] if defaults else ""})
+        self.start_from({"package_dir": defaults["package_dir"] if defaults else ""})
+        self.start_dir(defaults["content_dir"] if defaults else (prefs.content_dir if prefs else ""))
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -659,9 +701,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         except Exception as e:  # every refusal is a message, not a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        prefs = _prefs(context)
-        if prefs:
-            prefs.content_dir = content_dir
+        self.keep_dir(context, content_dir)
         _report_sent(self, result, self.send, content_dir)
         return {"FINISHED"}
 
@@ -760,7 +800,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return {"CANCELLED"}
         if not d["content_dir"] or not os.path.isdir(bpy.path.abspath(d["content_dir"])):
             # no preference and a package without Daz's content directories (or none exists): the dialog asks once,
-            # then it is remembered
+            # then it is remembered (keep_dir)
             bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
             return {"FINISHED"}
         if d["left_out"]:
@@ -770,6 +810,15 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
             send=True)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
+
+
+def _options_dialog(context):
+    """The operator whose dialog has the options of what Send to Daz would send now, None when that button opens the
+    dialog itself (clothing) or can send nothing."""
+    obj = context.active_object
+    if obj is None or _is_own_mesh(obj):
+        return None
+    return DBB_OT_cameras_to_daz.bl_idname if obj.type == "CAMERA" else DBB_OT_export_to_daz.bl_idname
 
 
 def _send_target(context, prefs):
@@ -806,7 +855,11 @@ class DBB_PT_link(bpy.types.Panel):
             if others:
                 col.label(text="Versions differ: install both sides from one Ropeway release", icon="ERROR")
                 col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}", translate=False)
-        layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
+        col = layout.column(align=True)
+        col.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
+        dialog = _options_dialog(context)
+        if dialog:
+            col.operator(dialog, text="Send with Options...", icon="OPTIONS")
         target = _send_target(context, prefs)
         if target is not None:  # where Send to Daz saves (plan item 12.2)
             draw_text(layout, context, f"Saves into {target}" if target else
@@ -815,6 +868,16 @@ class DBB_PT_link(bpy.types.Panel):
         if sent:  # the last send to Daz: waiting, then Daz's answer
             draw_text(layout, context, *sent)
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
+        waiting = link.unsent(root) if prefs else None
+        if waiting:  # rule M20
+            name = os.path.basename(os.path.dirname(waiting[0]["manifest"]))
+            col = layout.column(align=True)
+            draw_text(col, context, f"Sent from Daz Studio at {time.strftime('%H:%M', time.localtime(waiting[1]))}, not "
+                                    f"imported yet: {name}", "INFO")
+            col.operator(DBB_OT_import_sent.bl_idname, icon="IMPORT")
+        figure = motion.figure_of(context.active_object)
+        if figure is not None and rigify_rig.control_rig(figure) is None and not rigify_rig.missing_bones(figure):
+            layout.operator(DBB_OT_add_rigify.bl_idname, text="Add Rigify Control Rig", icon="ARMATURE_DATA")
         rig = importer.limits_rig(context.active_object)
         if rig is not None:  # plan item 17.3
             on = bool(importer.limits_state(rig))
@@ -1184,14 +1247,19 @@ class DBB_OT_add_rigify(bpy.types.Operator):
     bl_label = "Add Rigify Control Rig (Daz)"
     bl_options = {"REGISTER", "UNDO"}
 
+    take_animation: BoolProperty(
+        name="Take the Animation Along", default=True,
+        description="When the figure's bones have keys, key the new rig's controls to play them, as Transfer Daz "
+                    "Animation to Rigify does; without it the figure stands still at the new rig's rest pose")
+
     @classmethod
     def poll(cls, context):
-        obj = context.active_object
-        return obj is not None and obj.type == "ARMATURE" and "dbb_id" in obj
+        return motion.figure_of(context.active_object) is not None
 
     def execute(self, context):
+        figure = motion.figure_of(context.active_object)
         try:
-            result = rigify_rig.add_rigify(context, context.active_object)
+            result = rigify_rig.add_rigify(context, figure)
         except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
@@ -1199,7 +1267,18 @@ class DBB_OT_add_rigify(bpy.types.Operator):
             _say(self, "INFO", "Rigify was off: enabled it (Edit > Preferences > Add-ons)")
         _say(self, "INFO", f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off (stretched "
                            f"limbs deform differently in Daz)")
+        if self.take_animation and rigify_rig.has_animation(figure):
+            try:
+                _say(self, "INFO", _transferred(rigify_rig.transfer_animation(context, figure)))
+            except Exception as e:  # the rig is there: Transfer Daz Animation to Rigify can be tried again
+                _say(self, "WARNING", str(e))
         return {"FINISHED"}
+
+
+def _transferred(r):
+    """What rigify_rig.transfer_animation did, for the user."""
+    return (f"{r['rig']}: frames {r['first']}-{r['last']}, {r['controls']} controls keyed, {len(r['limbs'])} limbs left "
+            f"at FK, their IK controls aligned at the joints")
 
 
 class DBB_OT_rigify_transfer(bpy.types.Operator):
@@ -1212,21 +1291,15 @@ class DBB_OT_rigify_transfer(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        obj = context.active_object
-        if obj is not None and obj.type == "ARMATURE" and "dbb_figure" in obj:
-            obj = bpy.data.objects.get(obj["dbb_figure"])
-        return obj is not None and obj.type == "ARMATURE" and "dbb_rigify" in obj
+        return rigify_rig.control_rig(motion.figure_of(context.active_object)) is not None
 
     def execute(self, context):
-        obj = context.active_object
-        daz_rig = bpy.data.objects.get(obj["dbb_figure"]) if "dbb_figure" in obj else obj
         try:
-            r = rigify_rig.transfer_animation(context, daz_rig)
+            r = rigify_rig.transfer_animation(context, motion.figure_of(context.active_object))
         except Exception as e:  # our refusals are messages, not tracebacks
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        _say(self, "INFO", f"{r['rig']}: frames {r['first']}-{r['last']}, {r['controls']} controls keyed, "
-                           f"{len(r['limbs'])} limbs left at FK, their IK controls aligned at the joints")
+        _say(self, "INFO", _transferred(r))
         return {"FINISHED"}
 
 
@@ -1354,7 +1427,7 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
 
 
-CLASSES = (DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+CLASSES = (DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,

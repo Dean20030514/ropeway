@@ -1040,6 +1040,11 @@ def daz_rig(obj, wanted):
                  if o is not None and o.type == "ARMATURE" and wanted(o)), None)
 
 
+def has_daz_content(scene):
+    """Whether something from Daz Studio is in `scene` (a figure, a prop, a camera or a light)."""
+    return any(k in o for o in scene.objects for k in ("dbb_id", "dbb_camera", "dbb_light"))
+
+
 def deformed_meshes(rig):
     """The meshes `rig` deforms: the figure and what it wears."""
     return [o for o in bpy.data.objects if o.type == "MESH" and any(

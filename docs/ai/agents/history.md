@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–79 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–80 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -879,6 +879,32 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 加测试：界面文字都有译文、上下文对、占位符前后一致，漏一条就变红。
 
 验收：两个版本、中文界面，每类文字在程序里看一眼（截图）；测试的负向对照。
+
+### 80. 少点几下（简2）（2026-12-24 完成）
+
+- DAZ 的发送对话框搬进新模块 `daz\scripts\dbb_dialog.js`：先选发什么（整个人物、只发姿势和动画、补发滑块组，三选一），常用勾选在中间，HD、dForce、形态名、文件夹和“用这个场景的灯光、曝光、相机”收进 Advanced（里面有一项不是默认值时自动展开）。
+- 导出有进度窗口，可以取消：写文件之前取消，不留文件夹；开始写以后取消，包写完整，只是不通知 Blender。等 Blender 时也能取消：没人接手的请求撤回，已经接手的照常导入。
+- Blender 没接手的包记在信箱的 `unsent\blender.json`（`spec\MAILBOX.md` M20），侧栏“导入发来的包”点一下就导入；只留最近一个，一天内有效，导入后删掉。没回应时 DAZ 的提示说明 Blender 在忙什么。
+- 一键导入只在场景里还没有 DAZ 送来的东西时才换世界、曝光、相机和渲染尺寸（M18 的 `set_world`、`set_camera`；用户裁决 2026-12-24，改了 2026-12-09 的默认）。文件 > 导入照旧按勾选来。
+- Blender 侧栏：带选项发送；Genesis 9 还没有控制骨架时有“添加 Rigify 控制骨架”，点中网格也能用，有动画时一起转；AI 面板默认收起；内容目录只有在对话框里改过才记进偏好设置。
+- 实测（都在隔离的 DAZ 里，插件是装着的 0.5.0，脚本是仓库里的）：
+  - `send_dialog.dsa` 19 项全过：三种选择带不带进度回调，导出的文件都相同；在每个阶段取消，场景不变，写之前取消不留文件夹。
+  - `send_dialog_shown.dsa` 4 项全过。改之前它查出收起 Advanced 后窗口不缩回去，已修。进度窗口的“取消”用 UI 自动化真的点过一次，脚本立刻看得到。
+  - 新旧脚本导出的包相同（`same_scripts.dsa`，Genesis 9、短裤、动画、相机、灯光）。对话框的每种勾选组合给出的选项和旧对话框相同（Node 里 12,960 种，一次性对照）。
+  - `accept quick-dialog`、`accept link --quick`、`accept link-camera` 都过。
+- 测试：新 `tests\blender\test_fewer_clicks_synth.py`（40 项，两个版本）。界面在 5.2.6 和 5.3.1 截图看过；5.2 里带图标的长句右端少算了几个像素，已修。
+- 没测到：在真的 `exec()` 对话框里点“Send”走完一遍（隔离实例里会弹出 DAZ 的欢迎向导，要人点）；它和一键发送用的是同一段代码。
+
+原来的范围和验收（从规划挪来）：
+
+1. 侧栏加“带选项发送”；选中 Genesis 9 时加 Rigify 的按钮；长文字自动换行。
+2. Blender 没在听时发送的包，回到 Blender 点一下就能导入，不用自己找 `manifest.json`；“10 秒没回应”时说明 Blender 正在忙什么。
+3. 加 Rigify 时可以一起转动画；点中人物的网格也能用，不必先选骨架。
+4. DAZ 的发送对话框：先选“发什么”，常用的勾选在上，文件夹、HD、dForce、形态名收进“Advanced”；导出时有进度，等 Blender 时可以取消。
+5. AI 面板默认收起；只有用户在对话框里改过，才把内容文件夹写进偏好。
+6. 一键发送只在场景里还没有 DAZ 送来的内容时，才换 Blender 场景的世界、曝光、相机和渲染尺寸；之后不再动它们，要换就用“带选项发送”或导入对话框（AY，改 2026-12-09 的默认）。
+
+验收：合成测试；界面两个版本各截图；隔离 DAZ 一次，对话框的每种选择导出的包和现在的相同，取消后不留下半个包。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

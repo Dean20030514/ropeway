@@ -44,9 +44,10 @@ in the content directories, or the folder `ROPEWAY_SCRIPTS`, older name `DBB_SCR
 or changing its parameters or its result's structure, changes the tools in the same commit (user decision 2026-12-06):
 
 - `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly,
-  slidersOnly, allCameras, allLights, contentDirs})` and its result (`ok`, `folder`, `objects[]` with `id`, `type`,
-  `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`,
-  `label`, `animated`, `lights[]` with `id`, `label`); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
+  slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with `id`,
+  `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with
+  `id`, `label`, `animated`, `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the
+  tools leave out, returned false before a file was written); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
 - `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., undo})` (`loadPackage` in one undo step named

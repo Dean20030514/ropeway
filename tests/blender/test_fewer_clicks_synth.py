@@ -1,0 +1,310 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""Root plan item 80 on generated data, Blender's end:
+
+1. only the first package from Daz Studio sets the scene's world, exposure, camera and render size (rule M18); a request
+   that says so sets them again, and so does File > Import;
+2. a package nobody took (rule M20) is offered in the sidebar and imported with its options by one click; not when it is
+   older than a day, broken or gone; importing it by hand takes the offer away, importing another package does not; one
+   that cannot be imported stays;
+3. the sidebar has "Send with Options..." for figures and cameras, not for a mesh made in Blender (its button opens the
+   dialog anyway), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
+4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to;
+5. the content directory goes into the preferences only when the user chose another one in the dialog;
+6. the AI Assistants panel starts closed.
+
+Run: cargo xtask blender-run --version all tests/blender/test_fewer_clicks_synth.py
+No Daz content involved (crates/dbb-synth); the mailbox is a temporary folder.
+"""
+
+import importlib
+import os
+import shutil
+import sys
+import tempfile
+import time
+import types
+
+import addon_utils
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
+from dbb_format import package  # noqa: E402
+
+DAZ = {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": "0"}
+
+
+def module(name):
+    return importlib.import_module(f"{_ext.MODULE}.{name}")
+
+
+def fresh():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return _ext.install()
+
+
+def write(tmp, name, made):
+    folder = os.path.join(tmp, name)
+    package.write_package(folder, *made)
+    return os.path.join(folder, "manifest.json")
+
+
+def activate(obj):
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+class Layout:
+    """Takes a panel's drawing: the texts it puts down and its buttons ({operator: text})."""
+
+    def __init__(self, labels=None, buttons=None):
+        self.labels = [] if labels is None else labels
+        self.buttons = {} if buttons is None else buttons
+
+    def label(self, text="", **_k):
+        self.labels.append(text)
+
+    label_multiline = label
+
+    def operator(self, idname, text=None, **_k):
+        self.buttons[idname] = text
+        return types.SimpleNamespace()
+
+    def row(self, **_k):
+        return Layout(self.labels, self.buttons)
+
+    column = box = row
+
+    def __getattr__(self, _name):
+        return lambda *_a, **_k: types.SimpleNamespace()
+
+
+def panel():
+    layout = Layout()
+    module("daz").DBB_PT_link.draw(types.SimpleNamespace(layout=layout), bpy.context)
+    return layout
+
+
+def look():
+    s = bpy.context.scene
+    return [s.world and s.world.name, round(s.view_settings.exposure, 4), s.camera and s.camera.name,
+            s.render.resolution_x, s.render.resolution_y]
+
+
+def the_users_look():
+    """What a user would set up after the first package."""
+    s = bpy.context.scene
+    s.world = bpy.data.worlds.new("Mine")
+    s.view_settings.exposure = 1.25
+    s.camera = bpy.data.objects.new("My Camera", bpy.data.cameras.new("My Camera"))
+    s.collection.objects.link(s.camera)
+    s.render.resolution_x, s.render.resolution_y = 640, 360
+    return look()
+
+
+def lit(**kwargs):
+    return synth.add_cube_lights(*synth.add_cube_cameras(*synth.cube_figure_package(**kwargs)))
+
+
+def first_package_only(tmp, checks, info):
+    fresh()
+    link = module("link")
+    manifest = write(tmp, "lit", lit())
+    before = look()
+    ok1 = link.import_request({"manifest": manifest, "options": {}})[0]
+    first = look()
+    mine = the_users_look()
+    ok2 = link.import_request({"manifest": manifest, "options": {}})[0]
+    second = look()
+    ok3 = link.import_request({"manifest": manifest, "options": {"set_world": True}})[0]
+    third = look()
+    ok4 = link.import_request({"manifest": manifest, "options": {"set_camera": True}})[0]
+    fourth = look()
+    info["look"] = {"before": before, "first": first, "mine": mine, "second": second, "world": third, "camera": fourth}
+    checks["first_sets_the_look"] = ok1 and first[0] not in (None, before[0]) and first[1] != before[1] \
+        and first[2] is not None and first[3:] != before[3:]
+    checks["second_leaves_it"] = ok2 and second == mine
+    checks["asked_for_world"] = ok3 and third[0] not in (None, "Mine") and third[1] == first[1] and third[2:] == mine[2:]
+    checks["asked_for_camera"] = ok4 and fourth[2] not in (None, "My Camera") and fourth[3:] == first[3:]
+    # File > Import does as its boxes say, as before
+    mine = the_users_look()
+    r = bpy.ops.import_scene.dbb_package(filepath=manifest)
+    info["look"]["file_import"] = look()
+    checks["file_import_as_before"] = r == {"FINISHED"} and look()[0] != mine[0] and look()[2] != mine[2]
+    # a camera or a light from Daz Studio counts too, something else does not
+    for name, made in (("dbb_camera", True), ("dbb_light", True), ("dbb_other", False)):
+        fresh()
+        scene = bpy.context.scene
+        obj = bpy.data.objects.new("X", None)
+        scene.collection.objects.link(obj)
+        obj[name] = "X"
+        checks[f"counts_{name}"] = module("importer").has_daz_content(scene) is made
+
+
+def sent_not_taken(tmp, checks, info):
+    root = os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
+    path = os.path.join(root, "unsent", "blender.json")
+
+    def leave(manifest, options=None):
+        """What Send to Blender leaves behind (daz/scripts/dbb_link.js keepUnsent)."""
+        mb = module("dbb_format.mailbox")
+        request = mb.send_request(root, "blender", manifest, DAZ, options)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.replace(mb.request_path(root, "blender", request["id"]), path)
+
+    def offered():
+        layout = panel()
+        return "import_scene.dbb_sent_package" in layout.buttons, [t for t in layout.labels if "not imported yet" in t]
+
+    fresh()
+    manifest = write(tmp, "Vic 9", lit())
+    checks["nothing_offered"] = offered() == (False, [])
+    leave(manifest, {"set_world": True})
+    shown = offered()
+    info["offered"] = shown
+    checks["offered"] = shown[0] and len(shown[1]) == 1 and shown[1][0].endswith("not imported yet: Vic 9") \
+        and time.strftime("%H:") in shown[1][0]
+    mine = the_users_look()
+    r = bpy.ops.import_scene.dbb_sent_package()
+    checks["one_click_imports"] = r == {"FINISHED"} and any(o.get("dbb_id") == "CubeFigure" for o in bpy.data.objects) \
+        and look()[0] != mine[0]
+    checks["offer_gone"] = offered() == (False, []) and not os.path.exists(path)
+
+    # a day old, broken, or without its files: no button, and the operator says so
+    leave(manifest)
+    old = time.time() - 24.1 * 3600
+    os.utime(path, (old, old))
+    checks["not_after_a_day"] = not offered()[0]
+    with open(path, "w", encoding="ascii") as f:
+        f.write("{")
+    checks["not_when_broken"] = not offered()[0]
+    leave(os.path.join(tmp, "gone", "manifest.json"))
+    checks["not_when_gone"] = not offered()[0]
+    try:
+        bpy.ops.import_scene.dbb_sent_package()
+        info["gone"] = "no error"
+    except RuntimeError as e:
+        info["gone"] = str(e)
+    checks["says_it_is_gone"] = "send it again" in info["gone"]
+
+    # by hand: another package leaves the offer, this one takes it away
+    fresh()
+    other = write(tmp, "other", synth.person_package())
+    leave(manifest)
+    bpy.ops.import_scene.dbb_package(filepath=other)
+    kept = offered()[0]
+    bpy.ops.import_scene.dbb_package(filepath=manifest)
+    checks["import_by_hand"] = kept and not offered()[0]
+
+    # one that cannot be imported stays, so that it can be tried again
+    fresh()
+    broken = write(tmp, "broken", synth.cube_figure_package())
+    shutil.rmtree(os.path.join(os.path.dirname(broken), "objects"))
+    leave(broken)
+    try:
+        bpy.ops.import_scene.dbb_sent_package()
+        info["broken"] = "no error"
+    except RuntimeError as e:
+        info["broken"] = str(e)
+    checks["refused_one_stays"] = "could not import" in info["broken"] and offered()[0]
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def buttons(tmp, checks, info):
+    importer = fresh()
+    r = importer.import_package(os.path.dirname(write(tmp, "buttons", lit())), bpy.context)
+    cube = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    own = bpy.data.objects.new("Mine", bpy.data.meshes.new("Mine"))
+    bpy.context.scene.collection.objects.link(own)
+    seen = {}
+    for name, obj in (("figure", cube), ("camera", next(o for o in bpy.data.objects if o.type == "CAMERA")),
+                      ("own", own)):
+        activate(obj)
+        seen[name] = panel().buttons
+    info["buttons"] = seen
+    checks["options_for_a_figure"] = seen["figure"].get("export_scene.dbb_to_daz") == "Send with Options..."
+    checks["options_for_a_camera"] = seen["camera"].get("export_scene.dbb_cameras_to_daz") == "Send with Options..."
+    checks["no_options_for_own_mesh"] = not {"export_scene.dbb_to_daz", "export_scene.dbb_cameras_to_daz"} & set(seen["own"])
+    checks["no_rigify_for_a_cube"] = "object.dbb_add_rigify" not in seen["figure"]
+    checks["ai_panel_closed"] = "DEFAULT_CLOSED" in module("ai.panel").DBMCP_PT_panel.bl_options
+
+
+def rigify(tmp, checks, info):
+    package_dir = os.path.dirname(write(tmp, "person", synth.person_package()))
+    for case in ("along", "left", "still"):
+        importer = fresh()
+        addon_utils.enable("rigify", default_set=True)
+        rr = module("rigify_rig")
+        r = importer.import_package(package_dir, bpy.context)
+        arm = bpy.data.objects[r["armatures"]["StickPerson"]]
+        body = bpy.data.objects[r["objects"]["StickPerson"]["object"]]
+        bone = arm.pose.bones["l_upperarm"]
+        if case != "still":
+            bone.rotation_mode = "XYZ"
+            for frame, angle in ((1, 0.0), (6, 0.6)):
+                bone.rotation_euler = (0.0, 0.0, angle)
+                bone.keyframe_insert("rotation_euler", frame=frame)
+        wanted = {}
+        for frame in (1, 6):
+            bpy.context.scene.frame_set(frame)
+            wanted[frame] = bone.matrix.copy()
+        activate(body)
+        offered = panel().buttons.get("object.dbb_add_rigify")
+        done = bpy.ops.object.dbb_add_rigify(**({"take_animation": False} if case == "left" else {}))
+        rig = rr.control_rig(arm)
+        moved = {}
+        for frame in (1, 6):
+            bpy.context.scene.frame_set(frame)
+            moved[frame] = (bone.matrix.translation - wanted[frame].translation).length + max(
+                abs(a - b) for x, y in zip(bone.matrix, wanted[frame], strict=True) for a, b in zip(x, y, strict=True))
+        keyed = bool(rig and rr.channelbag(rig) and rr.channelbag(rig).fcurves)
+        info[f"rigify_{case}"] = {"moved": moved, "keyed": keyed, "still_animated": rr.has_animation(arm)}
+        checks[f"{case}_from_the_mesh"] = offered == "Add Rigify Control Rig" and done == {"FINISHED"} and rig is not None
+        for name, obj in (("mesh", body), ("rig", rig), ("armature", arm)):
+            activate(obj)
+            checks[f"{case}_not_twice_{name}"] = "object.dbb_add_rigify" not in panel().buttons
+        if case == "along":
+            checks["animation_taken_along"] = keyed and max(moved.values()) < 1e-3 and not rr.has_animation(arm)
+        elif case == "left":  # the negative control: the rig holds the arm still
+            checks["animation_left"] = not keyed and moved[6] > 0.1 and rr.has_animation(arm)
+            activate(body)
+            r = bpy.ops.object.dbb_rigify_transfer()
+            checks["transfer_from_the_mesh"] = r == {"FINISHED"} and not rr.has_animation(arm)
+        else:
+            checks["nothing_to_take"] = not keyed
+
+
+def preference(tmp, checks, info):
+    fresh()
+    daz = module("daz")
+    prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+    offered, chosen = os.path.join(tmp, "A"), os.path.join(tmp, "B")
+    kept = {}
+    for name, start, end in (("offered", offered, offered), ("trailing", offered + os.sep, offered),
+                             ("chosen", offered, chosen), ("first", "", chosen), ("script", None, chosen)):
+        prefs.content_dir = ""
+        me = types.SimpleNamespace(**({} if start is None else {"_offered": start}))
+        daz._StartsFresh.keep_dir(me, bpy.context, end)
+        kept[name] = prefs.content_dir
+    info["kept"] = kept
+    checks["preference_only_when_chosen"] = kept == {"offered": "", "trailing": "", "chosen": chosen, "first": chosen,
+                                                     "script": ""}
+
+
+def main():
+    checks, info = {}, {}
+    with tempfile.TemporaryDirectory(prefix="dbb-clicks-") as tmp:
+        os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
+        for part in (first_package_only, sent_not_taken, buttons, rigify, preference):
+            part(tmp, checks, info)
+    _ext.finish(_ext.script_args(), checks, info)
+
+
+main()

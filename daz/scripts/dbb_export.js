@@ -2930,14 +2930,14 @@ function cameraAnimation(frames, still) {
         : null;
 }
 
-function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, cameras) {
+function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, cameras, atFrame) {
     // Reads every frame of the play range (Scene.setTime: reading at a time without it gave other values for formula
     // results, probe_anim.dsa) and returns { timeline, byKey: node key -> Animation record (objects with something
     // that changes), caches: node key -> cachePlan() }. Sampled: each object's world matrix; a root figure's bone
     // channels as evaluated, a fitted figure's only for the bones its figure lacks; the exported sliders' and shape
     // morphs' own values; the base mesh of the objects cacheKeys names; the cameras' (cameras: [{ node, id }]) views,
     // in cameras: id -> CameraAnimation when one changes. Animated properties nothing here carries are reported in
-    // warnings.
+    // warnings. atFrame(i, count) is told every tenth frame and may throw.
     cameras = cameras || [];
     const timing = timelineOf();
     const tl = timing.timeline;
@@ -3014,6 +3014,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
         });
         if (caches.length) { settle(); }
         for (let i = 0; i < tl.frame_count; i++) {
+            if (atFrame && i % 10 === 0) { atFrame(i, tl.frame_count); }
             Scene.setTime((tl.start_frame + i) * timing.step);
             plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
             cameras.forEach(function (c, k) { cameraFrames[k].push(cameraFrame(c.node)); });
@@ -3162,8 +3163,20 @@ function poseRoots(nodes, warnings, what) {
     return out;
 }
 
+// opts.progress(text, part), when given, is told each stage and how much is done (0 to 1); false from it before the
+// package's files are touched ends the export: { ok: false, cancelled: true }, the scene and the folder as they were.
+// From the first file on the package is always finished.
+const CANCELLED = new Error("cancelled");
+
 function exportPackage(opts) {
-    return keepKeys(function () { return exportPackageNow(opts); });
+    try {
+        return keepKeys(function () { return exportPackageNow(opts); });
+    } catch (e) {
+        if (e !== CANCELLED) {
+            throw e;
+        }
+        return { ok: false, cancelled: true, folder: String(opts.folder), objects: [], warnings: [], timings: {} };
+    }
 }
 
 function exportPackageNow(opts) {
@@ -3174,6 +3187,12 @@ function exportPackageNow(opts) {
         throw new Error("exportPackage: folder is required");
     }
     const folder = String(opts.folder).replace(/\\/g, "/").replace(/\/+$/, "");
+    let writing = false;
+    function stage(text, part) {
+        if (opts.progress && opts.progress(text, part) === false && !writing) {
+            throw CANCELLED;
+        }
+    }
     const poseOnly = !!opts.poseOnly;
     // plan item 14.3 (spec/FORMAT.md "Slider updates"): only the slider groups opts.sliders names, added to figures
     // already in Blender
@@ -3377,7 +3396,8 @@ function exportPackageNow(opts) {
     // the root figures first: their shape sliders that move nothing of the figure itself are left out before the
     // fitted figures read the sliders (they stay baked, spec/FORMAT.md "Sliders")
     figures.filter(function (e) { return !e.conform; }).concat(figures.filter(function (e) { return !!e.conform; }))
-        .forEach(function (e) {
+        .forEach(function (e, i) {
+        stage("Reading the controls of " + e.node.getLabel(), 0.02 + 0.2 * i / figures.length);
         // fitted figures are read again below; this pass only finds their own correctives to prime
         const corr = controlsOf(e, e.conform || e.reference ? [] : warnings);
         corrOf[nodeKey(e.node)] = corr;
@@ -3400,6 +3420,7 @@ function exportPackageNow(opts) {
     });
     timings.controls = Date.now() - t;
     t = Date.now();
+    stage("Preparing the fitted items' morphs", 0.22);
     if (!poseOnly) { // no morphs to project: a pose update carries none
         const primed = primeAutoFollow(entries, morphOpts, correctiveNames, ownOf);
         timings.primed = primed.primed; // counts, not times: the morphs primed and those primed one at a time
@@ -3409,6 +3430,7 @@ function exportPackageNow(opts) {
     // the projected morphs Daz has just created bring formulas of their own onto fitted figures' bones (Genesis 9
     // Mouth's tongue centres read facs_bs_MouthLowerDownLeft, facs_bs_JawOpen and more only from now on)
     t = Date.now();
+    stage("Reading the fitted items' controls", 0.3);
     figures.forEach(function (e) {
         if (e.conform) {
             corrOf[nodeKey(e.node)] = controlsOf(e, warnings, keyNames(e.conform));
@@ -3443,8 +3465,9 @@ function exportPackageNow(opts) {
     timings.geometry = Date.now() - t0;
 
     t = Date.now();
-    families.forEach(function (fam) {
+    families.forEach(function (fam, i) {
         const rootKey = rootKeyOf(fam[0].entry);
+        stage("Measuring the morphs of " + fam[0].entry.node.getLabel(), 0.4 + 0.1 * i / families.length);
         processFamilyMorphs(fam, morphOpts, warnings, slidersOf[rootKey] || {}, poseOnly,
             slidersOnly ? candidatesOf[rootKey] : null);
     });
@@ -3475,7 +3498,9 @@ function exportPackageNow(opts) {
             keyJournal.keys = {};
         }
         anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys,
-            cameraEntries.filter(function (c) { return !!c.record; }));
+            cameraEntries.filter(function (c) { return !!c.record; }), function (i, count) {
+                stage("Reading frame " + (i + 1) + " of " + count, 0.5 + 0.15 * i / count);
+            });
         cameraRecords.forEach(function (rec) {
             if (anim.cameras[rec.id]) {
                 rec.animation = anim.cameras[rec.id];
@@ -3484,6 +3509,8 @@ function exportPackageNow(opts) {
         timings.animation = Date.now() - t;
     }
 
+    stage("Writing the package", 0.65);
+    writing = true;
     prepareFolder(folder, !!update);
     const store = new TextureStore(folder, warnings);
     lightRecords.forEach(function (rec) {
@@ -3509,6 +3536,7 @@ function exportPackageNow(opts) {
             }
             const node = e.node;
             const nv = f.rest.length / 3;
+            stage("Writing " + node.getLabel(), 0.65 + 0.33 * written.length / entries.length);
             let tp = Date.now();
             const mats = update ? { materials: [], groupToMaterial: {} }
                 : exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);

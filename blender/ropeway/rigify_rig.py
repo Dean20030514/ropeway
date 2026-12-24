@@ -149,12 +149,17 @@ def check(daz_rig):
     if changed:  # the rig is made from the rest skeleton, which is at the shape sent (plan item 21.1)
         problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz ({some(changed)}): "
                         f"Reset Daz Sliders first")
-    layout, follow = plan()
-    names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
-    missing = sorted(n for n in names if n not in daz_rig.data.bones)
+    missing = missing_bones(daz_rig)
     if missing:
         problems.append(f"{daz_rig.name} is not a Genesis 9 armature (missing {some(missing)})")
     return problems
+
+
+def missing_bones(daz_rig):
+    """The bones a Rigify rig is made from that `daz_rig` lacks: none in a Genesis 9 armature."""
+    layout, follow = plan()
+    names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
+    return sorted(n for n in names if n not in daz_rig.data.bones)
 
 
 def build_metarig(context, daz_rig, collection):
@@ -499,9 +504,7 @@ def check_rebuild(context, daz_rig):
         raise RigifyError(f"{daz_rig.name} has no Rigify control rig")
     if not followed_bones(daz_rig):
         raise RigifyError(f"no bone of {daz_rig.name} follows {rig.name}")
-    layout, follow = plan()
-    names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
-    missing = sorted(n for n in names if n not in daz_rig.data.bones)
+    missing = missing_bones(daz_rig)
     if missing:
         raise RigifyError(f"{daz_rig.name} has no bone {some(missing)}: the Rigify rig cannot be made again")
     _Matcher(context, daz_rig)  # its refusals: a bone no single control moves
@@ -831,6 +834,12 @@ def _points(rig, m, length):
     world."""
     w = rig.matrix_world @ m
     return w.translation * 100.0, (w @ Vector((0.0, length, 0.0))) * 100.0, (w @ Vector((length, 0.0, 0.0))) * 100.0
+
+
+def has_animation(daz_rig):
+    """Whether bones of `daz_rig` that its Rigify rig moves have keys of their own, still in use."""
+    followed = {pb.name for pb in followed_bones(daz_rig)}
+    return any(_bone_of(fc.data_path) in followed and not fc.mute for fc in _curves(daz_rig))
 
 
 def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_native=True):

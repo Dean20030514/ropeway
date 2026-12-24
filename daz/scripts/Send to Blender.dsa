@@ -9,13 +9,15 @@
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // When Blender listens (its 3D View sidebar > Ropeway > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
+// While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
+// behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, poseOnly, allCameras, allLights, send, mailbox, contentDirs } to DzScript.execute(); nothing
-// is shown
-// then, and nothing is sent unless send is true. sliders: the pose control and shape groups to keep adjustable
-// (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export the play range frame
-// by frame; simulation (with
-// animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
+// animation, simulation, poseOnly, allCameras, allLights, replaceLook, send, mailbox, contentDirs } to
+// DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose control and shape
+// groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export
+// the play range frame by frame; simulation (with animation): the shape of every simulated object at every frame (dForce
+// results); replaceLook: Blender takes this scene's environment, exposure, camera and render size also when it has
+// content from Daz Studio already; poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
 // (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
@@ -32,264 +34,38 @@
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
     const link = require(here + "/dbb_link.js");
+    const dialog = require(here + "/dbb_dialog.js");
     const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    const TITLE = "Send to Blender";
 
-    const POSE_SUFFIX = " Pose";
-    const SLIDERS_SUFFIX = " Sliders";
-
-    // poseOnly: true for a pose update's folder, "sliders" for a slider update's
-    function cleanName(text, poseOnly) {
-        const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
-        return (s || "Scene") + (poseOnly === "sliders" ? SLIDERS_SUFFIX : (poseOnly ? POSE_SUFFIX : ""));
-    }
-    function selectedName(poseOnly) {
-        const node = Scene.getPrimarySelection();
-        return cleanName(node ? node.getLabel() : "Scene", poseOnly);
-    }
-    function defaultFolder(poseOnly) {
-        return App.getDocumentsPath() + "/Ropeway/Exports/" + selectedName(poseOnly);
-    }
-    function parseList(text) {
-        return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
-            .filter(function (s) { return s.length > 0; });
-    }
-    // {key: true} for the group keys saved one per line under `name`
-    function savedKeys(name) {
-        const keys = {};
-        String(settings.getStringValue(name, "")).split("\n").forEach(function (k) {
-            if (k) { keys[k] = true; }
-        });
-        return keys;
-    }
-    function saveKeys(name, keys) {
-        settings.setStringValue(name, Object.keys(keys).filter(function (k) { return keys[k]; }).join("\n"));
-    }
-    // the pose control groups unticked last time; a group seen for the first time starts ticked
-    function slidersOff() {
-        return savedKeys("slidersOff");
-    }
-    // the shape groups ticked last time (plan item 21.1); a shape group starts unticked
-    function shapesOn() {
-        return savedKeys("shapesOn");
-    }
-    // the dialog was accepted at least once (it saves every setting then)
-    function hasSaved() {
-        return String(settings.getStringValue("folderParent", "")) !== "";
-    }
-    // what the dialog would start from, for the one-click items (poseOnly: Send Pose to Blender)
-    function saved(poseOnly) {
-        const off = slidersOff();
-        const animation = settings.getBoolValue("animation", false);
-        return { folder: settings.getStringValue("folderParent", "") + "/" + selectedName(poseOnly),
-            morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
-            hd: settings.getBoolValue("hd", false),
-            sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
-                .concat(Object.keys(shapesOn())), // a shape group the figures do not have is left out by the export
-            animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
-            allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
-            allLights: !poseOnly && settings.getBoolValue("allLights", false),
-            poseOnly: poseOnly, send: settings.getBoolValue("send", true) };
-    }
-
+    // The dialog's options, null when the user closed it.
     function ask(startPoseOnly) {
-        const dlg = new DzBasicDialog();
-        dlg.caption = "Send to Blender";
-
-        const folderLabel = new DzLabel(dlg);
-        folderLabel.text = "Package folder (overwritten if it already holds a package):";
-        dlg.addWidget(folderLabel);
-        const folderEdit = new DzLineEdit(dlg);
-        const remembered = settings.getStringValue("folderParent", "");
-        function suggested(poseOnly) {
-            return remembered ? remembered + "/" + selectedName(poseOnly) : defaultFolder(poseOnly);
-        }
-        const poseStart = startPoseOnly === undefined ? settings.getBoolValue("poseOnly", false) : startPoseOnly;
-        folderEdit.text = suggested(poseStart);
-        dlg.addWidget(folderEdit);
-        const browse = new DzPushButton(dlg);
-        browse.text = "Browse...";
-        connect(browse, "clicked()", function () {
-            const picked = FileDialog.doDirectoryDialog("Package folder", "", folderEdit.text, dlg);
-            if (picked) { folderEdit.text = picked; }
-        });
-        dlg.addWidget(browse);
-
-        const activeBox = new DzCheckBox(dlg);
-        activeBox.text = "Export every morph that is not at 0 as a shape key";
-        activeBox.checked = settings.getBoolValue("activeMorphs", false);
-        dlg.addWidget(activeBox);
-
-        const morphLabel = new DzLabel(dlg);
-        morphLabel.text = "More morphs to export as shape keys (names or labels, comma separated).\n"
-            + "Every other morph is baked into the shape at its current value.";
-        dlg.addWidget(morphLabel);
-        const morphEdit = new DzLineEdit(dlg);
-        morphEdit.text = settings.getStringValue("morphs", "");
-        dlg.addWidget(morphEdit);
-
-        // pose control groups kept adjustable in Blender
-        const groups = dbb.sliderGroups(null);
-        const off = slidersOff();
-        const groupBoxes = [];
-        if (groups.length) {
-            const box = new DzGroupBox(dlg);
-            box.title = "Pose controls to keep adjustable in Blender (the others are baked at their current value)";
-            const grid = new DzGridLayout(box);
-            const columns = 3;
-            groups.forEach(function (g, i) {
-                const cb = new DzCheckBox(box);
-                cb.text = g.key.replace(/^\/Pose Controls\//, "") + " (" + g.count + ")";
-                cb.checked = !off[g.key];
-                grid.addWidget(cb, Math.floor(i / columns), i % columns);
-                groupBoxes.push({ key: g.key, box: cb });
-            });
-            dlg.addWidget(box);
-        }
-
-        // plan item 21.1: shape (/Actor) groups kept adjustable on the figure's own skeleton, with what each costs in
-        // Blender (dbb_export.js shapeGroups()); unticked until the user ticks one
-        const shapes = dbb.shapeGroups(null);
-        const on = shapesOn();
-        const shapeBoxes = [];
-        if (shapes.length) {
-            const box = new DzGroupBox(dlg);
-            box.title = "Shape controls to keep adjustable in Blender (the others are baked at their current value)";
-            const grid = new DzGridLayout(box);
-            const columns = 2;
-            shapes.forEach(function (g, i) {
-                const cb = new DzCheckBox(box);
-                cb.text = g.key.replace(/^\/Actor\//, "") + " (" + g.count + "): " + g.morphs + " shape keys, "
-                    + (g.bytes / 1048576).toFixed(1) + " MB, " + g.helpers + " helper bones";
-                cb.checked = !!on[g.key];
-                grid.addWidget(cb, Math.floor(i / columns), i % columns);
-                shapeBoxes.push({ key: g.key, box: cb });
-            });
-            dlg.addWidget(box);
-        }
-
-        const hdBox = new DzCheckBox(dlg);
-        hdBox.text = "Export HD detail (the subdivided shape of HD morphs that are on; large files)";
-        hdBox.checked = settings.getBoolValue("hd", false);
-        dlg.addWidget(hdBox);
-
-        const animBox = new DzCheckBox(dlg);
-        animBox.text = "Export the animation of the play range (every frame)";
-        animBox.checked = settings.getBoolValue("animation", false);
-        dlg.addWidget(animBox);
-
-        // dForce results: the shape of every simulated object at every frame (spec/FORMAT.md "Vertex caches")
-        const simBox = new DzCheckBox(dlg);
-        simBox.text = "With the animation, export dForce simulation results (the shape at every frame)";
-        simBox.checked = settings.getBoolValue("simulation", true);
-        dlg.addWidget(simBox);
-
-        // plan item 19.1: the scene's cameras besides those selected (none in a pose or slider update)
-        const camBox = new DzCheckBox(dlg);
-        camBox.text = "Export every camera in the scene, not only the selected ones";
-        camBox.checked = settings.getBoolValue("allCameras", false);
-        dlg.addWidget(camBox);
-
-        // plan item 19.2: the scene's lights besides those selected (none in a pose or slider update); Iray's
-        // environment and tone mapper always go
-        const lightBox = new DzCheckBox(dlg);
-        lightBox.text = "Export every light in the scene, not only the selected ones";
-        lightBox.checked = settings.getBoolValue("allLights", false);
-        dlg.addWidget(lightBox);
-
-        // plan item 14.2: the figure is in Blender already, only its pose and animation go (spec/FORMAT.md "Pose
-        // updates"); its morphs and sliders above still name the rest shape Blender knows it by
-        const poseBox = new DzCheckBox(dlg);
-        poseBox.text = "Pose and animation only (the figure is already in Blender; keep the morphs and pose controls "
-            + "above as they were for it)";
-        poseBox.checked = poseStart;
-        // plan item 14.3: the ticked pose control groups added to the figure in Blender (spec/FORMAT.md "Slider
-        // updates"); not remembered: each top-up is chosen anew
-        const slidersBox = new DzCheckBox(dlg);
-        slidersBox.text = "Add the ticked pose controls to the figure already in Blender (tick only the groups it "
-            + "does not have yet; they must have been at 0 when it was sent)";
-        slidersBox.checked = false;
-        let folderKind = poseStart;
-        function updateKind() {
-            const kind = slidersBox.checked ? "sliders" : poseBox.checked;
-            hdBox.enabled = camBox.enabled = lightBox.enabled = !kind;
-            animBox.enabled = !slidersBox.checked;
-            // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
-            shapeBoxes.forEach(function (g) { g.box.enabled = !slidersBox.checked; });
-            simBox.enabled = !kind && animBox.checked;
-            activeBox.enabled = morphEdit.enabled = !slidersBox.checked;
-            // the suggested folder follows; one the user typed stays
-            if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
-            folderKind = kind;
-        }
-        hdBox.enabled = camBox.enabled = lightBox.enabled = !poseStart;
-        simBox.enabled = !poseStart && animBox.checked;
-        connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on && !poseBox.checked && !slidersBox.checked; });
-        connect(poseBox, "toggled(bool)", function (on) {
-            if (on) { slidersBox.checked = false; }
-            updateKind();
-        });
-        connect(slidersBox, "toggled(bool)", function (on) {
-            if (on) { poseBox.checked = false; }
-            updateKind();
-        });
-        dlg.addWidget(poseBox);
-        dlg.addWidget(slidersBox);
-
-        const sendBox = new DzCheckBox(dlg);
-        sendBox.text = "Import in Blender right away when Blender is listening";
-        sendBox.checked = settings.getBoolValue("send", true);
-        dlg.addWidget(sendBox);
-
-        if (!dlg.exec()) {
-            return null;
-        }
-        const folder = String(folderEdit.text).replace(/\\/g, "/").replace(/\/+$/, "");
-        settings.setStringValue("folderParent", new DzFileInfo(folder).path());
-        settings.setBoolValue("activeMorphs", activeBox.checked);
-        settings.setStringValue("morphs", morphEdit.text);
-        settings.setBoolValue("send", sendBox.checked);
-        const slidersOnly = slidersBox.checked;
-        settings.setBoolValue("hd", hdBox.checked);
-        settings.setBoolValue("allCameras", camBox.checked);
-        settings.setBoolValue("allLights", lightBox.checked);
-        if (!slidersOnly) {
-            settings.setBoolValue("animation", animBox.checked);
-            settings.setBoolValue("simulation", simBox.checked);
-        }
-        settings.setBoolValue("poseOnly", poseBox.checked);
-        // a top-up's groups join those the figure has: later pose sends measure the figure with them all at 0
-        groupBoxes.forEach(function (g) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !g.box.checked; });
-        saveKeys("slidersOff", off);
-        const ticked = function (g) { return g.box.checked; };
-        const keyOf = function (g) { return g.key; };
-        if (!slidersOnly) {
-            // groups the figures do not have now stay remembered for those that have them
-            shapeBoxes.forEach(function (g) { on[g.key] = g.box.checked; });
-            saveKeys("shapesOn", on);
-        }
-        const poseOnly = poseBox.checked;
-        const update = poseOnly || slidersOnly;
-        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
-            hd: hdBox.checked && !update,
-            sliders: groupBoxes.filter(ticked).map(keyOf)
-                .concat(slidersOnly ? [] : shapeBoxes.filter(ticked).map(keyOf)),
-            animation: animBox.checked && !slidersOnly, simulation: animBox.checked && simBox.checked && !update,
-            allCameras: camBox.checked && !update, allLights: lightBox.checked && !update, poseOnly: poseOnly,
-            slidersOnly: slidersOnly,
-            send: sendBox.checked };
+        const d = dialog.build(dbb, settings, startPoseOnly);
+        return d.dlg.exec() ? d.accept() : null;
     }
 
     // one-click send: Blender imports it when it listens; never fails the export
-    function send(r, opts) {
+    function send(r, opts, progress) {
         try {
-            return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", {});
+            if (progress && progress.cancelled()) { // while the files were written, which always ends
+                return { state: "cancelled" };
+            }
+            // without these Blender takes the world, exposure, camera and render size from the first package only (M18)
+            const options = opts.replaceLook ? { set_world: true, set_camera: true } : {};
+            return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", options, 0, 0,
+                progress ? function (claimed) {
+                    return !progress.at(claimed ? "Blender is importing the package" : "Waiting for Blender",
+                        claimed ? 0.99 : 0.98);
+                } : null);
         } catch (e) {
             return { state: "error", message: String(e && e.message ? e.message : e) };
         }
     }
 
     function linkText(l) {
-        const manual = "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
+        const manual = l && l.kept
+            ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
+            : "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
         if (!l) {
             return manual;
         }
@@ -306,7 +82,11 @@
             return "Blender is not listening (3D View sidebar > Ropeway > Listen for Daz Studio).\n" + manual;
         }
         if (l.state === "withdrawn") {
-            return "Blender did not answer within " + (link.CLAIM_WAIT_MS / 1000) + " s.\n" + manual + versions;
+            return "Blender did not take the package within " + (link.CLAIM_WAIT_MS / 1000) + " s. "
+                + link.busyText(l.busy) + "\n" + manual + versions;
+        }
+        if (l.state === "cancelled") {
+            return "Cancelled: the package is written, but Blender was not told about it.\n" + manual;
         }
         if (l.state === "no_reply") {
             return "Blender took the package but has not finished importing it yet." + versions;
@@ -316,7 +96,7 @@
 
     function report(r) {
         if (!r.ok) {
-            MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), "Send to Blender", "&OK", "");
+            MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
             return;
         }
         const lines = r.objects.map(function (o) {
@@ -345,7 +125,7 @@
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
         }
-        MessageBox.information(text, "Send to Blender", "&OK");
+        MessageBox.information(text, TITLE, "&OK");
     }
 
     const args = getArguments();
@@ -355,14 +135,15 @@
     const quickPose = quick && arg.poseOnly === true;
     // nothing selected: only the scene's cameras and lights can go, when the one-click send's saved settings (or the
     // dialog) say so
-    const sceneAll = (dbb.sceneCameras().length && (!quick || !hasSaved() || settings.getBoolValue("allCameras", false)))
-        || (dbb.sceneLights().length && (!quick || !hasSaved() || settings.getBoolValue("allLights", false)));
+    const asks = !quick || !dialog.hasSaved(settings);
+    const sceneAll = (dbb.sceneCameras().length && (asks || settings.getBoolValue("allCameras", false)))
+        || (dbb.sceneLights().length && (asks || settings.getBoolValue("allLights", false)));
     if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !sceneAll)) {
         MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a camera or a light first.",
-            "Send to Blender", "&OK");
+            TITLE, "&OK");
         return;
     }
-    const opts = preset || (quick && hasSaved() ? saved(quickPose) : ask(quick ? quickPose : undefined));
+    const opts = preset || (asks ? ask(quick ? quickPose : undefined) : dialog.saved(dbb, settings, quickPose));
     if (!opts) {
         return;
     }
@@ -373,27 +154,33 @@
         opts.contentDirs = arg.contentDirs; // tests: their own folders instead of Daz's content directories
     }
     let result;
+    const progress = !preset && App.showPrompts() ? dialog.openProgress() : null; // not for another script or -noPrompt
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
             animation: !!opts.animation, simulation: !!opts.simulation, poseOnly: !!opts.poseOnly,
             slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras, allLights: !!opts.allLights,
-            contentDirs: opts.contentDirs || null });
+            contentDirs: opts.contentDirs || null, progress: progress ? progress.at : null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
-            result.link = send(result, opts);
+            result.link = send(result, opts, progress);
         }
     } catch (e) {
         result = { ok: false, folder: opts.folder, objects: [], warnings: ["export failed: " + e], timings: {} };
     } finally {
         clearBusyCursor();
+        if (progress) { progress.close(); }
     }
     if (preset) {
         return result;
     }
+    if (result.cancelled) {
+        App.statusLine(TITLE + ": cancelled, nothing was exported", true);
+        return;
+    }
     if (link.quietSend(result)) {
-        App.statusLine("Send to Blender: " + link.replyText(result.link.reply) + " (" + (result.timings.total / 1000).toFixed(1)
+        App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + " (" + (result.timings.total / 1000).toFixed(1)
             + " s, " + result.folder + ")", true);
         return;
     }

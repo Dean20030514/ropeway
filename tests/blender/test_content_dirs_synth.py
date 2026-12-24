@@ -118,7 +118,7 @@ def main():
         in_a = os.path.normcase(lib_a) + os.sep
         checks["assets_in_first_existing"] = bool(assets) and all(
             os.path.normcase(os.path.abspath(a["path"])).startswith(in_a) for a in assets)
-        checks["preference_remembered"] = os.path.normcase(prefs.content_dir) == os.path.normcase(lib_a.replace("\\", "/"))
+        checks["one_click_leaves_the_preference"] = prefs.content_dir == ""
 
         # negative controls: no content_dirs (an older package) or none existing -> nothing written, nothing sent
         for case, dirs in (("absent", None), ("all_missing", [missing])):

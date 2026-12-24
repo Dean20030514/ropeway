@@ -1,0 +1,186 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 80: the options dialog of Send to Blender (dbb_dialog.js), its progress window, and cancelling, with
+// Genesis 9 (read only) and one key of its pose. Daz runs with -noPrompt and ends as soon as a dialog window opens: the
+// dialog is never shown; it is drawn into pictures (dialog-*.png) and accepted by a call (send_dialog_shown.dsa shows it).
+// - Every widget of the dialog that is ticked by hand sets off what depends on it (radio buttons exclude each other,
+//   what does not go with the choice is off, "Advanced" opens and closes, the suggested folder follows).
+// - The three choices export what they say, with the progress callback and without it the same files.
+// - Cancelled before the files are written: no folder, the scene as it was. Cancelled while they are written: the whole
+//   package.
+// - Nobody listens: the package is noted for Blender's sidebar (rule M20); a cancelled wait takes the request back.
+// Self-checking: result.json's ok is the verdict, failed lists the checks that failed.
+// Run: cargo xtask daz-run transfer --script tests\daz\send_dialog.dsa --instance SendDialog --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const util = require(job.dazScripts + "/dbb_util.js");
+    const link = require(job.dazScripts + "/dbb_link.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+    const step = h.stepper(out);
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    settings.setStringValue("folderParent", "");
+
+    function settle() { // -noPrompt: no window may open
+        for (let i = 0; i < 5; i++) { processEvents(); }
+    }
+    function same(a, b) {
+        return JSON.stringify(a) === JSON.stringify(b);
+    }
+    function files(root, rel, list) {
+        new DzDir(root + rel).entryList(["*"], DzDir.Files).forEach(function (n) { list.push(rel + "/" + n); });
+        new DzDir(root + rel).entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).forEach(function (n) {
+            files(root, rel + "/" + n, list);
+        });
+        return list;
+    }
+    function content(folder) { // file -> what is in it, without what differs between two exports
+        const all = {};
+        files(folder, "", []).sort().forEach(function (f) {
+            let text = util.readText(folder + f);
+            if (/\.json$/.test(f)) { text = text.replace(/"created": *"[^"]*"/, "").replace(/"timings": *\{[^}]*\}/, ""); }
+            all[f] = text;
+        });
+        return all;
+    }
+
+    step("scene", function () {
+        App.getContentMgr().openFile(G9, false);
+        const fig = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        fig.findBone("l_upperarm").getZRotControl().setValue(-20);
+        settle();
+    });
+
+    step("dialog", function () {
+        const d = dialog.build(dbb, settings, undefined);
+        const w = d.widgets;
+        const looks = {};
+        function look(name) {
+            settle();
+            looks[name] = { hd: w.hd.enabled, simulation: w.simulation.enabled, cameras: w.cameras.enabled,
+                animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
+                shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
+                radio: [w.whole.checked, w.pose.checked, w.sliders.checked] };
+        }
+        function photo(name) {
+            out.info["photo_" + name] = d.dlg.grab().save(dir + "/dialog-" + name + ".png");
+        }
+        look("start");
+        photo("start");
+        w.advanced.checked = true;
+        look("advanced");
+        photo("advanced");
+        w.animation.checked = true;
+        look("animated");
+        w.pose.checked = true;
+        look("pose");
+        w.sliders.checked = true;
+        look("sliders");
+        photo("sliders");
+        w.whole.checked = true;
+        w.advanced.checked = false;
+        look("whole");
+        out.info.looks = looks;
+        out.info.groups = [w.poseGroups.length, w.shapeGroups.length];
+        const c = out.checks;
+        c.starts_simple = !looks.start.more && looks.start.hd && !looks.start.simulation && same(looks.start.radio, [true, false, false]);
+        c.advanced_opens_and_closes = looks.advanced.more && !looks.whole.more;
+        c.animation_frees_simulation = looks.animated.simulation;
+        c.pose_choice = same(looks.pose.radio, [false, true, false]) && !looks.pose.hd && !looks.pose.simulation
+            && !looks.pose.cameras && !looks.pose.look && looks.pose.animation && looks.pose.morphs && looks.pose.shape
+            && / Pose$/.test(looks.pose.folder);
+        c.sliders_choice = same(looks.sliders.radio, [false, false, true]) && !looks.sliders.animation
+            && !looks.sliders.morphs && !looks.sliders.shape && / Sliders$/.test(looks.sliders.folder);
+        c.whole_again = same(looks.whole.radio, [true, false, false]) && looks.whole.hd && looks.whole.cameras
+            && looks.whole.folder === looks.start.folder;
+        w.animation.checked = false;
+        w.look.checked = true;
+        w.folder.text = dir + "/dlg/whole";
+        w.poseGroups.forEach(function (g, i) { g.box.checked = i === 0; });
+        const options = d.accept();
+        out.info.options = options;
+        c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && options.replaceLook
+            && !options.poseOnly && !options.slidersOnly && !options.animation && !options.simulation && options.send;
+        const again = dialog.saved(dbb, settings, true);
+        c.kept = again.folder === dir + "/dlg/Genesis 9 Pose" && same(again.sliders, options.sliders) && again.poseOnly
+            && !again.replaceLook;
+        out.options = options;
+    });
+
+    // the three choices, exported with the progress callback and without
+    step("exports", function () {
+        const groups = dbb.sliderGroups(null).map(function (g) { return g.key; });
+        const kinds = {
+            whole: { sliders: groups.slice(0, 1) },
+            pose: { sliders: groups.slice(0, 1), poseOnly: true },
+            sliders: { sliders: groups.slice(1, 2), slidersOnly: true },
+        };
+        out.info.stages = {};
+        Object.keys(kinds).forEach(function (kind) {
+            const stages = [];
+            function options(folder, progress) {
+                const o = { folder: folder, contentDirs: ["C:/none"], progress: progress || null };
+                Object.keys(kinds[kind]).forEach(function (k) { o[k] = kinds[kind][k]; });
+                return o;
+            }
+            const a = dbb.exportPackage(options(dir + "/a/" + kind, function (text, part) {
+                stages.push([text, Math.round(part * 1000) / 1000]);
+                return true;
+            }));
+            const b = dbb.exportPackage(options(dir + "/b/" + kind));
+            const ca = content(dir + "/a/" + kind);
+            const cb = content(dir + "/b/" + kind);
+            out.info.stages[kind] = stages;
+            out.checks[kind + "_same"] = a.ok && b.ok && Object.keys(ca).length >= 2 && same(ca, cb);
+            out.checks[kind + "_rises"] = stages.length >= 4 && stages.every(function (s, i) {
+                return s[0] && s[1] >= 0 && s[1] <= 1 && (!i || s[1] >= stages[i - 1][1]);
+            });
+            // cancelled at each stage in turn
+            const cancelled = [];
+            stages.forEach(function (s, at) {
+                let n = 0;
+                const folder = dir + "/c/" + kind + "-" + at;
+                const before = JSON.stringify([Scene.getPrimarySelection().getName(), Scene.getTime().valueOf(),
+                    Scene.findNode("Genesis9").findBone("l_upperarm").getZRotControl().getValue()]);
+                const r = dbb.exportPackage(options(folder, function () { return n++ !== at; }));
+                const after = JSON.stringify([Scene.getPrimarySelection().getName(), Scene.getTime().valueOf(),
+                    Scene.findNode("Genesis9").findBone("l_upperarm").getZRotControl().getValue()]);
+                const exists = new DzDir(folder).exists();
+                cancelled.push([s[0], !!r.cancelled, exists, exists && same(content(folder), cb), before === after]);
+            });
+            out.info["cancelled_" + kind] = cancelled;
+            const early = cancelled.filter(function (c) { return c[1]; });
+            out.checks[kind + "_cancelled"] = early.length >= 1 && early.length < cancelled.length
+                && cancelled.every(function (c) { return c[4] && (c[1] ? !c[2] : c[3]); });
+        });
+    });
+
+    // rule M20, and a wait that is cancelled
+    step("link", function () {
+        const root = dir + "/mail";
+        const manifest = dir + "/a/whole/manifest.json";
+        const nobody = link.sendPackage(root, "blender", manifest, { set_world: true });
+        const kept = link.readMessage(link.unsentPath(root, "blender"));
+        out.checks.kept_for_later = nobody.state === "not_listening" && nobody.kept && kept.manifest === manifest
+            && kept.options.set_world === true && kept.action === "import_package";
+        const request = link.sendRequest(root, "blender", manifest);
+        let looks = 0;
+        const w = link.wait(root, "blender", request.id, 5000, 5000, function (claimed) { looks++; return looks === 3; });
+        out.checks.wait_cancelled = w.state === "cancelled" && looks === 3
+            && !new DzFile(link.requestPath(root, "blender", request.id)).exists();
+    });
+
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 19 && !out.failed.length;
+    h.finish(util, dir, out);
+})();

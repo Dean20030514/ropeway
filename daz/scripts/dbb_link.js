@@ -7,6 +7,7 @@
 // the crate crates/mailbox, which DAZ Script cannot call: this file follows the same rules in its own code).
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
+// - Send to Blender when nobody took it: link.keepUnsent(root, "blender", manifest), Blender's sidebar offers it (M20)
 // - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
 // A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
 // one program wins; a rename or a delete is not exclusive on Windows.
@@ -29,6 +30,7 @@ const CLAIM_WAIT_MS = 10000;
 const MAX_AGE_MS = 24 * 3600 * 1000;
 const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <id>
 // QIODevice::NewOnly: open fails when the file exists, and the operating system lets exactly one creator succeed
+const UNSENT = "unsent"; // <root>/unsent/<app>.json: the last package nobody took (M20)
 const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const RETRY_MS = 800; // Windows: another program (a virus scanner, the other end) may hold a file for a moment (M2)
@@ -213,13 +215,32 @@ function listeners(rootPath, app) {
 
 // ---------------------------------------------------------------- sending
 
-function sendRequest(rootPath, to, manifest, options) {
-    const request = {
+function newRequest(manifest, options) {
+    return {
         format: FORMAT, format_version: VERSION, id: newId(), created: new Date().toISOString(), sender: sender(),
         action: ACTION, manifest: slashes(manifest), options: options || {},
     };
+}
+
+function sendRequest(rootPath, to, manifest, options) {
+    const request = newRequest(manifest, options);
     writeMessage(requestPath(rootPath, to, request.id), request);
     return request;
+}
+
+function unsentPath(rootPath, to) {
+    return rootPath + "/" + UNSENT + "/" + to + ".json";
+}
+
+// Rule M20: note a written package that `to` did not take, for its user to bring in with one click. One is kept, the
+// last. Whether it was noted: it is a help, never a reason to fail.
+function keepUnsent(rootPath, to, manifest, options) {
+    try {
+        writeMessage(unsentPath(rootPath, to), newRequest(manifest, options));
+        return true;
+    } catch (e) {
+        return false;
+    }
 }
 
 function readReply(rootPath, id, keep) {
@@ -264,13 +285,18 @@ function isClaimed(rootPath, to, id) {
 
 // Wait for a request's fate, keeping Daz responsive: { state: "replied", reply }, { state: "withdrawn" } when
 // nobody claimed it in `claimMs` (it is removed), or { state: "no_reply" } when claimed but not answered in `replyMs`.
-function wait(rootPath, to, id, claimMs, replyMs) {
+// `cancelled(claimed)` (optional) is asked at every look: once it gives true, an unclaimed request is removed ({ state:
+// "cancelled" }) and a claimed one is no longer waited for ("no_reply": the receiver goes on).
+function wait(rootPath, to, id, claimMs, replyMs, cancelled) {
     let start = Date.now();
     let claimed = false;
     for (;;) {
         const reply = readReply(rootPath, id);
         if (reply) {
             return { state: "replied", reply: reply };
+        }
+        if (cancelled && cancelled(claimed)) {
+            return { state: !claimed && withdraw(rootPath, to, id) ? "cancelled" : "no_reply", reply: null };
         }
         if (!claimed) {
             claimed = isClaimed(rootPath, to, id);
@@ -303,19 +329,49 @@ function otherVersions(found) {
 
 // One-click send of a written package (Send to Blender): never throws.
 // { state: "not_listening" } when no fresh presence of `to` exists (nothing is written), else the request's fate from
-// wait() ("replied" with reply, "withdrawn", "no_reply") with `otherVersions` (see there), or { state: "error", message }.
-function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
+// wait() ("replied" with reply, "withdrawn", "cancelled", "no_reply") with `otherVersions` (see there), or { state:
+// "error", message }. One nobody took is kept for the receiver's user (`kept`, M20) and "withdrawn" has `busy`: the
+// receiver's busy_reason (M13), null when it tells none.
+function sendPackage(rootPath, to, manifest, options, claimMs, replyMs, cancelled) {
     try {
         const found = listeners(rootPath, to);
         if (!found.length) {
-            return { state: "not_listening", mailbox: rootPath };
+            return { state: "not_listening", mailbox: rootPath, kept: keepUnsent(rootPath, to, manifest, options) };
         }
         const request = sendRequest(rootPath, to, manifest, options || {});
-        const w = wait(rootPath, to, request.id, claimMs || CLAIM_WAIT_MS, replyMs || 300000);
-        return { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath, otherVersions: otherVersions(found) };
+        const w = wait(rootPath, to, request.id, claimMs || CLAIM_WAIT_MS, replyMs || 300000, cancelled);
+        const out = { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath,
+            otherVersions: otherVersions(found), kept: false, busy: null };
+        if (w.state === "withdrawn") {
+            out.busy = busyReason(listeners(rootPath, to));
+            out.kept = keepUnsent(rootPath, to, manifest, options);
+        } else if (w.state !== "cancelled") {
+            removeFile(unsentPath(rootPath, to)); // an earlier package: this one came after it
+        }
+        return out;
     } catch (e) {
         return { state: "error", message: String(e && e.message ? e.message : e), mailbox: rootPath };
     }
+}
+
+// Why the first busy one of the presences `found` takes nothing now (M13), or null.
+function busyReason(found) {
+    const busy = found.filter(function (m) { return m.busy; })[0];
+    return (busy && busy.busy_reason) || null;
+}
+
+// What the user can do about a Blender that took nothing for `reason` (busyReason()).
+function busyText(reason) {
+    const kind = reason ? String(reason.kind) : "";
+    if (kind === "render") { return "Blender is rendering."; }
+    if (kind === "bake") { return "Blender is baking."; }
+    if (kind === "loading") { return "Blender is still bringing in another package."; }
+    if (kind === "tool") { return "Blender is busy with an AI assistant's tool."; }
+    if (kind === "modal_operator") {
+        return "A command is still open in Blender (" + String(reason.operator || "unknown")
+            + "): finish it, or press Esc there.";
+    }
+    return "It may be busy, or not responding.";
 }
 
 // Up to 12 of `warnings`, a line each, and how many more there are.
@@ -500,6 +556,9 @@ module.exports = {
     isClaimed: isClaimed,
     wait: wait,
     sendPackage: sendPackage,
+    keepUnsent: keepUnsent,
+    unsentPath: unsentPath,
+    busyText: busyText,
     quietSend: quietSend,
     warningLines: warningLines,
     pending: pending,

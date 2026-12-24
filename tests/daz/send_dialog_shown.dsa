@@ -1,0 +1,74 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 80: what send_dialog.dsa cannot see, as Daz opens no window under -noPrompt: the options dialog of Send
+// to Blender on the screen grows and shrinks with "Advanced", and an export runs under its progress window. Pressing the
+// window's Cancel needs a hand: progressIsCancelled() is then true until finishProgress(), which cancelProgress() does
+// not do (measured, docs/ai/agents/platform-facts.md).
+// The dialog is shown without exec() and closed by the script; a camera is all that is exported. No Daz content.
+// Self-checking: result.json's ok is the verdict, failed lists the checks that failed.
+// Run (the kind whose runs may have prompts; the plugin does not listen):
+//   cargo xtask daz-run ai --script tests\daz\send_dialog_shown.dsa --instance DialogShown --prompts --no-listen --timeout 300
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const file = new DzFile(dir + "/job.json");
+    file.open(DzFile.ReadOnly);
+    const job = JSON.parse(file.read());
+    file.close();
+    const h = require(job.repoRoot + "/tests/daz/harness.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const util = require(job.dazScripts + "/dbb_util.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+    const step = h.stepper(out);
+
+    function settle() {
+        for (let i = 0; i < 10; i++) { processEvents(); sleep(20); }
+    }
+
+    step("scene", function () {
+        const camera = new DzBasicCamera();
+        camera.setName("Camera1");
+        Scene.addNode(camera);
+        Scene.selectAllNodes(false);
+        camera.select(true);
+        Scene.setPrimarySelection(camera);
+    });
+
+    step("dialog", function () {
+        const d = dialog.build(dbb, new DzAppSettings("DazBlenderBridge/SendToBlenderShown"), undefined);
+        const heights = [];
+        d.dlg.show();
+        settle();
+        heights.push(d.dlg.height);
+        [true, false, true, false].forEach(function (on) {
+            d.widgets.advanced.checked = on;
+            settle();
+            heights.push(d.dlg.height);
+        });
+        out.checks.shown = !d.dlg.hidden && App.showPrompts();
+        d.dlg.close();
+        out.info.heights = heights;
+        out.checks.grows_and_shrinks = heights[1] > heights[0] + 100 && heights[2] === heights[0]
+            && heights[3] === heights[1] && heights[4] === heights[0];
+    });
+
+    step("progress", function () {
+        const p = dialog.openProgress();
+        const states = [progressIsActive(), p.at("Testing", 0.25), p.cancelled()];
+        const r = dbb.exportPackage({ folder: dir + "/d", contentDirs: ["C:/none"], progress: p.at });
+        states.push(progressIsActive());
+        p.close();
+        states.push(progressIsActive());
+        out.info.progress = { states: states, ok: r.ok, warnings: r.warnings };
+        out.checks.progress_window = JSON.stringify(states) === "[true,true,false,true,false]";
+        out.checks.exported = r.ok && !r.cancelled && new DzFileInfo(dir + "/d/manifest.json").exists();
+    });
+
+    step("clean", function () { Scene.clear(); });
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 4 && !out.failed.length;
+    h.finish(util, dir, out);
+})();

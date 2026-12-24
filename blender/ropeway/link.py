@@ -5,7 +5,8 @@
 """One-click send through the mailbox (spec/MAILBOX.md, dbb_format.mailbox: root plan item 69).
 
 Receiving: import_request() imports the package a request of Daz Studio's "Send to Blender" names, the way File > Import
-does; the listener (listen.py) claims the request, calls it and replies. Sending: after "Export to Daz" has written a
+does; the listener (listen.py) claims the request, calls it and replies. unsent() is the package nobody took, for the
+sidebar's Import Sent Package (rule M20). Sending: after "Export to Daz" has written a
 package, a request in Daz's inbox asks Daz Studio's plugin to load it; without a listening Daz the request waits for
 "Load from Blender". The buttons send without waiting (plan item 12.3): a timer polls for Daz's answer and the sidebar
 shows it. Background Blender (blender -b) runs no timers: tests call poll_sent() directly.
@@ -24,6 +25,7 @@ from .language import some
 
 POLL_S = 0.2
 REPLY_WAIT_S = 60.0
+UNSENT_S = 24 * 3600.0
 
 UNDO_NAME = "Import from Daz Studio"
 
@@ -76,17 +78,20 @@ def _note(text, warnings=()):
 # ---------------------------------------------------------------- receiving
 
 def import_request(request):
-    """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). Returns what the
-    reply says: (ok, message, warnings)."""
+    """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's world,
+    exposure, camera and render size become the package's when the scene has nothing from Daz Studio yet, or when the
+    request says so. Returns what the reply says: (ok, message, warnings)."""
     warnings = []
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
         with bpy.context.temp_override(**tools.override()):
+            first = not importer.has_daz_content(bpy.context.scene)
             result = rollback.import_package(
                 rollback.Snapshot(bpy.context), folder, bpy.context,
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
-                animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)))
+                animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
+                set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)))
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -105,6 +110,34 @@ def import_request(request):
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
     _note(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings)
     return ok, message, warnings
+
+
+def _unsent_path(root):
+    return os.path.join(root, "unsent", "blender.json")
+
+
+def unsent(root):
+    """Rule M20: (request, when) of the last package Daz Studio wrote for a Blender that did not take it, None when
+    there is none, it is older than a day or its files are gone."""
+    path = _unsent_path(root)
+    try:
+        when = os.path.getmtime(path)
+        if not 0 <= time.time() - when < UNSENT_S:
+            return None
+        request = mailbox.read_message(path, "Request")
+    except (OSError, mailbox.MailboxError):
+        return None
+    return (request, when) if os.path.isfile(request.get("manifest", "")) else None
+
+
+def forget_unsent(root, manifest):
+    """`manifest` is in Blender now: no longer offered."""
+    found = unsent(root)
+    if found and os.path.normcase(os.path.abspath(found[0]["manifest"])) == os.path.normcase(os.path.abspath(manifest)):
+        try:
+            os.remove(_unsent_path(root))
+        except OSError:
+            pass  # offered once more: harmless
 
 
 # ---------------------------------------------------------------- sending

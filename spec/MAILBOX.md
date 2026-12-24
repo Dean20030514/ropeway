@@ -127,16 +127,17 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M18 Package transfers.** `import_package`: the receiver brings in the package whose `manifest.json` the request
   names, as its manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
-  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not know.
-  Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be read,
-  or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block, a line
-  for the user saying what was imported (the error's `message` says why not), and `warnings` are the command's
-  warnings; the sender and the receiver both show them, up to 12 in Daz Studio's report and in Blender's sidebar,
-  with how many more there are. A receiver that cannot bring in the whole package takes back what it did before it
-  replies, so its next undo is of the user's own last step: Blender the data-blocks, the scene settings, the selection
-  and what it changed on a figure's armature (`rollback.py`), Daz Studio the nodes, morphs, values, keys, maps,
-  timeline, viewport camera, render size and selection (`dbb_import.js` `loadOrPutBack`). The `message` says so, and
-  names what could not be put back: figures a package of updates had partly changed, clothing files already saved.
+  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not
+  know. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be
+  read, or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block,
+  a line for the user saying what was imported (the error's `message` says why not), and `warnings` are the command's
+  warnings: of a package to Blender both programs show them, up to 12 in Daz Studio's report and in Blender's sidebar,
+  with how many more there are; of one to Daz Studio Blender's sidebar shows the first 3 with how many there are. A
+  receiver that cannot bring in the whole package takes back what it did before it replies, so its next undo is of the
+  user's own last step: Blender the data-blocks, the scene settings, the selection and what it changed on a figure's
+  armature (`rollback.py`), Daz Studio the nodes, morphs, values, keys, maps, timeline, viewport camera, render size
+  and selection (`dbb_import.js` `loadOrPutBack`). The `message` says so, and names what could not be put back:
+  figures a package of updates had partly changed, clothing files already saved.
 - **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
   `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it, and otherwise waits
   for the reply. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh

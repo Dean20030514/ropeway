@@ -74,9 +74,7 @@ def _members(rig):
     a figure the record does not name, or imported before conform_target was kept, is the armature's figure's)."""
     root = rig.get("dbb_id")
     found = []
-    for o in bpy.data.objects:
-        if o.type != "MESH" or not any(m.type == "ARMATURE" and m.object is rig for m in o.modifiers):
-            continue
+    for o in importer.deformed_meshes(rig):
         kept = importer.kept_formulas(o)
         if kept is None:
             continue

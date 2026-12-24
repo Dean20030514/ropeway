@@ -24,14 +24,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dazblender-daz-run"
-version = "0.0.0"
-dependencies = [
- "dazblender-win",
- "serde_json",
-]
-
-[[package]]
 name = "dazblender-installer"
 version = "0.5.0"
 dependencies = [
@@ -66,13 +58,6 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "windows-sys",
-]
-
-[[package]]
-name = "dazblender-zip"
-version = "0.0.0"
-dependencies = [
- "flate2",
 ]
 
 [[package]]
@@ -366,12 +351,10 @@ dependencies = [
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "dazblender-daz-run",
  "dazblender-installer",
  "dazblender-mailbox",
  "dazblender-sha256",
  "dazblender-win",
- "dazblender-zip",
  "dbb-format",
  "dbb-synth",
  "flate2",

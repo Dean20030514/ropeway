@@ -7,7 +7,7 @@
 // constructor takes one, one parented to the main window), checks that they fire inside the script's own
 // processEvents() loop, then returns. Ticks after the script ended are appended to ticks-<name>.txt; the first timer
 // that ticks 4 times after the end writes done.json. No done.json (driver timeout) means no timer outlived the script.
-// Run: cargo xtask daz-run --script tests\daz\probe_timer.dsa --instance Timer --timeout 60
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_timer.dsa --instance Timer --timeout 60
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {} };

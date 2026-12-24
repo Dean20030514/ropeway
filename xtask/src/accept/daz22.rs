@@ -45,12 +45,9 @@ use super::daz4a::{FIGURE, SHIRT, ours};
 use crate::live::{at, clip, get, is_error, normcase, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
     wait_until};
 use crate::util;
-use flate2::Compression;
-use flate2::write::ZlibEncoder;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Mutex;
@@ -174,27 +171,9 @@ fn same_read(a: &Value, b: &Value) -> bool {
 
 /// A small RGB PNG: the map set_surface sets.
 fn write_png(path: &Path) {
-    const SIZE: u32 = 8;
-    fn chunk(kind: &[u8], body: &[u8]) -> Vec<u8> {
-        let both = [kind, body].concat();
-        let mut out = (body.len() as u32).to_be_bytes().to_vec();
-        out.extend_from_slice(&both);
-        out.extend_from_slice(&zip::crc32(&both).to_be_bytes());
-        out
-    }
-    let mut rows = Vec::new();
-    for y in 0..SIZE {
-        rows.push(0);
-        for x in 0..SIZE {
-            rows.extend([(x * 255 / (SIZE - 1)) as u8, (y * 255 / (SIZE - 1)) as u8, 128]);
-        }
-    }
-    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
-    z.write_all(&rows).expect("compressing in memory");
-    let idat = z.finish().expect("compressing in memory");
-    let ihdr = [&SIZE.to_be_bytes()[..], &SIZE.to_be_bytes(), &[8, 2, 0, 0, 0]].concat();
-    let data = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &ihdr), &chunk(b"IDAT", &idat), &chunk(b"IEND", b"")].concat();
-    fs::write(path, data).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let shade = |v: u32| (v * 255 / 7) as u8;
+    let rows: Vec<Vec<u8>> = (0..8).map(|y| (0..8).flat_map(|x| [shade(x), shade(y), 128]).collect()).collect();
+    fs::write(path, crate::fake::png(8, 2, &rows)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
 }
 
 /// Python's repr of a value, for a detail.

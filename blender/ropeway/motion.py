@@ -40,7 +40,7 @@ import time
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-from . import capture, rigify_rig
+from . import capture, importer, rigify_rig
 from .dbb_format import retarget as RT
 
 KIND = "dbb_motion_kind"  # on a motion armature: the table its names follow (retarget.SOURCES), "" for none
@@ -70,14 +70,8 @@ def angle_deg(q):
 
 
 def figure_of(obj):
-    """The Daz figure armature `obj` stands for: itself, the armature its mesh is parented to, or the Daz armature a
-    Rigify rig poses; None when it is not one."""
-    if obj is not None and obj.get("dbb_figure"):
-        obj = bpy.data.objects.get(obj["dbb_figure"])
-    for o in (obj, getattr(obj, "parent", None)):
-        if o is not None and o.type == "ARMATURE" and "dbb_id" in o:
-            return o
-    return None
+    """The Daz figure armature `obj` stands for (importer.daz_rig), or None when it is not one."""
+    return importer.daz_rig(obj, lambda o: "dbb_id" in o)
 
 
 def motion_of(obj):

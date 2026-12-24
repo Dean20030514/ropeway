@@ -10,7 +10,7 @@
 // request is gone. Loads no content and changes no scene. Self-checking: result.json's ok is the verdict, its failed
 // lists the checks that failed. job.json "scripts": the folder to copy from instead of the repository's (a negative
 // control: the scripts from before plan item 34 must fail).
-// Run: cargo xtask daz-run --script tests\daz\link_alone.dsa --instance LinkAlone --timeout 300
+// Run: cargo xtask daz-run transfer --script tests\daz\link_alone.dsa --instance LinkAlone --timeout 300
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };

@@ -86,35 +86,35 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
   daz 4a [--repo-scripts]
       plan item 4a: search, load, change, create, frame and render in Daz, each undone in one step (rules D6-D10, S15)
-  daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]
+  daz 5a [--only main,missing,cameras] [--repo-scripts]
       plan item 5a, Daz side: export_to_blender against the transfer's own export, its cameras and lights (D11)
-  daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]
+  daz 5b [--only main,missing] [--handoff <file>] [--repo-scripts]
       plan item 5b, Daz side: load_from_blender of the packages Blender sent, each undone in one step (D12)
-  daz 5c [--transfer <repo>] [--repo-scripts]
+  daz 5c [--repo-scripts]
       plan item 5c, Daz side: export_to_blender with the animation and the timeline (D11)
-  daz 5d [--handoff <file>] [--transfer <repo>] [--repo-scripts]
+  daz 5d [--handoff <file>] [--repo-scripts]
       plan item 5d, Daz side: load_from_blender of Blender's animation, the timeline and undo (D12)
   daz 9b [--repo-scripts]
       plan item 9b: set_environment, export_file, save_scene and delete_nodes, every guard of the confirmation (S16)
   daz 11
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
-  daz 12 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 12 [--blender 5.2|5.3] [--repo-scripts]
       plan item 12: send_to_blender and send_to_daz with both programs open, against the two steps (rule S18)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
-  daz 19 [--transfer <repo>] [--versions 5.2,5.3]
+  daz 19 [--versions 5.2,5.3]
       plan item 19: clothing sent alone attaches in Blender, dForce caches go out, two Blenders at once (D11, B13)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
-  daz 25 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 25 [--blender 5.2|5.3] [--repo-scripts]
       plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
       plan item 29d: stopping an Iray render, a job's and a cancelled call's (rules M17, S12, S17, D10)
-  daz 33 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 33 [--blender 5.2|5.3] [--repo-scripts]
       plan item 33: shape groups to Blender, the shape back to Daz and a pose update after it (D11, D12, B14)
-  daz 34 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
+  daz 34 [--blender 5.2|5.3] [--repo-scripts]
       plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
-  daz 51 [--handoff <file>] [--transfer <repo>] [--repo-scripts]
+  daz 51 [--handoff <file>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";

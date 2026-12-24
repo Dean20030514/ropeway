@@ -167,7 +167,7 @@ pub fn random_hex(n: usize) -> String {
 }
 
 /// A request id: the UTC time and 12 random hex digits.
-pub fn new_id() -> String {
+fn new_id() -> String {
     let (base, _) = split_time(now().floor());
     let stamp: String = base.chars().filter(|c| *c != '-' && *c != ':').collect();
     format!("{stamp}-{}", random_hex(6))

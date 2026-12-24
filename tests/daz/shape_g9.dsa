@@ -35,7 +35,7 @@
 //   { "Genesis9/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre: a rest
 //   point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
 //   `accept daz-check shape-g9`, `accept daz-check apply-g9` and tests/blender/check_shape_g9.py.
-// Run: cargo xtask daz-run --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json>
+// Run: cargo xtask daz-run transfer --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json>
 //      --timeout 2400, job.json {"mode": "export", "oldExporter": "<dbb_export.js from before plan item 21.1>"},
 //      {"mode": "check", "combos": ["<run>/shape-combos-5.2.5 LTS.json", ...]}, {"mode": "apply"} or
 //      {"mode": "back", "combos": ["<apply run>/apply-combos-5.2.5 LTS.json", ...]}

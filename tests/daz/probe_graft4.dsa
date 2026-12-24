@@ -9,7 +9,7 @@
 // binding's enums, and for probe vertices the cached position next to the base vertex plus morph deltas moved by the
 // bones they are weighted to (computed here), so the gap is split into "before skinning" and "skinning".
 // Writes result.json into the run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_graft4.dsa --instance Graft --timeout 900
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_graft4.dsa --instance Graft --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

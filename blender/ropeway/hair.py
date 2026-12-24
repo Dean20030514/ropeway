@@ -220,13 +220,7 @@ def build_follow(obj, surface):
     info.transform_space = "RELATIVE"
     info.inputs["Object"].default_value = surface
 
-    def named(name, data_type):
-        n = nodes.new("GeometryNodeInputNamedAttribute")
-        n.data_type = data_type
-        n.inputs["Name"].default_value = name
-        return n.outputs["Attribute"]
-
-    anchor = named(ANCHOR, "FLOAT_VECTOR")
+    anchor = shading.named_attribute(nodes, ANCHOR, "FLOAT_VECTOR")
     corners = []
     for name in TRIANGLE:
         s = nodes.new("GeometryNodeSampleIndex")
@@ -234,11 +228,11 @@ def build_follow(obj, surface):
         s.domain = "POINT"
         links.new(info.outputs["Geometry"], s.inputs["Geometry"])
         links.new(anchor, s.inputs["Value"])
-        links.new(named(name, "INT"), s.inputs["Index"])
+        links.new(shading.named_attribute(nodes, name, "INT"), s.inputs["Index"])
         corners.append(s.outputs["Value"])
     a, b, c = corners
     bary = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(named(BARY, "FLOAT_VECTOR"), bary.inputs[0])
+    links.new(shading.named_attribute(nodes, BARY, "FLOAT_VECTOR"), bary.inputs[0])
     origin = _vec(nodes, links, "ADD",
                   _vec(nodes, links, "ADD", _vec(nodes, links, "SCALE", a, bary.outputs[0]),
                        _vec(nodes, links, "SCALE", b, bary.outputs[1])),
@@ -249,7 +243,7 @@ def build_follow(obj, surface):
     x = _vec(nodes, links, "NORMALIZE", e1)
     y = _vec(nodes, links, "CROSS_PRODUCT", n, x)
     local = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(named(LOCAL, "FLOAT_VECTOR"), local.inputs[0])
+    links.new(shading.named_attribute(nodes, LOCAL, "FLOAT_VECTOR"), local.inputs[0])
     pos = _vec(nodes, links, "ADD", origin, _vec(nodes, links, "SCALE", x, local.outputs[0]))
     pos = _vec(nodes, links, "ADD", pos, _vec(nodes, links, "SCALE", y, local.outputs[1]))
     pos = _vec(nodes, links, "ADD", pos, _vec(nodes, links, "SCALE", n, local.outputs[2]))

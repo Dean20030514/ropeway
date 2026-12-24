@@ -22,7 +22,7 @@
 // swatches: swatches/iray-<variant>-<swatch>.png, swatches/pkg-<variant>.
 // Everything is written into the run folder (work/, not committed): <case>/iray-<shot>.png, <case>/pkg, truth.json.
 // Prepare: cargo xtask accept make-job render work/render-job
-// Run: cargo xtask daz-run --script tests\daz\render_compare.dsa --instance Render --job work\render-job\job.json --timeout 2400
+// Run: cargo xtask daz-run transfer --script tests\daz\render_compare.dsa --instance Render --job work\render-job\job.json --timeout 2400
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, timings: {}, info: {}, errors: {}, settings: {} };

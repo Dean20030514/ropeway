@@ -2,21 +2,19 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]`: plan item 5a's
+//! `cargo xtask accept daz 5a [--only main,missing,cameras] [--repo-scripts]`: plan item 5a's
 //! acceptance, Daz side, in isolated Daz Studio instances (heavy: up to three Daz runs, one with Genesis 9). Ported from
 //! tests/daz/accept_item5a.py and check_item5a.py (plan item 37); what the Daz sides of items 5a to 5d share is here.
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Each run goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 5a`:
-//!   main (instance McItem5a): ROPEWAY_SCRIPTS is the transfer's Daz scripts (the repository's daz/scripts, or a
-//!       --transfer snapshot's from before root plan item 70); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
+//!   main (instance McItem5a): ROPEWAY_SCRIPTS is the transfer's Daz scripts; export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
 //!       imports next. Content is read from the user's content library, never written there.
 //!   missing (instance McItem5aNone): ROPEWAY_SCRIPTS is a folder without them; export_to_blender says so. Then the same
 //!       scene goes through the exporter's exportPackage directly: what that adds to the scene is what the main
 //!       run's export may add.
 //!   cameras (instance McItem5aCams): ROPEWAY_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given
-//!       as nodes (Ferry 0.4.0, its plan item 19.1). Skipped, saying so, when --transfer's dbb_export.js has no
-//!       sceneCameras (it came with allCameras). With sceneLights (its plan item 19.2) a point light and all_lights too.
+//!       as nodes, a point light and all_lights.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 //! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
 //! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
@@ -34,8 +32,7 @@
 //!   mode "cameras": two cameras made with create_node, no content; all_cameras with nothing selected exports both
 //!       (result, manifest, validator; the scene and undo list as they were), a camera given as a node goes alone, the
 //!       refusals (nothing selected without all_cameras, all_cameras with update) write nothing, and the default folder
-//!       is named Cameras-<time> (removed afterwards). With job "lights" (Ferry 32484a5) a point light too,
-//!       which all_cameras leaves out, and the same for all_lights (its package also carries the Iray environment and
+//!       is named Cameras-<time> (removed afterwards). A point light too, which all_cameras leaves out, and the same for all_lights (its package also carries the Iray environment and
 //!       tone mapping set_environment made; the default folder Lights-<time>).
 //! The validator is `cargo xtask validate` (blender5d::validate_in).
 //! Rules: spec/SERVER.md D11 (named in each check), with S9.
@@ -56,83 +53,30 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: cargo xtask accept daz 5a [--only main,missing,cameras] [--transfer <repo>] [--repo-scripts]";
+const USAGE: &str = "usage: cargo xtask accept daz 5a [--only main,missing,cameras] [--repo-scripts]";
 const MODES: [&str; 3] = ["main", "missing", "cameras"];
 
 // ---------------------------------------------------------------- what the drivers of items 5a to 5d share
-
-/// The repository the transfer's Daz scripts come from (--transfer, default this one) and those scripts; the Blender extension and the
-/// validator are always this repository's.
-pub struct Transfer {
-    pub repo: PathBuf,
-    pub scripts: PathBuf,
-}
-
-impl Transfer {
-    /// --transfer <repo>, taken from `args`; Err(2), said, when its value is missing.
-    pub fn take(args: &mut Vec<String>) -> Result<Transfer, u8> {
-        let repo = match util::take_value(args, "--transfer") {
-            Ok(Some(r)) => std::path::absolute(&r).unwrap_or_else(|_| PathBuf::from(r)),
-            Ok(None) => util::root(),
-            Err(e) => {
-                println!("{e}");
-                return Err(2);
-            }
-        };
-        let scripts = Transfer::scripts_of(&repo);
-        Ok(Transfer { repo, scripts })
-    }
-
-    /// The Daz scripts in `repo`: `daz\scripts`, or their folder in a `--transfer` snapshot from before root plan item 70.
-    pub fn scripts_of(repo: &Path) -> PathBuf {
-        let before = repo.join("daz").join("Scripts").join("DazBlenderBridge");
-        if before.is_dir() { before } else { repo.join("daz").join("scripts") }
-    }
-
-    /// Its Daz script `name` is there; else Err(2), said.
-    pub fn has(&self, name: &str) -> Result<(), u8> {
-        if self.scripts.join(name).is_file() {
-            return Ok(());
-        }
-        println!("the transfer's Daz scripts not found under {}: give --transfer <repository>", self.repo.display());
-        Err(2)
-    }
-}
-
-/// The record a driver of items 5a to 5d starts with: record_start's and the transfer's repository.
-pub fn record5(repo_scripts: bool, digest: &str, transfer: &Transfer) -> Map<String, Value> {
-    let mut record = record_start(Some(repo_scripts), digest);
-    record.insert("transfer".into(), json!(transfer.repo.display().to_string()));
-    record
-}
 
 /// One Daz run of tests/daz/item5a_scene.dsa as instance Mc<instance> with the check `accept daz-check <item>`:
 /// record[mode] gets the run, record["checks"] its checks as "<mode>: <check>". `with_transfer`: ROPEWAY_SCRIPTS is
 /// the transfer's Daz scripts, else a folder without them; `extra`: more for the check's job.json (the check runs
 /// outside the MSIX package and does not see this process's environment). Err(3): a Daz Studio is open.
-#[allow(clippy::too_many_arguments)]
-pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, transfer: &Transfer,
-    repo_scripts: bool, with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {
-    let flags: &[&str] = if repo_scripts { &["--repo-scripts"] } else { &[] };
-    drive_mode_with(record, item, mode, instance, transfer, flags, with_transfer, extra)
-}
-
-/// drive_mode with `flags` for daz-run (`--repo-scripts`).
-#[allow(clippy::too_many_arguments)]
-pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, transfer: &Transfer,
-    flags: &[&str], with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {
+pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, repo_scripts: bool,
+    with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {
     let mut job = Map::new();
     job.insert("serveSeconds".into(), json!(1200));
     job.insert("mode".into(), json!(mode));
-    job.insert("transferRepo".into(), json!(util::slashes(&transfer.repo)));
-    job.insert("transferScripts".into(), json!(util::slashes(&transfer.scripts)));
+    job.insert("transferScripts".into(), json!(util::slashes(&util::daz_scripts())));
     job.extend(extra);
-    let scripts = transfer.scripts.display().to_string();
+    let scripts = util::daz_scripts().display().to_string();
     let mut all = Vec::new();
     if with_transfer {
         all.extend(["--transfer-scripts", scripts.as_str()]);
     }
-    all.extend(flags);
+    if repo_scripts {
+        all.push("--repo-scripts");
+    }
     let mut d = match drive(Map::new(), item, "item5a_scene.dsa", instance, &Value::Object(job), 1200, &all) {
         Ok(d) => d,
         Err(3) => return Err(3),
@@ -372,7 +316,7 @@ fn in_documents(c: &mut DazCheck, call: &Called, start: &str, name: &str) -> Val
 // ---------------------------------------------------------------- the driver
 
 pub fn main(mut args: Vec<String>) -> u8 {
-    let mut only = match super::list(&mut args, "--only", &MODES) {
+    let only = match super::list(&mut args, "--only", &MODES) {
         Ok(o) => o,
         Err(e) => {
             println!("{e}");
@@ -380,48 +324,23 @@ pub fn main(mut args: Vec<String>) -> u8 {
         }
     };
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let transfer = match Transfer::take(&mut args) {
-        Ok(b) => b,
-        Err(code) => return code,
-    };
     if !args.is_empty() || only.iter().any(|m| !MODES.contains(&m.as_str())) {
         println!("{USAGE}");
         return 2;
-    }
-    if let Err(code) = transfer.has("dbb_export.js") {
-        return code;
     }
     let digest = match plugin_is_this_build() {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let mut record = record5(repo_scripts, &digest, &transfer);
+    let mut record = record_start(Some(repo_scripts), &digest);
     record.insert("checks".into(), json!([]));
-    let exporter = fs::read_to_string(transfer.scripts.join("dbb_export.js")).unwrap_or_default();
-    let (has_cameras, has_lights) = (exporter.contains("sceneCameras"), exporter.contains("sceneLights"));
-    let cameras = only.iter().any(|m| m == "cameras");
-    if cameras && has_cameras && !has_lights {
-        let why = format!("{}'s Daz scripts have no sceneLights (before Ferry 32484a5)", transfer.repo.display());
-        println!("lights skipped: {why}");
-        record.insert("lights_skipped".into(), json!(why));
-    }
-    if cameras && !has_cameras {
-        only.retain(|m| m != "cameras");
-        let why = format!("{}'s Daz scripts have no sceneCameras (before Ferry 0.4.0)", transfer.repo.display());
-        println!("cameras run skipped: {why}");
-        record.insert("cameras_skipped".into(), json!(why));
-    }
     for mode in &only {
-        let mut extra = Map::new();
-        if mode == "cameras" {
-            extra.insert("lights".into(), json!(has_lights));
-        }
         let instance = match mode.as_str() {
             "main" => "Item5a",
             "missing" => "Item5aNone",
             _ => "Item5aCams",
         };
-        if drive_mode(&mut record, "5a", mode, instance, &transfer, repo_scripts, mode != "missing", extra) == Err(3) {
+        if drive_mode(&mut record, "5a", mode, instance, repo_scripts, mode != "missing", Map::new()) == Err(3) {
             return 3;
         }
     }
@@ -605,27 +524,19 @@ fn default_folder(c: &mut DazCheck) {
 }
 
 fn cameras(c: &mut DazCheck) -> Step {
-    let lights = truthy(&get(&c.job, "lights"));
-    let mut made = vec![("camera", "Cam A", json!([0, 150, 400])), ("camera", "Cam B", json!([300, 150, 300]))];
-    if lights {
-        // Ferry 32484a5 on: a light is no longer taken as a camera
-        made.push(("point_light", "Lamp", json!([0, 200, 200])));
-    }
-    for (kind, label, position) in made {
+    for (kind, label, position) in [("camera", "Cam A", json!([0, 150, 400])), ("camera", "Cam B", json!([300, 150, 300])),
+        ("point_light", "Lamp", json!([0, 200, 200]))] {
         let call = c.called("create_node", json!({"kind": kind, "label": label, "position": position}), 90.0);
         c.must(&format!("create_node: {kind} {label}"), call.ok(), call.shown())?;
     }
     exports_all(c, "all_cameras", "cameras", &["Cam A", "Cam B"], "Cameras")?;
-    if lights {
-        // Iray's Environment and Tonemapper Options nodes: Daz Studio makes them at a scene's first Iray render (rule
-        // D10), and without them the transfer writes no environment and no tone mapping (measured 2026-12-09:
-        // null, no warning); set_environment makes both (rule D13)
-        let call = c.called("set_environment", json!({"mode": "dome_only", "intensity": 2.5, "draw_dome": false}), 90.0);
-        c.must("set_environment: the Environment and Tonemapper Options nodes",
-            call.ok() && get(&call.d(), "tonemapper_created") == true, call.shown())?;
-        exports_all(c, "all_lights", "lights", &["Lamp"], "Lights")?;
-    }
-    Ok(())
+    // Iray's Environment and Tonemapper Options nodes: Daz Studio makes them at a scene's first Iray render (rule D10), and
+    // without them the transfer writes no environment and no tone mapping (measured 2026-12-09: null, no warning);
+    // set_environment makes both (rule D13)
+    let call = c.called("set_environment", json!({"mode": "dome_only", "intensity": 2.5, "draw_dome": false}), 90.0);
+    c.must("set_environment: the Environment and Tonemapper Options nodes",
+        call.ok() && get(&call.d(), "tonemapper_created") == true, call.shown())?;
+    exports_all(c, "all_lights", "lights", &["Lamp"], "Lights")
 }
 
 /// export_to_blender with `option` and nothing selected: every one of `kind` in the scene (by label) and nothing else;

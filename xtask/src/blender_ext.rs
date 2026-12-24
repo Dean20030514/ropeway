@@ -273,7 +273,7 @@ mod tests {
     /// `cargo xtask build-blender-ext`) zipped as we zip, into good.zip, and twice with one CRC wrong
     /// (bad-crc-manifest.zip: blender_manifest.toml's, bad-crc-module.zip: the last .py file's), for
     /// `blender --command extension validate` (Ferry plan item 25 acceptance 2, acceptance-transfer.md). Else does
-    /// nothing. In xtask/src/zip.rs until the zip code became the root's crates/zip (root plan item 57).
+    /// nothing.
     #[test]
     fn samples_for_blender() {
         let Some(out) = std::env::var_os("ROPEWAY_ZIP_SAMPLES").map(std::path::PathBuf::from) else { return };
@@ -283,10 +283,10 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
         for (name, wrong) in [("good.zip", None), ("bad-crc-manifest.zip", Some("blender_manifest.toml")),
             ("bad-crc-module.zip", Some(module.as_str()))] {
-            let mut z = zip::ZipWriter::new(Vec::new());
+            let mut z = crate::zip::ZipWriter::new(Vec::new());
             for rel in &files {
                 let data = std::fs::read(source.join(rel)).unwrap();
-                let crc = if Some(rel.as_str()) == wrong { zip::crc32(&data) ^ 1 } else { zip::crc32(&data) };
+                let crc = if Some(rel.as_str()) == wrong { crate::zip::crc32(&data) ^ 1 } else { crate::zip::crc32(&data) };
                 z.add_with_crc(rel, &data, crc).unwrap();
             }
             std::fs::write(out.join(name), z.finish().unwrap()).unwrap();

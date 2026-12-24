@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The fake tools of a stand-in Daz Studio or Blender: the black-box tests' (crates/ropeway/tests) and `cargo xtask fakeapp`'s,
-//! which includes this file (plan items 37, 42). serde_json, flate2 and the mailbox crate only: both crates have them.
+//! which includes this file (plan items 37, 42), and the pictures the tests make and read. serde_json, flate2 and the mailbox crate only: both crates have them.
 
 use dazblender_mailbox::listener::{Call, Outcome};
 use serde_json::{Value, json};
@@ -20,34 +20,55 @@ pub fn program(app: &str, version: &str) -> Value {
     }
 }
 
-/// A valid PNG of one colour.
-pub fn tiny_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
-    fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
-        out.extend((data.len() as u32).to_be_bytes());
+/// A PNG of 8-bit samples: `color` 0 is grey, 2 RGB, 6 RGBA; `rows` hold the samples of one row each, not filtered.
+pub fn png(width: u32, color: u8, rows: &[Vec<u8>]) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    for row in rows {
+        encoder.write_all(&[0]).and_then(|()| encoder.write_all(row)).expect("writing to memory");
+    }
+    let header = [&width.to_be_bytes()[..], &(rows.len() as u32).to_be_bytes(), &[8, color, 0, 0, 0]].concat();
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [(b"IHDR", header), (b"IDAT", encoder.finish().expect("writing to memory")), (b"IEND", vec![])] {
         let mut crc = flate2::Crc::new();
         crc.update(kind);
-        crc.update(data);
+        crc.update(&data);
+        out.extend((data.len() as u32).to_be_bytes());
         out.extend(kind);
         out.extend(data);
         out.extend(crc.sum().to_be_bytes());
     }
-    let mut header = Vec::new();
-    header.extend(width.to_be_bytes());
-    header.extend(height.to_be_bytes());
-    header.extend([8, 2, 0, 0, 0]);
-    let mut row = vec![0u8];
-    for _ in 0..width {
-        row.extend(rgb);
+    out
+}
+
+/// A PNG of one colour.
+pub fn tiny_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    png(width, 2, &vec![rgb.repeat(width as usize); height as usize])
+}
+
+/// Standard base64 (RFC 4648, padding optional) decoded; anything else is a panic.
+pub fn b64decode(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {:?}", c as char),
+    };
+    let bytes: Vec<u8> = text.bytes().filter(|&c| c != b'=').collect();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks(4) {
+        let v: Vec<u32> = chunk.iter().map(|&c| u32::from(value(c))).collect();
+        let n = v.iter().enumerate().fold(0u32, |n, (i, x)| n | (x << (18 - 6 * i)));
+        out.push((n >> 16) as u8);
+        if v.len() > 2 {
+            out.push((n >> 8) as u8);
+        }
+        if v.len() > 3 {
+            out.push(n as u8);
+        }
     }
-    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    for _ in 0..height {
-        encoder.write_all(&row).expect("writing to memory");
-    }
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    chunk(&mut png, b"IHDR", &header);
-    chunk(&mut png, b"IDAT", &encoder.finish().expect("writing to memory"));
-    chunk(&mut png, b"IEND", b"");
-    png
+    out
 }
 
 /// A text Content block.

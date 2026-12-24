@@ -8,7 +8,7 @@
 // turn every one-click send from such a scene into a report dialog: dbb_link.quietSend); with both nodes in the
 // scene, both are exported. A camera alone is exported (no Daz content). job.json may name another exporter
 // (`exporter`, a dbb_export.js path) for a negative control.
-// Run: cargo xtask daz-run --script tests\daz\export_no_env.dsa --instance NoEnv
+// Run: cargo xtask daz-run transfer --script tests\daz\export_no_env.dsa --instance NoEnv
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, timings: {}, info: {}, errors: {} };

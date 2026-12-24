@@ -49,8 +49,12 @@ or changing its parameters or its result's structure, changes the tools in the s
   `label`, `animated`, `lights[]` with `id`, `label`); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
-- `dbb_import.js`: `loadPackage({manifest, morphs, pose, ...})` and its result, `readManifest`, `FORMAT_VERSION`,
-  `PLUGIN_VERSION`. (`loadOrPutBack` is what the transfer itself calls: one undo step, or the scene as it was.)
+- `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., undo})` (`loadPackage` in one undo step named
+  `undo`, or the scene as it was) and its result, `failureText(result)`, `readManifest`, `FORMAT_VERSION`,
+  `PLUGIN_VERSION`.
+
+Both modules must be of the plugin's own version (`PLUGIN_VERSION`), else the tools answer `failed`: after a version bump
+a live run needs the DLL of that version installed.
 
 ## Human decisions
 

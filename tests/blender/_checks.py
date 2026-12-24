@@ -180,7 +180,7 @@ class OwnPose:
     constraints and curves it toggles. Collected once, so it can be entered again."""
 
     def __init__(self, arm, rr):
-        bag = rr._channelbag(arm)
+        bag = rr.channelbag(arm)
         self.muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
         self.items = [c for pb in arm.pose.bones for c in pb.constraints if c.name == rr.CONSTRAINT] + self.muted
 

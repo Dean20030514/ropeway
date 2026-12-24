@@ -9,7 +9,7 @@
 // an HD morph changes it. Dumps the base mesh and the cached meshes (float32 xyz, int32 x4 facets, float32 uv, int32 x4
 // uv indices; see "dumps" in result.json) into the run folder for an offline comparison with Catmull-Clark. The dumps are
 // derived from Daz content: they stay in work/ and are never committed. Read only otherwise.
-// Run: cargo xtask daz-run --script tests\daz\probe_hd.dsa --instance Hd --timeout 900
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_hd.dsa --instance Hd --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {}, dumps: {} };

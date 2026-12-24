@@ -12,7 +12,7 @@
 // again after the event loop. 2026-12-06, run 20261206-060143-Probe: no value is read stale; a lower eyelid left at
 // its limit (-10) by an earlier pose shows -10 with that raw value, shown minus raw is then not what ERC adds, and
 // every pass sets the raw value to the preset's (-0.1998, shown -0.3996). Writes result.json into its run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_pose_load.dsa --instance Probe --job <job.json>
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_pose_load.dsa --instance Probe --job <job.json>
 //      job.json {"combos": "<run>/roundtrip-combos-5.2.json", "upto": "native-04",
 //                "watch": ["name://@selection/l_eyelidlower:?rotation/x/value"]}
 (function () {

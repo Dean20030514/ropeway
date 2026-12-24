@@ -2,15 +2,15 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 51 [--handoff <file>] [--transfer <repo>] [--repo-scripts]`: plan item 51's acceptance, Daz
+//! `cargo xtask accept daz 51 [--handoff <file>] [--repo-scripts]`: plan item 51's acceptance, Daz
 //! side, in an isolated Daz Studio instance (heavy: one Daz run with Genesis 9), as plan item 5d's Daz side measures it.
 //!
 //! Runs after `cargo xtask accept blender 51`: --handoff is its handoff.json (default: the newest one under
 //! work/blender-runs/item51-*), naming the package Blender sent after apply_motion keyed Genesis 9 with a Mixamo BVH,
 //! in its temporary content directory (inside that run's folder; no Daz maps it). Needs the built plugin installed: it
 //! refuses to run against another copy. The run (instance McItem51) goes through daz-run with
-//! tests/daz/item5a_scene.dsa and the check `accept daz-check 51`; ROPEWAY_SCRIPTS is the transfer's Daz scripts
-//! (--transfer, default this one). Genesis 9 is read from the user's content library, never written there.
+//! tests/daz/item5a_scene.dsa and the check `accept daz-check 51`; ROPEWAY_SCRIPTS is the transfer's Daz scripts.
+//! Genesis 9 is read from the user's content library, never written there.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings
 //! and token file are unchanged, and the instance folder and key are gone. Writes work/daz-runs/item51-<time>.json;
 //! exit 0 = everything passed, 3 = a Daz is open.
@@ -20,22 +20,22 @@
 //! the preset (but those the result reports as blocked), the figure's bones keyed; the presence stays fresh; one undo
 //! puts every key and the timeline back. Rules: spec/SERVER.md D12 (named in each check).
 
-use super::daz::{DazCheck, Step, finish_record, plugin_is_this_build, run_steps_with};
-use super::daz5a::{Transfer, drive_mode, first_items, first_n, fresh_and_busy, list, op, record5};
+use super::daz::{DazCheck, Step, finish_record, plugin_is_this_build, record_start, run_steps_with};
+use super::daz5a::{drive_mode, first_items, first_n, fresh_and_busy, list, op};
 use super::daz5b::{Loads, UNDO, each, handoff_file, load_figure, load_package, setup, start_loads};
 use super::daz5d::{changed_keys, first_pose, keys, series_of, shown_off, sorted_urls, timeline, unexplained};
 use crate::live::{at, clip, get, py_eq, read_json};
 use crate::util;
 use serde_json::{Map, Value, json};
 
-const USAGE: &str = "usage: cargo xtask accept daz 51 [--handoff <file>] [--transfer <repo>] [--repo-scripts]";
+const USAGE: &str = "usage: cargo xtask accept daz 51 [--handoff <file>] [--repo-scripts]";
 const TICKS: i64 = 4800; // Daz Studio's ticks per second
 
 pub fn main(mut args: Vec<String>) -> u8 {
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let (transfer, handoff) = match (Transfer::take(&mut args), handoff_file(&mut args, "item51")) {
-        (Ok(b), Ok(h)) => (b, h),
-        (Err(code), _) | (_, Err(code)) => return code,
+    let handoff = match handoff_file(&mut args, "item51") {
+        Ok(h) => h,
+        Err(code) => return code,
     };
     if !args.is_empty() {
         println!("{USAGE}");
@@ -45,20 +45,17 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("no handoff: run cargo xtask accept blender 51 first, or give --handoff <file>");
         return 2;
     };
-    if let Err(code) = transfer.has("dbb_import.js") {
-        return code;
-    }
     let digest = match plugin_is_this_build() {
         Ok(d) => d,
         Err(code) => return code,
     };
     let handoff = read_json(&handoff_file).expect("handoff.json");
-    let mut record = record5(repo_scripts, &digest, &transfer);
+    let mut record = record_start(Some(repo_scripts), &digest);
     record.insert("handoff".into(), json!(handoff_file.display().to_string()));
     record.insert("checks".into(), json!([]));
     let mut extra = Map::new();
     extra.insert("handoff".into(), handoff);
-    if drive_mode(&mut record, "51", "main", "Item51", &transfer, repo_scripts, true, extra) == Err(3) {
+    if drive_mode(&mut record, "51", "main", "Item51", repo_scripts, true, extra) == Err(3) {
         return 3;
     }
     finish_record(record, "item51", "item 51 acceptance (Daz side)", &[])

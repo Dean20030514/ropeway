@@ -11,7 +11,7 @@ The repository is laid out by function:
 
 | Folder | Holds |
 |---|---|
-| `crates\` | Rust: `ropeway` (`ropeway.exe`: the MCP server, with `installer` built in), `dbb-format` (the exchange format), `dbb-format-py` (the Blender extension's compiled module), `dbb-synth` (test data), `mailbox`, `mailbox-c` (for the Daz plugin), `daz-run`, `win`, `zip`, `sha256` |
+| `crates\` | Rust: `ropeway` (`ropeway.exe`: the MCP server, with `installer` built in), `dbb-format` (the exchange format), `dbb-format-py` (the Blender extension's compiled module), `dbb-synth` (test data), `mailbox`, `mailbox-c` (for the Daz plugin), `win`, `sha256` |
 | `daz\` | the Daz Studio end: `plugin` (`dsp_Ropeway.dll`, C++, with the AI tools' DAZ Script built in) and `scripts` (the transfer's DAZ Scripts, installed into `Scripts\Ropeway`) |
 | `blender\ropeway` | the Blender extension; the AI tools are in its `ai\` |
 | `spec\` | specifications: `FORMAT.md` (exchange packages), `MAILBOX.md`, `SERVER.md` (the MCP server and both programs' tools), `tools-<app>.json` (the tool definitions the server embeds) |

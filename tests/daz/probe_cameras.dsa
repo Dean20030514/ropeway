@@ -10,7 +10,7 @@
 // focal lengths 18/50/135 mm and two frame widths, with the render's Pixel Size square, landscape and portrait (does
 // any getter change with the aspect?); keys on Focal Length at frames 0 and 10 read back at frame 5 (how animation is
 // read); and the camera's world transform before and after turning it.
-// Run: cargo xtask daz-run --script tests\daz\probe_cameras.dsa --instance Cameras
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_cameras.dsa --instance Cameras
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, timings: {}, errors: {} };

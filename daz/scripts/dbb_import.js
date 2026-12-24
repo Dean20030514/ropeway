@@ -1536,9 +1536,10 @@ function putBack(state) {
     return problems;
 }
 
-// loadPackage as the user runs it (Load from Blender, a package Blender sent): one undo step, or, when not all of the
-// package loads, the scene as it was and no undo step. Never throws. The result has `put_back` too: null when it
-// loaded, else { problems: what could not be put back }; then `failures` says why and `warnings` the rest.
+// loadPackage as the user and the AI tools run it (Load from Blender, a package Blender sent, load_from_blender): one
+// undo step (named `undo`), or, when not all of the package loads, the scene as it was and no undo step. Never throws.
+// The result has `put_back` too: null when it loaded, else { problems: what could not be put back }; then `failures`
+// says why and `warnings` the rest.
 function loadOrPutBack(opts) {
     const state = sceneState();
     let result = null;
@@ -1550,7 +1551,7 @@ function loadOrPutBack(opts) {
         result.failures.push(String(e && e.message ? e.message : e));
     }
     if (result.ok) {
-        UndoStack.accept("Load from Blender");
+        UndoStack.accept(opts.undo || "Load from Blender");
         result.put_back = null;
     } else {
         UndoStack.cancel();

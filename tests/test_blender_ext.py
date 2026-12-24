@@ -158,10 +158,6 @@ class BlenderExtensionTest(unittest.TestCase):
         panel = source("panel.py")
         self.assertIn('bl_category = "Ropeway"', panel)
         self.assertIn('bl_label = "Allow AI Python (This Session)"', panel)
-        schema = tools["get_object_details"]["inputSchema"]
-        self.assertEqual(tooldefs.check_arguments(schema, {"object": "Cube", "max_items": 5}), [])
-        self.assertEqual(tooldefs.check_arguments(schema, {"object": "x" * 256}),
-                         ["argument 'object' must have at most 255 characters"])
 
     def test_extension_limits_match_the_catalog(self):
         # the lists the extension checks against are the ones the schemas offer the model
@@ -250,8 +246,6 @@ class BlenderExtensionTest(unittest.TestCase):
         wrapped = text + "\n\nclass DBMCP_OT_x(bpy.types.Operator):\n    pass\n"
         self.assertEqual(import_calls(wrapped)[0], ["DBMCP_OT_x"])
         schema = next(t for t in tooldefs.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
-        self.assertEqual(tooldefs.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
-        self.assertNotEqual(tooldefs.check_arguments(schema, {}), [])
         # the importer's options are the schema's, each default true; a failed import puts the timeline (exchange
         # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
         self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
@@ -344,10 +338,9 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("noting it on the armature failed (KeyError: 'dbb_daz_shape'): the next export sends it again",
                       warnings[0])
-        # export_to_daz: the shape's warnings join the plan's (before the pose's, as the transfer's own export
-        # does), shape_sent runs only after write_export and only for a figure (never for clothing or cameras alone),
+        # export_to_daz: the shape's warnings come from the exporter's export_warnings, before the pose's; shape_sent runs only after write_export and only for a figure (never for clothing or cameras alone),
         # and its shape goes into the result
-        self.assertIn('warnings += (report.get("shape") or {}).get("warnings", [])', text)
+        self.assertIn("warnings = exporter.export_warnings(mesh, report, ", text)
         lines = text.splitlines()
         write = next(i for i, s in enumerate(lines) if "exporter.write_export(files, manifest, folder)" in s)
         call = next(i for i, s in enumerate(lines) if "shape_sent(obj, report) if kind == \"figure\" else (None, [])" in s)
@@ -413,7 +406,20 @@ class BlenderExtensionTest(unittest.TestCase):
         export = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "export_to_daz")
         code = ast.unparse(export)
         self.assertIn("options['cameras'] = cams", code)
-        self.assertIn("warnings += report.get('camera_warnings', [])", code)
+        self.assertIn("warnings = exporter.export_warnings(None, report)", code)
+        body = [n for n in ast.parse(source("../exporter.py")).body
+                if isinstance(n, ast.FunctionDef) and n.name == "export_warnings"]
+        namespace = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "exporter.py", "exec"), namespace)  # our own source
+        report = {"camera_warnings": ["cam"], "pose_warnings": ["pose"], "bake": {"warnings": ["bake"]},
+                  "shape": {"warnings": ["shape"]}}
+        mesh = types.SimpleNamespace(name="G9", modifiers=[types.SimpleNamespace(type="MULTIRES", name="Detail"),
+                                                           types.SimpleNamespace(type="ARMATURE", name="Rig")])
+        told = namespace["export_warnings"]
+        self.assertEqual(told(mesh, report), ["shape", "pose", "bake", "cam"])
+        self.assertEqual(told(mesh, {}, "bake it"),
+                         ["G9: what is sculpted on Detail above the base level is not sent (bake it)"])
+        self.assertEqual((told(None, {}, "bake it"), told(None, {"camera_warnings": ["c"]})), ([], ["c"]))
         self.assertIn("out['cameras'] = ", code)
 
     def test_camera_and_light_rows(self):
@@ -457,30 +463,8 @@ class BlenderExtensionTest(unittest.TestCase):
                          (list(bridge["SMOOTHING_TYPES"]), list(bridge["FACE_GROUPS"])))
         self.assertLessEqual(set(bridge["CLOTHING_DEFAULTED"]), set(bridge["CLOTHING_OPTIONS"]))
         self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
-        check = tooldefs.check_arguments
-        schema = {"type": "object", "properties": props, "required": ["content_dir"], "additionalProperties": False}
-        self.assertEqual(check(schema, {"content_dir": "C:/Lib", "shape_keys": ["Belly"], "pose": True,
-                                        "map_size": 1024, "replace": True}), [])
-        for bad in ({"shape_keys": ["Belly"]}, {"content_dir": "C:/Lib", "map_size": 300},
-                    {"content_dir": "C:/Lib", "projection": "cape"}, {"content_dir": "C:/Lib", "shape_keys": []},
-                    {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": -1},
-                    {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_end": 2.5}):
-            self.assertNotEqual(check(schema, bad), [], bad)
-        # B14's clothing options
-        wear = {"content_dir": "C:/Lib", "figure": "Genesis 9"}
-        for good in ({"smoothing": False}, {"smoothing": True}, {"smoothing": {}},
-                     {"smoothing": {"type": "generic", "iterations": 100, "collide": False, "collision_iterations": 0}},
-                     {"face_groups": "blender", "content_type": "Follower/Wardrobe/Outerwear/Top"}):
-            self.assertEqual(check(schema, dict(wear, **good)), [], good)
-        for bad in ({"smoothing": "off"}, {"smoothing": 0}, {"smoothing": {"iterations": 0}},
-                    {"smoothing": {"collision_iterations": 101}}, {"smoothing": {"type": "catmull_clark"}},
-                    {"smoothing": {"weight": 0.5}}, {"face_groups": "daz"}, {"content_type": "Prop"},
-                    {"content_type": "Follower/Wardrobe/" + "x" * 90}):
-            self.assertNotEqual(check(schema, dict(wear, **bad)), [], bad)
         # the animation options are figure options
         self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
-        self.assertEqual(check(schema, {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": 0,
-                                        "frame_end": 29}), [])
         # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
         self.assertLess(text.index("give pose: true too"), text.index("nothing to send"))
         self.assertLess(text.index("apply only with animation: true"), text.index("nothing to send"))
@@ -789,51 +773,6 @@ class BlenderExtensionTest(unittest.TestCase):
         bridge = constants("transfer.py")
         self.assertEqual((arrays["SMOOTHING_TYPES"], arrays["FACE_GROUPS"]),
                          (bridge["SMOOTHING_TYPES"], bridge["FACE_GROUPS"]))
-
-    def test_schemas(self):
-        # rules B8 and B10: what the server refuses before the request reaches Blender (S10)
-        schemas = {t["name"]: t["inputSchema"] for t in tooldefs.tools("blender")}
-        check = tooldefs.check_arguments
-        material = schemas["set_material"]
-        for good in ({"material": "Red", "base_color": [1, 0, 0]}, {"material": "Red", "base_color": [1, 0, 0, 0.5]},
-                     {"material": "Red", "base_color": "#ff8800", "objects": ["Cube"], "slot": 0}):
-            self.assertEqual(check(material, good), [], good)
-        for bad in ({"material": "Red", "base_color": "#zz0000"}, {"material": "Red", "base_color": [1, 0]},
-                    {"material": "Red", "base_color": [2, 0, 0]}, {"material": "Red", "roughness": 1.5},
-                    {"base_color": [1, 0, 0]}):
-            self.assertNotEqual(check(material, bad), [], bad)
-        create = schemas["create_object"]
-        self.assertEqual(check(create, {"kind": "cube", "size": 0.5, "location": [0, 0, 1]}), [])
-        self.assertNotEqual(check(create, {"kind": "cube", "size": 0}), [])  # exclusiveMinimum
-        self.assertNotEqual(check(create, {"kind": "torus"}), [])
-        changes = schemas["set_properties"]
-        self.assertEqual(check(changes, {"changes": [{"object": "Cube", "path": "location[2]", "value": 1.5},
-                                                     {"path": "render.engine", "value": "CYCLES"},
-                                                     {"object": "Cube", "path": "parent", "value": None}]}), [])
-        self.assertNotEqual(check(changes, {"changes": [{"object": "Cube", "path": "location"}]}), [])
-        self.assertNotEqual(check(changes, {"changes": []}), [])
-        self.assertNotEqual(check(schemas["check_scene"], {"checks": ["everything"]}), [])
-        self.assertNotEqual(check(schemas["render_image"], {"max_seconds": tooldefs.MAX_RENDER_SECONDS + 1}), [])
-        # rules B20 and B21: unknown ops and keys stop at the server; what one op takes is the extension's check
-        modifiers, shader = schemas["set_modifiers"], schemas["edit_shader"]
-        self.assertEqual(check(modifiers, {"object": "Cube", "confirm": "ab12", "changes": [
-            {"op": "add", "type": "SUBSURF", "modifier": "Sub", "settings": {"levels": 2}, "index": 0},
-            {"op": "apply", "modifier": "Sub"}]}), [])
-        self.assertEqual(check(shader, {"material": "Skin"}), [])
-        self.assertEqual(check(shader, {"material": "Skin", "allow_shared": True, "ops": [
-            {"op": "add", "node": "M", "type": "ShaderNodeMath"}, {"op": "set_input", "node": "M", "socket": "Value",
-                                                                     "value": 0.5},
-            {"op": "set_property", "node": "Image Texture", "property": "image", "value": "C:/t.png"},
-            {"op": "link", "from": ["M", "Value"], "to": ["Principled BSDF", "Roughness"]}]}), [])
-        for schema, bad in ((modifiers, {"object": "Cube"}),
-                            (modifiers, {"object": "Cube", "changes": [{"op": "rename", "modifier": "Sub"}]}),
-                            (modifiers, {"object": "Cube", "changes": [{"op": "remove", "name": "Sub"}]}),
-                            (modifiers, {"object": "Cube", "changes": [{"op": "apply"}] * 33}),
-                            (shader, {"material": "Skin", "ops": [{"op": "copy", "node": "M"}]}),
-                            (shader, {"material": "Skin", "ops": [{"op": "add", "node": "M", "location": [0, 0]}]}),
-                            (shader, {"material": "Skin", "ops": [{"op": "remove", "node": "M"}] * 65}),
-                            (shader, {"ops": []})):
-            self.assertNotEqual(check(schema, bad), [], bad)
 
     def test_assembly(self):
         # rule B1: the extension is blender/ropeway with the compiled module and its build; its modules import each

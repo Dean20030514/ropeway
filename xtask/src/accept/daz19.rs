@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 19 [--transfer <repo>] [--versions 5.2,5.3]`: plan item 19's acceptance, the transfer
+//! `cargo xtask accept daz 19 [--versions 5.2,5.3]`: plan item 19's acceptance, the transfer
 //! 0.2.0 through the tools: clothing sent without its figure attaches in Blender, dForce results go out as vertex caches
 //! (heavy: one Daz run with Genesis 9 and a dForce simulation, and Blender 5.2 and 5.3 started from its check, both open
 //! at once). Ported from tests/daz/accept_item19.py and check_item19.py (plan item 37).
@@ -10,8 +10,8 @@
 //! Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
 //! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list the
 //! catalog's tools, which the check asserts), and one that differs from build/ is
-//! said, not refused. The transfer's Daz scripts come from the repository (--transfer, default this one;
-//! --transfer-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
+//! said, not refused. The transfer's Daz scripts come from the repository
+//! (--transfer-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
 //! Ropeway installed in the user's real setup. The run goes through daz-run (instance McItem19,
 //! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
 //! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
@@ -52,7 +52,7 @@ use super::daz::{Called, DazCheck, INSTALLED, Step, Stop, app_tools, built, daz_
     run_steps_with};
 use super::daz12::{FIGURE_NODE, after_undo_on, folder, has, keys, long_on, pick, py_on, state_on, tool_names};
 use super::daz4a::FIGURE;
-use super::daz5a::{Transfer, list};
+use super::daz5a::{list};
 use super::daz5b::same_path;
 use super::scene::{diff, first};
 use crate::live::blender::{Instance, Proc, Run, blender_exe, blender_pids, changed, profile_snapshot, stat_or_none,
@@ -75,8 +75,6 @@ const THEN_SECONDS: u32 = 3600;
 const SIMULATE_SECONDS: u32 = 900;
 // tests/daz/sim_g9.dsa: the dForce LVA Shirt of "dForce Leather Viking Armor for Genesis 9"
 const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
-/// Plan item 18: both ends refuse an older one.
-const TRANSFER_LEAST: (u64, u64, u64) = (0, 2, 0);
 /// The play range 0-29: sim_g9.dsa's first 30 frames.
 const PLAY_LAST: i64 = 29;
 const SIM_FRAMES: i64 = PLAY_LAST + 1;
@@ -136,7 +134,7 @@ _out
 // ---------------------------------------------------------------- the driver
 
 pub fn main(mut args: Vec<String>) -> u8 {
-    let usage = "usage: cargo xtask accept daz 19 [--transfer <repo>] [--versions 5.2,5.3]";
+    let usage = "usage: cargo xtask accept daz 19 [--versions 5.2,5.3]";
     let versions: Vec<String> = match util::take_value(&mut args, "--versions") {
         Ok(v) => v.map_or_else(|| vec!["5.2".into(), "5.3".into()],
             |v| v.split(',').filter(|s| !s.is_empty()).map(String::from).collect()),
@@ -145,16 +143,9 @@ pub fn main(mut args: Vec<String>) -> u8 {
             return 2;
         }
     };
-    let transfer = match Transfer::take(&mut args) {
-        Ok(b) => b,
-        Err(code) => return code,
-    };
     if !args.is_empty() {
         println!("{usage}");
         return 2;
-    }
-    if let Err(code) = transfer.has("dbb_export.js") {
-        return code;
     }
     let missing: Vec<&str> = versions.iter().filter(|v| !blender_exe(v).is_file()).map(String::as_str).collect();
     if versions.is_empty() || !missing.is_empty() {
@@ -186,14 +177,12 @@ pub fn main(mut args: Vec<String>) -> u8 {
     record.insert("plugin_installed_sha256".into(), json!(installed));
     record.insert("plugin_built_sha256".into(), json!(built));
     record.insert("repo_scripts".into(), json!(tool_scripts.display().to_string()));
-    record.insert("transfer".into(), json!(transfer.repo.display().to_string()));
     record.insert("versions".into(), json!(versions));
     record.insert("checks".into(), json!([]));
     record.insert("notes".into(), json!([]));
-    let scripts = transfer.scripts.display().to_string();
+    let scripts = util::daz_scripts().display().to_string();
     // checkSeconds: the check's watchdog stops its Blenders before daz-run would kill the check itself
-    let job = json!({"serveSeconds": THEN_SECONDS + 300, "transferRepo": util::slashes(&transfer.repo),
-        "transferScripts": util::slashes(&transfer.scripts), "versions": versions, "simulateSeconds": SIMULATE_SECONDS,
+    let job = json!({"serveSeconds": THEN_SECONDS + 300, "versions": versions, "simulateSeconds": SIMULATE_SECONDS,
         "checkSeconds": THEN_SECONDS - 300});
     let flags = ["--transfer-scripts", scripts.as_str(), "--repo-scripts"];
     let mut d = match drive(record, "19", "item19_scene.dsa", "Item19", &job, THEN_SECONDS, &flags) {
@@ -226,39 +215,6 @@ pub fn main(mut args: Vec<String>) -> u8 {
 }
 
 // ---------------------------------------------------------------- what the check reads
-
-/// '0.2.0' -> (0, 2, 0) (a missing third part 0); None for anything else.
-fn version_numbers(text: &Value) -> Option<(u64, u64, u64)> {
-    fn digits(s: &str) -> (&str, &str) {
-        s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()))
-    }
-    let text = if text.is_null() { String::new() } else { py_str(text) };
-    let (a, rest) = digits(&text);
-    let (b, rest) = digits(rest.strip_prefix('.')?);
-    if a.is_empty() || b.is_empty() {
-        return None;
-    }
-    let c = rest.strip_prefix('.').map(|r| digits(r).0).filter(|c| !c.is_empty()).unwrap_or("0");
-    Some((a.parse().ok()?, b.parse().ok()?, c.parse().ok()?))
-}
-
-/// The version the repository names at each end.
-fn transfer_versions(repo: &str, extension: &Path) -> Value {
-    let repo = Path::new(repo);
-    let mut out = Map::new();
-    for (name, path, start, end) in [
-        ("dbb_export.js", Transfer::scripts_of(repo).join("dbb_export.js"), "const PLUGIN_VERSION = \"", "\";"),
-        ("exporter.py", extension.join("exporter.py"), "PLUGIN_VERSION = \"", "\"")] {
-        let text = fs::read_to_string(path).unwrap_or_default();
-        let found = text.lines().find_map(|line| {
-            let rest = line.strip_prefix(start)?;
-            let n = rest.find('"')?;
-            (n > 0 && rest[n..].starts_with(end)).then(|| rest[..n].to_string())
-        });
-        out.insert(name.into(), json!(found));
-    }
-    Value::Object(out)
-}
 
 /// A JSON file the run wrote; its absence ends the step (Python's FileNotFoundError).
 fn load_json(path: &Path) -> Value {
@@ -345,8 +301,7 @@ struct S19 {
     done: Arc<AtomicBool>,
     timed_out: Arc<AtomicBool>,
     versions: Vec<String>,
-    transfer_repo: String,
-    /// The version the repository names (null when it names none).
+    /// The version the repository names.
     expected: Value,
     shirt: Value,
     shirt_pid: Value,
@@ -365,7 +320,7 @@ impl S19 {
         let pid = c.pid;
         let s = S19 { run: Run::at(&c.run.join("blender"), &blender5::scene()), sides: Vec::new(),
             procs: Arc::default(), done: Arc::default(), timed_out: Arc::default(), versions,
-            transfer_repo: py_str(&get(&c.job, "transferRepo")), expected: Value::Null, shirt: Value::Null,
+            expected: Value::Null, shirt: Value::Null,
             shirt_pid: Value::Null, g9: Value::Null, profile: profile_snapshot(), quit: stat_or_none(&system_quit()),
             blenders: blender_pids(), dazes: daz_pids().into_iter().filter(|p| i64::from(*p) != pid).collect() };
         s.watchdog(get(&c.job, "checkSeconds").as_u64().unwrap_or(3300));
@@ -503,12 +458,8 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     c.data.insert("content_dirs".into(), dirs.clone());
     c.must("get_app_info lists the content directories (rule S15; the driver checks nothing was written there)",
         truthy(&dirs), json!(clip(&call.text, 300)))?;
-    let repo = transfer_versions(&s.transfer_repo, &util::root().join("blender").join("ropeway"));
-    c.data.insert("transfer_repo_versions".into(), repo.clone());
-    s.expected = get(&repo, "dbb_export.js");
-    let named: BTreeSet<String> = repo.as_object().unwrap().values().map(Value::to_string).collect();
-    c.must("the repository names one version at both ends, 0.2.0 or later (plan item 18)",
-        named.len() == 1 && version_numbers(&s.expected).is_some_and(|v| v >= TRANSFER_LEAST), repo)?;
+    // one version for everything (crates/dbb-format/tests/daz_versions.rs)
+    s.expected = json!(crate::blender_ext::version());
 
     let root = c.root.clone();
     let mut insts = Vec::new();
@@ -943,39 +894,6 @@ fn finish(c: &mut DazCheck, s: &S19) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_version_is_read_as_python_reads_it() {
-        assert_eq!(version_numbers(&json!("0.4.0")), Some((0, 4, 0)));
-        assert_eq!(version_numbers(&json!("0.2")), Some((0, 2, 0)));
-        assert_eq!(version_numbers(&json!("1.12.3-beta")), Some((1, 12, 3)));
-        assert_eq!(version_numbers(&json!("v0.2.0")), None);
-        assert_eq!(version_numbers(&json!("0.")), None);
-        assert_eq!(version_numbers(&Value::Null), None);
-        assert!(version_numbers(&json!("0.10.0")).is_some_and(|v| v >= TRANSFER_LEAST));
-        assert!(!version_numbers(&json!("0.1.9")).is_some_and(|v| v >= TRANSFER_LEAST));
-    }
-
-    #[test]
-    fn the_bridge_versions_come_from_its_two_sources() {
-        let tmp = util::TempDir::new("dbmcp-daz19-").unwrap();
-        let repo = tmp.path().join("repo");
-        let js = repo.join("daz").join("scripts");
-        let py = repo.join("blender").join("ropeway");
-        fs::create_dir_all(&js).unwrap();
-        fs::create_dir_all(&py).unwrap();
-        fs::write(js.join("dbb_export.js"), "// x\nconst PLUGIN_VERSION = \"0.4.0\"\r\nconst PLUGIN_VERSION = \"0.4.1\";\n").unwrap();
-        fs::write(py.join("exporter.py"), "  PLUGIN_VERSION = \"9\"\nPLUGIN_VERSION = \"0.4.1\"  # x\n").unwrap();
-        let got = transfer_versions(&util::slashes(&repo), &py);
-        assert_eq!(got, json!({"dbb_export.js": "0.4.1", "exporter.py": "0.4.1"}));
-        // a snapshot from before root plan item 70 has its own scripts, which come first
-        let old = repo.join("daz").join("Scripts").join("DazBlenderBridge");
-        fs::create_dir_all(&old).unwrap();
-        fs::write(old.join("dbb_export.js"), "const PLUGIN_VERSION = \"0.3.0\";\n").unwrap();
-        assert_eq!(transfer_versions(&util::slashes(&repo), &py)["dbb_export.js"], "0.3.0");
-        assert_eq!(transfer_versions("C:/no/such/repo", Path::new("C:/no/such")),
-            json!({"dbb_export.js": null, "exporter.py": null}));
-    }
 
     #[test]
     fn a_shape_differs_by_its_largest_coordinate() {

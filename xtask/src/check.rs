@@ -26,8 +26,8 @@ use std::process::Command;
 /// builds it as one, and the Python tests test it.
 const SERVER: [&str; 1] = ["ropeway"];
 const FORMAT: [&str; 2] = ["dbb-format", "dbb-synth"];
-const OTHERS: [&str; 8] = ["xtask", "dazblender-installer", "dazblender-sha256", "dazblender-zip", "dazblender-win",
-    "dazblender-daz-run", "dazblender-mailbox", "dazblender-mailbox-c"];
+const OTHERS: [&str; 6] = ["xtask", "dazblender-installer", "dazblender-sha256", "dazblender-win", "dazblender-mailbox",
+    "dazblender-mailbox-c"];
 
 fn cargo(args: &[&str]) -> bool {
     println!("== cargo {}", args.join(" "));

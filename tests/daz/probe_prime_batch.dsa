@@ -11,7 +11,7 @@
 // again into pkg-perf-2. The packages must hold the same morphs with the same values (compare them in canonical
 // order: the followers' morph order is the order Daz made them in). The followers' morph names before and after the
 // one-at-a-time pass go into result.json too.
-// Run: cargo xtask daz-run --script tests\daz\probe_prime_batch.dsa --instance Prime --timeout 1800
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_prime_batch.dsa --instance Prime --timeout 1800
 // then: cargo xtask blender-run --version all tests/blender/check_perf_g9.py -- --run <run folder> --label after
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

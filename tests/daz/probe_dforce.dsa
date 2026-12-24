@@ -16,7 +16,7 @@
 // (10438 vertices at either level), about 30 ms a frame; clearSimulation() gives the posed shirt back exactly.
 // Run 20261207-031357-DForce searched by findProperty and simulated the current frame only; run 20261207-032053-DForce2
 // picked "Animated (Custom)" (it simulated up to about frame 30 and held that shape after).
-// Run: cargo xtask daz-run --script tests\daz\probe_dforce.dsa --instance DForce --timeout 1800
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_dforce.dsa --instance DForce --timeout 1800
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

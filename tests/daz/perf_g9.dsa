@@ -7,7 +7,7 @@
 // only) and exports it with every slider group (398 sliders in DS 6.26) twice into the run folder: pkg-perf-1 (the
 // first export of the session, auto-follow primed then) and pkg-perf-2 (the same scene again). Every phase time of both
 // exports and the package sizes go into result.json; tests/blender/check_perf_g9.py imports pkg-perf-1.
-// Run: cargo xtask daz-run --script tests\daz\perf_g9.dsa --instance Perf --timeout 1800
+// Run: cargo xtask daz-run transfer --script tests\daz\perf_g9.dsa --instance Perf --timeout 1800
 // then: cargo xtask blender-run --version all tests/blender/check_perf_g9.py -- --run <run folder>
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

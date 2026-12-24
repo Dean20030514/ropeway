@@ -347,14 +347,20 @@ def _object_mode(context):
         bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def _edit_bones(context, arm_obj, add):
-    """Run `add(edit_bones)` in edit mode on `arm_obj`."""
+def activate(context, obj, mode):
+    """Make `obj` the only selected object and the active one, in `mode`."""
     _object_mode(context)
     for o in context.view_layer.objects.selected:
         o.select_set(False)
-    context.view_layer.objects.active = arm_obj
-    arm_obj.select_set(True)
-    bpy.ops.object.mode_set(mode="EDIT")
+    context.view_layer.objects.active = obj
+    obj.select_set(True)
+    if mode != "OBJECT":
+        bpy.ops.object.mode_set(mode=mode)
+
+
+def _edit_bones(context, arm_obj, add):
+    """Run `add(edit_bones)` in edit mode on `arm_obj`."""
+    activate(context, arm_obj, "EDIT")
     try:
         add(arm_obj.data.edit_bones)
     finally:
@@ -737,13 +743,6 @@ def _set_attribute(me, name, type_, domain, values):
     attr.data.foreach_set("value", values)
 
 
-def _named_attribute(nodes, name, data_type):
-    n = nodes.new("GeometryNodeInputNamedAttribute")
-    n.data_type = data_type
-    n.inputs["Name"].default_value = name
-    return n.outputs["Attribute"]
-
-
 def _active_uv(obj):
     uv = obj.data.uv_layers.active
     return uv.name if uv is not None else None
@@ -773,10 +772,10 @@ def build_graft_weld(target, grafts):
         sample.domain = "POINT"
         links.new(g_in.outputs[0], sample.inputs["Geometry"])
         links.new(nodes.new("GeometryNodeInputPosition").outputs[0], sample.inputs["Value"])
-        links.new(_named_attribute(nodes, GRAFT_PAIR, "INT"), sample.inputs["Index"])
+        links.new(shading.named_attribute(nodes, GRAFT_PAIR, "INT"), sample.inputs["Index"])
         move = nodes.new("GeometryNodeSetPosition")
         links.new(info.outputs["Geometry"], move.inputs["Geometry"])
-        links.new(_named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), move.inputs["Selection"])
+        links.new(shading.named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), move.inputs["Selection"])
         links.new(sample.outputs["Value"], move.inputs["Position"])
         geometry = move.outputs["Geometry"]
         # materials that read the active UV map find the graft's under the target's name
@@ -787,7 +786,7 @@ def build_graft_weld(target, grafts):
             store.domain = "CORNER"
             store.inputs["Name"].default_value = target_uv
             links.new(geometry, store.inputs["Geometry"])
-            links.new(_named_attribute(nodes, graft_uv, "FLOAT_VECTOR"), store.inputs["Value"])
+            links.new(shading.named_attribute(nodes, graft_uv, "FLOAT_VECTOR"), store.inputs["Value"])
             geometry = store.outputs["Geometry"]
         links.new(geometry, join.inputs[0])
     links.new(g_in.outputs[0], join.inputs[0])
@@ -795,10 +794,10 @@ def build_graft_weld(target, grafts):
     hide.domain = "FACE"
     hide.mode = "EDGE_FACE"  # keep every vertex: the target's vertex indices stay Daz's
     links.new(join.outputs[0], hide.inputs["Geometry"])
-    links.new(_named_attribute(nodes, GRAFT_HIDDEN, "BOOLEAN"), hide.inputs["Selection"])
+    links.new(shading.named_attribute(nodes, GRAFT_HIDDEN, "BOOLEAN"), hide.inputs["Selection"])
     weld = nodes.new("GeometryNodeMergeByDistance")
     links.new(hide.outputs[0], weld.inputs["Geometry"])
-    links.new(_named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), weld.inputs["Selection"])
+    links.new(shading.named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), weld.inputs["Selection"])
     weld.inputs["Distance"].default_value = WELD_DISTANCE_M
     links.new(weld.outputs[0], g_out.inputs[0])
     for i, n in enumerate(nodes):
@@ -907,7 +906,7 @@ def build_shell(obj, target, shell, hidden_attr):
         draw = nodes.new("FunctionNodeBooleanMath")
         draw.operation = "NIMPLY"  # a listed material and not hidden on the target
         links.new(keep, draw.inputs[0])
-        links.new(_named_attribute(nodes, hidden_attr, "BOOLEAN"), draw.inputs[1])
+        links.new(shading.named_attribute(nodes, hidden_attr, "BOOLEAN"), draw.inputs[1])
         undrawn = nodes.new("FunctionNodeBooleanMath")
         undrawn.operation = "NOT"
         links.new(draw.outputs[0], undrawn.inputs[0])
@@ -1140,15 +1139,24 @@ def limits_state(rig):
     return None if not found else any(not c.mute for c in found)
 
 
-def limits_rig(obj):
-    """The Daz armature whose limits `obj` shows (itself, the armature its meshes are parented to, or the Daz armature
-    a Rigify rig poses), or None when it has no limits."""
+def daz_rig(obj, wanted):
+    """The Daz armature `obj` stands for (itself, the armature its mesh is parented to, or the one a Rigify rig poses)
+    when `wanted(armature)`, else None."""
     if obj is not None and obj.get("dbb_figure"):
         obj = bpy.data.objects.get(obj["dbb_figure"])
-    for o in (obj, getattr(obj, "parent", None)):
-        if o is not None and o.type == "ARMATURE" and limits_state(o) is not None:
-            return o
-    return None
+    return next((o for o in (obj, getattr(obj, "parent", None))
+                 if o is not None and o.type == "ARMATURE" and wanted(o)), None)
+
+
+def deformed_meshes(rig):
+    """The meshes `rig` deforms: the figure and what it wears."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and any(
+        m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
+
+
+def limits_rig(obj):
+    """The Daz armature whose limits `obj` shows (daz_rig), or None when it has no limits."""
+    return daz_rig(obj, lambda o: limits_state(o) is not None)
 
 
 def set_limits(rig, on):
@@ -1163,16 +1171,8 @@ def set_limits(rig, on):
 
 
 def slider_rig(obj):
-    """The armature whose sliders `obj` shows: itself, the armature its meshes are parented to, or the Daz armature a
-    Rigify rig poses; None when there is none."""
-    for o in (obj, getattr(obj, "parent", None)):
-        if o is not None and o.type == "ARMATURE" and o.get("dbb_sliders"):
-            return o
-    if obj is not None and obj.get("dbb_figure"):
-        o = bpy.data.objects.get(obj["dbb_figure"])
-        if o is not None and o.get("dbb_sliders"):
-            return o
-    return None
+    """The Daz armature whose sliders `obj` shows (daz_rig), or None when it has none."""
+    return daz_rig(obj, lambda o: o.get("dbb_sliders"))
 
 
 def add_sliders(rig, recs):

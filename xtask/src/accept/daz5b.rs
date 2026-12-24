@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]`: plan item
+//! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--repo-scripts]`: plan item
 //! 5b's acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9). Ported from
 //! tests/daz/accept_item5b.py and check_item5b.py (plan item 37); what item 5d's check shares with it is here.
 //!
@@ -10,8 +10,7 @@
 //! work/blender-runs/item5b-*), naming the packages Blender sent and their temporary content directory (inside that
 //! run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. Each run
 //! goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5b`:
-//!   main (instance McItem5b): ROPEWAY_SCRIPTS is the transfer's Daz scripts (the repository's daz/scripts, or a
-//!       --transfer snapshot's from before root plan item 70); Genesis 9 is read from the user's content library, never written there; the
+//!   main (instance McItem5b): ROPEWAY_SCRIPTS is the transfer's Daz scripts; Genesis 9 is read from the user's content library, never written there; the
 //!       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
 //!   missing (instance McItem5bNone): ROPEWAY_SCRIPTS is a folder without them; load_from_blender says so.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
@@ -38,10 +37,10 @@
 //!     it is there, is the negative control).
 //! Rules: spec/SERVER.md D12 (named in each check), with S9.
 
-use super::daz::{Called, DazCheck, Step, Stop, finish_record, plugin_is_this_build, run_steps_with};
+use super::daz::{Called, DazCheck, Step, Stop, finish_record, plugin_is_this_build, record_start, run_steps_with};
 use super::daz4a::FIGURE;
 use super::daz5a::{
-    Transfer, drive_mode, fingerprint_diff, first_items, first_n, fresh_and_busy, list, op, record5, start, watched,
+    drive_mode, fingerprint_diff, first_items, first_n, fresh_and_busy, list, op, start, watched,
 };
 use crate::live::{at, clip, get, is_error, normcase, py_eq, py_str, read_json, truthy};
 use crate::util;
@@ -51,7 +50,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const USAGE: &str =
-    "usage: cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--transfer <repo>] [--repo-scripts]";
+    "usage: cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--repo-scripts]";
 const MODES: [&str; 2] = ["main", "missing"];
 pub const UNDO: &str = "Ropeway load_from_blender";
 const PROPS: [((&str, &str), &str); 10] = [(("rotation", "x"), "XRotate"), (("rotation", "y"), "YRotate"),
@@ -153,9 +152,9 @@ pub fn main(mut args: Vec<String>) -> u8 {
         }
     };
     let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    let (transfer, handoff) = match (Transfer::take(&mut args), handoff_file(&mut args, "item5b")) {
-        (Ok(b), Ok(h)) => (b, h),
-        (Err(code), _) | (_, Err(code)) => return code,
+    let handoff = match handoff_file(&mut args, "item5b") {
+        Ok(h) => h,
+        Err(code) => return code,
     };
     if !args.is_empty() || only.iter().any(|m| !MODES.contains(&m.as_str())) {
         println!("{USAGE}");
@@ -165,15 +164,12 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("no handoff: run cargo xtask accept blender 5b first, or give --handoff <file>");
         return 2;
     };
-    if let Err(code) = transfer.has("dbb_import.js") {
-        return code;
-    }
     let digest = match plugin_is_this_build() {
         Ok(d) => d,
         Err(code) => return code,
     };
     let handoff = read_json(&handoff_file).expect("handoff.json");
-    let mut record = record5(repo_scripts, &digest, &transfer);
+    let mut record = record_start(Some(repo_scripts), &digest);
     record.insert("handoff".into(), json!(handoff_file.display().to_string()));
     record.insert("checks".into(), json!([]));
     if only.iter().any(|m| m == "main") {
@@ -189,7 +185,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         let mut extra = Map::new();
         extra.insert("handoff".into(), handoff.clone());
         let instance = if mode == "main" { "Item5b" } else { "Item5bNone" };
-        if drive_mode(&mut record, "5b", mode, instance, &transfer, repo_scripts, mode == "main", extra) == Err(3) {
+        if drive_mode(&mut record, "5b", mode, instance, repo_scripts, mode == "main", extra) == Err(3) {
             return 3;
         }
     }

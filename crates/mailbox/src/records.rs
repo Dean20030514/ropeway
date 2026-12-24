@@ -173,7 +173,7 @@ pub fn is_file_name(text: &str) -> bool {
 }
 
 /// `^([A-Za-z]:)?/`, no `\` and `/manifest.json` at the end: a request's `manifest` (M18).
-pub fn is_manifest(text: &str) -> bool {
+fn is_manifest(text: &str) -> bool {
     let b = text.as_bytes();
     let rest = if b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':' { &text[2..] } else { text };
     rest.starts_with('/') && !text.contains('\\') && rest.ends_with("/manifest.json")
@@ -201,7 +201,7 @@ pub fn is_time(text: &str) -> bool {
 }
 
 /// M3: a reader of VERSION reads the same MAJOR.MINOR while MAJOR is 0, the same MAJOR afterwards.
-pub fn is_readable(version: &Value) -> bool {
+fn is_readable(version: &Value) -> bool {
     let parse = |text: &str| -> Option<(String, String)> {
         let (major, minor) = text.split_once('.')?;
         let ok = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());

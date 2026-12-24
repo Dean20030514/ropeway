@@ -30,7 +30,7 @@
 // figure instead of Genesis 9 (tests/blender/retarget_to_daz.py's files: "pass" scenarios only, no mailbox, so step 3
 // is left out; `accept daz-check retarget-to-daz`).
 // For `accept daz-check anim-to-daz-g9`.
-// Run: cargo xtask daz-run --script tests\daz\anim_to_daz_g9.dsa --instance AnimToDaz --job <job.json>
+// Run: cargo xtask daz-run transfer --script tests\daz\anim_to_daz_g9.dsa --instance AnimToDaz --job <job.json>
 //      --timeout 3000, job.json {"combos": ["<run>/anim-combos-5.2.json", "<run>/anim-combos-5.3.json"]}
 //      or {"plugin": true, "mailbox": "...", "request": "...", "scenario": "native", "combos": [...]}
 (function () {

@@ -15,10 +15,14 @@
 //! what Python's `json.dumps(indent=2, ensure_ascii=False)` wrote before: the two differ only for floats below 1e-4 or
 //! from 1e16, which the files do not have.
 
+#[allow(dead_code)] // the server's own; the tests below check its argument check against the definitions
+#[path = "../src/catalog.rs"]
+mod catalog;
 mod common;
 
 use common::truthy;
 use dazblender_mailbox::mailbox::APPS;
+use dazblender_mailbox::text; // catalog.rs takes it from its crate
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -353,6 +357,106 @@ fn form_check_sees_a_broken_definition() {
         let mut broken = original.clone();
         edit(&mut broken);
         assert_ne!(form_problems(&broken, &tools), Vec::<String>::new(), "{}", broken["name"]);
+    }
+}
+
+/// What the server says about `arguments` for a Blender tool before the request reaches Blender (rules S9, S10).
+fn refused(tool: &str, arguments: Value) -> Vec<String> {
+    let tools = tools("blender");
+    let definition = tools.iter().find(|t| t["name"] == tool).unwrap_or_else(|| panic!("no tool {tool}"));
+    catalog::check_arguments(&definition["inputSchema"], &arguments, "")
+}
+
+#[test]
+fn the_blender_tools_take_what_their_rules_allow() {
+    // rules B8, B10, B13, B14, B20 and B21
+    let wear = |more: Value| {
+        let mut all = json!({"content_dir": "C:/Lib", "figure": "Genesis 9"});
+        all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        all
+    };
+    for (tool, arguments) in [
+        ("get_object_details", json!({"object": "Cube", "max_items": 5})),
+        ("import_daz_package", json!({"manifest": "C:/p/manifest.json", "subdivision": false})),
+        ("set_material", json!({"material": "Red", "base_color": [1, 0, 0]})),
+        ("set_material", json!({"material": "Red", "base_color": [1, 0, 0, 0.5]})),
+        ("set_material", json!({"material": "Red", "base_color": "#ff8800", "objects": ["Cube"], "slot": 0})),
+        ("create_object", json!({"kind": "cube", "size": 0.5, "location": [0, 0, 1]})),
+        ("set_properties", json!({"changes": [{"object": "Cube", "path": "location[2]", "value": 1.5},
+            {"path": "render.engine", "value": "CYCLES"}, {"object": "Cube", "path": "parent", "value": null}]})),
+        ("export_to_daz", json!({"content_dir": "C:/Lib", "shape_keys": ["Belly"], "pose": true, "map_size": 1024,
+            "replace": true})),
+        ("export_to_daz", json!({"content_dir": "C:/Lib", "pose": true, "animation": true, "frame_start": 0,
+            "frame_end": 29})),
+        ("export_to_daz", wear(json!({"smoothing": false}))),
+        ("export_to_daz", wear(json!({"smoothing": true}))),
+        ("export_to_daz", wear(json!({"smoothing": {}}))),
+        ("export_to_daz", wear(json!({"smoothing": {"type": "generic", "iterations": 100, "collide": false,
+            "collision_iterations": 0}}))),
+        ("export_to_daz", wear(json!({"face_groups": "blender", "content_type": "Follower/Wardrobe/Outerwear/Top"}))),
+        ("set_modifiers", json!({"object": "Cube", "confirm": "ab12", "changes": [
+            {"op": "add", "type": "SUBSURF", "modifier": "Sub", "settings": {"levels": 2}, "index": 0},
+            {"op": "apply", "modifier": "Sub"}]})),
+        ("edit_shader", json!({"material": "Skin"})),
+        ("edit_shader", json!({"material": "Skin", "allow_shared": true, "ops": [
+            {"op": "add", "node": "M", "type": "ShaderNodeMath"},
+            {"op": "set_input", "node": "M", "socket": "Value", "value": 0.5},
+            {"op": "set_property", "node": "Image Texture", "property": "image", "value": "C:/t.png"},
+            {"op": "link", "from": ["M", "Value"], "to": ["Principled BSDF", "Roughness"]}]})),
+    ] {
+        assert_eq!(refused(tool, arguments.clone()), Vec::<String>::new(), "{tool} {arguments}");
+    }
+}
+
+#[test]
+fn the_blender_tools_refuse_what_their_rules_do_not_allow() {
+    let many = |n: usize, op: Value| Value::Array(vec![op; n]);
+    for (tool, arguments, message) in [
+        ("get_object_details", json!({"object": "x".repeat(256)}), "argument \"object\" must have at most 255 characters"),
+        ("import_daz_package", json!({}), "missing argument \"manifest\""),
+        ("set_material", json!({"material": "Red", "base_color": "#zz0000"}), "argument \"base_color\" must match"),
+        ("set_material", json!({"material": "Red", "base_color": [1, 0]}), "argument \"base_color\" must have at least 3 items"),
+        ("set_material", json!({"material": "Red", "base_color": [2, 0, 0]}), "argument \"base_color[0]\" must be at most 1"),
+        ("set_material", json!({"material": "Red", "roughness": 1.5}), "argument \"roughness\" must be at most 1"),
+        ("set_material", json!({"base_color": [1, 0, 0]}), "missing argument \"material\""),
+        ("create_object", json!({"kind": "cube", "size": 0}), "argument \"size\" must be more than 0"),
+        ("create_object", json!({"kind": "torus"}), "argument \"kind\" must be one of"),
+        ("set_properties", json!({"changes": [{"object": "Cube", "path": "location"}]}), "missing argument \"changes[0].value\""),
+        ("set_properties", json!({"changes": []}), "argument \"changes\" must have at least 1 items"),
+        ("check_scene", json!({"checks": ["everything"]}), "argument \"checks[0]\" must be one of"),
+        ("render_image", json!({"max_seconds": 3601}), "argument \"max_seconds\" must be at most 3600"),
+        ("export_to_daz", json!({"content_dir": "C:/Lib", "map_size": 300}), "argument \"map_size\" must be one of"),
+        ("export_to_daz", json!({"content_dir": "C:/Lib", "projection": "cape"}), "argument \"projection\" must be one of"),
+        ("export_to_daz", json!({"content_dir": "C:/Lib", "shape_keys": []}), "argument \"shape_keys\" must have at least 1 items"),
+        ("export_to_daz", json!({"frame_start": -1}), "argument \"frame_start\" must be at least 0"),
+        ("export_to_daz", json!({"frame_end": 2.5}), "argument \"frame_end\" must be a integer"),
+        ("export_to_daz", json!({"smoothing": "off"}), "argument \"smoothing\" must be a "),
+        ("export_to_daz", json!({"smoothing": 0}), "argument \"smoothing\" must be a "),
+        ("export_to_daz", json!({"smoothing": {"iterations": 0}}), "argument \"smoothing.iterations\" must be at least 1"),
+        ("export_to_daz", json!({"smoothing": {"collision_iterations": 101}}),
+            "argument \"smoothing.collision_iterations\" must be at most 100"),
+        ("export_to_daz", json!({"smoothing": {"type": "catmull_clark"}}), "argument \"smoothing.type\" must be one of"),
+        ("export_to_daz", json!({"smoothing": {"weight": 0.5}}), "unknown argument \"smoothing.weight\""),
+        ("export_to_daz", json!({"face_groups": "daz"}), "argument \"face_groups\" must be one of"),
+        ("export_to_daz", json!({"content_type": "Prop"}), "argument \"content_type\" must match"),
+        ("export_to_daz", json!({"content_type": format!("Follower/Wardrobe/{}", "x".repeat(90))}),
+            "argument \"content_type\" must have at most"),
+        ("set_modifiers", json!({"object": "Cube"}), "missing argument \"changes\""),
+        ("set_modifiers", json!({"object": "Cube", "changes": [{"op": "rename", "modifier": "Sub"}]}),
+            "argument \"changes[0].op\" must be one of"),
+        ("set_modifiers", json!({"object": "Cube", "changes": [{"op": "remove", "name": "Sub"}]}),
+            "unknown argument \"changes[0].name\""),
+        ("set_modifiers", json!({"object": "Cube", "changes": many(33, json!({"op": "apply"}))}),
+            "argument \"changes\" must have at most 32 items"),
+        ("edit_shader", json!({"material": "Skin", "ops": [{"op": "copy", "node": "M"}]}), "argument \"ops[0].op\" must be one of"),
+        ("edit_shader", json!({"material": "Skin", "ops": [{"op": "add", "node": "M", "location": [0, 0]}]}),
+            "unknown argument \"ops[0].location\""),
+        ("edit_shader", json!({"material": "Skin", "ops": many(65, json!({"op": "remove", "node": "M"}))}),
+            "argument \"ops\" must have at most 64 items"),
+        ("edit_shader", json!({"ops": []}), "missing argument \"material\""),
+    ] {
+        let said = refused(tool, arguments.clone());
+        assert!(said.iter().any(|m| m.starts_with(message)), "{tool} {arguments}: {said:?}, not {message:?}");
     }
 }
 

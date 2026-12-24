@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Zip archives (PKWARE APPNOTE 6.3), the parts the release build and the installer need: writing one with deflated files and a fixed time (1980-01-01
-//! 00:00, so two builds of the same files are the same bytes), and reading the names and contents of one (the
-//! extension zip Blender builds; the tests). No ZIP64: a release is far below 4 GiB and 65535 files.
+//! Zip archives (PKWARE APPNOTE 6.3), the parts the release build needs: writing one with deflated files and a fixed
+//! time (1980-01-01 00:00, so two builds of the same files are the same bytes), and reading the names and contents of
+//! one (the extension zip Blender builds; the tests). No ZIP64: a release is far below 4 GiB and 65535 files.
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
@@ -126,6 +126,7 @@ impl<W: Write> ZipWriter<W> {
 
 /// One file (or folder, its name ending in `/`) of an archive read with [`entries`].
 #[derive(Debug, Clone)]
+#[cfg_attr(not(windows), allow(dead_code))] // only `read` reads the rest, used on Windows and in the tests
 pub struct Entry {
     pub name: String,
     method: u16,
@@ -175,6 +176,7 @@ pub fn entries(data: &[u8]) -> Result<Vec<Entry>, String> {
 }
 
 /// The contents of one entry, checked against its CRC-32.
+#[cfg(any(windows, test))]
 pub fn read(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
     use flate2::read::DeflateDecoder;
     use std::io::Read;
@@ -207,7 +209,6 @@ pub fn names(path: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
     fn sample(crc_of_second: Option<u32>) -> Vec<u8> {
@@ -249,21 +250,12 @@ mod tests {
         assert!(names(&path).unwrap_err().contains(&path.display().to_string()));
     }
 
-    /// `python` on PATH, else `python3` (Linux without a `python`), as xtask's `util::python` finds it.
-    fn python() -> Option<PathBuf> {
-        let path = std::env::var_os("PATH")?;
-        ["python", "python3"].into_iter().find_map(|name| {
-            let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-            std::env::split_paths(&path).map(|dir| dir.join(&file)).find(|p| p.is_file())
-        })
-    }
-
     /// Negative control (Ferry plan item 25 acceptance 2, mcp plan item 36): Python's zipfile accepts what
     /// we write and reports a wrong CRC, so its acceptance of a release zip means the CRCs are right. Skipped without
     /// a Python on PATH.
     #[test]
     fn python_reads_it_and_catches_a_wrong_crc() {
-        let Some(python) = python() else { return };
+        let Some(python) = crate::util::python() else { return };
         let check = "import io, sys, zipfile\nz = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\n\
                      print(z.testzip())\nprint(z.namelist()[1])";
         for (crc, expect) in [(None, "None"), (Some(0x1234_5678), "Package-0.1.0/安装与使用.md")] {

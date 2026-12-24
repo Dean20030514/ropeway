@@ -10,7 +10,7 @@
 //                  pose's channels on Genesis 9 (driven channels left to their formulas; limits and locks are turned
 //                  off, as Blender has neither) and records Daz's value of every control the pose file lists, in
 //                  ds_values.json for `accept daz-check jcm`.
-// Run: cargo xtask daz-run --script tests\daz\jcm_g9.dsa --instance Jcm --job <job.json> --timeout 1200
+// Run: cargo xtask daz-run transfer --script tests\daz\jcm_g9.dsa --instance Jcm --job <job.json> --timeout 1200
 //      with job.json {"mode": "export"} or {"mode": "check", "poses": ["<run>/jcm-poses-5.2.json", ...]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

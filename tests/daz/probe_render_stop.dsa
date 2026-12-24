@@ -9,7 +9,7 @@
 // how long Iray takes to stop, and whether the output file exists and loads. Cases: a kill 5 s in, a kill at the
 // first tick (Iray still preparing), and killRender() with no render running. No Daz content: an empty scene through
 // a new camera, Max Time 60 s with convergence turned off, so the render would run the full minute. Run it with
-//   cargo xtask daz-run --script tests\daz\probe_render_stop.dsa --instance Stop --no-listen
+//   cargo xtask daz-run ai --script tests\daz\probe_render_stop.dsa --instance Stop --no-listen
 // It writes result.json into its run folder, then done.json. Keep this file ASCII.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

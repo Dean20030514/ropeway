@@ -10,7 +10,7 @@
 // file layout (FORMAT.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
 // groups and each strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these.
 // Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_strands.dsa --instance Strands --timeout 1800
+// Run: cargo xtask daz-run transfer --script tests\daz\export_strands.dsa --instance Strands --timeout 1800
 //   [--job <job.json>]  job: {"case": "sbh"}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

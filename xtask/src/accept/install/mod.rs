@@ -108,7 +108,7 @@ fn below(dir: &Path, prefix: &str, rest: &[&str]) -> Vec<PathBuf> {
 
 fn unzip(zip_file: &Path, folder: &Path) -> Result<(), String> {
     let data = fs::read(zip_file).map_err(|e| format!("{}: {e}", zip_file.display()))?;
-    for entry in zip::entries(&data)? {
+    for entry in crate::zip::entries(&data)? {
         let name = Path::new(&entry.name);
         if !name.components().all(|c| matches!(c, Component::Normal(_))) {
             return Err(format!("{}: a path that leaves the folder: {}", zip_file.display(), entry.name));
@@ -118,7 +118,7 @@ fn unzip(zip_file: &Path, folder: &Path) -> Result<(), String> {
             fs::create_dir_all(path.parent().expect("in the folder"))?;
             fs::write(path, bytes)
         };
-        let done = if entry.name.ends_with('/') { fs::create_dir_all(&path) } else { write(&path, zip::read(&data, &entry)?) };
+        let done = if entry.name.ends_with('/') { fs::create_dir_all(&path) } else { write(&path, crate::zip::read(&data, &entry)?) };
         done.map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
@@ -627,7 +627,7 @@ mod tests {
         let dir = TempDir::new("xtask-install-").unwrap();
         let file = dir.path().join("a.zip");
         let zipped = |names: &[&str]| {
-            let mut z = zip::ZipWriter::new(Vec::new());
+            let mut z = crate::zip::ZipWriter::new(Vec::new());
             for name in names {
                 z.add(name, name.as_bytes()).unwrap();
             }

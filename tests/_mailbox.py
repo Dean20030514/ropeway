@@ -5,8 +5,8 @@
 """Shared test setup: puts what the tests import on sys.path (they run with `python -I`): dbb_format, the Blender
 extension's compiled module, from build/python/, where `cargo xtask check` builds it, and `ai`, the extension's package of
 tools, whose __init__.py and pyrun.py need no Blender. And the fake Daz Studio or Blender the black-box tests listen as:
-the module's mailbox Listener with fake tools written in Python (they were tests/fakeapp.py's, plan item 42; the Rust
-fake app is `cargo xtask fakeapp`)."""
+the module's mailbox Listener with fake tools written in Python (the Rust fake app is `cargo xtask
+fakeapp`)."""
 
 import calendar
 import json

@@ -28,8 +28,7 @@ CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_
 
 def members(rig):
     """Mesh objects `rig` deforms (an Armature modifier on it), by name."""
-    return sorted((o for o in bpy.data.objects if o.type == "MESH"
-                   and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)), key=lambda o: o.name)
+    return sorted(importer.deformed_meshes(rig), key=lambda o: o.name)
 
 
 class _AtRest:

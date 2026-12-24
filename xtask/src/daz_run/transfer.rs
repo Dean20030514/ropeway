@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask daz-run transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-//! [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
+//! `cargo xtask daz-run transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
 //! instance (Bx<Name>) and clean up after it.
 //!
 //! --then-check `<check>` runs `<this program> accept daz-check <check> <run folder>` (root plan item 68.3).
@@ -19,7 +18,7 @@
 //! set under its old name too.
 
 use crate::util;
-use daz_run::{Cleanup, Run, RunKind};
+use super::driver::{Cleanup, Run, RunKind};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 use std::path::Path;
@@ -28,7 +27,6 @@ pub const KIND: RunKind = RunKind {
     name: "transfer",
     prefix: "Bx",
     then_timeout: 120,
-    check: Some(&["accept", "daz-check"]),
     // `accept quick-dialog` needs -noPrompt (a dialog then makes Daz quit), and a run here
     // must never put up the Improvement Program consent prompt, the user's own choice
     prompts: false,
@@ -37,7 +35,7 @@ pub const KIND: RunKind = RunKind {
     copies: &[(r"tests\daz\harness.js", "harness.js")],
     environment,
     usage: "usage: cargo xtask daz-run transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
-            [--then <check.py> | --then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]",
+            [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]",
 };
 
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {
@@ -56,7 +54,7 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// The environment Daz and the --then check get, from the job; notes go into `summary`.
+/// The environment Daz and the check get, from the job; notes go into `summary`.
 fn job_environment(job: &Value, run_dir: &Path, summary: &mut Map<String, Value>)
     -> (Vec<(String, OsString)>, Vec<String>) {
     let mut set: Vec<(String, OsString)> = Vec::new();
@@ -93,6 +91,7 @@ fn job_environment(job: &Value, run_dir: &Path, summary: &mut Map<String, Value>
 
 #[cfg(test)]
 mod tests {
+    use super::super::driver;
     use super::*;
 
     #[test]
@@ -133,11 +132,11 @@ mod tests {
     fn only_this_kinds_options_are_taken() {
         let mut args: Vec<String> =
             ["--then-timeout", "60", "--then-check", "load-g9", "--prompts", "--no-listen"].map(String::from).to_vec();
-        let o = daz_run::take_options(&KIND, &mut args).unwrap();
+        let o = driver::take_options(&KIND, &mut args).unwrap();
         assert_eq!(o.then_timeout, 60);
         assert!(!o.prompts);
         assert_eq!(o.then_check.as_deref(), Some("load-g9"));
         assert_eq!(args, ["--prompts", "--no-listen"]);
-        assert_eq!(daz_run::take_options(&KIND, &mut Vec::new()).unwrap().then_timeout, 120);
+        assert_eq!(driver::take_options(&KIND, &mut Vec::new()).unwrap().then_timeout, 120);
     }
 }

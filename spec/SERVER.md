@@ -25,7 +25,7 @@ extension to find and no older version to allow for; the package format is `FORM
 Plan item 5b goes the other way with the same code: Blender's `export_to_daz` (B14) calls
 `exporter.plan_export` or `clothing.plan_clothing`, which return the files without writing them, then
 `exporter.write_export`, and treats `exporter.ExportError_`, `clothing.ClothingError` and `dbb_format.dson.DsonError`
-as refusals; Daz Studio's `load_from_blender` (D12) loads `dbb_import.js` and calls `readManifest` and `loadPackage`.
+as refusals; Daz Studio's `load_from_blender` (D12) loads `dbb_import.js` and calls `readManifest` and `loadOrPutBack`.
 
 Plan item 51: Blender's `apply_motion` (B22) calls the extension's `motion` module (Ferry plan item 27): `load_motion`,
 `match_bones`, `mapping_of`, `apply_motion` with `mapping`, `in_place`, `frame_start` and `frame_end` only, and
@@ -182,7 +182,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   false, `visible`, `visible_in_render`, `show_viewport`, `show_render` and `enabled` when true, and `<name>_total`
   when it equals the length of the list `<name>` beside it; list items stay as they are (an empty material slot is
   still null), and so do the values of `value`, `default` and `custom_properties`, which are data
-  (`../blender/ropeway/ai/pyrun.py` `lean`, `lean` in `crates/ropeway/src/content.rs` and the same in the Daz tool script). Each server's
+  (`../blender/ropeway/ai/pyrun.py` `lean`, `lean` in `crates/mailbox/src/text.rs` and the same in the Daz tool script). Each server's
   `instructions` say so in one sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
 - **S21 Instance notes.** The server remembers, per lease (S19; one for calls without a lease), the instance its last
   call to this server's own app went to (pid and presence `started`). A call to that app gets one more text block,
@@ -355,127 +355,104 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   then the seconds and the rest. A marker already there before the render means nothing is rendered (`stopped` true,
   `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
   needs Iray's `Max Time` anyway.
-- **D11 Sending to Blender.** `export_to_blender` writes an exchange package with the transfer's own
-  exporter, `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the
-  plugin finds the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content
-  directories (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is
-  `failed`, saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts older than 0.2.0
-  (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to run
-  `ropeway.exe` from the current release package, which installs the Daz scripts and the Blender extension together; both before anything is
-  written. `nodes` (default: the selected nodes; none is `invalid_arguments`)
-  go out with what is fitted to them, as the transfer's Send to Blender does; a figure given without the figure it
-  is fitted to goes alone (Ferry plan item 12.4: Blender attaches it to that figure when it is already
-  imported there, B13). Cameras among the nodes go into the package as cameras with the transfer's Daz scripts
-  0.4.0 or later (Ferry plan item 19.1; a package may hold cameras alone), which leave them out of updates with a
-  warning; older ones export no cameras. `all_cameras` (default false) adds every camera in the scene (the
-  exporter's `allCameras`, Ferry commit f9856ed), also with no nodes given or selected (the default
-  folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends no cameras), and with Daz
-  scripts without `sceneCameras` (which came with `allCameras`; their `PLUGIN_VERSION` did not change) the call is
-  `failed`, telling the user the same, both before anything is written. With no nodes given,
-  none selected and no `all_cameras` or `all_lights` the message says to select a figure, a prop, a camera or a
-  light, or to set `all_cameras` or `all_lights`. Lights among the nodes likewise go as lights with its scripts
-  0.4.0 or later (Ferry plan item 19.2: point, spot and distant lights; other kinds are left out with a warning), which also
-  writes Iray's environment and tone mapper into every package but one of updates. `all_lights` (default false) adds
-  every such light in the scene (the exporter's `allLights`, its commit 32484a5), also with no nodes (the default
-  folder is then named `Lights`, `Cameras` when `all_cameras` is set too); with `update` it is `invalid_arguments`
-  (an update sends no lights), and with Daz scripts without `sceneLights` (which came with `allLights`) the call is
-  `failed`, telling the user the same, both before anything is written. A light is a camera in
-  Daz Studio: Ferry before 32484a5 took lights among the nodes, and with `all_cameras` every light, as
-  cameras. `morphs`, `active_morphs` and `hd` are
+- **D11 Sending to Blender.** `export_to_blender` writes an exchange package with the transfer's own exporter,
+  `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the plugin finds
+  the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content directories
+  (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is `failed`,
+  saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts of another version than the plugin's
+  (the module's `PLUGIN_VERSION`, older, newer or none), telling the user to run `ropeway.exe` from the current
+  release package, which installs the Daz scripts and the Blender extension together; both before anything is written.
+  `nodes` (default: the selected nodes; none is `invalid_arguments`) go out with what is fitted to them, as the
+  transfer's Send to Blender does; a figure given without the figure it is fitted to goes alone (Ferry plan item 12.4:
+  Blender attaches it to that figure when it is already imported there, B13). Cameras among the nodes go into the
+  package as cameras (Ferry plan item 19.1; a package may hold cameras alone); updates leave them out with a warning.
+  `all_cameras` (default false) adds every camera in the scene (the exporter's `allCameras`), also with no nodes given
+  or selected (the default folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends
+  no cameras), before anything is written. With no nodes given, none selected and no `all_cameras` or `all_lights` the
+  message says to select a figure, a prop, a camera or a light, or to set `all_cameras` or `all_lights`. Lights among
+  the nodes likewise go as lights (Ferry plan item 19.2: point, spot and distant lights; other kinds are left out with
+  a warning), and the exporter also writes Iray's environment and tone mapper into every package but one of updates.
+  `all_lights` (default false) adds every such light in the scene (the exporter's `allLights`), also with no nodes
+  (the default folder is then named `Lights`, `Cameras` when `all_cameras` is set too); with `update` it is
+  `invalid_arguments` (an update sends no lights), before anything is written. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups. It also
-  names shape groups (plan item 33: the exporter's `shapeGroups`, Ferry plan item 21.1) by key
-  (`/Actor/Head/Face`, the leading `/` optional; written with it, the shape group comes before a pose control group of
-  the same name), which `all` leaves out (each makes the package about half again as big and the import about 4 times
-  slower); the exporter takes both kinds in `sliders`. `shapeGroups` measures every shape key, so it is asked only for
-  a name that is not a pose control group, and the unknown name's message then lists the shape groups too. A shape
-  group with Daz scripts without `shapeGroups` is `failed`, telling the user the same, and with
+  names shape groups (plan item 33: the exporter's `shapeGroups`, Ferry plan item 21.1) by key (`/Actor/Head/Face`,
+  the leading `/` optional; written with it, the shape group comes before a pose control group of the same name),
+  which `all` leaves out (each makes the package about half again as big and the import about 4 times slower); the
+  exporter takes both kinds in `sliders`. `shapeGroups` measures every shape key, so it is asked only for a name that
+  is not a pose control group, and the unknown name's message then lists the shape groups too. A shape group with
   `update` `sliders` (shape groups cannot be added to a figure already in Blender; the exporter refuses it too, as
-  nothing exported) `invalid_arguments`, both before anything is written.
-  `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
-  "Animation"); `simulation` (default false, with `animation` only, else `invalid_arguments`) adds what dForce
-  simulated as vertex caches (Ferry plan item 10.3). `update` (plan item 25) has the exporter write
-  updates of figures already imported in Blender (exchange format 0.11, its "Pose updates" and "Slider updates";
-  Ferry plan items 14.2 and 14.3), for the nodes' figures (a fitted item's own figure) and what is fitted
-  to them: `pose` (`poseOnly`) their pose, slider values, transform and, with `animation`, animation; `sliders`
-  (`slidersOnly`) the slider groups `sliders` names, added to them. Blender finds each figure by its rest shape (B13).
-  Before anything is written, `update` with `hd` or `simulation` (an update sends no geometry), and `sliders` without
-  `sliders` or with `animation`, are `invalid_arguments`; with Daz scripts older than 0.3.0 the call
-  is `failed`, telling the user the same. An update names no `without_figure`, its default
-  folder is `<label>-<update>-<yyyymmdd-hhmmss>`, and its result adds `update` and a next step saying it updates the
-  same figures already imported in Blender. `folder`
-  must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
-  directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
-  package goes to `Ropeway/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
-  label, at most 60 characters; `-2` and on when taken). The export runs under a busy cursor, during which
-  the plugin starts nothing of its own while the exporter lets events through. The scene is left as it
-  was and nothing goes into the undo history (the exporter puts back what it changes), with one exception that comes
-  from Daz Studio: while the exporter poses the figure, its auto-follow adds the figure's corrective morphs, at value 0,
-  to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as the transfer's own export
-  adds, measured 2026-12-06). The result gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the
-  package's format version and the transfer's version, up to 50 objects (id, type, label, vertices, shape keys, HD
-  level) and their total, the slider group keys, up to 50 of the nodes that went alone with the figure each is fitted
-  to (`without_figure`; the next step then says they attach only to a figure already imported in Blender), the
-  animation (frame rate, frames, animated objects, vertex caches; null without it), the cameras the exporter wrote
-  (`cameras`: id, label, whether animated; up to 50, only when there are some), the lights it wrote (`lights`: id,
-  label; up to 50, only when there are some), up to 20 warnings (300 characters
-  each) and their total, the package's size in MB and seconds. An exception in
-  the exporter is `failed` naming the folder, which may hold what it wrote.
-- **D12 Loading from Blender.** `load_from_blender` loads an exchange package made in Blender (by
-  `export_to_daz`, B14, or the transfer's own Send to Daz) with the transfer's own loader, `dbb_import.js`,
-  found and checked as in D11; without it, or with one older than 0.2.0, the call is `failed`, saying so. `manifest` is
-  an absolute
-  path without `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as
-  `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
-  loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
-  `figure` that is not a figure, a package with nothing left to load once `morphs`, `shape` (a shape preset, plan item
-  33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may be all it holds: Ferry
-  plan item 19.3, plan item 34 here) (each default true, and each passed on to the loader) are applied, and clothing
-  whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's content directory)
-  already exists, unless `replace` is true. A package with cameras and a loader older than 0.4.0 (which reads exchange
-  format 0.12 without them) is `failed` before anything changes, naming `cameras: false` when there is more to
-  load. `figure` is passed on (without
-  it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
-  named `Ropeway load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
-  presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
-  frame, unless `pose` is false and no camera is animated. `set_camera` (default true, the loader's `camera`) makes the
-  package's scene camera (Blender's, else its first) the active viewport's camera and sets the render settings' image
-  size to its render size with General Render's Constrain Proportions off. Neither is in Daz Studio's undo history,
-  so before the load the call reads the viewport camera, the image size, the aspect ratio and its lock, Constrain
-  Proportions, the render type and the active renderer. When the loader throws or
-  reports that it did not load everything, the step is cancelled, which puts the scene back as far as Daz Studio's undo
-  reaches, the time step, both ranges and the time are set back to what they were before the call, with `set_camera`
-  the viewport camera and the render settings it read are put back (the message names what could not be), and the
-  call is `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
-  one that puts the play range back before the animation range leaves a play range wider than the package's frames
-  cut to them, as the loader did before Ferry commit `57d57e2`, measured 2026-12-07.) Files the loader
-  writes stay: morph
-  `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
-  afterwards (or cancelling it) puts every value back, the keys, the time step, both ranges and the time included,
-  with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
-  to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
-  stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
-  the loader (from Ferry commit `a087fd2`) opens, fits and saves clothing with the undo stack locked; the user
-  deletes the clothing if it is not wanted. Undo does not take back the viewport camera and the render settings
-  `set_camera` changed either (Ferry 0.4.0's own notes say so): the result gives what they were. The result gives
-  `manifest`, the format version, the transfer's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
-  updated, whether its
-  content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
-  null without one), shapes (the shape presets, loaded before the poses, as their rows; Ferry 0.4.0, its
-  plan item 21.2c; left out with an older loader), poses (figure, channels, sliders, changed, unlocked; for an
-  animated preset its frames, keys, up
-  to 10 channels Daz Studio does not show at the preset's value, with the first such frame, how many frames, the value
-  shown, the target and whether a limit is the reason, and their total), maps (figure, material, file,
-  min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
-  saved file and, with Ferry 0.4.0, what its loader reads back from the fitted item: `smoothing`, the mesh
+  nothing exported) is `invalid_arguments`, before anything is written. `animation` (default false) has the exporter
+  add the play range frame by frame (exchange format 0.10, its "Animation"); `simulation` (default false, with
+  `animation` only, else `invalid_arguments`) adds what dForce simulated as vertex caches (Ferry plan item 10.3).
+  `update` (plan item 25) has the exporter write updates of figures already imported in Blender (exchange format 0.11,
+  its "Pose updates" and "Slider updates"; Ferry plan items 14.2 and 14.3), for the nodes' figures (a fitted item's
+  own figure) and what is fitted to them: `pose` (`poseOnly`) their pose, slider values, transform and, with
+  `animation`, animation; `sliders` (`slidersOnly`) the slider groups `sliders` names, added to them. Blender finds
+  each figure by its rest shape (B13). Before anything is written, `update` with `hd` or `simulation` (an update sends
+  no geometry), and `sliders` without `sliders` or with `animation`, are `invalid_arguments`. An update names no
+  `without_figure`, its default folder is `<label>-<update>-<yyyymmdd-hhmmss>`, and its result adds `update` and a
+  next step saying it updates the same figures already imported in Blender. `folder` must be an absolute path without
+  `..` of a new folder in an existing one, or of an empty folder, outside the content directories: a file or a folder
+  with anything in it is refused, so nothing is overwritten. Without `folder` the package goes to
+  `Ropeway/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's label, at most 60
+  characters; `-2` and on when taken). The export runs under a busy cursor, during which the plugin starts nothing of
+  its own while the exporter lets events through. The scene is left as it was and nothing goes into the undo history
+  (the exporter puts back what it changes), with one exception that comes from Daz Studio: while the exporter poses
+  the figure, its auto-follow adds the figure's corrective morphs, at value 0, to fitted items that lacked them (54
+  modifiers for Genesis 9 with a shirt; the same as the transfer's own export adds, measured 2026-12-06). The result
+  gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the package's format version and the
+  transfer's version, up to 50 objects (id, type, label, vertices, shape keys, HD level) and their total, the slider
+  group keys, up to 50 of the nodes that went alone with the figure each is fitted to (`without_figure`; the next step
+  then says they attach only to a figure already imported in Blender), the animation (frame rate, frames, animated
+  objects, vertex caches; null without it), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
+  to 50, only when there are some), the lights it wrote (`lights`: id, label; up to 50, only when there are some), up
+  to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in the
+  exporter is `failed` naming the folder, which may hold what it wrote.
+- **D12 Loading from Blender.** `load_from_blender` loads an exchange package made in Blender (by `export_to_daz`,
+  B14, or the transfer's own Send to Daz) with the transfer's own loader, `dbb_import.js`, found and checked as in
+  D11. `manifest` is an absolute path without `..` of a package's `manifest.json` or of its folder. Before anything
+  changes it refuses as `invalid_arguments` a path that does not exist, another file, a folder without
+  `manifest.json`, a manifest the loader's `readManifest` refuses (not an exchange package, another format version, a
+  `daz_to_blender` package), a `figure` that is not a figure, a package with nothing left to load once `morphs`,
+  `shape` (a shape preset, plan item 33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may
+  be all it holds: Ferry plan item 19.3, plan item 34 here) (each default true, and each passed on to the loader) are
+  applied, and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's
+  content directory) already exists, unless `replace` is true. `figure` is passed on (without it the loader finds the
+  figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step named `Ropeway
+  load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose presets keyed at
+  every frame, linear, and Daz Studio takes its frame rate, animation and play range and current frame, unless `pose`
+  is false and no camera is animated. `set_camera` (default true, the loader's `camera`) makes the package's scene
+  camera (Blender's, else its first) the active viewport's camera and sets the render settings' image size to its
+  render size with General Render's Constrain Proportions off. Neither is in Daz Studio's undo history. When not all
+  of the package loads, the loader (`loadOrPutBack`, the one Load from Blender uses) cancels the step and puts back
+  what Daz Studio's undo does not reach: new objects and morphs, the shape of morphs loaded before, the timeline, the
+  viewport camera, the render size with its ratio and locks, and the selection; the call is then `failed` with the
+  loader's reasons, what could not be put back and the clothing it saved. Files the loader writes stay: morph `.dsf`
+  files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
+  afterwards puts every value back, the keys, the time step, both ranges and the time included,
+  with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A
+  loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added to fitted items while the
+  pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing stays: Daz Studio's Transfer
+  Utility drops every undo item recorded before it in the enclosing hold, so the loader (from Ferry commit `a087fd2`)
+  opens, fits and saves clothing with the undo stack locked; the user deletes the clothing if it is not wanted. Undo
+  does not take back the viewport camera and the render settings `set_camera` changed either: the result gives what
+  they were. The result gives `manifest`, the format version, the transfer's version, up to 50 each of the morphs
+  (name, label, figure, value, whether an existing one was updated, whether its content directory is mapped), the
+  timeline Daz Studio took (frame rate, first frame, frame count, current frame; null without one), shapes (the shape
+  presets, loaded before the poses, as their rows), poses (figure, channels, sliders, changed, unlocked; for an
+  animated preset its frames, keys, up to 10 channels Daz Studio does not show at the preset's value, with the first
+  such frame, how many frames, the value shown, the target and whether a limit is the reason, and their total), maps
+  (figure, material, file, min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices,
+  bones, fit error in cm, the saved file and what the loader reads back from the fitted item: `smoothing`, the mesh
   smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
-  without one, and `content_type`; left out with an older loader), cameras (Ferry 0.4.0: up to 50, each
-  with its package id, name, label, whether it was created and is animated, its frames, how many problems the
-  loader's read-back found, `local_dimensions` when Use Local Dimensions is on and `point_at` naming the node its
-  Point At aims it at, each of these two also a warning; left out with an older loader, whose package cameras that
-  did not load are a warning), `scene` when `set_camera` put a camera into the viewport (its name, the render size
-  set and `before`: the viewport camera's label and name, image size, aspect ratio, aspect lock, Constrain
-  Proportions, render type and renderer as they were), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
+  without one, and `content_type`), cameras (up to 50, each with its package id, name, label, whether it was created
+  and is animated, its frames, how many problems the loader's read-back found, `local_dimensions` when Use Local
+  Dimensions is on and `point_at` naming the node its Point At aims it at, each of these two also a warning), `scene`
+  when `set_camera` put a camera into the viewport (its name, the render size set and `before`: the viewport camera's
+  label and name, image size, aspect ratio, aspect lock, Constrain Proportions, render type and renderer as they
+  were), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
   warnings and their total, seconds and the undo step's name.
 - **D13 Environment.** `set_environment` sets Iray's environment on the scene's `DzEnvironmentNode` (Daz Studio's
   "Environment Options"; the first, said in a note, when there are several) inside one undo step named

@@ -9,7 +9,7 @@
 // truth.json: each graft host's dropped faces and facet order (weld mesh), and the cached base-resolution meshes of
 // both hosts and both grafts in every state. tests/blender/check_graft.py builds Daz's welded mesh from these.
 // Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_graft.dsa --instance Graft --timeout 1200
+// Run: cargo xtask daz-run transfer --script tests\daz\export_graft.dsa --instance Graft --timeout 1200
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

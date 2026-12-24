@@ -21,7 +21,7 @@
 // <commit>:daz/scripts, before root plan item 70
 //    <commit>:bridge/daz/Scripts/DazBlenderBridge):
 //   git archive --output work/old.tar <commit>:daz/scripts    then    tar -xf work/old.tar -C work/old-<sha>
-//   cargo xtask daz-run --script tests\daz\same_scripts.dsa --instance SameScripts --job <job.json> --timeout 1200
+//   cargo xtask daz-run transfer --script tests\daz\same_scripts.dsa --instance SameScripts --job <job.json> --timeout 1200
 //   job {"oldScripts": "<that folder>", "packages": ["<package>/manifest.json", ...]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

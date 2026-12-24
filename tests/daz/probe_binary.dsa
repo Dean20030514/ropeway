@@ -11,7 +11,7 @@
 // writes them (strands-<n>.bin: uint32 point counts, then float32 xyz), timing each step, with the per-strand material
 // groups and the cached geometry's polyline and vertex methods.
 // Writes probe-*.bin and result.json into the run folder; check with Python (little-endian float32 1.5, -2.25, ...).
-// Run: cargo xtask daz-run --script tests\daz\probe_binary.dsa --instance Binary --timeout 300
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_binary.dsa --instance Binary --timeout 300
 //   [--job <job.json>]  job: {"figure": "Genesis 9/Genesis 9.duf", "items": ["Genesis 9/Hair/.../G9 Base dForce Pixie Hair.duf"]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

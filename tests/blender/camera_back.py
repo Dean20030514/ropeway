@@ -7,7 +7,7 @@
 Run (heavy, one after the other; set ROPEWAY_BLENDER_TIMEOUT=1500):
   cargo xtask accept make-job camera work/camera-back
   cargo xtask blender-run --version all tests/blender/camera_back.py -- --out work/camera-back
-  cargo xtask daz-run --script tests\\daz\\camera_back.dsa --instance CamBack
+  cargo xtask daz-run transfer --script tests\\daz\\camera_back.dsa --instance CamBack
        --job work\\camera-back\\job.json --timeout 1800
   cargo xtask blender-run --version 5.3 tests/blender/camera_back.py -- --out work/camera-back
        --compare work/daz-runs/<that run>

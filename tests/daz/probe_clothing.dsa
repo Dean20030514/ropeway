@@ -10,7 +10,7 @@
 // only, addContentDirectory(dir, false)) and loading it again in a new scene. Inputs: `accept make-job clothing-probe`.
 // Writes result.json in the run folder; the content directory is under work/.
 // Run: cargo xtask accept make-job clothing-probe work/clothing-probe, then
-//      cargo xtask daz-run --script tests\daz\probe_clothing.dsa --instance Cloth --job work\clothing-probe\job.json --timeout 900
+//      cargo xtask daz-run transfer --script tests\daz\probe_clothing.dsa --instance Cloth --job work\clothing-probe\job.json --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

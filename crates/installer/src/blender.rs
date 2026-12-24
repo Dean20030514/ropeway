@@ -207,12 +207,6 @@ pub fn package_zip(package: &Path) -> Option<PathBuf> {
         .max()
 }
 
-/// The version in the name of the package's extension zip, or "".
-pub fn package_version(package: &Path) -> String {
-    let stem = package_zip(package).and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned()));
-    stem.and_then(|s| Some(s.split_once('-')?.1.to_string())).unwrap_or_default()
-}
-
 pub fn install(env: &Env, package: &Path, blenders: &Blenders, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     env.blender_redirected()?;
     let Some(zip) = package_zip(package) else {

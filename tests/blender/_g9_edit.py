@@ -4,7 +4,7 @@
 
 """Edits a user might make to an imported Genesis 9 before sending it back to Daz, and what Daz must then show.
 
-Shared by tests/blender/export_g9_to_daz.py (plan item 4) and tests/blender/link_roundtrip.py (plan item 7).
+Shared by tests/blender/export_g9_to_daz.py (plan item 4) and tests/blender/link_g9.py (plan item 7).
 """
 
 import math

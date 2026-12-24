@@ -10,7 +10,7 @@
 // Before anything is loaded: the 19.1 markers (OBJ), and a camera named job.existing under a turned node; the still
 // packages load at frame 4, and each of their cameras must then show the same view at frame 0 (back.still).
 // Writes back.json (what tests/blender/camera_back.py --compare reads) and the Iray renders into the run.
-// Run: cargo xtask daz-run --script tests\daz\camera_back.dsa --instance CamBack
+// Run: cargo xtask daz-run transfer --script tests\daz\camera_back.dsa --instance CamBack
 //      --job work\camera-back\job.json --timeout 1800
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

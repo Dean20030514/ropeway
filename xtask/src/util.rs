@@ -3,18 +3,14 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the commands share: the repository root, finding programs, temporary folders, arguments,
-//! running a program with a time limit, copying folders. What daz-run needs too (finding programs, arguments, waiting,
-//! JSON for Daz) is the root's crates/daz-run (root plan item 57): the commands use it from here.
+//! running a program with a time limit, copying folders, JSON for Daz.
 
-pub use daz_run::util::{env_nonempty, python, require_python, take_flag, take_value, wait_for, which};
-#[cfg(windows)]
-pub use daz_run::util::{ascii_json, slashes};
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, thread};
 
 /// The repository root (the folder above this crate), which is the Cargo workspace.
@@ -36,14 +32,17 @@ pub fn mailbox_env(folder: &Path) -> [(String, OsString); 3] {
 /// The variables whose value 0 keeps the Daz plugin from listening (spec/SERVER.md D1): the name since root
 /// plan item 69, and the one before it. This and the two below are always set under both names: an installed plugin
 /// from before item 70 reads only the old ones.
+#[cfg(windows)]
 pub const LISTEN: [&str; 2] = ["ROPEWAY_LISTEN", "DBMCP_LISTEN"];
 /// The variables that name the folder of the transfer's Daz scripts (`daz_scripts`).
+#[cfg(windows)]
 pub const SCRIPTS: [&str; 2] = ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"];
 /// The variables that name a folder whose dbmcp_tools.dsa runs in place of the plugin's built-in one.
 #[cfg(windows)]
 pub const TOOL_SCRIPTS: [&str; 2] = ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"];
 
 /// The transfer's Daz scripts, installed as Scripts\Ropeway in a content directory (root plan item 70).
+#[cfg(windows)]
 pub fn daz_scripts() -> PathBuf {
     root().join("daz").join("scripts")
 }
@@ -52,6 +51,90 @@ pub fn daz_scripts() -> PathBuf {
 /// `target-dir` of its .cargo\config.toml).
 pub fn target_dir() -> PathBuf {
     env_nonempty("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
+}
+
+/// The first `name` on PATH (with `.exe` on Windows), as a shell finds it.
+pub fn which(name: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
+        vec![format!("{name}.exe"), name.to_string()]
+    } else {
+        vec![name.to_string()]
+    };
+    env::split_paths(&env::var_os("PATH")?)
+        .flat_map(|dir| names.iter().map(move |n| dir.join(n)).collect::<Vec<_>>())
+        .find(|p| p.is_file())
+}
+
+/// The Python the tests run with: `python` on PATH, else `python3` (Linux without a `python`).
+pub fn python() -> Option<PathBuf> {
+    which("python").or_else(|| which("python3"))
+}
+
+/// The Python a command needs, or a message saying it is missing.
+pub fn require_python(why: &str) -> Result<PathBuf, String> {
+    python().ok_or_else(|| format!("python not found on PATH (needed for {why})"))
+}
+
+/// Removes `--name` from `args`; whether it was there.
+pub fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
+    let before = args.len();
+    args.retain(|a| a != name);
+    args.len() != before
+}
+
+/// Removes `--name <value>` from `args` and returns the value; Err when the value is missing.
+pub fn take_value(args: &mut Vec<String>, name: &str) -> Result<Option<String>, String> {
+    let Some(i) = args.iter().position(|a| a == name) else { return Ok(None) };
+    if i + 1 >= args.len() {
+        return Err(format!("{name} needs a value"));
+    }
+    let value = args.remove(i + 1);
+    args.remove(i);
+    Ok(Some(value))
+}
+
+/// Waits for `child` up to `limit`; true when it exited (its code in `code`), false when the time ran out.
+pub fn wait_for(child: &mut Child, limit: Duration, code: &mut Option<i32>) -> io::Result<bool> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            *code = Some(status.code().unwrap_or(-1));
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An environment variable's value, None when unset or empty.
+pub fn env_nonempty(name: &str) -> Option<OsString> {
+    env::var_os(name).filter(|v| !v.is_empty())
+}
+
+/// JSON with every character outside ASCII written as `\uXXXX` (Daz's DzFile reads text as Latin-1).
+#[cfg(windows)]
+pub fn ascii_json(value: &serde_json::Value) -> String {
+    let text = serde_json::to_string_pretty(value).expect("a JSON value serializes");
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() {
+            out.push(c);
+        } else {
+            let mut units = [0u16; 2];
+            for u in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+    }
+    out
+}
+
+/// `path` as text with forward slashes (for messages and JSON a Daz script reads).
+#[cfg(windows)]
+pub fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// A folder under the system temporary folder, removed (with everything in it) when dropped.
@@ -170,7 +253,6 @@ pub fn walk(dir: &Path) -> io::Result<(Vec<String>, Vec<String>)> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::time::Instant;
 
     /// A scratch folder for one test.
     pub fn scratch(name: &str) -> TempDir {
@@ -192,5 +274,27 @@ pub mod tests {
         let out = run_captured(Command::new(program).args(args), Duration::from_millis(300)).unwrap();
         assert_eq!(out.code, None);
         assert!(start.elapsed() < Duration::from_secs(20));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn json_for_daz_is_ascii() {
+        let v = serde_json::json!({"name": "安装", "face": "😀", "plain": "a/b"});
+        let text = ascii_json(&v);
+        assert!(text.is_ascii(), "{text}");
+        assert!(text.contains("\\u5b89\\u88c5") && text.contains("\\ud83d\\ude00"), "{text}");
+        assert_eq!(slashes(Path::new(r"C:\a\b")), "C:/a/b");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), v);
+    }
+
+    #[test]
+    fn options_are_taken_out_of_the_arguments() {
+        let mut args: Vec<String> = ["a", "--keep", "--instance", "X", "b"].map(String::from).to_vec();
+        assert!(take_flag(&mut args, "--keep"));
+        assert!(!take_flag(&mut args, "--keep"));
+        assert_eq!(take_value(&mut args, "--instance").unwrap().as_deref(), Some("X"));
+        assert_eq!(args, ["a", "b"]);
+        let mut short: Vec<String> = vec!["--job".into()];
+        assert!(take_value(&mut short, "--job").is_err());
     }
 }

@@ -8,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "The Windows calls of ropeway.exe, xtask and daz-run (root plan item 57)"
+description = "The Windows calls of ropeway.exe and xtask (root plan item 57)"
 publish = false
 
 [lib]

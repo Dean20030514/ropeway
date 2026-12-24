@@ -52,10 +52,8 @@ use crate::live::{
     round, text_of, truthy,
 };
 use crate::util;
-use flate2::{Compression, write::ZlibEncoder};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -387,21 +385,8 @@ fn near(a: &Value, b: &Value) -> bool {
 
 /// A 2 x 2 RGBA PNG: one pixel `rgb`, three white.
 fn tiny_png(path: &Path, rgb: [u8; 3]) {
-    fn chunk(kind: &[u8], body: &[u8]) -> Vec<u8> {
-        let both = [kind, body].concat();
-        let mut out = (body.len() as u32).to_be_bytes().to_vec();
-        out.extend_from_slice(&both);
-        out.extend_from_slice(&zip::crc32(&both).to_be_bytes());
-        out
-    }
-    let mut rows = vec![0, rgb[0], rgb[1], rgb[2], 255, 255, 255, 255, 255, 0];
-    rows.extend([255u8; 8]);
-    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
-    z.write_all(&rows).expect("compressing in memory");
-    let idat = z.finish().expect("compressing in memory");
-    let ihdr = [&2u32.to_be_bytes()[..], &2u32.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
-    let data = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &ihdr), &chunk(b"IDAT", &idat), &chunk(b"IEND", b"")].concat();
-    std::fs::write(path, data).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let rows = [[rgb[0], rgb[1], rgb[2], 255, 255, 255, 255, 255].to_vec(), vec![255; 8]];
+    std::fs::write(path, crate::fake::png(2, 6, &rows)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
 }
 
 /// os.path's: `path` is inside `folder`.

@@ -46,7 +46,7 @@ pub const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
 const TICKS_TO_1970: u64 = 116_444_736_000_000_000; // FILETIME's 100 ns intervals from 1601 to 1970
 
 /// A FILETIME (100 ns intervals since 1601-01-01 UTC) as a SystemTime; earlier than 1970 reads as 1970.
-pub fn system_time(high: u32, low: u32) -> SystemTime {
+fn system_time(high: u32, low: u32) -> SystemTime {
     let since = ((u64::from(high) << 32) | u64::from(low)).saturating_sub(TICKS_TO_1970);
     UNIX_EPOCH + Duration::from_secs(since / 10_000_000) + Duration::from_nanos(since % 10_000_000 * 100)
 }

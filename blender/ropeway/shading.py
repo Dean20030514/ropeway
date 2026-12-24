@@ -22,6 +22,14 @@ from .dbb_format import package
 COLUMN = 260
 
 
+def named_attribute(nodes, name, data_type):
+    """The value of a Named Attribute node made in the geometry nodes `nodes`."""
+    n = nodes.new("GeometryNodeInputNamedAttribute")
+    n.data_type = data_type
+    n.inputs["Name"].default_value = name
+    return n.outputs["Attribute"]
+
+
 def _find_input(node, name, type_=None):
     for s in node.inputs:
         if s.name == name and (type_ is None or s.type == type_):

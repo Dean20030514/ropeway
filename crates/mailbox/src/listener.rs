@@ -185,8 +185,7 @@ struct Inner {
     trace: Mutex<Vec<String>>,
 }
 
-/// The environment variables naming the live checks' presence log (mcp plan item 50): the new name, then the old one.
-pub const PRESENCE_LOGS: [&str; 2] = [PRESENCE_LOG, "DBMCP_PRESENCE_LOG"];
+/// The environment variable naming the live checks' presence log (mcp plan item 50).
 pub const PRESENCE_LOG: &str = "ROPEWAY_PRESENCE_LOG";
 
 /// Who is writing: one of our threads or the host's.
@@ -435,7 +434,7 @@ impl Listener {
             heartbeat_s: Mutex::new(Some(mailbox::REFRESH_S)),
             keeper: Mutex::new(None),
         };
-        if let Some(path) = PRESENCE_LOGS.iter().find_map(|name| std::env::var_os(name).filter(|p| !p.is_empty())) {
+        if let Some(path) = std::env::var_os(PRESENCE_LOG).filter(|p| !p.is_empty()) {
             let _ = listener.set_presence_log(Some(Path::new(&path))); // a diagnostic: a log that cannot open is none
         }
         Ok(listener)

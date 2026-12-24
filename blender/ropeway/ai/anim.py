@@ -14,9 +14,9 @@ so a failed call leaves the file as it was and pushes no undo step (B6).
 """
 
 import bpy
-from bpy_extras import anim_utils
 
 from . import ToolError, edit, tools
+from ..rigify_rig import channelbag
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
 INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum
@@ -28,14 +28,6 @@ FRAME_TOLERANCE = 1e-3
 POINT_FIELDS = ("co", "handle_left_type", "handle_right_type", "handle_left", "handle_right", "interpolation",
                 "easing", "type")
 VECTORS = ("co", "handle_left", "handle_right")
-
-
-def channelbag(idb):
-    """The F-curves of `idb`'s action for its slot, or None (Blender 5's layered actions)."""
-    ad = getattr(idb, "animation_data", None)
-    if ad is None or ad.action is None:
-        return None
-    return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
 
 
 def find_curve(idb, path, index):

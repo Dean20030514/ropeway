@@ -28,7 +28,7 @@
 //   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
 //   that a rest point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
 //   `accept daz-check sliders-g9`.
-// Run: cargo xtask daz-run --script tests\daz\sliders_g9.dsa --instance Sliders --job <job.json>
+// Run: cargo xtask daz-run transfer --script tests\daz\sliders_g9.dsa --instance Sliders --job <job.json>
 //      --timeout 1800, job.json {"mode": "export"}, {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
 //      or {"mode": "roundtrip", "combos": ["<run>/roundtrip-combos-5.2.json"]}
 (function () {

@@ -13,7 +13,7 @@
 //   triAu / triBu the same triangles' unit normals
 // "group" rebuilds use only the facets whose corner at the vertex uses that normal (Daz splits normals at hard
 // edges); "all" rebuilds use every facet at the vertex. Writes result.json into the run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_shell_normals.dsa --instance ShellN --timeout 900
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_shell_normals.dsa --instance ShellN --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

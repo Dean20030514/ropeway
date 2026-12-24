@@ -9,7 +9,7 @@
 // shell's target, surface visibility and cached base-resolution vertices in every state.
 // tests/blender/check_shell.py compares Blender's shells with these. Everything is written into the run folder
 // (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_shell.dsa --instance Shell --timeout 1200
+// Run: cargo xtask daz-run transfer --script tests\daz\export_shell.dsa --instance Shell --timeout 1200
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

@@ -29,7 +29,7 @@ UNDO_NAME = "Import from Daz Studio"
 _state = {"last": "", "warnings": []}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
-# while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s", "reply_wait_s"}
+# while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s"}
 _wait = {}
 
 
@@ -112,14 +112,13 @@ def import_request(request):
 WAITING_TEXT = "Waiting for Daz Studio to load it"
 
 
-def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, reply_wait_s=REPLY_WAIT_S,
-                sleep=time.sleep, wait=True):
-    """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user.
+def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S):
+    """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user, at once: "pending" (no Daz
+    listens: the request stays for the plugin or for Load from Blender) or "waiting".
 
-    state: "loaded" / "failed" (Daz replied), "pending" (no Daz listens, or none claimed it in time: the request
-    stays for the plugin or for Load from Blender), "no_reply" (claimed, no reply yet).
-    wait=False (the buttons): returns at once, "waiting" while a listening Daz has not answered; poll_sent() (a timer
-    in an interactive Blender) settles it, and last_sent(), sent_status() and last_message() then say how.
+    poll_sent() (a timer in an interactive Blender) settles a waiting one, and last_sent(), sent_status() and
+    last_message() then say how: "loaded" / "failed" (Daz replied), "pending" (none claimed it in time), "no_reply"
+    (claimed, no reply yet).
     """
     _stop_polling()
     _sent.clear()
@@ -129,18 +128,11 @@ def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S,
     if not mailbox.listeners(root, "daz"):
         return _settle("pending", "Daz Studio is not listening: in Daz Studio run Load from Blender, "
                                   "it loads this package without asking for a file")
-    _wait.update(root=root, id=request["id"], started=time.monotonic(), claimed=None, claim_wait_s=claim_wait_s,
-                 reply_wait_s=reply_wait_s)
-    if not wait:
-        _sent.update(state="waiting", text=WAITING_TEXT)
-        if not bpy.app.background:
-            bpy.app.timers.register(_poll_tick, first_interval=POLL_S)
-        return "waiting", WAITING_TEXT
-    while True:
-        settled = poll_sent()
-        if settled is not None:
-            return settled
-        sleep(0.1)
+    _wait.update(root=root, id=request["id"], started=time.monotonic(), claimed=None, claim_wait_s=claim_wait_s)
+    _sent.update(state="waiting", text=WAITING_TEXT)
+    if not bpy.app.background:
+        bpy.app.timers.register(_poll_tick, first_interval=POLL_S)
+    return "waiting", WAITING_TEXT
 
 
 def poll_sent():
@@ -161,7 +153,7 @@ def poll_sent():
         return _settle("pending", "Daz Studio did not take the package within "
                                   f"{_wait['claim_wait_s']:.0f} s (busy?); it loads it when it can, or run Load from "
                                   "Blender")
-    if _wait["claimed"] is not None and now - _wait["claimed"] > _wait["reply_wait_s"]:
+    if _wait["claimed"] is not None and now - _wait["claimed"] > REPLY_WAIT_S:
         return _settle("no_reply", "Daz Studio took the package but has not answered yet")
     return None
 
@@ -174,7 +166,7 @@ def _settle(state, text, reply=None):
 
 
 def _poll_tick():
-    """The timer behind a send that did not wait: polls until Daz answered, then redraws the sidebar and stops."""
+    """The timer behind a send: polls until Daz answered, then redraws the sidebar and stops."""
     try:
         settled = poll_sent()
     except Exception as e:  # an unreadable reply: say so instead of polling forever

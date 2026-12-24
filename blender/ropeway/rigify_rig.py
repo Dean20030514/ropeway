@@ -31,7 +31,10 @@ import re
 
 import addon_utils
 import bpy
+from bpy_extras import anim_utils
 from mathutils import Matrix, Vector
+
+from . import importer
 
 HELPER_PREFIX = "DBB-"
 LOCAL_PREFIX = "DBL-"
@@ -140,7 +143,6 @@ def check(daz_rig):
         return problems + ["select the armature of a figure imported from Daz"]
     if daz_rig.get("dbb_rigify") and bpy.data.objects.get(daz_rig["dbb_rigify"]):
         problems.append(f"{daz_rig.name} already has the Rigify rig {daz_rig['dbb_rigify']}")
-    from . import importer  # imported here, as _Matcher does
     changed = importer.changed_shapes(daz_rig)
     if changed:  # the rig is made from the rest skeleton, which is at the shape sent (plan item 21.1)
         problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz "
@@ -154,22 +156,11 @@ def check(daz_rig):
     return problems
 
 
-def _activate(context, obj, mode):
-    if context.object and context.object.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
-    for o in context.view_layer.objects.selected:
-        o.select_set(False)
-    context.view_layer.objects.active = obj
-    obj.select_set(True)
-    if mode != "OBJECT":
-        bpy.ops.object.mode_set(mode=mode)
-
-
 def build_metarig(context, daz_rig, collection):
     """Rigify's human metarig fitted to the Genesis 9 bones of `daz_rig` (same object transform)."""
     layout, _ = plan()
     bones = daz_rig.data.bones
-    _activate(context, daz_rig, "OBJECT")
+    importer.activate(context, daz_rig, "OBJECT")
     bpy.ops.object.armature_human_metarig_add()
     meta = context.view_layer.objects.active
     if meta is daz_rig or meta.type != "ARMATURE":
@@ -179,7 +170,7 @@ def build_metarig(context, daz_rig, collection):
         c.objects.unlink(meta)
     collection.objects.link(meta)
     meta.matrix_world = daz_rig.matrix_world.copy()
-    _activate(context, meta, "EDIT")
+    importer.activate(context, meta, "EDIT")
     try:
         ebs = meta.data.edit_bones
         # Genesis 9 has five torso bones: shift neck and head down the names and add one
@@ -240,7 +231,7 @@ def build_metarig(context, daz_rig, collection):
 
 def generate(context, meta):
     """Generate the Rigify rig from `meta`; Rigify's own errors come through as RigifyError."""
-    _activate(context, meta, "OBJECT")
+    importer.activate(context, meta, "OBJECT")
     gen = importlib.import_module("rigify.generate")
     try:
         gen.generate_rig(context, meta)
@@ -297,7 +288,7 @@ def attach(context, daz_rig, rig):
     parents = {name: (bones[name].parent.name if bones[name].parent and bones[name].parent.name in follow else None)
                for name in follow}
     to_rig = rig.matrix_world.inverted() @ daz_rig.matrix_world
-    _activate(context, rig, "EDIT")
+    importer.activate(context, rig, "EDIT")
     try:
         ebs = rig.data.edit_bones
         coll = rig.data.collections.get(HELPER_COLLECTION) or rig.data.collections.new(HELPER_COLLECTION)
@@ -471,11 +462,10 @@ def add_rigify(context, daz_rig):
     twisted = finger_twist(rig)
     rig["dbb_rigify_version"] = RIG_VERSION
     count = attach(context, daz_rig, rig)
-    from . import importer  # imported here, as _Matcher does
     limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
     shapes_locked = importer.lock_shapes(daz_rig, rig.name)  # plan item 21.1; 21.2 rebuilds the rig instead
     meta.hide_set(True)
-    _activate(context, rig, "POSE")
+    importer.activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
             "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted,
             "shapes_locked": shapes_locked}
@@ -516,11 +506,11 @@ def check_rebuild(context, daz_rig):
     _Matcher(context, daz_rig)  # its refusals: a bone no single control moves
 
 
-def _channelbag(id_data):
-    ad = id_data.animation_data
+def channelbag(id_data):
+    """The F-curves of `id_data`'s action for its slot, or None (Blender 5's layered actions)."""
+    ad = getattr(id_data, "animation_data", None)
     if ad is None or ad.action is None:
         return None
-    from bpy_extras import anim_utils
     return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
 
 
@@ -546,7 +536,6 @@ def bake_to_daz(context, daz_rig):
     animation the Rigify rig took over, `transfer_animation`) are replaced, their action first kept as it was under
     another name (fake user); with no action on the Rigify rig they are muted instead, so the pose set shows.
     Returns {"frames": [first, last] or None, "bones": how many, "kept_action": name or None, "muted": curves}."""
-    from . import importer  # imported here, as _Matcher does
 
     rig = control_rig(daz_rig)
     bones = followed_bones(daz_rig)
@@ -601,7 +590,7 @@ def bake_to_daz(context, daz_rig):
         kept.name = f"{action.name} before shape"
         kept.use_fake_user = True
         out["kept_action"] = kept.name
-        bag = _channelbag(daz_rig)
+        bag = channelbag(daz_rig)
         for fc in own:
             bag.fcurves.remove(fc)
     for f, poses in taken:
@@ -818,7 +807,7 @@ def _align_ik(context, rig, props, rounds=12, tolerance=2e-6):
 
 
 def _curves(id_data):
-    bag = _channelbag(id_data)
+    bag = channelbag(id_data)
     return list(bag.fcurves) if bag else []
 
 
@@ -952,7 +941,6 @@ class _Matcher:
     twist controls, the limbs' IK/FK switches and IK snap buttons."""
 
     def __init__(self, context, daz_rig):
-        from . import importer
 
         rig = bpy.data.objects.get(daz_rig.get("dbb_rigify", "")) if daz_rig else None
         if rig is None:
@@ -1013,7 +1001,7 @@ class _Matcher:
                 "ik_rounds": 0}
 
     def begin(self):
-        _activate(self.context, self.rig, "POSE")
+        importer.activate(self.context, self.rig, "POSE")
         for o in self.meshes:
             o.hide_viewport = True
 

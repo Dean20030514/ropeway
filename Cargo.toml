@@ -9,8 +9,7 @@
 # - crates\dbb-format: the exchange format library; dbb-format-py: the Blender extension's compiled module dbb_format
 #   (the format and the mailbox); dbb-synth: the test data made with the library, never shipped.
 # - crates\mailbox: the mailbox; mailbox-c: its C interface for the Daz Studio plugin (a static library the DLL links).
-# - crates\sha256, zip, win (the Windows calls) and daz-run (the isolated Daz Studio driver behind `cargo xtask daz-run`):
-#   what these and xtask share.
+# - crates\sha256 and win (the Windows calls): what these and xtask share.
 # - xtask\: the development tools, never shipped.
 # From outside the repository they use serde_json, flate2 and windows-sys, dbb-format-py also PyO3. All but ropeway and the
 # installer build on Linux too.
@@ -19,7 +18,7 @@ members = [
     "xtask",
     "crates/ropeway", "crates/installer",
     "crates/dbb-format", "crates/dbb-format-py", "crates/dbb-synth",
-    "crates/mailbox", "crates/mailbox-c", "crates/sha256", "crates/zip", "crates/win", "crates/daz-run",
+    "crates/mailbox", "crates/mailbox-c", "crates/sha256", "crates/win",
 ]
 resolver = "3"
 

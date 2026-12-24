@@ -16,11 +16,10 @@ publish = false
 # reads and prints every number as written.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-# the repository's own: SHA-256, zip archives, and daz-run itself with the
-# helpers it shares with the other commands (util re-exports them)
+# deflate, for the zips the release build writes and the PNG pictures the live checks read
+flate2 = "1.1.11"
+# the repository's own SHA-256
 sha256 = { package = "dazblender-sha256", path = "../crates/sha256" }
-zip = { package = "dazblender-zip", path = "../crates/zip" }
-daz_run = { package = "dazblender-daz-run", path = "../crates/daz-run" }
 # the mailbox and its records (mcp plan item 42, root plan item 69)
 dazblender-mailbox = { path = "../crates/mailbox" }
 # validate: the exchange format library's package reader (Ferry plan item 29.2)
@@ -30,9 +29,7 @@ dbb-synth = { path = "../crates/dbb-synth" }
 
 # the AI tools' part (the live acceptances above all) is Windows only
 [target.'cfg(windows)'.dependencies]
-# PNG pixels: the pictures the tools return
-flate2 = "1.1.11"
-# the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
+# daz-run and the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
 # item 57)
 win = { package = "dazblender-win", path = "../crates/win" }
 # accept install: the installer's TOML reader, for the Codex configuration it wrote

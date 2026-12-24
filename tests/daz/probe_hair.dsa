@@ -8,7 +8,7 @@
 // modifiers and their properties, materials, shell targets; for polyline geometry the strand counts and how long
 // reading them takes, base versus cached geometry, preview versus render hairs, and where the strands go when the head
 // turns. Read only; writes result.json into the run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_hair.dsa --instance Hair --job <job.json> --timeout 1200
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_hair.dsa --instance Hair --job <job.json> --timeout 1200
 //   job: {"items": ["Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf", ...], "figure": "Genesis 9/Genesis 9.duf"}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

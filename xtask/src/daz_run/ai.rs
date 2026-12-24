@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask daz-run ai --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-//! [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts]
+//! `cargo xtask daz-run ai --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts]
 //! [--transfer-scripts <folder>] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
 //! instance (Mc<Name>) with the Ropeway plugin listening on a scratch mailbox, optionally check it from outside
 //! while it runs, and clean up after it.
@@ -19,7 +18,7 @@
 //! is set under its old name too, and the check gets the same ones.
 
 use crate::{daz_plugin, util};
-use daz_run::{Cleanup, Extra, Run, RunKind, Takes};
+use super::driver::{Cleanup, Extra, Run, RunKind, Takes};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 
@@ -27,7 +26,6 @@ pub const KIND: RunKind = RunKind {
     name: "ai",
     prefix: "Mc",
     then_timeout: 300,
-    check: Some(&["accept", "daz-check"]),
     prompts: true,
     cleanup: Cleanup::Instance,
     extras: &[
@@ -38,7 +36,7 @@ pub const KIND: RunKind = RunKind {
     copies: &[],
     environment,
     usage: "usage: cargo xtask daz-run ai --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
-            [--then <check.py> | --then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
+            [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
             [--repo-scripts] [--transfer-scripts <folder>] [--keep]",
 };
 
@@ -75,22 +73,23 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
 
 #[cfg(test)]
 mod tests {
+    use super::super::driver;
     use super::*;
     use std::path::Path;
 
-    fn options(args: &[&str]) -> daz_run::Options {
+    fn options(args: &[&str]) -> driver::Options {
         let mut args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-        let o = daz_run::take_options(&KIND, &mut args).unwrap();
+        let o = driver::take_options(&KIND, &mut args).unwrap();
         assert!(args.is_empty(), "not this kind's: {args:?}");
         o
     }
 
     #[test]
     fn the_environment_follows_the_options() {
-        let (run_dir, root) = (Path::new(r"C:\run"), Path::new(r"C:\repo"));
+        let run_dir = Path::new(r"C:\run");
         let job = json!({});
-        let env = |o: &daz_run::Options, s: &mut Map<String, Value>| {
-            environment(&Run { job: &job, extras: &o.extras, run_dir, root }, s)
+        let env = |o: &driver::Options, s: &mut Map<String, Value>| {
+            environment(&Run { job: &job, extras: &o.extras, run_dir }, s)
         };
         let get = |set: &[(String, OsString)], k: &str| set.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let mut s = Map::new();

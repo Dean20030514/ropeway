@@ -21,6 +21,7 @@ mod claude_check;
 #[cfg(windows)]
 mod codex_lease;
 mod daz_plugin;
+#[cfg(windows)]
 mod daz_run;
 #[cfg(windows)]
 mod fakeapp;
@@ -41,6 +42,7 @@ mod synth_phone;
 mod tool_choice;
 mod util;
 mod validate;
+mod zip;
 
 // The MCP server's own code where a check must agree with it: its tool definitions and argument checks
 // (tool-choice-check). The mailbox crate (mcp plan item 42) reads presences and replies and writes requests (the live
@@ -66,12 +68,12 @@ from any folder of the repository:
       the Daz plugin and its tests (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
       release/Ropeway-<version>/ and its zip (heavy)
-  daz-run ai|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py> |
-          --then-check <check>] [--then-timeout N] [--then-at-start] [--keep]
+  daz-run ai|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300]
+          [--then-check <check>] [--then-timeout N] [--then-at-start] [--keep]
           and with ai [--prompts] [--no-listen] [--repo-scripts] [--transfer-scripts <folder>]
       one DAZ Script in an isolated Daz Studio instance, Mc<Name> (ai: the AI assistants' tools) or Bx<Name> (transfer:
       content between the programs), cleaned up afterwards, output in work/daz-runs/ (heavy; exit 3: a Daz is open: ask,
-      never close it)
+      never close it; Windows)
 
   accept <item> [options]
       the live acceptances in Blender, Daz Studio or of the installer (heavy; Windows; cargo xtask accept lists them)
@@ -101,6 +103,7 @@ content between Daz Studio and Blender:
 fn windows_command(name: &str, rest: &[String]) -> Option<u8> {
     Some(match name {
         "accept" => accept::main(rest),
+        "daz-run" => daz_run::main(rest),
         "claude-code-check" => claude_check::main(rest),
         "codex-lease-check" => codex_lease::main(rest),
         "lease-proxy" => codex_lease::proxy(rest), // started by Codex in codex-lease-check
@@ -124,7 +127,6 @@ fn main() -> ExitCode {
         "build-blender-ext" => blender_ext::main(rest),
         "build-daz-plugin" => daz_plugin::main(rest),
         "build-release" => release::main(rest),
-        "daz-run" => daz_run::main(rest),
         "pymodule" => pymodule::main(rest),
         "blender-run" => blender_run::main(rest),
         "synth" => synth::main(rest),

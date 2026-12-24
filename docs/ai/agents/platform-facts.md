@@ -183,7 +183,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 
 ## Daz: user controls and bone pivots (DS 6.26, plan item 9, `tests/daz/probe_pivot.dsa`)
 
-- Run: `daz-run --script tests\daz\probe_pivot.dsa --instance Pivot --timeout 900` (about 80 s of script time),
+- Run: `daz-run transfer --script tests\daz\probe_pivot.dsa --instance Pivot --timeout 900` (about 80 s of script time),
   then read `pivot.json` in the run folder. It lists every bone pivot property with controllers and, for each visible
   control under `/Pose Controls` and `/Actor`, what setting it to its extremes moves.
 - `DzBone.getOriginX/Y/ZControl()` and `getEndX/Y/ZControl()` are scriptable properties; their value is the centre or

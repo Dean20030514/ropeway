@@ -32,6 +32,7 @@ import bpy
 from . import ToolError, anim, edit, tools
 from .. import clothing, exporter, motion, rollback
 from ..dbb_format import dson, schema
+from ..rigify_rig import channelbag
 from ..rollback import Snapshot
 
 invalid = tools.invalid
@@ -193,13 +194,6 @@ def import_daz_package(call):
 
 # ---------------------------------------------------------------- export_to_daz (rule B14)
 
-def inside(path, folder):
-    try:
-        return os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
-    except ValueError:  # different drives
-        return False
-
-
 def content_folder(path):
     folder = tools.absolute(path, "content_dir")
     if not os.path.isdir(folder):
@@ -226,7 +220,7 @@ def package_target(spec, imported_from, name, content_dir):
                 "the figure has no import package to put it next to (was it imported from Daz Studio?)"))
         clean = "".join(c if c.isalnum() or c in " ._-" else "_" for c in name).strip(" .")[:60] or "Figure"
         folder = tools.numbered(os.path.join(imported_from, "to-daz", clean))
-    if content_dir is not None and inside(folder, content_dir):
+    if content_dir is not None and exporter.is_inside(folder, content_dir):
         raise invalid(f"the package folder {folder!r} is inside the content directory: Daz Studio would list it as "
                       "content; choose a folder outside it")
     return folder
@@ -239,7 +233,7 @@ def imported_package(mesh):
 
 def shown(path, content_dir):
     """A path as the result gives it: relative to the content directory when inside it."""
-    if inside(path, content_dir):
+    if exporter.is_inside(path, content_dir):
         return os.path.relpath(path, content_dir).replace("\\", "/")
     return path.replace("\\", "/")
 
@@ -405,7 +399,7 @@ def export_to_daz(call):
             folder = package_target(a["folder"], None, "Cameras", content_dir)
             files, manifest = exporter.plan_cameras(context, cams, folder, report=report,
                                                     **{k: a[k] for k in CAMERA_OPTIONS if k in a})
-            warnings = []
+            warnings = exporter.export_warnings(None, report)
         elif wear:
             folder = package_target(a.get("folder"), imported_package(parts(figure)), obj.name, content_dir)
             files, manifest, warnings = clothing.plan_clothing(
@@ -423,14 +417,8 @@ def export_to_daz(call):
             if cams:  # keyed over the pose's frames with animation
                 options["cameras"] = cams
             files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
-            warnings = []
-            if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
-                warnings += [f"{mesh.name}: what is sculpted on {m.name} above the base level is not sent (give "
-                             "bake_detail: true)" for m in mesh.modifiers if m.type == "MULTIRES"]
-            warnings += (report.get("shape") or {}).get("warnings", [])  # shape sliders a preset cannot name
-            warnings += report.get("pose_warnings", [])
-            warnings += report.get("bake", {}).get("warnings", [])
-        warnings += report.get("camera_warnings", [])  # as File > Export adds them: last
+            left_out = options["shape_keys"] and not options["bake_detail"]
+            warnings = exporter.export_warnings(mesh, report, "give bake_detail: true" if left_out else None)
     except expected as e:
         raise invalid(f"Ropeway refused: {tools.clip(e, 1000)}; nothing was written") from None
     except ToolError:
@@ -443,7 +431,7 @@ def export_to_daz(call):
 
     # B14: files already in the content directory are overwritten only with replace (the package's own are new)
     assets = manifest.get("assets", [])
-    targets = [path for path, _ in files if inside(path, content_dir)]
+    targets = [path for path, _ in files if exporter.is_inside(path, content_dir)]
     for asset in assets:
         if asset.get("saved_path"):  # the clothing Daz Studio saves: its .duf and its data folder
             targets += [os.path.normpath(asset["saved_path"]),
@@ -580,7 +568,7 @@ class Keys:
         self.saved = []
         for rig in rigs:
             ad = rig.animation_data
-            bag = anim.channelbag(rig)
+            bag = channelbag(rig)
             curves = {(fc.data_path, fc.array_index): (fc.mute, anim.points_of(fc))
                       for fc in (bag.fcurves if bag is not None else ())}
             self.saved.append((rig, ad is not None, ad.action if ad else None, curves))
@@ -608,7 +596,7 @@ class Keys:
                     ad.action = action
                     if made.users == 0:
                         bpy.data.actions.remove(made)
-                bag = anim.channelbag(rig)
+                bag = channelbag(rig)
                 for fc in list(bag.fcurves) if bag is not None else []:
                     kept = curves.get((fc.data_path, fc.array_index))
                     if kept is None:

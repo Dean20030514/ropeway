@@ -579,18 +579,17 @@ class DzDir {
 Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 
 // the transfer's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], shapes:
-// [{key, count, morphs, bytes, helpers}] (shapeGroups, Ferry 0.4.0; false: no shapeGroups), result: {ok, objects,
-// warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.3.0", null: none)}.
+// [{key, count, morphs, bytes, helpers}], result: {ok, objects, warnings}, throws: "message", version: both modules'
+// PLUGIN_VERSION (default: the plugin's, null: none)}.
 // exportPackage writes a manifest and one object file per object.
 const bridgeSpec = spec.bridge || {};
 const bridgeCalls = [];
 const finds = [];
 const cursor = [];
 let busyCursor = false;
-// the transfer's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08); version
-// 0.3.0's write and read exchange format 0.11
+// the transfer's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js)
 function withVersion(module) {
-    const version = "version" in bridgeSpec ? bridgeSpec.version : "0.3.0";
+    const version = "version" in bridgeSpec ? bridgeSpec.version : spec.job.pluginVersion;
     if (version !== null) {
         module.PLUGIN_VERSION = version;
     }
@@ -602,7 +601,7 @@ const bridgeModule = withVersion({
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
     },
-    // the shape groups (Ferry commit 6b6ae58, its plan item 21.1), keys like "/Actor/Head/Face"
+    // keys like "/Actor/Head/Face"
     shapeGroups: (nodes) => {
         bridgeCalls.push({call: "shapeGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.shapes || []).map((g) => Object.assign({}, g));
@@ -631,26 +630,14 @@ const bridgeModule = withVersion({
             const {bytes, ...row} = o;
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
-                ...(r.cameras ? {cameras: r.cameras} : {}),  // Ferry 0.4.0 (Ferry plan item 19.1)
-                ...(r.lights ? {lights: r.lights} : {})};  // and 19.2
+                cameras: r.cameras || [], lights: r.lights || []};
     },
-    // Ferry 0.4.0 (Ferry commit f9856ed, with allCameras); `bridge.cameras: false` leaves it out
-    sceneCameras: () => [],
-    sceneLights: () => [],  // with allLights (Ferry commit 32484a5); `bridge.lights: false` leaves it out
 });
-if (bridgeSpec.cameras === false) {
-    delete bridgeModule.sceneCameras;
-}
-if (bridgeSpec.lights === false) {
-    delete bridgeModule.sceneLights;
-}
-if (bridgeSpec.shapes === false) {
-    delete bridgeModule.shapeGroups;
-}
 
-// the transfer's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
-// readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
-// returns `result` (default: ok with nothing loaded) and records the undo stack it found.
+// the transfer's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <what loadOrPutBack loaded,
+// laid over a load of nothing>, readError: "message" (readManifest throws it)}. readManifest returns the file's JSON;
+// loadOrPutBack returns `result` with put_back and records the undo stack it found. What the real one puts back after
+// a failure is checked in Daz Studio (tests/daz/failed_load.dsa).
 const loadSpec = bridgeSpec.load || {};
 // Daz Studio's timeline (`timeline`, above). `load.timeline` makes the stub loader set it as the transfer's plan
 // item 10.2 does ({step, anim: [start, end], play, time}).
@@ -669,8 +656,9 @@ const importModule = withVersion({
         }
         return JSON.parse(fs.readFileSync(file, "utf8"));
     },
-    loadPackage: (opts) => {
-        bridgeCalls.push({call: "loadPackage", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
+    loadOrPutBack: (opts) => {
+        undo.push("hold");
+        bridgeCalls.push({call: "loadOrPutBack", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
                           morphs: opts.morphs, shape: "shape" in opts ? opts.shape : "absent", pose: opts.pose,
                           maps: opts.maps, clothing: opts.clothing,
                           cameras: "cameras" in opts ? opts.cameras : "absent",
@@ -679,7 +667,7 @@ const importModule = withVersion({
             Object.assign(timeline, JSON.parse(JSON.stringify(loadSpec.timeline)));
         }
         // what the loader's showCamera changes outside the undo history (its plan item 19.3), as `load.show`
-        // says: {camera: <node name>, size: [w, h], aspect: [w, h], renderType, renderer}
+        // says: {camera: <node name>, size: [w, h], aspect: [w, h]}
         const show = loadSpec.show;
         if (show && opts.camera !== false) {
             if (show.camera) {
@@ -693,20 +681,19 @@ const importModule = withVersion({
             if (show.aspect) {
                 options.setAspectRatio(show.aspect[0], show.aspect[1]);
             }
-            if (show.renderType !== undefined) {
-                options.renderType = show.renderType;
-            }
-            if (show.renderer) {
-                render.renderer = show.renderer;
-            }
         }
-        if (loadSpec.throws) {
-            throw new Error(loadSpec.throws);
+        const r = Object.assign({ok: true, morphs: [], shapes: [], poses: [], maps: [], clothing: [], cameras: [],
+                                 warnings: [], failures: [], timeline: null, scene: {}, put_back: null},
+                                JSON.parse(JSON.stringify(loadSpec.result || {})));
+        if (r.ok) {
+            undo.push(opts.undo || "Load from Blender");
+        } else {
+            undo.push("cancel");
+            r.put_back = {problems: []};
         }
-        return JSON.parse(JSON.stringify(loadSpec.result ||
-                                         {ok: true, morphs: [], poses: [], maps: [], clothing: [], timeline: null,
-                                          warnings: []}));
+        return r;
     },
+    failureText: (r) => "the loader says: " + r.failures.join("; "),
 });
 
 // DzFileIOSettings: keys in order with a value type (measured in DS 6.26: 0 text, 1 integer, 2 boolean, 3 number);

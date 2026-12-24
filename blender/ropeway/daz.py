@@ -543,7 +543,7 @@ def _report_sent(op, result, send, content_dir):
         op.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
         return
     try:
-        state, text = link.send_to_daz(link.mailbox_root(), manifest, wait=False)
+        state, text = link.send_to_daz(link.mailbox_root(), manifest)
     except OSError as e:
         op.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
                                f"{manifest}")

@@ -1528,18 +1528,11 @@
     // ---- export_to_blender (rule D11)
 
     var NATIVE_AND_BUILT_IN_DIRS = 0x09;  // DzContentMgr.NativeAndBuiltInDirs (SDK): no cloud folders
-    // the oldest version of the transfer's Daz scripts that is used (D11, D12)
-    var BRIDGE_LEAST = "0.2.0";
-    // the oldest one with pose and slider updates (`update`; Ferry plan items 14.2 and 14.3)
-    var BRIDGE_UPDATES = "0.3.0";
-    // the oldest one whose loader loads cameras (Ferry plan item 19.3, within exchange format 0.12, which an older
-    // loader of the same format reads without them)
-    var BRIDGE_CAMERAS = "0.4.0";
     var INSTALL = "The user can run ropeway.exe from the current Ropeway release package, which installs the Daz scripts and " +
                   "the Blender extension together, and try again";
 
     function environment(name) {
-        // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; dbb_util.js reads it the same way)
+        // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; dbb_link.js reads it the same way)
         try {
             var p = new DzProcess();
             var list = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
@@ -1556,25 +1549,9 @@
         return "";
     }
 
-    // "0.10.1" against "0.2.0": dotted numbers compared part by part ("0.3.0-dev" as 0.3.0); a version that does not
-    // start with a number counts as older
-    function versionAtLeast(version, least) {
-        if (!/^\d/.test(version)) {
-            return false;
-        }
-        var a = version.split(".").map(function (s) { return parseInt(s, 10) || 0; });
-        var b = least.split(".").map(Number);
-        for (var i = 0; i < b.length; i++) {
-            if ((a[i] || 0) !== b[i]) {
-                return (a[i] || 0) > b[i];
-            }
-        }
-        return true;
-    }
-
     // One of the transfer's script modules (dbb_export.js, dbb_import.js), found as the plugin finds Load from Blender.dsa:
     // in $ROPEWAY_SCRIPTS (else its old name $DBB_SCRIPTS) when that is set (live tests), else in a mapped content
-    // directory. One older than BRIDGE_LEAST (or without PLUGIN_VERSION) is refused.
+    // directory. One of another version than the plugin's is refused: the release package installs both together.
     function bridgeScript(name) {
         var wanted = "Scripts/Ropeway/" + name;
         var variable = environment("ROPEWAY_SCRIPTS") ? "ROPEWAY_SCRIPTS" : "DBB_SCRIPTS";
@@ -1589,10 +1566,10 @@
         var loaded = require(file);
         var version = loaded.PLUGIN_VERSION === undefined || loaded.PLUGIN_VERSION === null ? null
                     : String(loaded.PLUGIN_VERSION);
-        if (version === null || !versionAtLeast(version, BRIDGE_LEAST)) {
+        if (version !== job.pluginVersion) {
             fail("failed", "Ropeway's Daz scripts installed in Daz Studio (" + clip(file, 500) + ") " +
-                 (version === null ? "have no version" : "are version " + clip(version)) + "; this needs " +
-                 BRIDGE_LEAST + " or later. " + INSTALL + ".");
+                 (version === null ? "have no version" : "are version " + clip(version)) + "; this plugin is version " +
+                 job.pluginVersion + ". " + INSTALL + ".");
         }
         return loaded;
     }
@@ -1648,9 +1625,9 @@
 
     // `sliders` as the exporter's group keys: "all" (the pose control groups), a pose control group's key
     // ("/Pose Controls/Head/Expressions") or one without its "/Pose Controls/" (as Send to Blender's dialog shows
-    // it), or a shape group's key ("/Actor/Head/Face", its leading "/" optional; never in "all"), any case. Shape groups
-    // came with the exporter's shapeGroups (Ferry 0.4.0, its plan item 21.1), which measures every shape key: it is
-    // asked only for a shape group or for the list of groups when a name is unknown.
+    // it), or a shape group's key ("/Actor/Head/Face", its leading "/" optional; never in "all"), any case. The exporter's
+    // shapeGroups measures every shape key: it is asked only for a shape group or for the list of groups when a name is
+    // unknown.
     function sliderKeys(wanted, bridge, nodes) {
         function bare(k) {
             return String(k).trim().replace(/^\/+/, "").replace(/^Pose Controls\//i, "").toLowerCase();
@@ -1659,8 +1636,7 @@
         var shapes = null;
         function shapeKeys() {
             if (shapes === null) {
-                shapes = typeof bridge.shapeGroups === "function"
-                    ? bridge.shapeGroups(nodes).map(function (g) { return String(g.key); }) : [];
+                shapes = bridge.shapeGroups(nodes).map(function (g) { return String(g.key); });
             }
             return shapes;
         }
@@ -1670,11 +1646,6 @@
             var shape = /^\/actor\//i.test(String(w).trim());  // written as a shape group's key: that comes first
             var found = shape ? [] : name === "all" ? keys : keys.filter(function (k) { return bare(k) === name; });
             if (!found.length && /^actor\//.test(name)) {
-                if (typeof bridge.shapeGroups !== "function") {
-                    fail("failed", "shape groups (" + clip(String(w).trim()) + ") need Ropeway's Daz scripts 0.4.0 or later; " +
-                         "those installed in Daz Studio (version " + clip(String(bridge.PLUGIN_VERSION)) +
-                         ") send none. " + INSTALL + ".");
-                }
                 found = shapeKeys().filter(function (k) { return bare(k) === name; });
             }
             if (!found.length) {
@@ -1723,21 +1694,6 @@
         }
         var folder = exportFolder(args.folder, nodes[0], update, args);
         var bridge = bridgeScript("dbb_export.js");
-        if (update !== undefined && !versionAtLeast(String(bridge.PLUGIN_VERSION), BRIDGE_UPDATES)) {
-            fail("failed", "update needs Ropeway's Daz scripts " + BRIDGE_UPDATES + " or later; those installed in " +
-                 "Daz Studio are version " + clip(String(bridge.PLUGIN_VERSION)) + ". " + INSTALL + ".");
-        }
-        // every camera in the scene: the exporter's allCameras, which came with its sceneCameras (Ferry plan item
-        // 19.1; its PLUGIN_VERSION did not change with it); an older exporter would ignore it
-        if (args.all_cameras && typeof bridge.sceneCameras !== "function") {
-            fail("failed", "all_cameras needs Ropeway's Daz scripts 0.4.0 or later; those installed in Daz Studio " +
-                 "(version " + clip(String(bridge.PLUGIN_VERSION)) + ") export no cameras. " + INSTALL + ".");
-        }
-        // every point, spot and distant light: allLights, which came with sceneLights (Ferry plan item 19.2)
-        if (args.all_lights && typeof bridge.sceneLights !== "function") {
-            fail("failed", "all_lights needs Ropeway's Daz scripts 0.4.0 or later; those installed in Daz Studio " +
-                 "(version " + clip(String(bridge.PLUGIN_VERSION)) + ") export no lights. " + INSTALL + ".");
-        }
         // figures sent without the figure they are fitted to: the exporter (Ferry plan item 12.4) writes them so
         // that Blender attaches them to that figure when it is already imported there (an update sends that figure)
         var alone = [];
@@ -1795,13 +1751,13 @@
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
             next: "Blender: import_daz_package with this manifest" + (alone.length ? "; what without_figure lists " +
                   "attaches to its figure only if that figure is already imported in that Blender" : "")});
-        var cameras = r.cameras || [];  // the cameras among the nodes (Ferry 0.4.0, its plan item 19.1)
+        var cameras = r.cameras || [];  // the cameras among the nodes
         if (cameras.length) {
             out.cameras = cameras.slice(0, 50).map(function (c) {
                 return {id: clip(c.id), label: clip(c.label), animated: !!c.animated};
             });
         }
-        var lights = r.lights || [];  // point, spot and distant lights (Ferry 0.4.0, its plan item 19.2)
+        var lights = r.lights || [];  // point, spot and distant lights
         if (lights.length) {
             out.lights = lights.slice(0, 50).map(function (l) {
                 return {id: clip(l.id), label: clip(l.label)};
@@ -1817,8 +1773,9 @@
 
     // ---- load_from_blender (rule D12, plan item 5b)
 
-    // asset type: argument (shape: a shape preset, Ferry 0.4.0's plan item 21.2c)
+    // asset type: argument
     var LOAD_KINDS = {morph: "morphs", shape: "shape", pose: "pose", displacement: "maps", clothing: "clothing"};
+    var LOAD_UNDO = "Ropeway load_from_blender";  // the undo step's name (D6)
     var BRIDGE_AUTHOR = "DazBlenderBridge";  // the Blender exporter's author: the data folder clothing is saved in
 
     // an absolute manifest.json, or the folder that holds it
@@ -1909,41 +1866,23 @@
         var row = record({name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices,
                           bones: c.bones, fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
                           saved: c.saved ? clip(c.saved, 500) : null});
-        // D12: the mesh smoothing and content type the loader reads back from the fitted item since 0.4.0 (Ferry plan
-        // item 20; null: none); an older one says nothing of them, and they are left out
+        // D12: the mesh smoothing and content type the loader reads back from the fitted item (null: none)
         var s = c.smoothing;
-        if (s !== undefined) {
-            row.smoothing = s ? record({enabled: s.enabled, type: s.type, iterations: s.iterations,
-                                        collision_item: s.collision_item ? clip(s.collision_item) : null,
-                                        collision_iterations: s.collision_iterations,
-                                        interactive_update: s.interactive_update}) : null;
-        }
-        if (c.content_type !== undefined) {
-            row.content_type = c.content_type ? clip(c.content_type) : null;
-        }
+        row.smoothing = s ? record({enabled: s.enabled, type: s.type, iterations: s.iterations,
+                                    collision_item: s.collision_item ? clip(s.collision_item) : null,
+                                    collision_iterations: s.collision_iterations,
+                                    interactive_update: s.interactive_update}) : null;
+        row.content_type = c.content_type ? clip(c.content_type) : null;
         return row;
     }
 
-    // Daz Studio's timeline, which the transfer's loader sets for an animated package (Ferry plan item 10.2): put
-    // back explicitly when a load fails
+    // Daz Studio's timeline
     function timelineNow() {
         var anim = Scene.getAnimRange();
         var play = Scene.getPlayRange();
         return {step: Scene.getTimeStep(), anim: [anim.start, anim.end], play: [play.start, play.end],
                 time: Scene.getTime()};
     }
-
-    function setTimelineTo(t) {
-        Scene.setTimeStep(t.step);
-        Scene.setAnimRange(new DzTimeRange(t.anim[0], t.anim[1]));  // the play range stays within this one: first
-        Scene.setPlayRange(new DzTimeRange(t.play[0], t.play[1]));
-        Scene.setTime(t.time);
-    }
-
-    // D12 (plan item 34): what a camera load may change outside the undo history. The transfer's loader (Ferry plan
-    // item 19.3, showCamera) puts the camera into the active viewport and sets the render size with General Render's
-    // Constrain Proportions off; the aspect ratio, its lock, the render type and the active renderer are read as well.
-    // Read before the load, put back when it fails, given as `before` when it succeeds.
 
     // General Render's Constrain Proportions, the one showCamera turns off
     function constrainSetting() {
@@ -1956,62 +1895,23 @@
         return null;
     }
 
-    function renderState() {
+    // D12 (plan item 34): what a camera load changes outside the undo history (the loader's showCamera puts the camera into
+    // the active viewport and sets the render size with Constrain Proportions off), with the aspect ratio, its lock, the
+    // render type and the renderer: read before the load, given as `before` when it succeeds
+    function renderStateRow() {
         var manager = App.getRenderMgr();
         var options = manager.getRenderOptions();
+        var renderer = manager.getActiveRenderer();
         var view = activeView();
+        var camera = view ? view.getCamera() : null;
         var constrain = constrainSetting();
-        return {view: view, camera: view ? view.getCamera() : null, renderer: manager.getActiveRenderer(),
-                size: [options.imageSize.width, options.imageSize.height],
-                aspect: [options.aspectWidth, options.aspectHeight], constrained: !!options.isAspectConstrained,
-                constrain: constrain ? !!constrain.getValue() : null, type: options.renderType};
-    }
-
-    function renderStateRow(s) {
-        return record({camera: s.camera ? clip(s.camera.getLabel()) : null,
-                       camera_name: s.camera ? String(s.camera.getName()) : null, render_size: s.size,
-                       aspect: s.aspect, aspect_constrained: s.constrained, constrain_proportions: s.constrain,
-                       render_type: s.type, renderer: s.renderer ? clip(s.renderer.getName()) : null});
-    }
-
-    // what renderState read, put back; returns what could not be
-    function restoreRenderState(s) {
-        var manager = App.getRenderMgr();
-        var options = manager.getRenderOptions();
-        var problems = [];
-        function step(what, fn) {
-            try {
-                fn();
-            } catch (e) {
-                problems.push(what + " (" + clip(messageOf(e), 200) + ")");
-            }
-        }
-        step("the viewport camera", function () {
-            if (s.view && s.camera) {
-                s.view.setCamera(s.camera);
-            }
-        });
-        step("the render size", function () {
-            var constrain = constrainSetting();
-            if (constrain) {
-                constrain.setBoolValue(false);
-            }
-            options.isAspectConstrained = false;  // the size and the ratio as they were, then the lock
-            options.imageSize = new Size(s.size[0], s.size[1]);
-            options.setAspectRatio(s.aspect[0], s.aspect[1]);
-            options.isAspectConstrained = s.constrained;
-            if (constrain && s.constrain !== null) {
-                constrain.setBoolValue(s.constrain);
-            }
-        });
-        if (options.renderType !== s.type) {
-            step("the render type", function () { options.renderType = s.type; });
-        }
-        var now = manager.getActiveRenderer();
-        if (s.renderer && (!now || String(now.getName()) !== String(s.renderer.getName()))) {
-            step("the renderer", function () { manager.setActiveRenderer(s.renderer); });
-        }
-        return problems;
+        return record({camera: camera ? clip(camera.getLabel()) : null,
+                       camera_name: camera ? String(camera.getName()) : null,
+                       render_size: [options.imageSize.width, options.imageSize.height],
+                       aspect: [options.aspectWidth, options.aspectHeight],
+                       aspect_constrained: !!options.isAspectConstrained,
+                       constrain_proportions: constrain ? !!constrain.getValue() : null, render_type: options.renderType,
+                       renderer: renderer ? clip(renderer.getName()) : null});
     }
 
     function sceneCamera(name) {
@@ -2067,13 +1967,6 @@
                  ((manifest.assets || []).length || (manifest.cameras || []).length ?
                   "only what morphs, shape, pose, maps, clothing and cameras turned off" : "no assets and no cameras"));
         }
-        if (cameras.length && !versionAtLeast(String(bridge.PLUGIN_VERSION), BRIDGE_CAMERAS)) {
-            fail("failed", "the package has " + cameras.length + " camera" + (cameras.length === 1 ? "" : "s") +
-                 ", which need Ropeway's Daz scripts " + BRIDGE_CAMERAS + " or later; those installed in Daz Studio " +
-                 "(version " + clip(String(bridge.PLUGIN_VERSION)) + ") load no cameras. " + INSTALL +
-                 (assets.length ? ", or pass cameras: false" : "") +
-                 "; nothing was loaded");
-        }
         var existing = clothingInTheWay(assets);
         if (existing.length && !args.replace) {
             fail("invalid_arguments", existing.length + " of the files the clothing is saved to already exist (" +
@@ -2082,56 +1975,27 @@
         }
         var dirs = assetDirectories(assets);
         var started = Date.now();
-        var r = null;
-        // pose presets and cameras keyed at every frame
-        var animated = !!manifest.timeline &&
-                       (args.pose !== false || cameras.some(function (c) { return !!c.animation; }));
-        var before = animated ? timelineNow() : null;
-        var showing = cameras.length > 0 && args.set_camera !== false;
-        var shown = showing ? renderState() : null;
+        var before = cameras.length && args.set_camera !== false ? renderStateRow() : null;
+        var r;
         // the busy cursor keeps the plugin from starting another script while the loader lets
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
         try {
-            withUndo("load_from_blender", function () {
-                r = bridge.loadPackage({manifest: file, figure: figure, morphs: args.morphs !== false,
-                                        shape: args.shape !== false, pose: args.pose !== false,
-                                        maps: args.maps !== false, clothing: args.clothing !== false,
-                                        cameras: args.cameras !== false, camera: args.set_camera !== false});
-                if (!r || !r.ok) {
-                    throw new Error("loadPackage did not load everything");  // withUndo cancels: the scene is put back
-                }
-            });
-        } catch (e) {
-            var problems = [];
-            if (before) {
-                try {
-                    setTimelineTo(before);
-                } catch (e2) {
-                    problems.push("the timeline: " + clip(messageOf(e2), 300));
-                }
-            }
-            if (shown) {
-                problems = problems.concat(restoreRenderState(shown));
-            }
-            var saved = r ? (r.clothing || []).filter(function (c) { return c.saved; }) : [];
-            var why = r ? (r.warnings || []).join("; ") || "nothing was loaded" : messageOf(e);
-            fail("failed", "Ropeway could not load the package: " + clip(why, 1500) +
-                 ". The scene was put back" + (shown ? ", with the viewport camera and the render settings" : "") +
-                 (problems.length ? " except " + problems.join("; ") : "") +
-                 (saved.length ? "; the saved clothing stays in " +
-                  clip(saved.map(function (c) { return c.saved; }).join(", "), 500) : ""));
+            // one undo step or, when not all of it loads, the scene as it was: the loader sees to both (it never throws)
+            r = bridge.loadOrPutBack({manifest: file, figure: figure, morphs: args.morphs !== false,
+                                      shape: args.shape !== false, pose: args.pose !== false, maps: args.maps !== false,
+                                      clothing: args.clothing !== false, cameras: args.cameras !== false,
+                                      camera: args.set_camera !== false, undo: LOAD_UNDO});
         } finally {
             clearBusyCursor();
         }
-        var warnings = (r.warnings || []).map(String);
-        var t = r.timeline;
-        var camRows = r.cameras !== undefined ? firstRows(r.cameras, cameraRow) : undefined;
-        if (cameras.length && !(r.cameras || []).length) {
-            warnings.push("the package's " + cameras.length + " camera" + (cameras.length === 1 ? " was" : "s were") +
-                          " not loaded");
+        if (!r.ok) {
+            fail("failed", clip(bridge.failureText(r), 2000));
         }
-        (camRows || []).forEach(function (c) {
+        var warnings = r.warnings.map(String);
+        var t = r.timeline;
+        var camRows = firstRows(r.cameras, cameraRow);
+        camRows.forEach(function (c) {
             if (c.point_at) {
                 warnings.push(c.label + ": Point At turns it toward " + c.point_at + " in Daz Studio, not where " +
                               "Blender's camera looks");
@@ -2141,24 +2005,22 @@
                               "(set to Blender's render size), not the render settings'");
             }
         });
-        var scene = r.scene && r.scene.camera ? record({camera: clip(r.scene.camera), render_size: r.scene.render_size,
-                                                        before: shown ? renderStateRow(shown) : null}) : undefined;
+        var scene = r.scene.camera ? record({camera: clip(r.scene.camera), render_size: r.scene.render_size,
+                                             before: before}) : undefined;
         return [text(record({
             manifest: file, format_version: String(manifest.format_version),
             bridge_version: String(bridge.PLUGIN_VERSION), morphs: firstRows(r.morphs, morphRow),
             timeline: t ? {fps: t.fps, start_frame: t.start_frame, frame_count: t.frame_count,
                            current_frame: t.current_frame} : null,
-            // the shape presets, loaded before the poses (Ferry 0.4.0; undefined, left out by JSON, from an
-            // older one, which has none)
-            shapes: r.shapes !== undefined ? firstRows(r.shapes, poseRow) : undefined,
+            shapes: firstRows(r.shapes, poseRow),  // loaded before the poses
             poses: firstRows(r.poses, poseRow), maps: firstRows(r.maps, mapRow),
             clothing: firstRows(r.clothing, clothingRow),
-            // the cameras (Ferry 0.4.0) and, with set_camera, what the viewport and the render settings
+            // the cameras and, with set_camera, what the viewport and the render settings
             // got and had before: not part of the undo step (D12)
             cameras: camRows, scene: scene,
             content_directories: dirs, replaced: existing.slice(0, 20),
             warnings: someWarnings(warnings), warnings_total: warnings.length, seconds: secondsSince(started),
-            undo: "Ropeway load_from_blender"}))];
+            undo: LOAD_UNDO}))];
     };
 
     // ------------------------------------------------------------------ second batch (plan item 9b)

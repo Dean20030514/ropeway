@@ -12,7 +12,7 @@
 // Also records how far the HD morphs move Daz's level-3 mesh (truth for "the detail is in the file"), that the shape's
 // resolution, SubD levels and pose are put back, and the timings and file sizes.
 // tests/blender/check_hd.py imports pkg-hd in Blender. Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_hd.dsa --instance Hd --timeout 1800
+// Run: cargo xtask daz-run transfer --script tests\daz\export_hd.dsa --instance Hd --timeout 1800
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

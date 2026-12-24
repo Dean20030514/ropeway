@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::harness::{AppOpts, Handler, Harness, WAIT, b64decode, blocks, empty_dir, handler, is_error, names_in, ok, parsed, text, text_of, wait_for};
+use common::harness::{AppOpts, Handler, Harness, WAIT, blocks, empty_dir, handler, is_error, names_in, ok, parsed, text, text_of, wait_for};
 use common::{fake, modern, tools};
 use dazblender_mailbox::listener::{Busy, Call, Outcome};
 use dazblender_mailbox::mailbox;
@@ -609,7 +609,7 @@ fn results() {
     let r = h.tool("snapshot", json!({}), 2);
     let content = r["result"]["content"].as_array().unwrap().clone();
     assert_eq!(content.iter().map(|b| b["type"].as_str().unwrap()).collect::<Vec<_>>(), ["text", "image"]);
-    assert_eq!(b64decode(content[1]["data"].as_str().unwrap()), fake::tiny_png(2, 2, [255, 0, 0]));
+    assert_eq!(fake::b64decode(content[1]["data"].as_str().unwrap()), fake::tiny_png(2, 2, [255, 0, 0]));
     assert_eq!(content[1]["mimeType"], "image/png");
     let results = h.root.join("results");
     assert!(empty_dir(&results));
@@ -726,7 +726,7 @@ fn long_calls() {
     assert!(ok(&r));
     assert_eq!(content.iter().map(|b| b["type"].as_str().unwrap()).collect::<Vec<_>>(), ["text", "image"]);
     assert_eq!(content[0]["text"], "slept");
-    assert_eq!(b64decode(content[1]["data"].as_str().unwrap()), fake::tiny_png(2, 2, [255, 0, 0]));
+    assert_eq!(fake::b64decode(content[1]["data"].as_str().unwrap()), fake::tiny_png(2, 2, [255, 0, 0]));
     assert!(h.maybe_response(&json!(1), Duration::from_millis(200)).is_none());
     assert!(empty_dir(&h.root.join("results")));
     // taken once

@@ -13,7 +13,7 @@
 // shows at every frame in truth/frame-<f>.json: { frame, vertices: { id: [x, y, z, ...] } } (cached base-resolution
 // geometry, world space, cm): the shirt at every frame, the whole family at TRUTH_FAMILY frames.
 // For tests/blender/check_sim_g9.py.
-// Run: cargo xtask daz-run --script tests\daz\sim_g9.dsa --instance Sim --timeout 3000
+// Run: cargo xtask daz-run transfer --script tests\daz\sim_g9.dsa --instance Sim --timeout 3000
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

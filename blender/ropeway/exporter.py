@@ -524,6 +524,14 @@ def displacement_maps(context, mesh, arm, content_dir, label, size, author):
     return files, assets, result
 
 
+def is_inside(path, folder):
+    """Whether `path` is `folder` or in it (both absolute)."""
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
+    except ValueError:  # different drives
+        return False
+
+
 def check_folders(content_dir, package_dir):
     """(content dir, package folder) as absolute paths: the content directory exists and holds no package."""
     if not content_dir or not os.path.isdir(content_dir):
@@ -531,11 +539,7 @@ def check_folders(content_dir, package_dir):
     if not package_dir:
         raise ExportError_("no package folder given")
     content_dir, package_dir = os.path.abspath(content_dir), os.path.abspath(package_dir)
-    try:
-        inside = os.path.commonpath([content_dir, package_dir]) == content_dir
-    except ValueError:  # different drives
-        inside = False
-    if inside:
+    if is_inside(package_dir, content_dir):
         raise ExportError_("put the package folder outside the content directory (Daz would list it as content)")
     return content_dir, package_dir
 
@@ -599,7 +603,7 @@ def export_cameras(context, cameras, package_dir, **options):
     report = {}
     files, manifest = plan_cameras(context, cameras, package_dir, report=report, **options)
     write_export(files, manifest, package_dir)
-    return {"package": os.path.abspath(package_dir), "assets": [], "warnings": list(report["camera_warnings"]),
+    return {"package": os.path.abspath(package_dir), "assets": [], "warnings": export_warnings(None, report),
             **report}
 
 
@@ -722,6 +726,16 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     return files, manifest
 
 
+def export_warnings(mesh, report, detail_how=None):
+    """What plan_export's or plan_cameras' `report` has to tell, in order: the figure's sculpted detail that stays here
+    (`detail_how`: the way to send it, when shape keys went without it), then the shape's, the pose's, the bake's and
+    the cameras' warnings."""
+    out = [f"{mesh.name}: what is sculpted on {m.name} above the base level is not sent ({detail_how})"
+           for m in mesh.modifiers if m.type == "MULTIRES"] if detail_how and mesh is not None else []
+    return [*out, *report.get("shape", {}).get("warnings", []), *report.get("pose_warnings", []),
+            *report.get("bake", {}).get("warnings", []), *report.get("camera_warnings", [])]
+
+
 def export_to_daz(context, obj, content_dir, package_dir, **options):
     """Write the assets and the package. Returns a report dict."""
     report = {}
@@ -729,12 +743,6 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     write_export(files, manifest, package_dir)  # the package is validated before any asset is written
     shape_sent(obj, report)
     mesh, _ = figure_parts(obj)
-    warnings = [] if options.get("bake_detail") else [
-        f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (turn on \"Bake sculpted "
-        "detail\")" for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
-    warnings += report.get("shape", {}).get("warnings", [])
-    warnings += report.get("pose_warnings", [])
-    if "bake" in report:
-        warnings += report["bake"]["warnings"]
-    warnings += report.get("camera_warnings", [])
+    left_out = options.get("shape_keys") and not options.get("bake_detail")
+    warnings = export_warnings(mesh, report, 'turn on "Bake sculpted detail"' if left_out else None)
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings, **report}

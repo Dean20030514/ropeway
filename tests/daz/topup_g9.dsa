@@ -11,7 +11,7 @@
 // truth/value<k>.json. Negative control: the figure sent whole with facs_ctrl_vW at 0.5 (Daz puts it into the rest
 // shape: pkg-whole-baked) and that group sent on top (pkg-top-baked): Blender must refuse it. The export times are in
 // result.json. Everything is written into the run folder (work/).
-// Run: cargo xtask daz-run --script tests\daz\topup_g9.dsa --instance TopUp --timeout 2400
+// Run: cargo xtask daz-run transfer --script tests\daz\topup_g9.dsa --instance TopUp --timeout 2400
 // then: cargo xtask blender-run --version all tests/blender/check_topup_g9.py -- --run <run folder>
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

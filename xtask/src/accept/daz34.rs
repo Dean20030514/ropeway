@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 34 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance,
+//! `cargo xtask accept daz 34 [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance,
 //! Blender's cameras to Daz Studio (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2 with --blender 5.2,
 //! started from its check). Ported from tests/daz/accept_item34.py and check_item34.py (plan item 37). The driver,
-//! install check and isolation are item 12's (instance McItem34); --transfer must hold Ferry 0.4.0 or later.
+//! install check and isolation are item 12's (instance McItem34).
 //!
 //! The check (rules B14, D12, S18; Ferry plan item 19.3):
 //!   Genesis 9 with a shirt goes to Blender (send_to_blender); Blender gets two cameras of its own;
@@ -284,11 +284,9 @@ fn failed(c: &mut DazCheck, first_send: &Value) -> Step {
     let (st1, s1) = (op(c, "cameras")?, op(c, "state")?);
     c.data.insert("failed".into(), json!({"text": clip(&call.text, 1500), "daz_before": st0, "daz_after": st1}));
     let text = &call.text;
-    c.check("a load whose pose finds no figure is failed, the scene put back with the viewport camera and the render \
-        settings, nothing left out (rule D12)",
+    c.check("a load whose pose finds no figure is failed, the scene put back, nothing left out (rule D12)",
         is_error(&call.r) && text.contains("no figure in the scene matches")
-            && text.contains("The scene was put back, with the viewport camera and the render settings")
-            && !text.contains(" except "), json!(clip(text, 1200)));
+            && text.contains("The scene was put back.") && !text.contains(" except "), json!(clip(text, 1200)));
     let (b0, b1) = (before_of(&st0), before_of(&st1));
     c.check("after it the viewport camera and every render setting are what they were (rule D12)", same_state(&b1, &b0),
         json!({"before": b0, "after": b1}));

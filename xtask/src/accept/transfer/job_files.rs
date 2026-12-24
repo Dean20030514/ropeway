@@ -6,10 +6,8 @@
 //! meshes, latitude-longitude maps (Radiance RGBE) and height maps (PNG).
 
 use dbb_format::num::{cos, float_pow, sin};
-use flate2::{Compression, write::ZlibEncoder};
 use std::f64::consts::PI;
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 
 /// sin and cos as the Python these jobs were written in had them (dbb-format reproduces it).
@@ -119,18 +117,7 @@ pub fn write_sky_hdr(path: &Path) {
 
 /// 8-bit greyscale.
 pub fn write_png_grey(path: &Path, rows: &[Vec<u8>]) {
-    let chunk = |kind: &[u8], body: &[u8]| {
-        let both = [kind, body].concat();
-        [&(body.len() as u32).to_be_bytes()[..], &both, &zip::crc32(&both).to_be_bytes()].concat()
-    };
-    let mut packed = ZlibEncoder::new(Vec::new(), Compression::best());
-    for row in rows {
-        packed.write_all(&[0]).and_then(|()| packed.write_all(row)).expect("compressing in memory");
-    }
-    let idat = packed.finish().expect("compressing in memory");
-    let size = [rows[0].len(), rows.len()].map(|n| (n as u32).to_be_bytes()).concat();
-    let ihdr = [&size[..], &[8, 0, 0, 0, 0]].concat();
-    write(path, [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &ihdr), &chunk(b"IDAT", &idat), &chunk(b"IEND", b"")].concat());
+    write(path, crate::fake::png(rows[0].len() as u32, 0, rows));
 }
 
 #[cfg(test)]
@@ -169,6 +156,6 @@ mod tests {
         assert_eq!(crate::live::png_size(&data), Some((3, 2)));
         // the size, 8 bits, greyscale; then its own CRC
         assert_eq!(data[16..29], [0, 0, 0, 3, 0, 0, 0, 2, 8, 0, 0, 0, 0]);
-        assert_eq!(data[29..33], zip::crc32(&data[12..29]).to_be_bytes());
+        assert_eq!(data[29..33], crate::zip::crc32(&data[12..29]).to_be_bytes());
     }
 }

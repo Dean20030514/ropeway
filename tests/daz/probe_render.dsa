@@ -5,7 +5,7 @@
 
 // Probe for plan item 5: where Iray's tone mapping and environment settings live in DS 6.26, and what a scripted
 // render needs. Writes result.json with every property holder found and its property labels (no content loaded).
-// Run: cargo xtask daz-run --script tests\daz\probe_render.dsa --instance Probe
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_render.dsa --instance Probe
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {} };

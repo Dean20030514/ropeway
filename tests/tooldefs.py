@@ -16,9 +16,6 @@ tool does first (clients search the start of it), then only what the schema cann
 are in the schema, not repeated in words. The constants below come from the schemas and descriptions, so a test that
 compares the Blender extension with them compares it with what the server offers (the Daz tool script's tests,
 crates/ropeway/tests/daz_tools.rs, use the server's own catalog).
-
-`check_arguments()` is the reference of the argument check (rule S9's invalid arguments), which the exe's
-crates/ropeway/src/catalog.rs follows word for word.
 """
 
 import copy
@@ -61,7 +58,6 @@ def _listed(app, name, pattern, sep):
     return tuple(found.group(1).split(sep))
 
 
-DEFAULT_TIMEOUT_S = _tool("daz", "get_app_info")["_timeout_s"]  # S17: the longest wait for a reply past the answer
 MAX_RENDER_SECONDS = _props("daz", "render_image")["max_seconds"]["maximum"]  # past about 50 s a call is a job (S17)
 MAX_KEYS = _props("blender", "set_keyframes")["keys"]["items"]["properties"]["frames"]["maxItems"]
 BLENDER_KINDS = tuple(_props("blender", "create_object")["kind"]["enum"])
@@ -75,73 +71,3 @@ BAKE_SIZES = tuple(_props("blender", "export_to_daz")["map_size"]["enum"])  # th
 PROJECTIONS = tuple(_props("blender", "export_to_daz")["projection"]["enum"])
 STUDIO_LIGHTS = _listed("blender", "set_world", r"Blender's own: ([a-z, ]+)\.", ", ")  # Blender's HDRIs
 EXPORT_FORMATS = _listed("blender", "export_file", r"picks the format: ([.a-z ]+)\.", " ")
-
-MAX_ERRORS = 20
-TYPE_TESTS = {
-    "string": lambda v: isinstance(v, str),
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    "boolean": lambda v: isinstance(v, bool),
-    "object": lambda v: isinstance(v, dict),
-    "array": lambda v: isinstance(v, list),
-    "null": lambda v: v is None,
-}
-
-
-def check_arguments(schema, arguments, prefix=""):
-    """Problems with `arguments` against the subset of JSON Schema our tools use (types, a list of types, enum,
-    minimum/exclusiveMinimum/maximum, minLength/maxLength/pattern, minItems/maxItems, items, nested objects); empty
-    when valid. Nested values are named like 'changes[0].node', and all of them after `prefix` ('export.')."""
-    if not isinstance(arguments, dict):
-        return ["arguments must be an object"]
-    errors = []
-    _check_object(schema, arguments, prefix, errors)
-    return errors[:MAX_ERRORS]
-
-
-def _check_object(schema, value, path, errors):
-    props = schema.get("properties", {})
-    for name in schema.get("required", ()):
-        if name not in value:
-            errors.append(f"missing argument {path + name!r}")
-    for name, item in value.items():
-        spec = props.get(name)
-        if spec is None:
-            if schema.get("additionalProperties", True) is False:
-                errors.append(f"unknown argument {path + name!r}")
-            continue
-        _check_value(spec, item, path + name, errors)
-
-
-def _check_value(spec, value, where, errors):
-    kind = spec.get("type")
-    kinds = kind if isinstance(kind, list) else [kind] if kind else []
-    if kinds and not any(k in TYPE_TESTS and TYPE_TESTS[k](value) for k in kinds):
-        errors.append(f"argument {where!r} must be a {' or '.join(kinds)}")
-        return
-    if "enum" in spec and value not in spec["enum"]:
-        errors.append(f"argument {where!r} must be one of {spec['enum']}")
-    if TYPE_TESTS["number"](value):
-        if "minimum" in spec and value < spec["minimum"]:
-            errors.append(f"argument {where!r} must be at least {spec['minimum']}")
-        if "exclusiveMinimum" in spec and value <= spec["exclusiveMinimum"]:
-            errors.append(f"argument {where!r} must be more than {spec['exclusiveMinimum']}")
-        if "maximum" in spec and value > spec["maximum"]:
-            errors.append(f"argument {where!r} must be at most {spec['maximum']}")
-    if isinstance(value, str):
-        if "minLength" in spec and len(value) < spec["minLength"]:
-            errors.append(f"argument {where!r} must have at least {spec['minLength']} characters")
-        if "maxLength" in spec and len(value) > spec["maxLength"]:
-            errors.append(f"argument {where!r} must have at most {spec['maxLength']} characters")
-        elif "pattern" in spec and not re.search(spec["pattern"], value):
-            errors.append(f"argument {where!r} must match {spec['pattern']}")
-    if isinstance(value, list):
-        if "minItems" in spec and len(value) < spec["minItems"]:
-            errors.append(f"argument {where!r} must have at least {spec['minItems']} items")
-        if "maxItems" in spec and len(value) > spec["maxItems"]:
-            errors.append(f"argument {where!r} must have at most {spec['maxItems']} items")
-        elif "items" in spec:
-            for i, item in enumerate(value):
-                _check_value(spec["items"], item, f"{where}[{i}]", errors)
-    if isinstance(value, dict) and ("properties" in spec or "required" in spec):
-        _check_object(spec, value, where + ".", errors)

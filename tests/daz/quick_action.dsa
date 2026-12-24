@@ -13,7 +13,7 @@
 // that job ROPEWAY_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
 // Needs no content directory, so a real Ropeway install does not matter (`accept menu` covers the
 // content-directory search and refuses while Ropeway is installed).
-// Run: cargo xtask daz-run --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
+// Run: cargo xtask daz-run transfer --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
 // then check <run>/result.json and that <run>/daz-log.txt holds the line above.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

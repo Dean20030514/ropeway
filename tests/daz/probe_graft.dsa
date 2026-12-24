@@ -7,7 +7,7 @@
 // (a graft on the body that hides faces) and Toon Base Shorts (G9 Base Shorts plus a graft on the shorts), then records
 // the graft API (weld points, hidden faces, facet maps) and how the fused cached mesh is laid out. Read only; writes
 // result.json into the run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_graft.dsa --instance Graft --timeout 600
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_graft.dsa --instance Graft --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

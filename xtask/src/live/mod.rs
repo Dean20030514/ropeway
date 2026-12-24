@@ -207,31 +207,7 @@ pub fn images(result: &Value) -> Vec<&Value> {
 
 // ---------------------------------------------------------------- images
 
-/// base64 (the standard alphabet, padding optional) to bytes; anything else ends the run.
-pub fn b64decode(text: &str) -> Vec<u8> {
-    let value = |c: u8| match c {
-        b'A'..=b'Z' => c - b'A',
-        b'a'..=b'z' => c - b'a' + 26,
-        b'0'..=b'9' => c - b'0' + 52,
-        b'+' => 62,
-        b'/' => 63,
-        _ => panic!("not base64: {:?}", c as char),
-    };
-    let bytes: Vec<u8> = text.bytes().filter(|&c| c != b'=').collect();
-    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
-    for chunk in bytes.chunks(4) {
-        let v: Vec<u32> = chunk.iter().map(|&c| u32::from(value(c))).collect();
-        let n = v.iter().enumerate().fold(0u32, |n, (i, x)| n | (x << (18 - 6 * i)));
-        out.push((n >> 16) as u8);
-        if v.len() > 2 {
-            out.push((n >> 8) as u8);
-        }
-        if v.len() > 3 {
-            out.push(n as u8);
-        }
-    }
-    out
-}
+pub use crate::fake::b64decode;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -441,6 +417,15 @@ pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "a panic".into())
 }
 
+/// For tests: one chunk of a PNG, without its CRC (nothing here reads it).
+#[cfg(test)]
+fn chunk(png: &mut Vec<u8>, kind: &[u8], body: &[u8]) {
+    png.extend((body.len() as u32).to_be_bytes());
+    png.extend(kind);
+    png.extend(body);
+    png.extend([0; 4]);
+}
+
 /// For tests: an RGBA PNG of `rows` (4 bytes a pixel), every row filtered by `filter` (0 none, 1 Sub), compressed at
 /// `level`, with tEXt chunks before the image data, as Blender writes them.
 #[cfg(test)]
@@ -456,12 +441,6 @@ pub fn rgba_png(rows: &[Vec<u8>], filter: u8, level: u32, text: &[(&str, &str)])
     let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(level));
     std::io::Write::write_all(&mut z, &raw).unwrap();
     let mut png = PNG.to_vec();
-    let chunk = |png: &mut Vec<u8>, kind: &[u8], body: &[u8]| {
-        png.extend((body.len() as u32).to_be_bytes());
-        png.extend(kind);
-        png.extend(body);
-        png.extend([0; 4]); // the CRC is not read
-    };
     let width = (rows[0].len() / 4) as u32;
     let mut header = width.to_be_bytes().to_vec();
     header.extend((rows.len() as u32).to_be_bytes());
@@ -530,12 +509,6 @@ mod tests {
         std::io::Write::write_all(&mut z, &raw).unwrap();
         let idat = z.finish().unwrap();
         let mut png = PNG.to_vec();
-        let chunk = |png: &mut Vec<u8>, kind: &[u8], body: &[u8]| {
-            png.extend((body.len() as u32).to_be_bytes());
-            png.extend(kind);
-            png.extend(body);
-            png.extend([0; 4]); // the CRC is not read
-        };
         chunk(&mut png, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
         chunk(&mut png, b"IDAT", &idat);
         chunk(&mut png, b"IEND", &[]);

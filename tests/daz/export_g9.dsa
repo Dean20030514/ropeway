@@ -7,7 +7,7 @@
 // daz/scripts/dbb_export.js at rest and in three poses, and records what Daz itself computes
 // (cached geometry at base resolution, posed bone positions) in truth.json for tests/blender/check_g9.py.
 // Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_g9.dsa --instance Export --timeout 900
+// Run: cargo xtask daz-run transfer --script tests\daz\export_g9.dsa --instance Export --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";

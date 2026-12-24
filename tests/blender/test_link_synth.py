@@ -95,6 +95,13 @@ def main():
         checks["broken_request_refused"] = nothing is None and r2 is not None and not r2["ok"] \
             and mb.pending(root, "blender") == [] and not os.listdir(mb.inbox_path(root, "blender"))
 
+        def settle(tick=lambda: None):
+            """Looks at the last send every 0.1 s, as the buttons' timer does, until it is settled."""
+            while (settled := link.poll_sent()) is None:
+                tick()
+                time.sleep(0.1)
+            return settled
+
         # rule M19: Blender sends to Daz: nobody listens -> the request waits for Load from Blender
         state, text = link.send_to_daz(root, b2d)
         info["no_daz"] = [state, text]
@@ -106,18 +113,20 @@ def main():
                           pid=424242)
         daz.start()
         t0 = time.monotonic()
-        state, text = link.send_to_daz(root, b2d, claim_wait_s=0.5)
+        first = link.send_to_daz(root, b2d, claim_wait_s=0.5)
+        state, text = settle()
         blocked_s = time.monotonic() - t0
         info["silent_daz"] = [state, text, round(blocked_s, 2)]
         checks["silent_daz_pending"] = state == "pending" and len(mb.pending(root, "daz")) == 2
-        # the negative control of send_returns_at_once below: a send that waits takes the claim wait, past 0.5 s
-        checks["waiting_send_blocks"] = blocked_s >= 0.5
+        # the negative control of send_returns_at_once below: waiting for the send takes the claim wait, past 0.5 s
+        checks["waiting_send_blocks"] = blocked_s >= 0.5 and first == ("waiting", link.WAITING_TEXT)
 
-        # a Daz that claims and answers (the plugin's part, faked in the sleep hook)
+        # a Daz that claims and answers (the plugin's part, faked between two looks)
         for p in mb.pending(root, "daz"):
             os.remove(p)
 
-        state, text = link.send_to_daz(root, b2d, sleep=lambda _s: daz.tick())
+        link.send_to_daz(root, b2d)
+        state, text = settle(daz.tick)
         info["answering_daz"] = [state, text]
         checks["answering_daz_loaded"] = state == "loaded" and "loaded morph" in text and mb.pending(root, "daz") == []
 

@@ -250,7 +250,6 @@ class ModulesTest(unittest.TestCase):
         from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
         self.assertIs(grid, subd.grid)
         # every way to import one gives the registered module, relative imports as the extension's files write them too
-        self.assertIs(_support.schema, schema)
         inside = {"__name__": "dbb_format.other", "__package__": "dbb_format"}
         exec("from . import package, subd", inside)
         self.assertIs(inside["package"], package)

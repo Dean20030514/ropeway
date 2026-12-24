@@ -7,7 +7,7 @@
 // classes and fields, spline keys, what drives what) and samples Daz's evaluated values in random poses, so the
 // formula semantics can be checked offline. Loads content read only; writes erc_graph.json, samples.json and
 // result.json into its run folder.
-// Run: cargo xtask daz-run --script tests\daz\probe_erc.dsa --instance Erc --timeout 900
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_erc.dsa --instance Erc --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

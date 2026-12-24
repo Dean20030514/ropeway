@@ -6,7 +6,7 @@
 // Plan item 8.4 acceptance, step 1 of 4: loads Genesis 9 (read only), sets every bone channel to 0 and exports it with
 // daz/scripts/dbb_export.js into <run folder>/pkg-rest, for tests/blender/make_clothing_g9.py to make
 // clothing around. Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\export_g9_rest.dsa --instance ClothFig --timeout 600
+// Run: cargo xtask daz-run transfer --script tests\daz\export_g9_rest.dsa --instance ClothFig --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

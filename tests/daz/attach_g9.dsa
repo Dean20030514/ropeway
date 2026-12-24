@@ -9,7 +9,7 @@
 // same poses (cached geometry at base resolution; the hair every HAIR_STEP-th vertex) in truth.json, and exports the
 // whole family in each pose (pkg-whole-<pose>, for comparison). Negative control: a body morph dialled on Genesis 9,
 // then the shirt alone again (pkg-shirt-changed). Everything is written into the run folder (work/, not committed).
-// Run: cargo xtask daz-run --script tests\daz\attach_g9.dsa --instance Attach --timeout 2400
+// Run: cargo xtask daz-run transfer --script tests\daz\attach_g9.dsa --instance Attach --timeout 2400
 //      [--job <job.json> with {"sliders": true}: every export keeps all of Genesis 9's slider groups adjustable]
 // then: cargo xtask blender-run --version all tests/blender/check_attach_g9.py -- --run <run folder>
 (function () {

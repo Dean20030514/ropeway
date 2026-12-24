@@ -39,7 +39,7 @@
 //   fitted      the fitted points of both ways (dbbIn.transfer and keep) for comparison.
 // Inputs: `accept make-job undo`. Writes result.json in the run folder.
 // Run: cargo xtask accept make-job undo work/undo-job, then
-//      cargo xtask daz-run --script tests\daz\probe_undo.dsa --instance Undo --job work\undo-job\job.json --timeout 900
+//      cargo xtask daz-run transfer --script tests\daz\probe_undo.dsa --instance Undo --job work\undo-job\job.json --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

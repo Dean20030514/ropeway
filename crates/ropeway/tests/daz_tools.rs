@@ -1455,7 +1455,7 @@ fn test_export_to_blender() {
                                                "sliders": ["head/EXPRESSIONS"]}), kw().with(&base));
     let r = parse(got.k("out").k("content").i(0).k("text"));
     same!(json!([r.k("manifest"), r.k("folder"), r.k("format_version"), r.k("bridge_version")]),
-          [format!("{out}/pkg/manifest.json"), format!("{out}/pkg"), "0.11", "0.3.0"]);
+          [format!("{out}/pkg/manifest.json"), format!("{out}/pkg"), "0.11", "0.1.0"]);
     assert!(r.k("animation").is_null(), "{}", r.k("animation"));
     same!(map(r.k("objects"), |o| json!([o.k("id"), o.k("type"), o.k("vertices"), o.k("shape_keys"), o.k("hd_level")])),
           [["genesis9", "figure", 25182, 2, 0], ["shirt", "figure", 4000, 0, 1]]);
@@ -1596,9 +1596,9 @@ fn export_library(tmp: &str) -> (String, String) {
 #[test]
 fn test_export_to_blender_update() {
     let Some(t) = dsa() else { return };
-    // rule D11 (plan item 25): update "pose" or "sliders" has the exporter of 0.3.0 and later write pose or slider
-    // updates of the same figures already in Blender (poseOnly, slidersOnly); what does not fit an update is
-    // refused before anything is exported, and so are older scripts
+    // rule D11 (plan item 25): update "pose" or "sliders" has the exporter write pose or slider updates of the same
+    // figures already in Blender (poseOnly, slidersOnly); what does not fit an update is refused before anything is
+    // exported
     let tmp = t.folder();
     let (lib, out) = export_library(&tmp);
     let groups = json!([{"key": "/Pose Controls/Head/Expressions", "count": 40}]);
@@ -1641,27 +1641,13 @@ fn test_export_to_blender_update() {
         is_in!(words, got.k("out").k("error").k("message"), args);
         same_msg!(args; json!([got.k("bridge"), got.k("cursor")]), [[], []]);
     }
-    // Daz scripts older than 0.3.0 have no updates (it would ignore poseOnly and export the whole figure);
-    // a whole export still works with it
-    for version in ["0.2.0", "0.2.9"] {
-        let got = t.run_tool("export_to_blender", json!({"folder": format!("{out}/refused"), "update": "pose"}),
-                             kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"version": version}))}))));
-        same_msg!(version; got.k("out").k("error").k("code"), "failed");
-        is_in!(format!("update needs Ropeway's Daz scripts 0.3.0 or later; those installed in Daz Studio are \
-                        version {version}. The user can run ropeway.exe"),
-               got.k("out").k("error").k("message"));
-        same!(pluck(got.k("bridge"), "call"), ["require"]);
-    }
     assert!(!exists(&format!("{out}/refused")));
-    let got = t.ok("export_to_blender", json!({"folder": format!("{out}/whole")}),
-                   kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"version": "0.2.0"}))}))));
-    same!(json!([got.k("bridge").last_item().k("poseOnly"), got.k("bridge").last_item().k("slidersOnly")]), [false, false]);
 }
 
 #[test]
 fn test_export_to_blender_shape_groups() {
     let Some(t) = dsa() else { return };
-    // rule D11 (plan item 33): sliders also names shape groups (Ferry 0.4.0's shapeGroups, keys "/Actor/...", the
+    // rule D11 (plan item 33): sliders also names shape groups (the exporter's shapeGroups, keys "/Actor/...", the
     // leading "/" optional), which "all" leaves out; shapeGroups is asked only when a name needs it; an update
     // "sliders" with a shape group, and a shape group with an exporter without shapeGroups, are refused before
     // anything is exported
@@ -1671,7 +1657,7 @@ fn test_export_to_blender_shape_groups() {
     let shapes = json!([{"key": "/Actor/Head/Face", "count": 30, "morphs": 55, "bytes": 7000000, "helpers": 4},
                         {"key": "/Actor/Body", "count": 20, "morphs": 30, "bytes": 4000000, "helpers": 0}]);
     let objects = json!([{"id": "genesis9", "type": "figure", "label": "Genesis 9", "vertices": 25182, "morphs": 0, "hd": 0}]);
-    let bridge = json!({"groups": groups, "shapes": shapes, "version": "0.4.0",
+    let bridge = json!({"groups": groups, "shapes": shapes,
                         "result": {"ok": true, "objects": objects, "warnings": []}});
     let base = json!({"documents": format!("{tmp}/docs"), "content": {"dirs": [lib], "loads": {}}, "bridge": bridge});
 
@@ -1692,37 +1678,28 @@ fn test_export_to_blender_shape_groups() {
     same!(got.k("bridge").last_item().k("sliders"), ["/Pose Controls/Head/Expressions", "/Pose Controls/Actor/Body"]);
 
     // refused before anything is exported or written
-    let older = dict(&bridge, json!({"shapes": false, "version": "0.3.0"}));
     let cases = [
-        (json!({"sliders": ["Face"]}), "invalid_arguments", concat!("the figures have Head/Expressions, Actor/Body; shape ",
-         "groups (never in \"all\"): /Actor/Head/Face, /Actor/Body"), json!({})),
-        (json!({"sliders": ["/Actor/Legs"]}), "invalid_arguments", "no slider group \"/Actor/Legs\"", json!({})),
-        (json!({"update": "sliders", "sliders": ["Head/Expressions", "/Actor/Head/Face"]}), "invalid_arguments",
+        (json!({"sliders": ["Face"]}), concat!("the figures have Head/Expressions, Actor/Body; shape ",
+         "groups (never in \"all\"): /Actor/Head/Face, /Actor/Body")),
+        (json!({"sliders": ["/Actor/Legs"]}), "no slider group \"/Actor/Legs\""),
+        (json!({"update": "sliders", "sliders": ["Head/Expressions", "/Actor/Head/Face"]}),
          concat!("update \"sliders\" cannot add shape groups (/Actor/Head/Face) to a figure already in Blender: send ",
-                 "the figure whole, without update"), json!({})),
-        (json!({"sliders": ["/Actor/Head/Face"]}), "failed", concat!("shape groups (/Actor/Head/Face) need Ropeway's Daz ",
-         "scripts 0.4.0 or later; those installed in Daz Studio (version 0.3.0) send none"), json!({"bridge": older})),
-        (json!({"sliders": ["Face"]}), "invalid_arguments", "the figures have Head/Expressions, Actor/Body",
-         json!({"bridge": older}))];
-    for (args, code, words, extra) in cases {
-        let got = t.run_tool("export_to_blender", dict(&args, json!({"folder": format!("{out}/refused")})),
-                             kw().with(&dict(&base, extra)));
-        same_msg!(args; got.k("out").k("error").k("code"), code);
+                 "the figure whole, without update"))];
+    for (args, words) in cases {
+        let got = t.run_tool("export_to_blender", dict(&args, json!({"folder": format!("{out}/refused")})), kw().with(&base));
+        same_msg!(args; got.k("out").k("error").k("code"), "invalid_arguments");
         is_in!(words, got.k("out").k("error").k("message"), args);
         not_in!("exportPackage", pluck(got.k("bridge"), "call"), args);
         same_msg!(args; got.k("cursor"), []);
     }
-    not_in!("shape groups", t.error("export_to_blender", json!({"folder": format!("{out}/refused"), "sliders": ["Face"]}),
-                                    kw().with(&dict(&base, json!({"bridge": older})))).k("message"));
     assert!(!exists(&format!("{out}/refused")));
 }
 
 #[test]
 fn test_export_to_blender_all_cameras() {
     let Some(t) = dsa() else { return };
-    // rule D11: all_cameras has the exporter add every camera in the scene (its allCameras, commit
-    // f9856ed), also with no node given or selected; an exporter without it (no sceneCameras) is refused before
-    // anything is written, as it would export no cameras
+    // rule D11: all_cameras has the exporter add every camera in the scene (its allCameras), also with no node given or
+    // selected
     let tmp = t.folder();
     let (lib, out) = export_library(&tmp);
     let cams = json!([{"id": "Camera_1", "label": "Camera 1", "animated": false}]);
@@ -1739,28 +1716,15 @@ fn test_export_to_blender_all_cameras() {
     let got = t.ok("export_to_blender", json!({"nodes": ["Genesis9"], "all_cameras": true, "folder": format!("{out}/both")}),
                    kw().with(&base));
     same!(json!([got.k("bridge").last_item().k("nodes"), got.k("bridge").last_item().k("allCameras")]), [["Genesis9"], true]);
-    // an exporter without sceneCameras (Ferry 0.3.0) would ignore it: refused, nothing written
-    let got = t.run_tool("export_to_blender", json!({"all_cameras": true, "folder": format!("{out}/old")}),
-                         kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"cameras": false}))}))));
-    same!(got.k("out").k("error").k("code"), "failed");
-    is_in!(concat!("all_cameras needs Ropeway's Daz scripts 0.4.0 or later; those installed in Daz Studio ",
-                   "(version 0.3.0) export no cameras. The user can run ropeway.exe"),
-           got.k("out").k("error").k("message"));
-    same!(pluck(got.k("bridge"), "call"), ["require"]);
-    assert!(!exists(&format!("{out}/old")));
-    // without it nothing selected is still nothing to export, and with the old exporter a whole export works
+    // without it nothing selected is still nothing to export
     is_in!("set all_cameras", t.error("export_to_blender", json!({}), kw().nodes(unselected.clone()).with(&base)).k("message"));
-    let got = t.ok("export_to_blender", json!({"folder": format!("{out}/plain")}),
-                   kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"cameras": false}))}))));
-    same!(got.k("bridge").last_item().k("allCameras"), false);
 }
 
 #[test]
 fn test_export_to_blender_all_lights() {
     let Some(t) = dsa() else { return };
-    // rule D11: all_lights has the exporter add every point, spot and distant light in the scene (its
-    // allLights, commit 32484a5), also with no node given or selected; the result lists the lights; an exporter
-    // without it (no sceneLights) is refused before anything is written, as it would export no lights
+    // rule D11: all_lights has the exporter add every point, spot and distant light in the scene (its allLights), also
+    // with no node given or selected; the result lists the lights
     let tmp = t.folder();
     let (lib, out) = export_library(&tmp);
     let lights = json!([{"id": "Spot_1", "label": "Spot 1"}, {"id": "Sun", "label": "Sun"}]);
@@ -1785,19 +1749,6 @@ fn test_export_to_blender_all_lights() {
     let got = t.ok("export_to_blender", json!({"nodes": ["Genesis9"], "all_lights": true, "folder": format!("{out}/both")}),
                    kw().with(&base));
     same!(json!([got.k("bridge").last_item().k("nodes"), got.k("bridge").last_item().k("allLights")]), [["Genesis9"], true]);
-    // an exporter without sceneLights (before Ferry 32484a5) would ignore it: refused, nothing written
-    let got = t.run_tool("export_to_blender", json!({"all_lights": true, "folder": format!("{out}/old")}),
-                         kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"lights": false}))}))));
-    same!(got.k("out").k("error").k("code"), "failed");
-    is_in!(concat!("all_lights needs Ropeway's Daz scripts 0.4.0 or later; those installed in Daz Studio ",
-                   "(version 0.3.0) export no lights. The user can run ropeway.exe"),
-           got.k("out").k("error").k("message"));
-    same!(pluck(got.k("bridge"), "call"), ["require"]);
-    assert!(!exists(&format!("{out}/old")));
-    // with the old exporter a whole export works, without allLights
-    let got = t.ok("export_to_blender", json!({"folder": format!("{out}/plain")}),
-                   kw().with(&dict(&base, json!({"bridge": dict(&bridge, json!({"lights": false}))}))));
-    same!(got.k("bridge").last_item().k("allLights"), false);
 }
 
 /// json.dump(value, open(path, "w"))
@@ -1816,12 +1767,6 @@ fn import_library(tmp: &str, more: &[&str]) -> (String, Vec<String>) {
     }
     touch(&format!("{lib}/Scripts/Ropeway/dbb_import.js"));
     (lib, more)
-}
-
-/// `{k: v for k, v in value.items() if k not in keys}`
-#[track_caller]
-fn without(value: &Value, keys: &[&str]) -> Value {
-    Value::Object(obj(value).iter().filter(|(k, _)| !keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
 }
 
 #[test]
@@ -1850,8 +1795,9 @@ fn test_load_from_blender() {
                                   "gamma": 1, "strength": 1, "min": -0.5, "max": 0.5, "subd_level": 1, "render_level": 2,
                                   "replaced": null}],
                         "clothing": [{"name": "Cape", "label": "Cape", "figure": "Genesis 9", "vertices": 900, "bones": 80,
-                                      "template": null, "fit_error": 0.123456789, "saved": saved},
-                                     // Ferry 0.4.0 reads the smoothing and the content type back (D12)
+                                      "template": null, "fit_error": 0.123456789, "saved": saved, "smoothing": null,
+                                      "content_type": null},
+                                     // the loader reads the smoothing and the content type back (D12)
                                      {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
                                       "bones": 60, "template": "dress_loose", "fit_error": 0.05, "saved": null,
                                       "smoothing": {"enabled": true, "type": "base_shape_matching", "iterations": 2,
@@ -1868,15 +1814,14 @@ fn test_load_from_blender() {
     let got = t.ok("load_from_blender", json!({"manifest": format!("{pkg}/")}), kw().with(&base));
     let r = parse(got.k("out").k("content").i(0).k("text"));
     same!(json!([r.k("manifest"), r.k("format_version"), r.k("bridge_version"), r.k("undo")]),
-          [format!("{pkg}/manifest.json"), "0.9", "0.3.0", "Ropeway load_from_blender"]);
+          [format!("{pkg}/manifest.json"), "0.9", "0.1.0", "Ropeway load_from_blender"]);
     same!(r.k("morphs"), [{"name": "Belly", "label": "Belly", "figure": "Genesis 9", "value": 0.5,
                            "updated": false, "mapped": false}]);
     same!(json!([r.k("poses").i(0).k("channels"), r.k("poses").i(0).k("sliders"), r.k("maps").i(0).k("material"),
                  r.k("maps").i(0).k("subd_level")]), [300, 12, "Body", 1]);
     same!(json!([r.k("clothing").i(0).k("fit_error_cm"), r.k("clothing").i(0).k("saved")]), [0.1235, saved]);
-    // D12: smoothing and content_type as Ferry 0.4.0 read them back; left out with an older one
-    not_in!("smoothing", r.k("clothing").i(0));
-    not_in!("content_type", r.k("clothing").i(0));
+    // D12: smoothing and content_type as the loader read them back
+    same!(json!([r.k("clothing").i(0).k("smoothing"), r.k("clothing").i(0).k("content_type")]), [null, null]);
     same!(r.k("clothing").i(1), {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
                                  "bones": 60, "fit_error_cm": 0.05, "saved": null,
                                  "smoothing": result.k("clothing").i(1).k("smoothing"),
@@ -1887,7 +1832,7 @@ fn test_load_from_blender() {
     same!(json!([r.k("warnings"), r.k("warnings_total"), r.k("replaced")]),
           [[format!("{}...[cut]", "w".repeat(300))], 1, []]);
     let calls = got.k("bridge");
-    same!(pluck(calls, "call"), ["require", "readManifest", "loadPackage"]);
+    same!(pluck(calls, "call"), ["require", "readManifest", "loadOrPutBack"]);
     same!(got.k("finds"), [{"path": "/Scripts/Ropeway/dbb_import.js", "dirTypes": 9}]);
     let load = calls.i(2);
     same!(json!([load.k("manifest"), load.k("figure"), load.k("morphs"), load.k("pose"), load.k("maps"),
@@ -1922,7 +1867,7 @@ fn test_load_from_blender() {
         let got = t.run_tool("load_from_blender", args.clone(), kw().with(&dict(&base, extra)));
         same_msg!(args; got.k("out").k("error").k("code"), "invalid_arguments");
         is_in!(words, got.k("out").k("error").k("message"), args);
-        not_in!("loadPackage", pluck(got.k("bridge"), "call"), args);
+        not_in!("loadOrPutBack", pluck(got.k("bridge"), "call"), args);
         same_msg!(args; json!([got.k("cursor"), got.k("undo")]), [[], []]);
     }
     // saved clothing: replace overwrites it (and says so), clothing: false leaves it alone
@@ -1937,28 +1882,21 @@ fn test_load_from_blender() {
     is_in!("no Scripts/Ropeway/dbb_import.js", got.k("out").k("error").k("message"));
     same!(json!([got.k("bridge"), got.k("cursor"), got.k("undo")]), [[], [], []]);
 
-    // the loader fails (an asset, or all of it): the undo hold is cancelled, the cursor cleared, the files Daz
-    // Studio saved named
-    let failed = dict(&result, json!({"ok": false, "warnings": ["Belly: no figure in the scene matches Genesis 9 (load it first)"]}));
-    for (load, words) in [(json!({"result": failed}), "no figure in the scene matches"), (json!({"throws": "boom"}), "boom")] {
-        let got = t.run_tool("load_from_blender", json!({"manifest": pkg, "replace": true}),
-                             kw().with(&dict(&base, json!({"bridge": {"load": load}}))));
-        same_msg!(load; got.k("out").k("error").k("code"), "failed");
-        is_in!(words, got.k("out").k("error").k("message"));
-        is_in!("The scene was put back", got.k("out").k("error").k("message"));
-        same!(json!([got.k("cursor"), got.k("undo")]), [["set", "clear"], ["hold", "cancel"]]);
-    }
-    is_in!(format!("the saved clothing stays in {saved}"),
-           t.error("load_from_blender", json!({"manifest": pkg, "replace": true}),
-                   kw().with(&dict(&base, json!({"bridge": {"load": {"result": failed}}})))).k("message"));
+    // the loader could not load all of it: the call fails with the loader's words, the cursor cleared, no undo step
+    // (what the loader puts back: tests/daz/failed_load.dsa)
+    let failed = dict(&result, json!({"ok": false, "failures": ["Belly: no figure in the scene matches Genesis 9 (load it first)"]}));
+    let got = t.run_tool("load_from_blender", json!({"manifest": pkg, "replace": true}),
+                         kw().with(&dict(&base, json!({"bridge": {"load": {"result": failed}}}))));
+    same!(json!([got.k("out").k("error").k("code"), got.k("out").k("error").k("message")]),
+          ["failed", "the loader says: Belly: no figure in the scene matches Genesis 9 (load it first)"]);
+    same!(json!([got.k("cursor"), got.k("undo")]), [["set", "clear"], ["hold", "cancel"]]);
 }
 
 #[test]
 fn test_load_from_blender_shape() {
     let Some(t) = dsa() else { return };
-    // rule D12 (plan item 33): a shape preset from Blender (Ferry 0.4.0, its plan item 21.2c) is loaded unless
-    // shape is false (passed on as the loader's shape), and its rows come back as `shapes`; an older loader's
-    // result has no shapes, and the result then has none either
+    // rule D12 (plan item 33): a shape preset from Blender is loaded unless shape is false (passed on as the loader's
+    // shape), and its rows come back as `shapes`
     let tmp = t.folder();
     let (lib, more) = import_library(&tmp, &["content", "pkg"]);
     let (content, pkg) = (more[0].clone(), more[1].clone());
@@ -1973,7 +1911,7 @@ fn test_load_from_blender_shape() {
                         "poses": [{"name": "Pose", "figure": "Genesis 9", "channels": 300, "sliders": 12, "changed": 40,
                                    "unlocked": 0}], "maps": [], "clothing": []});
     let base = json!({"content": {"dirs": [lib], "loads": {}},
-                      "bridge": {"version": "0.4.0", "load": {"result": result}}});
+                      "bridge": {"load": {"result": result}}});
 
     let got = t.ok("load_from_blender", json!({"manifest": pkg}), kw().with(&base));
     let r = parse(got.k("out").k("content").i(0).k("text"));
@@ -1989,24 +1927,18 @@ fn test_load_from_blender_shape() {
     assert_eq!(got.k("bridge").last_item().k("shape"), &Value::Bool(false)); // assertIs(..., False)
     // the shape alone is something to load; with it off too there is nothing
     let got = t.ok("load_from_blender", json!({"manifest": pkg, "pose": false}), kw().with(&base));
-    same!(pluck(got.k("bridge"), "call"), ["require", "readManifest", "loadPackage"]);
+    same!(pluck(got.k("bridge"), "call"), ["require", "readManifest", "loadOrPutBack"]);
     let e = t.error("load_from_blender", json!({"manifest": pkg, "pose": false, "shape": false}), kw().with(&base));
     same!(e.k("code"), "invalid_arguments");
     is_in!(concat!("nothing to load: the package has only what morphs, shape, pose, maps, clothing and cameras ",
                    "turned off"), e.k("message"));
-    // an older loader: no shapes in its result, none in ours
-    let older = without(&result, &["shapes"]);
-    let r = t.text("load_from_blender", json!({"manifest": pkg}),
-                   kw().with(&dict(&base, json!({"bridge": {"load": {"result": older}}}))));
-    not_in!("shapes", r);
-    same!(r.k("poses").i(0).k("channels"), 300);
 }
 
 #[test]
 fn test_load_from_blender_animation() {
     let Some(t) = dsa() else { return };
     // rule D12: an animated package (Ferry plan item 10.2) sets Daz Studio's timeline; the result gives
-    // it and each pose's frames, keys and blocked channels; a failed load puts the timeline back too
+    // it and each pose's frames, keys and blocked channels
     let tmp = t.folder();
     let (lib, more) = import_library(&tmp, &["content", "pkg", "still"]);
     let (content, pkg, still) = (more[0].clone(), more[1].clone(), more[2].clone());
@@ -2039,17 +1971,6 @@ fn test_load_from_blender_animation() {
                                 "value": 22.0, "target": 25.1235, "limited": true});
     same!(json!([got.k("timeline"), got.k("undo")]), [bridged, ["hold", "Ropeway load_from_blender"]]);
 
-    // a failed load (an asset, or all of it) puts the timeline back as well
-    for (load, words) in [(json!({"result": dict(&result, json!({"ok": false, "warnings": ["Pose: no key at frame 9"]}))}), "no key"),
-                          (json!({"throws": "boom"}), "boom")] {
-        let got = t.run_tool("load_from_blender", json!({"manifest": pkg}),
-                             kw().with(&dict(&base, json!({"bridge": {"load": dict(&load, json!({"timeline": bridged}))}}))));
-        same_msg!(load; got.k("out").k("error").k("code"), "failed");
-        is_in!(words, got.k("out").k("error").k("message"));
-        is_in!("The scene was put back.", format!("{}.", st(got.k("out").k("error").k("message"))));
-        same_msg!(load; json!([got.k("timeline"), got.k("undo")]), [mine, ["hold", "cancel"]]);
-    }
-
     // a still package, or the pose left out: the loader sets no timeline (its result's is null), and so does the
     // result
     let still_result = dict(&result, json!({"timeline": null, "poses": []}));
@@ -2074,10 +1995,9 @@ fn test_load_from_blender_animation() {
 #[test]
 fn test_load_from_blender_cameras() {
     let Some(t) = dsa() else { return };
-    // rule D12 (plan item 34): a package's cameras (Ferry 0.4.0, its plan item 19.3), alone or with
-    // assets, are loaded unless cameras is false, and set_camera (the loader's `camera`) puts the scene camera into
-    // the viewport and its render size into the render settings: outside the undo history, so what they were is
-    // read first, given back as scene.before, and put back when the load fails
+    // rule D12 (plan item 34): a package's cameras, alone or with assets, are loaded unless cameras is false, and
+    // set_camera (the loader's `camera`) puts the scene camera into the viewport and its render size into the render
+    // settings: outside the undo history, so what they were is read first and given back as scene.before
     let tmp = t.folder();
     let (lib, more) = import_library(&tmp, &["content", "cams", "both"]);
     let (content, cams, both) = (more[0].clone(), more[1].clone(), more[2].clone());
@@ -2100,7 +2020,7 @@ fn test_load_from_blender_cameras() {
                          {"name": "Point At", "cls": "DzNodeProperty", "target": "Genesis9"}]}));
     let show = json!({"camera": "BlenderCam", "size": [1080, 1920], "aspect": [9, 16]});
     let base = json!({"content": {"dirs": [lib], "loads": {}}, "nodes": nodes,
-                      "bridge": {"version": "0.4.0", "load": {"result": result, "show": show}}});
+                      "bridge": {"load": {"result": result, "show": show}}});
     let before = json!({"camera": "Perspective View", "camera_name": "PerspectiveView", "render_size": [1920, 1080],
                         "aspect": [16, 9], "aspect_constrained": true, "constrain_proportions": true, "render_type": 2,
                         "renderer": "NVIDIA Iray"});
@@ -2126,7 +2046,7 @@ fn test_load_from_blender_cameras() {
     // set_camera false: the loader leaves the viewport and the render settings, and the result has no scene
     let quiet = dict(&result, json!({"scene": {}}));
     let got = t.ok("load_from_blender", json!({"manifest": cams, "set_camera": false}),
-                   kw().with(&dict(&base, json!({"bridge": {"version": "0.4.0", "load": {"result": quiet, "show": show}}}))));
+                   kw().with(&dict(&base, json!({"bridge": {"load": {"result": quiet, "show": show}}}))));
     same!(json!([got.k("bridge").last_item().k("cameras"), got.k("bridge").last_item().k("camera")]), [true, false]);
     not_in!("scene", parse(got.k("out").k("content").i(0).k("text")));
     same!(json!([got.k("viewportCamera"), got.k("renderState")]), ["PerspectiveView", untouched]);
@@ -2137,69 +2057,17 @@ fn test_load_from_blender_cameras() {
     is_in!(concat!("nothing to load: the package has only what morphs, shape, pose, maps, clothing and cameras ",
                    "turned off"), e.k("message"));
     let got = t.ok("load_from_blender", json!({"manifest": both, "cameras": false}),
-                   kw().with(&dict(&base, json!({"bridge": {"version": "0.4.0",
-                                                            "load": {"result": dict(&result, json!({"cameras": [], "scene": {}}))}}}))));
+                   kw().with(&dict(&base, json!({"bridge": {"load": {
+                       "result": dict(&result, json!({"cameras": [], "scene": {}}))}}}))));
     same!(got.k("bridge").last_item().k("cameras"), false);
     same!(json!([got.k("viewportCamera"), got.k("renderState")]), ["PerspectiveView", untouched]);
-
-    // a failed load puts the viewport camera and the render settings back, the render type and renderer too
-    let wild = dict(&show, json!({"renderType": 0, "renderer": "3Delight"}));
-    for (load, words) in [(json!({"result": dict(&result, json!({"ok": false, "warnings": ["Blender Cam: placed 3 cm off"]}))}),
-                           "placed 3 cm off"), (json!({"throws": "boom"}), "boom")] {
-        let got = t.run_tool("load_from_blender", json!({"manifest": both}),
-                             kw().with(&dict(&base, json!({"bridge": {"version": "0.4.0", "load": dict(&load, json!({"show": wild}))}}))));
-        same_msg!(load; got.k("out").k("error").k("code"), "failed");
-        let message = got.k("out").k("error").k("message");
-        is_in!(words, message);
-        is_in!("The scene was put back, with the viewport camera and the render settings", message);
-        not_in!(" except ", message);
-        same!(got.k("undo"), ["hold", "cancel"]);
-        same_msg!(load; got.k("viewportCamera"), "PerspectiveView");
-        same_msg!(load; got.k("renderState"), dict(&untouched, json!({"set": ["NVIDIA Iray"]})));
-    }
-
-    // an animated camera with the pose left out still has the timeline read first and put back on failure
-    let mine = json!({"step": 200, "anim": [0, 24000], "play": [200, 4000], "time": 600});
-    let bridged = json!({"step": 160, "anim": [0, 4640], "play": [0, 4640], "time": 1920});
-    write_json(&format!("{cams}/manifest.json"),
-               &json!({"format": "dazblender-exchange", "format_version": "0.12", "direction": "blender_to_daz",
-                       "assets": [], "cameras": [dict(&camera, json!({"animation": {"frames": 30}}))],
-                       "timeline": {"fps": 30, "start_frame": 0, "frame_count": 30, "current_frame": 12}}));
-    let got = t.run_tool("load_from_blender", json!({"manifest": cams, "pose": false}),
-                         kw().x("timeline", mine.clone())
-                             .with(&dict(&base, json!({"bridge": {"version": "0.4.0",
-                                                                  "load": {"throws": "boom", "timeline": bridged, "show": show}}}))));
-    same!(got.k("out").k("error").k("code"), "failed");
-    same!(json!([got.k("timeline"), got.k("viewportCamera")]), [mine, "PerspectiveView"]);
-
-    // the transfer's Daz scripts before 0.4.0 load no cameras: refused before anything is loaded
-    let older = dict(&base, json!({"bridge": {"version": "0.3.0", "load": {"result": result}}}));
-    for (manifest, tail) in [(cams.clone(), "and try again; nothing was loaded"),
-                             (both.clone(), "and try again, or pass cameras: false; nothing was loaded")] {
-        let got = t.run_tool("load_from_blender", json!({"manifest": manifest}), kw().with(&older));
-        same_msg!(manifest; got.k("out").k("error").k("code"), "failed");
-        is_in!("the package has 1 camera, which need Ropeway's Daz scripts 0.4.0 or later", got.k("out").k("error").k("message"));
-        is_in!("(version 0.3.0) load no cameras", got.k("out").k("error").k("message"));
-        let message = st(got.k("out").k("error").k("message"));
-        assert!(message.ends_with(tail), "{message}");
-        not_in!("loadPackage", pluck(got.k("bridge"), "call"));
-        same!(json!([got.k("cursor"), got.k("undo")]), [[], []]);
-    }
-    t.ok("load_from_blender", json!({"manifest": both, "cameras": false}), kw().with(&older));
-    // a loader whose result has no cameras: the result says they were not loaded
-    let r = t.text("load_from_blender", json!({"manifest": both}),
-                   kw().with(&dict(&base, json!({"bridge": {"version": "0.4.0", "load": {
-                       "result": without(&result, &["cameras", "scene"])}}}))));
-    not_in!("cameras", r);
-    is_in!("the package's 1 camera was not loaded", r.k("warnings"));
 }
 
 #[test]
 fn test_bridge_version() {
     let Some(t) = dsa() else { return };
-    // rules D11 and D12: the transfer's Daz scripts older than 0.2.0 (their PLUGIN_VERSION compared as
-    // numbers, part by part), or without a version, are refused before anything is written or loaded, saying to
-    // install the current release
+    // rules D11 and D12: the transfer's Daz scripts of another version than the plugin's (older, newer, none) are refused
+    // before anything is written or loaded, saying to install the current release, which holds both
     let tmp = t.folder();
     let (lib, out, pkg) = (format!("{tmp}/lib"), format!("{tmp}/out"), format!("{tmp}/pkg"));
     for d in [format!("{lib}/Scripts/Ropeway"), out.clone(), pkg.clone()] {
@@ -2216,8 +2084,10 @@ fn test_bridge_version() {
                          ("load_from_blender", json!({"manifest": pkg}))] {
         let module = format!("{lib}/Scripts/Ropeway/{}",
                              if tool == "export_to_blender" { "dbb_export.js" } else { "dbb_import.js" });
-        for (version, words) in [(json!("0.1.9"), "are version 0.1.9;"), (json!("0.1.10"), "are version 0.1.10;"),
-                                 (Value::Null, "have no version;"), (json!("dev"), "are version dev;")] {
+        // the plugin is version 0.1.0 (run_tool's job)
+        for (version, words) in [(json!("0.0.9"), "are version 0.0.9;"), (json!("0.1.1"), "are version 0.1.1;"),
+                                 (json!("0.1"), "are version 0.1;"), (Value::Null, "have no version;"),
+                                 (json!("dev"), "are version dev;")] {
             // was subTest(tool=tool, version=version): here the first failure ends the test
             let sub = format!("tool={tool} version={version}");
             let got = t.run_tool(tool, args.clone(), kw().x("content", json!({"dirs": [lib], "loads": {}}))
@@ -2226,22 +2096,18 @@ fn test_bridge_version() {
             same_msg!(sub; got.k("out").k("error").k("code"), "failed");
             let message = got.k("out").k("error").k("message");
             is_in!(format!("Ropeway's Daz scripts installed in Daz Studio ({module}) {words}"), message, sub);
-            is_in!(concat!("this needs 0.2.0 or later. The user can run ropeway.exe from the current Ropeway release package, ",
+            is_in!(concat!("this plugin is version 0.1.0. The user can run ropeway.exe from the current Ropeway release package, ",
                            "which installs the Daz scripts and the Blender extension together"), message, sub);
             same_msg!(sub; pluck(got.k("bridge"), "call"), ["require"]);
             same_msg!(sub; json!([got.k("cursor"), got.k("undo")]), [[], []]);
             assert!(!exists(&format!("{out}/new")), "{sub}");
             let _ = fs::remove_dir_all(format!("{out}/new"));
         }
-        // 0.10.0 is newer than 0.2.0 (a string comparison would say older)
-        for version in ["0.2.0", "0.2", "0.10.0", "0.3.0-dev", "1.0.0"] {
-            // was subTest(tool=tool, version=version)
-            let sub = format!("tool={tool} version={version}");
-            let got = t.ok(tool, args.clone(), kw().x("content", json!({"dirs": [lib], "loads": {}}))
-                                                   .x("bridge", json!({"version": version})));
-            is_in!(calls.k(tool), pluck(got.k("bridge"), "call"), sub);
-            let _ = fs::remove_dir_all(format!("{out}/new"));
-        }
+        // the same version goes on
+        let got = t.ok(tool, args.clone(), kw().x("content", json!({"dirs": [lib], "loads": {}}))
+                                               .x("bridge", json!({"version": "0.1.0"})));
+        is_in!(calls.k(tool), pluck(got.k("bridge"), "call"), tool);
+        let _ = fs::remove_dir_all(format!("{out}/new"));
     }
 }
 
@@ -2944,8 +2810,7 @@ fn test_set_surface_refusals() {
 
 // ---------------------------------------------------------------- CatalogTest (no Node needed)
 
-/// tooldefs.check_arguments as the catalog has it: its messages quote a name as JSON ("node"), where tooldefs used
-/// Python's repr ('node').
+/// What the server says about `arguments` before the request reaches Daz Studio (rule S9).
 fn check_args(schema: &Value, arguments: Value) -> Vec<String> {
     catalog::check_arguments(schema, &arguments, "")
 }

@@ -12,7 +12,7 @@
 // object of the family (cached geometry at base resolution, cm) goes into truth/<state>.json for each pose and 5 frames
 // of the animation. Negative control: a body morph dialled, then pkg-pose-changed (Blender must refuse it). The
 // export times (whole and pose only) are in result.json. Everything is written into the run folder (work/).
-// Run: cargo xtask daz-run --script tests\daz\pose_g9.dsa --instance Pose --timeout 2400
+// Run: cargo xtask daz-run transfer --script tests\daz\pose_g9.dsa --instance Pose --timeout 2400
 // then: cargo xtask blender-run --version all tests/blender/check_pose_g9.py -- --run <run folder>
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

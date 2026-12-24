@@ -3,21 +3,20 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The driver of `cargo xtask daz-run <kind>` (root plan item 57): run one DAZ Script in an isolated Daz Studio 6
-//! instance, optionally check it from outside while it runs, and clean up after it. xtask describes each kind of run
-//! with a [`RunKind`]: its instance prefix (`Mc`, `Bx`), its own options, and the environment Daz and the check get.
+//! instance, optionally check it from outside while it runs, and clean up after it. `ai.rs` and `transfer.rs` describe
+//! their kind of run with a [`RunKind`]: its instance prefix (`Mc`, `Bx`), its own options, and the environment Daz and
+//! the check get.
 //!
-//! `daz-run <kind> --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-//! [--then-check <item>] [--then-timeout <the kind's>] [--then-at-start] [--prompts] [--keep] [<the kind's options>]`
-//! (--then-check and --prompts only for a kind that allows them; anything else is refused)
+//! `daz-run <kind> --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <item>]
+//! [--then-timeout <the kind's>] [--then-at-start] [--prompts] [--keep] [<the kind's options>]`
+//! (--prompts only for a kind that allows them; anything else is refused)
 //!
 //! The script is copied to `work\daz-runs\<time>-<Name>\job.dsa` (with job.json next to it: `repoRoot`, the repository,
 //! and `dazScripts`, the transfer's Daz scripts in it, plus the --job file's fields; and the
 //! kind's other files) and opened by Daz with -instanceName <prefix><Name> -noPrompt -noCMSWarning. It finds its folder
-//! with getScriptFileName(), writes result.json ({"ok": true|false, ...}) and then done.json. With --then, `python -I
-//! <check.py> <run folder>` runs next while Daz is still open (at most --then-timeout seconds); with --then-check (a
-//! kind that has its own checks) `<this program> <the kind's command> <item> <run folder>`. Its output goes to then.txt
-//! and a non-zero exit code fails the run. Daz is then
-//! closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself). The check
+//! with getScriptFileName(), writes result.json ({"ok": true|false, ...}) and then done.json. With --then-check,
+//! `cargo xtask accept daz-check <item> <run folder>` runs next while Daz is still open (at most --then-timeout
+//! seconds); its output goes to then.txt and a non-zero exit code fails the run. Daz is then closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself). The check
 //! runs in a job object: one killed at its time limit takes the programs it started with it. --prompts leaves out
 //! -noPrompt, so dialogs can open; a fresh instance may then show the Improvement Program consent prompt, which is
 //! the user's choice: nothing here answers it, and Daz is closed (or killed after 90 s) with it open.
@@ -39,18 +38,17 @@
 //! Exit code: 0 = result ok and profile unchanged; 1 = script failed, gave no result, or the profile changed;
 //! 2 = usage or infrastructure error; 3 = Daz Studio is already running.
 
-pub mod util;
-
+use crate::util::{self, take_flag, take_value};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
-use util::{take_flag, take_value};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DAZ_EXE: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\DAZStudio.exe";
+const CHECK: [&str; 2] = ["accept", "daz-check"]; // what follows this program's path for --then-check
 const PROFILE_FILES: [&str; 5] = ["RecentFiles.txt", "customactions.dsx", "StartupScript.dsa", "menus.dsx", "toolbars.dsx"];
 const RESTORE_FILES: [&str; 2] = ["RecentFiles.txt", "customactions.dsx"];
 // State every instance shares with the user's real Daz: the DazScriptServer plugin keeps its settings in
@@ -68,8 +66,6 @@ pub struct RunKind {
     pub prefix: &'static str,
     /// --then-timeout when it is not given, in seconds.
     pub then_timeout: u64,
-    /// What follows this program's path for --then-check, before `<item> <run folder>`; None: no --then-check.
-    pub check: Option<&'static [&'static str]>,
     /// Whether --prompts may be given (a kind whose checks rely on -noPrompt refuses it).
     pub prompts: bool,
     /// What may be left after the cleanup.
@@ -103,13 +99,11 @@ pub struct Extra {
 pub enum Takes {
     /// `--name`.
     Flag,
-    /// `--name <path>`, made absolute.
-    Path,
     /// `--name <folder>`: the folder must exist; made absolute.
     Folder,
 }
 
-/// A kind's own options as given: (name, None) for a flag, (name, Some(path)) for a path or folder.
+/// A kind's own options as given: (name, None) for a flag, (name, Some(path)) for a folder.
 #[derive(Debug, Default, PartialEq)]
 pub struct Extras(Vec<(&'static str, Option<PathBuf>)>);
 
@@ -131,18 +125,12 @@ pub struct Run<'a> {
     pub job: &'a Value,
     pub extras: &'a Extras,
     pub run_dir: &'a Path,
-    /// The repository.
-    pub root: &'a Path,
 }
 
 /// Runs `cargo xtask daz-run <kind> <args>` in the repository `root`.
 pub fn main(kind: &RunKind, root: &Path, args: &[String]) -> u8 {
-    if !cfg!(windows) {
-        println!("daz-run needs Windows (Daz Studio)");
-        return 2;
-    }
     let mut args = args.to_vec();
-    if take_flag(&mut args, "--inner") { inner(kind, root, args) } else { outer(kind, root, args) }
+    if take_flag(&mut args, "--inner") { inner(kind, args) } else { outer(kind, root, args) }
 }
 
 // ---- what a run decides, apart from the system (unit tests run these on made-up snapshots) ----
@@ -152,7 +140,6 @@ pub fn main(kind: &RunKind, root: &Path, args: &[String]) -> u8 {
 pub struct Options {
     pub instance: String,
     pub timeout: u64,
-    pub then: Option<PathBuf>,
     pub then_check: Option<String>,
     pub then_timeout: u64,
     pub then_at_start: bool,
@@ -178,7 +165,7 @@ pub fn take_options(kind: &RunKind, args: &mut Vec<String>) -> Result<Options, S
                     extras.push((e.name, None));
                 }
             }
-            Takes::Path | Takes::Folder => {
+            Takes::Folder => {
                 if let Some(v) = take_value(args, e.name)? {
                     extras.push((e.name, Some(PathBuf::from(v))));
                 }
@@ -188,8 +175,7 @@ pub fn take_options(kind: &RunKind, args: &mut Vec<String>) -> Result<Options, S
     Ok(Options {
         instance: take_value(args, "--instance")?.unwrap_or_else(|| "Smoke".into()),
         timeout,
-        then: take_value(args, "--then")?.map(PathBuf::from),
-        then_check: if kind.check.is_some() { take_value(args, "--then-check")? } else { None },
+        then_check: take_value(args, "--then-check")?,
         then_timeout,
         then_at_start: take_flag(args, "--then-at-start"),
         prompts: kind.prompts && take_flag(args, "--prompts"),
@@ -203,9 +189,6 @@ pub fn option_args(o: &Options) -> Vec<String> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
     let mut a: Vec<String> = vec!["--instance".into(), o.instance.clone(), "--timeout".into(), o.timeout.to_string(),
         "--then-timeout".into(), o.then_timeout.to_string()];
-    if let Some(p) = &o.then {
-        a.extend(["--then".into(), text(p)]);
-    }
     if let Some(item) = &o.then_check {
         a.extend(["--then-check".into(), item.clone()]);
     }
@@ -329,7 +312,7 @@ fn shared_state(token_file: &Path) -> Map<String, Value> {
     };
     s.insert(SETTINGS.into(), json!(settings));
     let token = match fs::metadata(token_file) {
-        Ok(m) => format!("{} bytes, written {}", m.len(), m.modified().map(util::iso_utc).unwrap_or_default()),
+        Ok(m) => format!("{} bytes, written {}", m.len(), m.modified().map(iso_utc).unwrap_or_default()),
         Err(_) => "absent".into(),
     };
     s.insert(TOKEN.into(), json!(token));
@@ -353,28 +336,11 @@ struct Check {
     started: Instant,
 }
 
-/// The check's command: `python -I <check.py> <run folder>` or, with --then-check, this program's
-/// `<the kind's command> <item> <run folder>`.
-enum CheckCommand<'a> {
-    Python(&'a Path, &'a Path),
-    Own(&'static [&'static str], &'a str),
-}
-
-fn start_check(check: &CheckCommand, run_dir: &Path, environment: &dyn Fn(&mut Command)) -> Result<Check, String> {
+/// Starts the check `item`: this program's `accept daz-check <item> <run folder>`.
+fn start_check(item: &str, run_dir: &Path, environment: &dyn Fn(&mut Command)) -> Result<Check, String> {
     let file = |name: &str| fs::File::create(run_dir.join(name)).map_err(|e| format!("{name}: {e}"));
-    let mut cmd = match check {
-        CheckCommand::Python(script, python) => {
-            let mut c = Command::new(python);
-            c.arg("-I").arg(script);
-            c
-        }
-        CheckCommand::Own(command, item) => {
-            let mut c = Command::new(std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?);
-            c.args(*command).arg(item);
-            c
-        }
-    };
-    cmd.arg(run_dir).stdin(Stdio::null()).stdout(file("then.txt")?).stderr(file("then-stderr.txt")?);
+    let mut cmd = Command::new(std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?);
+    cmd.args(CHECK).arg(item).arg(run_dir).stdin(Stdio::null()).stdout(file("then.txt")?).stderr(file("then-stderr.txt")?);
     environment(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("starting the check: {e}"))?;
     match win::ProcessTree::of(&child) {
@@ -387,18 +353,17 @@ fn start_check(check: &CheckCommand, run_dir: &Path, environment: &dyn Fn(&mut C
     }
 }
 
-fn inner(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
-    let parsed = (|| -> Result<(PathBuf, Option<PathBuf>, Options), String> {
+fn inner(kind: &RunKind, mut args: Vec<String>) -> u8 {
+    let parsed = (|| -> Result<(PathBuf, Options), String> {
         let run_dir = PathBuf::from(take_value(&mut args, "--run-dir")?.ok_or("--run-dir is missing")?);
-        let python = take_value(&mut args, "--python")?.map(PathBuf::from);
         let options = take_options(kind, &mut args)?;
         if !args.is_empty() {
             return Err(format!("unknown arguments: {}", args.join(" ")));
         }
-        Ok((run_dir, python, options))
+        Ok((run_dir, options))
     })();
-    let Ok((run_dir, python, opts)) = parsed else { return 2 };
-    let outcome = std::panic::catch_unwind(|| run_inner(kind, root, &opts, &run_dir, python.as_deref()));
+    let Ok((run_dir, opts)) = parsed else { return 2 };
+    let outcome = std::panic::catch_unwind(|| run_inner(kind, &opts, &run_dir));
     let error = match outcome {
         Ok(Ok(())) => return 0,
         Ok(Err(e)) => e,
@@ -409,7 +374,7 @@ fn inner(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
     0
 }
 
-fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), String> {
+fn run_inner(kind: &RunKind, o: &Options, run_dir: &Path) -> Result<(), String> {
     let io = |what: &str, p: &Path, e: std::io::Error| format!("{what} {}: {e}", p.display());
     let name = format!("{}{}", kind.prefix, o.instance);
     let mut summary = Map::new();
@@ -449,7 +414,7 @@ fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: O
     let done = run_dir.join("done.json");
     let job_text = fs::read_to_string(run_dir.join("job.json")).map_err(|e| format!("job.json: {e}"))?;
     let job: Value = serde_json::from_str(&job_text).map_err(|e| format!("job.json: {e}"))?;
-    let run = Run { job: &job, extras: &o.extras, run_dir, root };
+    let run = Run { job: &job, extras: &o.extras, run_dir };
     let (set, unset) = (kind.environment)(&run, &mut summary);
     let environment = |cmd: &mut Command| {
         for (k, v) in &set {
@@ -459,13 +424,7 @@ fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: O
             cmd.env_remove(k);
         }
     };
-    let then = match (&o.then, python, &o.then_check) {
-        (Some(_), _, Some(_)) => return Err("--then or --then-check, not both".into()),
-        (Some(check), Some(python), None) => Some(CheckCommand::Python(check.as_path(), python)),
-        (Some(_), None, None) => return Err("--then needs --python".into()),
-        (None, _, Some(item)) => kind.check.map(|command| CheckCommand::Own(command, item)),
-        (None, _, None) => None,
-    };
+    let then = o.then_check.as_deref();
 
     let mut daz = Command::new(DAZ_EXE);
     if !o.prompts {
@@ -479,8 +438,8 @@ fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: O
     fs::write(&pid_file, format!("{}\r\n", daz.id())).map_err(|e| io("writing", &pid_file, e))?;
     summary.insert("dazPid".into(), json!(daz.id()));
     let mut check = None;
-    if let (Some(command), true) = (&then, o.then_at_start) {
-        check = Some(start_check(command, run_dir, &environment)?);
+    if let (Some(item), true) = (then, o.then_at_start) {
+        check = Some(start_check(item, run_dir, &environment)?);
     }
     let deadline = Instant::now() + Duration::from_secs(o.timeout);
     let log = inst_dir.join("log.txt");
@@ -512,12 +471,12 @@ fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: O
     summary.insert("doneSeen".into(), json!(done_seen));
     summary.insert("dazExitedByItself".into(), json!(exited));
     summary.insert("scriptSeconds".into(), json!((started.elapsed().as_secs_f64() * 10.0).round() / 10.0));
-    if let Some(command) = &then
+    if let Some(item) = then
         && check.is_none()
         && done_seen
         && !exited
     {
-        check = Some(start_check(command, run_dir, &environment)?);
+        check = Some(start_check(item, run_dir, &environment)?);
     }
     if let Some(mut c) = check {
         let left = Duration::from_secs(o.then_timeout).saturating_sub(c.started.elapsed()).max(Duration::from_secs(1));
@@ -579,6 +538,43 @@ fn run_inner(kind: &RunKind, root: &Path, o: &Options, run_dir: &Path, python: O
     write_json(&run_dir.join("summary.json"), &Value::Object(summary))
 }
 
+/// `t` in UTC as ISO 8601 with seven decimals, as .NET's round-trip format writes it: 2026-12-04T10:20:30.1234567Z.
+fn iso_utc(t: SystemTime) -> String {
+    let since = t.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let secs = since.as_secs() as i64;
+    let (y, mo, d) = win::civil(secs.div_euclid(86_400));
+    let s = secs.rem_euclid(86_400);
+    format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{:07}Z", s / 3600, s / 60 % 60, s % 60, since.subsec_nanos() / 100)
+}
+
+/// One argument quoted for a Windows command line (the rules CommandLineToArgvW reads back).
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => slashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(slashes * 2 + 1));
+                slashes = 0;
+            }
+            _ => {
+                out.push_str(&"\\".repeat(slashes));
+                slashes = 0;
+            }
+        }
+        if c != '\\' {
+            out.push(c);
+        }
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
+}
+
 /// Starts `command_line` outside this process's MSIX package (WMI Win32_Process.Create); its process id.
 fn start_outside_package(command_line: &str, cwd: &Path) -> Result<u32, String> {
     let system = util::env_nonempty("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
@@ -619,33 +615,13 @@ fn outer(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
         return 2;
     }
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    for (name, value) in &mut o.extras.0 {
+    for (_, value) in &mut o.extras.0 {
         let Some(path) = value else { continue };
-        let folder = kind.extras.iter().any(|e| e.name == *name && e.takes == Takes::Folder);
-        if folder && !path.is_dir() {
+        if !path.is_dir() {
             println!("no such folder: {}", path.display());
             return 2;
         }
         *path = absolute(path.as_path());
-    }
-    if o.then.is_some() && o.then_check.is_some() {
-        println!("--then or --then-check, not both");
-        return 2;
-    }
-    let mut python = None;
-    if let Some(check) = &o.then {
-        if !check.is_file() {
-            println!("no such file: {}", check.display());
-            return 2;
-        }
-        o.then = Some(absolute(check));
-        match util::require_python("--then") {
-            Ok(p) => python = Some(p),
-            Err(e) => {
-                println!("{e}");
-                return 2;
-            }
-        }
     }
     let running = win::process_ids("DAZStudio.exe");
     if !running.is_empty() {
@@ -692,11 +668,8 @@ fn outer(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
     };
     let mut words: Vec<String> = vec![exe.to_string_lossy().into_owned(), "daz-run".into(), kind.name.into(), "--inner".into(),
         "--run-dir".into(), run_dir.to_string_lossy().into_owned()];
-    if let Some(p) = &python {
-        words.extend(["--python".into(), p.to_string_lossy().into_owned()]);
-    }
     words.extend(option_args(&o));
-    let line: Vec<String> = words.iter().map(|w| util::quote_arg(w)).collect();
+    let line: Vec<String> = words.iter().map(|w| quote_arg(w)).collect();
     let pid = match start_outside_package(&line.join(" "), root) {
         Ok(pid) => pid,
         Err(e) => {
@@ -736,7 +709,7 @@ fn outer(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
             println!("{}", last_lines(&String::from_utf8_lossy(&log), 30).join("\n"));
         }
     }
-    let checked = o.then.is_some() || o.then_check.is_some();
+    let checked = o.then_check.is_some();
     if checked {
         let exit = summary.get("thenExit").map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string));
         println!("then.txt (exit {}):", exit.unwrap_or_default());
@@ -762,27 +735,25 @@ mod tests {
         (Vec::new(), Vec::new())
     }
 
-    /// A kind with its own checks, prompts allowed, flags and folders; only this run's instance must be gone.
+    /// A kind with prompts allowed, flags and folders; only this run's instance must be gone.
     const MC: RunKind = RunKind {
         name: "Mc",
         prefix: "Mc",
         then_timeout: 300,
-        check: Some(&["accept", "daz-check"]),
         prompts: true,
         cleanup: Cleanup::Instance,
-        extras: &[Extra { name: "--no-listen", takes: Takes::Flag }, Extra { name: "--scripts-folder", takes: Takes::Path },
+        extras: &[Extra { name: "--no-listen", takes: Takes::Flag },
             Extra { name: "--transfer-scripts", takes: Takes::Folder }],
         copies: &[],
         environment: nothing,
         usage: "usage: mc",
     };
 
-    /// A kind with no checks or options of its own and no prompts; every instance with its prefix must be gone.
+    /// A kind with no options of its own and no prompts; every instance with its prefix must be gone.
     const BX: RunKind = RunKind {
         name: "Bx",
         prefix: "Bx",
         then_timeout: 120,
-        check: None,
         prompts: false,
         cleanup: Cleanup::Prefix,
         extras: &[],
@@ -832,7 +803,7 @@ mod tests {
 
     #[test]
     fn the_options_reach_the_inner_part() {
-        let mut given = args(&["--instance", "Item2Modal", "--timeout", "300", "--then", r"C:\r\check.py",
+        let mut given = args(&["--instance", "Item2Modal", "--timeout", "300", "--then-check", "12",
             "--then-timeout", "420", "--prompts", "--then-at-start", "--no-listen", "--transfer-scripts", r"C:\b s"]);
         let o = take_options(&MC, &mut given).unwrap();
         assert!(given.is_empty(), "{given:?}");
@@ -840,19 +811,18 @@ mod tests {
         assert!(o.prompts && o.then_at_start && !o.keep);
         assert!(o.extras.flag("--no-listen") && !o.extras.flag("--transfer-scripts"));
         assert_eq!(o.extras.path("--transfer-scripts"), Some(Path::new(r"C:\b s")));
-        assert_eq!(o.extras.path("--scripts-folder"), None);
         let mut again = option_args(&o);
         assert_eq!(take_options(&MC, &mut again).unwrap(), o);
         assert!(again.is_empty());
         let mut own = args(&["--then-check", "2", "--instance", "Item2Tools", "--keep"]);
         let r = take_options(&MC, &mut own).unwrap();
-        assert_eq!((r.then.as_deref(), r.then_check.as_deref(), r.keep), (None, Some("2"), true));
+        assert_eq!((r.then_check.as_deref(), r.keep), (Some("2"), true));
         assert_eq!(take_options(&MC, &mut option_args(&r)).unwrap(), r);
         let defaults = take_options(&MC, &mut Vec::new()).unwrap();
         assert_eq!((defaults.instance.as_str(), defaults.timeout, defaults.then_timeout), ("Smoke", 300, 300));
         assert_eq!(take_options(&BX, &mut Vec::new()).unwrap().then_timeout, 120, "the kind's default");
         assert!(take_options(&MC, &mut args(&["--timeout", "soon"])).is_err());
-        assert!(take_options(&MC, &mut args(&["--then"])).is_err());
+        assert!(take_options(&MC, &mut args(&["--then-check"])).is_err());
         assert!(take_options(&MC, &mut args(&["--transfer-scripts"])).is_err());
     }
 
@@ -863,7 +833,7 @@ mod tests {
         let mc: &[&str] = &["--then-check", "2", "--prompts", "--no-listen"];
         assert!(outer_args(&MC, &mut args(&[&script[..], mc].concat())).is_ok());
         let others: [&[&str]; 5] =
-            [&["--then-check", "2"], &["--prompts"], &["--no-listen"], &["--transfer-scripts", "C:/b"], &["--then-at"]];
+            [&["--then", "check.py"], &["--prompts"], &["--no-listen"], &["--transfer-scripts", "C:/b"], &["--then-at"]];
         for other in others {
             let e = outer_args(&BX, &mut args(&[&script[..], other].concat())).unwrap_err();
             assert!(e.starts_with(&format!("unknown arguments: {}", other.join(" "))) && e.ends_with("usage: bx"), "{e}");
@@ -927,7 +897,24 @@ mod tests {
         assert!(verdict(&summary(clean.clone(), false, &["x"], json!(0)), true, false).clean_ok, "--keep");
         for bad in [json!(1), json!("killed after 300 s"), json!("not run: no done.json or Daz exited")] {
             assert!(!verdict(&summary(clean.clone(), true, &[], bad.clone()), false, true).then_ok, "{bad}");
-            assert!(verdict(&summary(clean.clone(), true, &[], bad), false, false).then_ok, "no --then");
+            assert!(verdict(&summary(clean.clone(), true, &[], bad), false, false).then_ok, "no check");
         }
+    }
+
+    #[test]
+    fn times_are_written_as_dotnet_writes_them() {
+        let t = UNIX_EPOCH + Duration::from_secs(1_797_033_600) + Duration::from_nanos(123_456_789);
+        assert_eq!(iso_utc(t), "2026-12-12T00:00:00.1234567Z");
+        assert_eq!(iso_utc(UNIX_EPOCH - Duration::from_secs(1)), "1970-01-01T00:00:00.0000000Z", "before 1970: none");
+        assert_eq!(iso_utc(UNIX_EPOCH + Duration::from_secs(951_782_400 + 86_399)), "2000-02-29T23:59:59.0000000Z");
+    }
+
+    #[test]
+    fn arguments_are_quoted_for_windows() {
+        assert_eq!(quote_arg("plain"), "plain");
+        assert_eq!(quote_arg(""), "\"\"");
+        assert_eq!(quote_arg(r"C:\Program Files\x"), r#""C:\Program Files\x""#);
+        assert_eq!(quote_arg(r"C:\a b\"), r#""C:\a b\\""#);
+        assert_eq!(quote_arg(r#"say "hi""#), r#""say \"hi\"""#);
     }
 }

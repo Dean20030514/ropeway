@@ -347,7 +347,7 @@ fn audit(folder: &Path) -> Vec<String> {
     all.sort();
     let mut problems: Vec<String> = forbidden(&all).into_iter().map(|n| format!("must not ship: {n}")).collect();
     for z in files.iter().filter(|f| f.ends_with(".zip")) {
-        match zip::names(&folder.join(z)) {
+        match crate::zip::names(&folder.join(z)) {
             Ok(names) => problems.extend(forbidden(&names).into_iter().map(|n| format!("must not ship: {z}:{n}"))),
             Err(e) => problems.push(format!("cannot read {z}: {e}")),
         }
@@ -411,7 +411,7 @@ fn make_zip(folder: &Path) -> std::io::Result<PathBuf> {
     let base = folder.file_name().expect("a package folder").to_string_lossy().into_owned();
     let path = folder.with_file_name(format!("{base}.zip"));
     let (files, _) = walk(folder)?;
-    let mut z = zip::ZipWriter::new(Vec::new());
+    let mut z = crate::zip::ZipWriter::new(Vec::new());
     for rel in &files {
         z.add(&format!("{base}/{rel}"), &fs::read(folder.join(rel))?)?;
     }
@@ -580,7 +580,7 @@ odd
         }
 
         fn ext(&self, extra: Option<&str>) {
-            let mut z = zip::ZipWriter::new(Vec::new());
+            let mut z = crate::zip::ZipWriter::new(Vec::new());
             z.add("blender_manifest.toml", b"id = 'ropeway'\n").unwrap();
             z.add("dbb_format.pyd", b"").unwrap();
             if let Some(name) = extra {
@@ -679,11 +679,11 @@ odd
         p.sums();
         let path = make_zip(&p.dir).unwrap();
         let data = fs::read(&path).unwrap();
-        let found = zip::entries(&data).unwrap();
+        let found = crate::zip::entries(&data).unwrap();
         let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
         assert!(names.contains(&"Ropeway-0.1.0/安装与使用.md") && names.contains(&"Ropeway-0.1.0/SHA256SUMS.txt"), "{names:?}");
         let license = found.iter().find(|e| e.name == "Ropeway-0.1.0/LICENSE").unwrap();
-        assert_eq!(zip::read(&data, license).unwrap(), b"LICENSE");
+        assert_eq!(crate::zip::read(&data, license).unwrap(), b"LICENSE");
         let side = fs::read_to_string(p.dir.with_file_name("Ropeway-0.1.0.zip.sha256")).unwrap();
         assert_eq!(side, format!("{}  Ropeway-0.1.0.zip\n", sha256::hex(&data)));
     }

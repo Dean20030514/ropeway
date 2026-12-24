@@ -19,7 +19,7 @@
 //              loaded before); the checker's --baseline compares the hold case with a run before a change exactly.
 // `accept daz-check undo-clothing` checks result.json.
 // Run: cargo xtask accept make-job undo work/undo-job, then
-//      cargo xtask daz-run --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900
+//      cargo xtask daz-run transfer --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900
 //      cargo xtask accept daz-check undo-clothing work/daz-runs/<run> [--baseline work/daz-runs/<run before a change>]
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

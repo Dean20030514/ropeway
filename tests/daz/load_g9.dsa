@@ -9,7 +9,7 @@
 // the pose), and records what Daz shows. `accept daz-check load-g9` compares that with expected.json.
 // It also checks what the loader refuses. No content directory is added to Daz; everything is written into the run
 // folder (result.json, measured.json with bone matrices and morph deltas) and the package folders (work/).
-// Run: cargo xtask daz-run --script tests\daz\load_g9.dsa --instance LoadG9 --job work\to-daz\job.json
+// Run: cargo xtask daz-run transfer --script tests\daz\load_g9.dsa --instance LoadG9 --job work\to-daz\job.json
 //          --then-check load-g9 --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

@@ -50,12 +50,6 @@ def _set_aside(id_data, what, report):
     return action.name
 
 
-def _meshes(rig):
-    """The meshes `rig` deforms (the figure and the clothing on it)."""
-    return [o for o in bpy.data.objects if o.type == "MESH" and any(
-        m.type == "ARMATURE" and m.object is rig for m in o.modifiers)]
-
-
 def _new_action(obj, name):
     """A new action with a slot of its own for `obj`; the one it had is kept (fake user). Returns (new, old name)."""
     ad = obj.animation_data or obj.animation_data_create()
@@ -179,7 +173,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
                  "updated": {"figure": mesh_obj.name, "armature": rig.name}}
         # an action would hide the pose; the shape keys' would play morphs the update does not carry
         aside = [_set_aside(rig, rig.name, report)] if not animated else []
-        aside += [_set_aside(o.data.shape_keys, f"{o.name}'s shape keys", report) for o in _meshes(rig)
+        aside += [_set_aside(o.data.shape_keys, f"{o.name}'s shape keys", report) for o in importer.deformed_meshes(rig)
                   if o.data.shape_keys is not None]
         entry["updated"]["set_aside"] = [n for n in aside if n]
         importer.place_figure(rig, rec)
@@ -280,7 +274,7 @@ def _keep_pose(rig, mesh_obj, family):
 def _member_mesh(rig, rec, by_count=True):
     """The mesh of a figure fitted to the figure of `rig` that the update record `rec` names (by name, asset and, with
     `by_count`, vertex count; a pose update has none), or None when there is not exactly one."""
-    found = [o for o in _meshes(rig) if o.get("dbb_name") == rec["name"]
+    found = [o for o in importer.deformed_meshes(rig) if o.get("dbb_name") == rec["name"]
              and (o.get("dbb_asset_url") or "") == (rec["source"]["asset_url"] or "")
              and (not by_count or o.get("dbb_vertex_count") == rec["source"]["vertex_count"] == len(o.data.vertices))]
     return found[0] if len(found) == 1 else None

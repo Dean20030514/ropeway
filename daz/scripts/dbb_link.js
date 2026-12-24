@@ -194,7 +194,7 @@ function listeners(rootPath, app) {
     }
     const now = Date.now();
     const out = [];
-    const pattern = new RegExp("^" + app + "-([0-9]+)(-[a-z]{1,20})?\\.json$"); // <app>-<pid>[-<part>].json
+    const pattern = new RegExp("^" + app + "-([0-9]+)\\.json$"); // <app>-<pid>.json
     dir.entryList([app + "-*.json"], DzDir.Files).forEach(function (n) {
         try {
             const m = readMessage(folder + "/" + n);

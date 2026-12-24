@@ -19,7 +19,7 @@
 // send's within 1e-4 cm, its value is the package's. info.<mode> records the morph's assetUri and group before and
 // after each send. Self-checking: result.json's ok is the verdict, its failed lists the checks that failed.
 // Negative control: job.scripts, a folder with the scripts before plan item 39 (sends after the first fail).
-// Run: cargo xtask daz-run --script tests\daz\resend_morph.dsa --instance ResendMorph --job <job.json> --timeout 1200
+// Run: cargo xtask daz-run transfer --script tests\daz\resend_morph.dsa --instance ResendMorph --job <job.json> --timeout 1200
 //      job {"package": "<package>/manifest.json"} (and "scripts": "<a folder with older scripts>")
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

@@ -29,7 +29,6 @@ import _ext  # noqa: E402  (also puts src/ on sys.path)
 
 MODULE = _ext.MODULE
 OLD = "bl_ext.user_default.dbb_bridge"
-OPERATOR = "import_scene.dbb_package"  # in both: the operators' ids stay
 OLD_SOURCE = '''
 import bpy
 

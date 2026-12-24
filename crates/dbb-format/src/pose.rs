@@ -16,8 +16,8 @@
 //! scale (`inherits_scale` false: every Genesis 9 bone but the hip) keeps where this puts its centre, but its linear
 //! part is the rotation of W_parent's (polar decomposition) times L * S: the parent's scale moves it without scaling
 //! it. The figure's own transform (`Object.world_matrix`, its scale included) then applies to every bone: a figure
-//! scaled to 0.9 keeps every Genesis 9 bone at world scale 0.9 (measured in Daz Studio 6.26, 2026-12-11,
-//! tests/daz/probe_shape_baked.dsa). This is what `BonePose.world_matrix` holds as Daz evaluates it; `deviation`
+//! scaled to 0.9 keeps every Genesis 9 bone at world scale 0.9 (measured in Daz Studio 6.26,
+//! 2026-12-11). This is what `BonePose.world_matrix` holds as Daz evaluates it; `deviation`
 //! compares the two. `channels_from_world` goes the other way ("Blender to Daz" pose presets).
 //!
 //! Numbers keep Python's int/float distinction ([`Num`]) and sums are Python's `sum` ([`num::sum`]), so results are

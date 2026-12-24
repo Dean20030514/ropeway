@@ -7,7 +7,7 @@
 // channel? Measures, for about 12 s: loop rate and timing gaps, how fast a request file written into a mailbox folder
 // is seen, whether a second script (DzScript.execute) and a built-in action run while the loop is going, and whether
 // DzHttpHelper exists and how it reports a refused connection. Results in result.json, then done.json.
-// Run: cargo xtask daz-run --script tests\daz\probe_resident.dsa --instance Resident --timeout 120
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_resident.dsa --instance Resident --timeout 120
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const box = dir + "/mailbox";

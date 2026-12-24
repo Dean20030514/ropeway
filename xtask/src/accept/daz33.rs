@@ -2,12 +2,10 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 33 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 33's acceptance, shape
+//! `cargo xtask accept daz 33 [--blender 5.2|5.3] [--repo-scripts]`: plan item 33's acceptance, shape
 //! groups to Blender and the shape back to Daz Studio with both programs open (heavy: one Daz run with Genesis 9, and
 //! Blender 5.3, or 5.2 with --blender 5.2, started from its check). Ported from tests/daz/accept_item33.py and
-//! check_item33.py (plan item 37). The driver, install check and isolation are item 12's (instance McItem33); --transfer
-//! must hold Ferry 0.4.0 or later (shapeGroups, shape_sent, the loader's shape option): use a committed
-//! snapshot, such as `git archive`, when its working tree is being changed.
+//! check_item33.py (plan item 37). The driver, install check and isolation are item 12's (instance McItem33).
 //!
 //! The check (rules D11, D12, B14, S18; Ferry plan items 21.1 and 21.2c):
 //!   an unknown slider group lists the figure's shape groups; update "sliders" with a shape group is refused;

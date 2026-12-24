@@ -10,6 +10,8 @@ the way to one product (plan items 66-74):
   sides' menu actions, mcp's tool script) and Ferry's DAZ Scripts (`daz\scripts`, installed into `Scripts\Ropeway`).
 - `blender\ropeway`: the Blender end of both (plan item 71), one extension `ropeway`: Ferry's import, export and panels,
   mcp's tools in its `ai\`, one listener for both, and one compiled module (`bridge\crates\dbb-format-py`, built in).
+- `crates\installer`: the installer of both (plan item 72), part of `ropeway.exe`, which is also the MCP server
+  (`mcp\rust`). One release zip, `release\Ropeway-<version>.zip`; its install guide is `docs\安装.md`.
 
 This file has the rules for both. Before you touch a file under `mcp\` or `bridge\`, and again after a compaction, read
 that folder's `AGENTS.md`: Codex loads it only when started there, Claude Code and Cursor drop it on compaction. It has
@@ -89,8 +91,20 @@ the commands, conventions and decisions of that side and applies, with this file
   Linux) runs it at the root, which there is Ferry's side. Python tools use the standard library only; run them with
   `python -I`. Exit code 0 = pass.
 - Variables are named `ROPEWAY_*` (item 66's table).
-- The Daz plugin is built with `cargo xtask build-daz-plugin`, the same from any folder, into `build\daz-plugin`; both
-  sides' `build-release` and live checks take that DLL.
+- The Daz plugin is built with `cargo xtask build-daz-plugin`, the same from any folder, into `build\daz-plugin`;
+  `build-release` and the live checks take that DLL.
+- `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip) builds the release
+  package into `release\` and installs nothing. It refuses a DLL older than `daz\plugin`, versions that differ, a
+  changelog without an entry, and a `THIRD-PARTY-NOTICES.md` whose crate table is not what ships (its unit test checks
+  the table too: update it with a dependency).
+- The installer from the repository: `target\debug\ropeway.exe install|uninstall|status --package <release folder>
+  [--skip server,clients,scripts,plugin,blender]`. Against the real setup ask first, for `status` too: it starts the
+  real Blenders. Tests add `--home <temp> --content-dir <temp> --daz-plugins <temp>` and set `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, `DSH_HOME` and `BLENDER_USER_RESOURCES`; a step whose location is not redirected is refused.
+- Its acceptance: `cargo xtask accept install [--only fresh,ferry,mcp,both,window] [--no-daz]`, from any folder (heavy:
+  Blender 5.2 and 5.3 many times, three isolated Daz runs without `--no-daz`; into `bridge\work\install-runs\`). It
+  installs, uses, repairs and removes the release zip in throwaway homes and migrates from Ferry 0.4.0
+  (`bridge\release`) and mcp's last build (`mcp\work\real-install\20261216-cd7af55`): keep those two folders.
 - The version number is one for everything (0.5.0 since plan item 70; `build-release` refuses files that differ).
 - The mailbox is one: rules and records in `spec/MAILBOX.md`, code in `crates/mailbox` (server, the Blender extension's
   module, `xtask`) and, for the Daz plugin, `crates/mailbox-c` (a static library with a C interface and a Qt
@@ -185,13 +199,17 @@ the commands, conventions and decisions of that side and applies, with this file
 - 2026-12-23 (plan item 71): one Blender extension, id `ropeway`, with one compiled module `dbb_format`; operator ids and
   `.blend` property names stay. It keeps Ferry's 2026-12-17 ruling (one zip with the `.pyd` and the `.abi3.so`, no
   wheel). It does nothing while `dbb_bridge` or `dazblender_mcp` is enabled: they register the same operators.
+- 2026-12-23 (plan item 72): one release zip without any `.cmd`: `ropeway.exe` is double-clicked for a menu and also
+  takes commands. It installs everything by default; the second menu entry leaves the AI clients out, and `--skip` any
+  part. One read-only check, `status`; `diagnose` is another name for it. Replaces the `.cmd` files of 2026-12-07 on both
+  sides and the plan's four commands.
 
 ## Read on demand
 
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 71 were done or measured, and the user's answers AI-AV and items 69's and 70's (Chinese). |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 72 were done or measured, and the user's answers AI-AV and items 69's, 70's and 72's (Chinese). |
 | `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens on either side. |
 | `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
 | `mcp/AGENTS.md` | Before working in `mcp\`, or on `daz\plugin\scripts` or `blender\ropeway\ai`. |

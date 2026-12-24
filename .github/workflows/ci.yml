@@ -100,7 +100,7 @@ jobs:
 
       # dbb-format-py is left out: a Python module for Windows is built on Windows (cargo xtask pymodule)
       - name: The installer's Windows code compiles
-        run: cargo check --locked -p xtask -p ferry-install -p dazblender-mailbox -p dazblender-mailbox-c -p dbb-format -p dbb-synth -p dazblender-sha256 -p dazblender-zip -p dazblender-win -p dazblender-daz-run --all-targets --target x86_64-pc-windows-msvc
+        run: cargo check --locked -p xtask -p dazblender-installer -p dazblender-mailbox -p dazblender-mailbox-c -p dbb-format -p dbb-synth -p dazblender-sha256 -p dazblender-zip -p dazblender-win -p dazblender-daz-run --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
         run: cargo xtask build-blender-ext --zip

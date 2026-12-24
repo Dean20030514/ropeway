@@ -3,9 +3,9 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 6 acceptance, Daz side (`cargo xtask accept install 6` runs it through daz-run): does nothing but report
-// that Daz Studio is up, so its check (`accept daz-check 6`) can reach the plugin through the commands the
-// installer registered. Writes result.json ({"ok": true}) and done.json into its run folder. Keep this file ASCII.
+// The Daz side of `cargo xtask accept install` (it runs this through daz-run): does nothing but report that Daz
+// Studio is up, so its check (`accept daz-check install`) can reach the plugin through the commands the installer
+// registered. Writes result.json ({"ok": true}) and done.json into its run folder. Keep this file ASCII.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
 

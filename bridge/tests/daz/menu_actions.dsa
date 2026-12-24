@@ -5,7 +5,7 @@
 
 // The plugin's menu items (plan item 11.1): File > Send To > "Send to Blender..." and "Load from Blender...".
 // Records the two actions (text, group, default menu), where they sit in the main menu, and what triggering them does
-// before and after the job's content directory (with Scripts/Ropeway, as install.cmd leaves it) is mapped for this
+// before and after the job's content directory (with Scripts/Ropeway, as the installer leaves it) is mapped for this
 // session only. Daz runs with -noPrompt, so a found script is logged, not run (DbbActions.cpp); the
 // plugin's own lines go to the log, which `accept menu` reads after Daz closed.
 // The job runs without ROPEWAY_SCRIPTS ("scripts": "content"), so the plugin looks in the content directories.

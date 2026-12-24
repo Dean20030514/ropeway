@@ -17,10 +17,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes; None when it is not there.
+/// ropeway.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes; None when it is not there.
 pub fn server_exe() -> Option<PathBuf> {
     let exe = util::env_nonempty("ROPEWAY_EXE")
-        .map_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"), PathBuf::from);
+        .map_or_else(|| util::target_dir().join("debug").join("ropeway.exe"), PathBuf::from);
     exe.is_file().then_some(exe)
 }
 
@@ -44,7 +44,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let Some(exe) = server_exe() else {
-        println!("no dbmcp.exe (ROPEWAY_EXE, else ../target/debug/dbmcp.exe): run cargo build --package dbmcp");
+        println!("no ropeway.exe (ROPEWAY_EXE, else ../target/debug/ropeway.exe): run cargo build --package ropeway");
         return 2;
     };
     let (xtask, claude) = match (std::env::current_exe(), util::which("claude")) {

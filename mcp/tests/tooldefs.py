@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The tool definitions for the tests: protocol/tools-<app>.json, the source dbmcp.exe embeds (plan item 30.4), and
+"""The tool definitions for the tests: protocol/tools-<app>.json, the source ropeway.exe embeds (plan item 30.4), and
 what the tests take from them.
 
 Keys starting with "_" are ours and never sent to clients, apart from MCP's own `_meta`: `_runs` is "server" (answered

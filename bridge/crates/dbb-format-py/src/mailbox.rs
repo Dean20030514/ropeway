@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `dbb_format.mailbox` (root plan items 69 and 71): the mailbox (spec/MAILBOX.md) for the Blender extension and the
-//! tests. `Listener` is the program's end, for the tool calls of `dbmcp.exe` and for Daz Studio's packages; the
+//! tests. `Listener` is the program's end, for the tool calls of `ropeway.exe` and for Daz Studio's packages; the
 //! functions are the sending side of a package transfer (`import_package`). The rules are the shared crate's
 //! (`crates/mailbox`).
 //!

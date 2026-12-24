@@ -1,22 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 [package]
-name = "ferry-install"
-version = "0.5.0" # Ferry's version: `cargo xtask build-release` checks it with the others
+name = "dazblender-installer"
+version = "0.5.0" # the product's version: `cargo xtask build-release` checks it with the others
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "Ferry's installer, ferry-install.exe in the release package (plan item 22)"
+description = "The installer in ropeway.exe: install, uninstall, status and the double-click menu (root plan item 72)"
 publish = false
 
-# What ferry-install.exe is built from: serde_json and windows-sys, as in xtask and DazBlenderMCP, and SHA-256 and
-# the Windows calls of our own, shared with DazBlenderMCP (the root's crates/, root plan item 57). preserve_order
-# keeps install.json's keys in the order install.py wrote them.
+[lib]
+name = "installer"
+
+# preserve_order and float_roundtrip as in mcp/rust/Cargo.toml, whose program this is built into: the clients' JSON
+# configurations keep the order of their keys and their numbers.
 [dependencies]
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
-sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }
-# Daz Studio's settings, the running processes, the UAC prompt, the local time, Code Integrity's events (diagnose);
-# windows-sys comes in through it, stand-ins off Windows
-win = { package = "dazblender-win", path = "../../../crates/win" }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+dazblender-mailbox = { path = "../mailbox" }
+sha256 = { package = "dazblender-sha256", path = "../sha256" }
+win = { package = "dazblender-win", path = "../win" }

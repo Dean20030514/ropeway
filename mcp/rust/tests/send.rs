@@ -100,7 +100,7 @@ impl Send {
         self.blender.app(AppOpts { pid, tools: Some(tools), app: "blender", ..Default::default() });
     }
 
-    /// The process that sends the requests of a harness's server: dbmcp.exe's own.
+    /// The process that sends the requests of a harness's server: ropeway.exe's own.
     fn senders(&self) -> (Value, Value) {
         (json!(self.daz.server.pid()), json!(self.blender.server.pid()))
     }

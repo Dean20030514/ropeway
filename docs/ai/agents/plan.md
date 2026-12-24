@@ -33,7 +33,6 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 10 | 72 | 一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
 | 12 | 74 | 真实环境换成合并后的产品 | 每一步在对话里问，UAC 由用户点 |
 
@@ -63,7 +62,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 剩下的非 Rust 代码（全局约定每轮列出；非空行，2026-12-23 数）
 
-- 已排进规划：五个 `.cmd` 68 行（72）。（mcp 插件的 C++ 信箱核心第 69 项已换成 Rust。）
+- 能换的都换完了：mcp 插件的 C++ 信箱核心（第 69 项）、五个 `.cmd`（第 72 项）。
 - 调宿主 API，留原语言：Blender 扩展 13,931 行 Python（第 71 项起是一个）；DAZ 端脚本 8,819 行；DAZ 插件的 C++/Qt 约 850 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
 - 参照只能是 Python：mcp `test_toml_cases.py` 158 行。
 
@@ -229,34 +228,15 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - `blender\ropeway`（id `ropeway`，名字 Ropeway）：两边原来的两个扩展不再有；一个监听、一个编译模块 `dbb_format`、侧栏一个标签。`blender -b --command dbmcp` 改成 `--command ropeway`。原来的范围、检查和实测在 `history.md`。
 - 真实环境没有换：Blender 5.2、5.3 里装着的仍是旧版的两个扩展，到第 74 项一起换。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
 
-### 72. 一个安装程序和发布包（原第 58 项）
+### 72. 一个安装程序和发布包（已完成，2026-12-23）
 
-- 范围：
-  - `dbmcp.exe install` 和 `ferry-install.exe` 合成一个 exe（`installer\`）：install、uninstall、status、diagnose，各部分都可以跳过。
-  - 五个 `.cmd` 换掉（原第 44 项；双击 exe 的做法照第 58 项的调研）。
-  - 一个发布包。
-  - 迁移：认出 Ferry 0.4.0（`install.json`）和 mcp 的安装记录，卸掉旧 DLL、旧扩展、旧脚本，把 AI 客户端的登记改指到新 exe。
-- 不是发布：只改安装程序和发布包的构建。
-- bridge 补（迁移和清单）：
-  - 脚本在用户的内容库里（`My Library\Scripts\DazBlenderBridge`），删或写都算写内容库，每次都问。先按 `install.json` 里的 SHA-256 比对：0.4.0 的安装程序覆盖时不查用户改过没有。
-  - 扩展：记录里没有配置路径，经记下的每个 `blender.exe` 去卸；要留偏好就先复制出来。第 71 项量到的：
-    - 旧扩展的偏好（Ferry 的 `content_dir`、`listen_for_daz`，mcp 的监听开关）只有在旧扩展启用着、它的偏好类还注册着的时候读得到：先读，再卸，再写进 `ropeway` 的偏好。`extension_path_user` 的数据也跟着扩展 id 走。
-    - 不能在 `ropeway` 自己的 `register()` 里卸旧扩展；由安装程序在另起的 Blender 里做，做完那个 Blender 就退出。
-    - 现在两个安装程序装的是同一个 `ropeway-<版本>.zip`，碰到启用着的旧扩展只在结果里写明要用户自己卸；`status`、`diagnose` 也报。合成一个安装程序时换成直接迁移。
-  - 旧 DLL：删要用户每次同意（长期许可只管把新编的 DLL 复制进去）；也告诉 DAZ汉化，它的 `Zh*` 实例载入这些 DLL。
-  - 记录：新记录写好、迁移成功后才删 `%LOCALAPPDATA%\Ferry\install.json`；在那之前 `status`、`diagnose` 要报出旧的那份。
-  - 旧信箱文件夹有两个：`<GetTempPath>\DazBlenderBridge\mailbox` 和 `%USERPROFILE%\.dazblendermcp\mailbox`（第 69 项）。
-    - 新版不读它们。里面只有临时的请求、回复、结果图和在场记录，不搬。
-    - 装好新版后，没有旧程序在监听（在场记录都超过 20 秒没更新）才删；还有就说出是哪个程序、进程号多少，请用户关掉它再运行一次。
-    - `status`、`diagnose` 看到旧文件夹里还有新鲜的在场记录，就报“这一头还是旧版，两边互相看不见”。只更新了一头时，用户看到的只是“对方没在接收”，这条是唯一的线索。
-    - 环境变量 `DBB_MAILBOX`、`DBMCP_MAILBOX` 设着的话提醒改名：新版照认。
-  - 卸载时，新信箱 `%USERPROFILE%\.ropeway\mailbox` 没有程序监听才删。现在两个卸载程序都留着它，因为另一样可能还在用。
-  - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。第 69 项起两边的表也核对编进插件的 crate；第 71 项起也核对编进扩展的 `dbb_format` 的 crate（带 PyO3）。
-- 验收：
-  - mcp 的 `accept install 6`；
-  - Ferry 的 `cargo test -p ferry-install`（含 `--ignored`），以及 `cargo xtask accept release`（在 `bridge\` 里）合并后的等价验收；
-  - 在测试环境里，从 Ferry 0.4.0 和 mcp 开发版各迁移一次，迁移后不留旧文件。
-- 代价：重任务；验收要先在测试环境里装好旧版。
+- 一个发布包 `Ropeway-<版本>.zip`，一个安装程序 `ropeway.exe`（也是 MCP 服务器）：双击出菜单（安装、只装互传、检查、卸载），命令行 `ropeway install|uninstall|status`，五部分 `server`、`clients`、`scripts`、`plugin`、`blender` 都可以跳过。没有 `.cmd`。安装说明是 `docs\安装.md`。原来的范围、检查和实测在 `history.md`。
+- 2026-12-23 用户定的三处，改了草稿：
+  - 包的形态：“zip，双击 ropeway.exe”，不带 `.cmd`（改掉两边 2026-12-07 的“发布包带 `install.cmd`/`uninstall.cmd`”）。
+  - 默认全装，菜单第二项只装互传。
+  - `diagnose` 并进 `status`，四个命令变成三个：两边原来各查一部分，合起来是同一件事；打 `diagnose` 照样认。
+- 没验证的：安装实测里 DAZ 那一段（用装好的脚本和登记，DAZ 的菜单、一键互传、五个客户端连得上；DAZ 开着时安装程序跳过插件）。它要把新 DLL 放进真实的 `plugins`，用户 2026-12-23 定“并进第 74 项”。
+- 真实环境没有换，到第 74 项用这个安装程序迁移。
 
 ### 73. 名字、文档和剩下的挪动
 
@@ -272,66 +252,28 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 74. 真实环境换成合并后的产品（替代 mcp 第 53 项）
 
-- 范围：卸掉 Ferry 0.4.0 和 mcp 的开发版，装上合并后的产品。装前备份；每一步都在对话里问，UAC 由用户点。删旧脚本、写新脚本都是写内容库，删旧 DLL 也要另外同意，每次都问；动手前告诉 DAZ汉化 的会话（bridge 补，迁移的细节见第 72 项）。
+- 范围：卸掉 Ferry 0.4.0 和 mcp 的开发版，装上合并后的产品。装前备份；每一步都在对话里问，UAC 由用户点。删旧脚本、写新脚本都是写内容库，删旧 DLL 也要另外同意，每次都问；动手前告诉 DAZ汉化 的会话（bridge 补）。迁移由第 72 项的 `ropeway install` 做，它先列出要换掉的旧东西再动手；在临时环境里试过的情形见 `history.md` 第 72 项。
 - 开工时问（第 70 项留下的）：
   - Ferry 2026-12-05 的长期许可（复制自己新编的 `dsp_DazBlenderBridge.dll`）算不算合并后的 `dsp_Ropeway.dll`。问之前每次都问。
   - AI 脚本开关在用户的 `menus.dsx` 里记着旧位置 `DazBlenderMCP` 子菜单，换了 DLL 多半还显示在那里（开关照常能用）；要不要挪到 `Connect > Ropeway`。
 - 验收：
-  - `status`、`diagnose` 没有报问题；
+  - `ropeway status` 没有报问题；
+  - 第 72 项留下的 DAZ 那一段（用户 2026-12-23 定在这里跑，省一次临时换 DLL）：`cargo xtask accept install --only fresh`（不带 `--no-daz`）全过。它要真实的 `plugins` 里是同一个发布包的 DLL，真实的内容目录里还没有 `Scripts\Ropeway`（有就拒绝运行），所以先 `ropeway install --skip server,scripts,blender` 只装插件，跑完这一段，再装其余部分；
   - 真实 DAZ 和 Blender 5.2、5.3 里，一键传送和 AI 客户端的 `get_app_info` 都能用；
   - DAZ汉化 照常工作。
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 71 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 72 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。
 - 代价总估：全量重跑实测至少三轮（68 的驱动、70–71、72 的验收），69 再跑一部分，每轮两边合起来约 1.5–2 小时；真实环境迁移要用户在场点 UAC。
 - 只有一个会话时，两边直接一起改；两个会话并行时按项分工（AR）。
 
-## 并进第 68–74 项的原文（开工时当输入）
+## 并进第 74 项的原文（开工时当输入）
 
-还没做、已经并进上面某一项的旧项，原文一字未改。
-
-### 58. 安装程序和发布包（并进第 72 项）
-
-- 2026-12-18 起（AQ）：并进第 72 项。下面问产品形态和名字的两条移到第 66 项：形态定为一个包、一个安装程序，名字在第 66 项定。
-
-- 开工时先问用户产品形态：两个发布包，各自的安装程序共用代码；还是一个包、一个安装程序、两样可选。现在是 Ferry 的 `ferry-install.exe` 和本项目的 `dbmcp.exe install` 两套，加上本项目的三个 `.cmd`（原第 44 项）。
-- 公开名字 “Ferry”（Ferry 2026-12-07 的裁决）留不留，同时问：用户 2026-12-18 在 mcp 的会话里问合成一个仓库后是不是就不用叫 Ferry 了，听了现状（仓库里 557 个文件有 428 个带这个名字，多是版权行；还有 `ferry-install.exe`、发布包名、定下的 GitHub 仓库名 `ferry-3d`、真实环境装着的 0.4.0）后答“第 58 项时一起定”。在那之前产品名、代码和文件照旧；会话对用户说话时把这一边叫“bridge 那边”。
-- 不是发布：只改安装程序和包的构建，发布照旧等用户要求。
-- 验收：本项目 `cargo xtask accept install 6`；Ferry 补：`cargo test -p ferry-install`（含 `--ignored` 的真实 Blender 测试）和它第 22 项的发布验收 `cargo xtask accept release`（重任务；要编好的 DLL 和 `cargo xtask build-release` 的发布包）。真实环境装不装另问（第 53 项）。
-- 2026-12-18 加（mcp 的调研第二十七节，随 mcp 规划的待答问题 AM 同日确认）：
-  - 要换掉的 `.cmd` 是五个：本项目的三个，加 Ferry 的 `install.cmd`、`uninstall.cmd`。
-  - 双击 exe：别的 Rust、Go 工具多用 `GetConsoleProcessList == 1` 判断；从浏览器的下载列表或 SmartScreen 启动时父进程不是资源管理器，所以只看进程数；rustup-init 不判断，一律等回车。Windows Terminal 当默认终端时这个值是多少没找到第一手证据，开工时在本机实测。成功和失败都等回车。
-  - 产品形态开工时照旧先问。调研的建议：一个包、一个安装程序、两部分可选（Ferry 是基础，MCP 默认装），DLL 名、扩展 id、信箱文件夹都不改。参照：mcp-for-blender 一个命令行做全部（登记客户端、装并启用插件、`update` 换旧配置并留 `.bak`）；DAZ 官方的桥每个目标软件一个产品，共用代码静态链接（`DazBridgeUtils`）；DAZ 论坛的抱怨是插件不出现、装到哪个 Blender 不清楚、卸载不干净，不是一个包还是两个。
-  - Ferry 补（12-18）：换掉 Ferry 的 `install.cmd`、`uninstall.cmd`、只发一个包，改的是 Ferry 2026-12-07 的裁决（发布包带 `install.cmd`/`uninstall.cmd`），要用户按 Ferry 的裁决另行同意；Ferry 那边的验收是它第 22 项的 `tests/accept_release.py`，要先卸掉真实环境里的 0.4.0，每次都问。
-
-### 65. 一个 DAZ 插件、一个 Blender 扩展（并进第 70、71 项）
-
-- 2026-12-18 起（AQ）：并进第 70、71 项；AN 定的“先量两个 DLL 的代价”改成在第 70 项的验收里量一次。下面的 Ferry 补照旧有效，第 70–72 项开工时照它做。
-
-- 来由：用户 12-18 在 mcp 的会话里选了候选 p（mcp 规划的“已答复（2026-12-18，本轮选题）”）。改的是两个产品的标识，所以写在根目录。12-17 晚列候选时的建议是第 57、58 项做完、量过再定。
-- 现状：每个 DAZ 实例都加载两个插件（`dsp_DazBlenderMCP.dll`、`dsp_DazBlenderBridge.dll`），所以要 `DBMCP_LISTEN`、`DBB_MAILBOX` 这些互相避让的变量；Blender 两个扩展（`dazblender_mcp`、`dbb_bridge`）；信箱规格各自一份（2026-12-05 的裁决“各自一份”，同日再确认）。
-- 调研（mcp 的调研第二十七节）：Blender 扩展换 id 等于装一个新扩展，旧的留着、偏好不带过去，没有改名迁移的机制，同名的类会冲突；DAZ 里可以单独停用某个第三方插件（Help > About Installed Plugins），合成一个 DLL 就不能单独停用；没找到加载两个 DLL 的实测代价；Diffeomorphic 4.3.0 把互相依赖的两个插件并回了主插件，理由是插件间依赖太麻烦。
-- 好处：少加载一个 DLL 和一个扩展，避让变量可以去掉，用户少装一样。坏处：真实环境要重装，旧的 DLL、扩展和 `menus.dsx` 里的菜单要清，偏好丢失；DAZ 和 Blender 两边版本不同的过渡期；不能单独停用；要改 2026-12-05 “各自一份”的裁决。
-- Ferry 补（12-18，它也建议先不做）：
-  - 真实环境：装着 Ferry 0.4.0（脚本在第一个内容目录，`dsp_DazBlenderBridge.dll` `29DED2AC` 在 Program Files，扩展 `dbb_bridge` 0.4.0 在真实的 Blender 5.2、5.3 配置里启用，记录 `%LOCALAPPDATA%\Ferry\install.json`）。换标识就要全部卸掉重装，每一步在对话里问；`install.json` 和 `ferry-install status/diagnose` 按旧名字找，要有迁移的办法。
-  - 公共接口（`bridge\AGENTS.md` 的 “Sibling repositories”）：扩展 id `dbb_bridge`（模块路径 `bl_ext.user_default.dbb_bridge.*`，`cargo xtask build-blender-ext --out` 写 `<folder>/dbb_bridge`）、`DBB_MAILBOX`/`DBB_SCRIPTS`、DAZ 脚本名 `dbb_export.js`/`dbb_import.js` 都在里面；本项目是主要使用者，合成一个扩展也要改本项目的导入和探测。
-  - DAZ汉化（12-18 bridge 更正：它的扫描器读 DAZ 自己的资源，Ferry 的字符串靠运行时检查发现，不读这个文件夹；它和两边真正连着的地方见第 66–74 项“各项共同的做法”）：它的字符串检查读 `daz/Scripts/DazBlenderBridge/`，译文按 Ferry 的英文界面文字对应；Ferry 的菜单标题和动作名存在用户的 `menus.dsx` 里（动作类改名会丢掉用户的菜单位置和快捷键，菜单路径改了或译了会让 DAZ 加出重复的菜单）。改脚本文件夹或动作名要发消息给 DAZ汉化 的会话，并重跑它的检查。
-  - 裁决：Ferry 2026-12-07（公开名 Ferry；扩展 id、DLL 名、`DBB_*` 和公共接口不改名；发布包带 `install.cmd`/`uninstall.cmd`；只在 GitHub Releases 发布）和 2026-12-05（信箱规格在 Ferry 的 `format/SPEC.md`，格式共用；Ferry 第 32 项会改）。许可证相容（都是 GPL-3.0-or-later 加给 DAZ 的第 7 条例外），不是障碍。
-  - 智能应用控制：Ferry 第 29 项之后两个产品的 Blender 端都带编译的模块（Ferry 的 `dbb_format.pyd`、本项目的 `mailbox.pyd`），合成一个扩展不会减少它能拦的东西，只减少 DAZ 端的 DLL 数。
-  - 换标识最便宜的时候是 Ferry 第一次公开发布之前（0.3.0、0.4.0 编好了没发，装过的只有用户的真实环境）：除了第 57、58 项之后，第一次公开发布前（Ferry 第 16 项、本项目第 16 项）也要再看一次。
-- 用户裁决（2026-12-18，AN）：“排在第 58 项之后做”，没选推荐的“现在不做，之后再看”。第 58 项之后开工：先实测加载两个 DLL 的代价（DAZ 启动时间、内存），再起草做法和验收（含上面 Ferry 补的迁移、公共接口、DAZ汉化 几条），经用户确认后才做；要改的 2026-12-05 和 Ferry 2026-12-07 的裁决，那时一并问。
-- 验收：开工前起草。
-
-### mcp 44. 安装、自检、卸载的双击入口改由 exe 处理（并进第 72 项）
-
-- 范围：`packaging/install.cmd`、`status.cmd`、`uninstall.cmd`（共 43 行）。
-- 做法（调研第二十四节）：只用一个 `dbmcp.exe`，不另出小 exe（每多一个没签名的 exe，SmartScreen 和智能应用控制就多查一个）。不带参数、`GetConsoleProcessList` 只有它自己（从资源管理器双击）时，显示安装、自检、卸载的菜单，做完等回车再退出；别的情况照旧是 `serve`，客户端的登记不变。从命令行（`cmd /c`、PowerShell）不带参数启动仍是 `serve`。代价：双击下载来的 exe 会出 SmartScreen 的“未知发布者”提示（现在的 `.cmd` 出的是“打开文件”提示），Windows Terminal 当默认终端时这个判断还没核实，实测后定。
-- 验收：`accept_item6.py` 照旧全过（含双击安装的那一段）；删掉三个 `.cmd` 和它们的用法、文档。
-- 2026-12-17 加（调研第二十五节，2026-12-17 确认）：判断另加“标准输入输出没被重定向”；出错退出也等回车（Windows Terminal 接管时 `closeOnExit` 默认直接关窗口）；Windows Terminal 当默认终端时的判断在本机实测（本机装了 1.25.3131.0，默认终端交给 Windows 决定；别人实测经 ShellExecute 交给它时只返回自己）；`installer.rs` 21 处、`server.rs` 2 处提到 `.cmd` 的地方一起改。
+还没做、已经并进上面某一项的旧项，原文一字未改。（第 58、65 项和 mcp 第 44 项随第 72 项挪进了 `history.md`。）
 
 ### mcp 53. 真实环境更新到当前 main（由第 74 项替代）
 
@@ -366,6 +308,5 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ## 待答问题
 
 - mcp 16 的旧问题 B（GitHub 仓库公开还是私有、建在哪个账号下）：2026-12-10 答过“公开”，建在 Dean20030514 名下；要发布时再确认一次。
-- 第 72 项的包：开工时问。
 
 AI–AV 的原文和答复在 `history.md`；两边以前的答复在各自的历史文件里。

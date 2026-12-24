@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! What the black-box tests of dbmcp.exe share (plan item 37; they were Python, under tests/): the exe as a separate
+//! What the black-box tests of ropeway.exe share (plan item 37; they were Python, under tests/): the exe as a separate
 //! process with a reader thread, temporary folders, the extra tools a test gives the server (`serve --catalog`) and a
 //! fake Daz Studio or Blender listening through the mailbox crate's listener with the tools of `fake`.
 //!
@@ -24,8 +24,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe as cargo built it for these tests.
-pub const EXE: &str = env!("CARGO_BIN_EXE_dbmcp");
+/// ropeway.exe as cargo built it for these tests.
+pub const EXE: &str = env!("CARGO_BIN_EXE_ropeway");
 /// The server's version: the fake plugins are of it, so that no call gets the note of rule S21 unless a test asks.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The 2026-07-28 revision's per-request `_meta` (rule S2).
@@ -158,7 +158,7 @@ pub fn write_tools(folder: &Path, tools: &[Value]) -> PathBuf {
 
 // ---------------------------------------------------------------- the server as a process
 
-/// A dbmcp.exe process: stdin piped, its stdout read line by line (bytes, with their "\n") on a thread. `raw` holds
+/// A ropeway.exe process: stdin piped, its stdout read line by line (bytes, with their "\n") on a thread. `raw` holds
 /// all of stdout as read.
 pub struct Proc {
     pub child: Child,
@@ -172,7 +172,7 @@ impl Proc {
     /// Start `command` with stdin and stdout piped (stderr as the command says).
     pub fn start(mut command: Command) -> Proc {
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut child = command.spawn().expect("starting dbmcp.exe");
+        let mut child = command.spawn().expect("starting ropeway.exe");
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("piped stdout");
         let raw = Arc::new(Mutex::new(Vec::new()));
@@ -196,7 +196,7 @@ impl Proc {
         Proc { child, stdin, lines, reader: Some(reader), raw }
     }
 
-    /// `dbmcp.exe serve --app <app> --mailbox <root> --catalog <tools>`, stderr dropped.
+    /// `ropeway.exe serve --app <app> --mailbox <root> --catalog <tools>`, stderr dropped.
     pub fn serve(app: &str, root: &Path, tools: &Path) -> Command {
         let mut command = Command::new(EXE);
         command.args(["serve", "--app", app, "--mailbox"]).arg(root).arg("--catalog").arg(tools);
@@ -247,7 +247,7 @@ impl Proc {
     pub fn wait(&mut self, within: Duration) -> Option<ExitStatus> {
         let end = Instant::now() + within;
         loop {
-            if let Some(status) = self.child.try_wait().expect("waiting for dbmcp.exe") {
+            if let Some(status) = self.child.try_wait().expect("waiting for ropeway.exe") {
                 return Some(status);
             }
             if Instant::now() >= end {

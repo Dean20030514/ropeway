@@ -3,9 +3,9 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! SHA-256 (FIPS 180-4), shared by both sides of the DazBlender repository (root plan item 57): their xtasks (the
-//! release's SHA256SUMS.txt, the Daz plugin build's stamp, DazBlenderMCP's mailbox module build id) and ferry-install
-//! (which scripts it installed). The three crates both sides' Rust code may use (serde_json, flate2, windows-sys) have
+//! SHA-256 (FIPS 180-4), shared by both sides of the DazBlender repository (root plan item 57): xtask (the
+//! release's SHA256SUMS.txt, the Daz plugin build's stamp, the extension's module build id) and the installer (which
+//! scripts it installed). The three crates both sides' Rust code may use (serde_json, flate2, windows-sys) have
 //! none.
 
 use std::io::{self, Read};

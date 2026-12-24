@@ -69,7 +69,7 @@ void DbbScriptAction::executeAction()
     const QString path = dbb::findScript(m_script);
     if (path.isEmpty()) {
         tell(title, QStringLiteral("%1 was not found in Daz Studio's content directories.\n\n"
-                                   "Run install.cmd from the Ferry release, or copy the Content folder of the release "
+                                   "Run ropeway.exe from the release package, or copy the package's Content folder "
                                    "into a content directory (Edit > Preferences > Content > Content Directory Manager "
                                    "lists them).")
                         .arg(dbb::scriptPath(m_script)));

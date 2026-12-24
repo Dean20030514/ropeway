@@ -48,9 +48,9 @@ tools from this folder: it is what makes a command both sides have work on Ferry
 | Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3, which also installs the zip into a throwaway profile and runs its `--command ropeway`; into `..\dist`) |
 | Build the Daz plugin (both sides') and run its C++ tests | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; without an SDK only what needs none is built and tested; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `..\build\daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `cargo xtask accept menu [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
-| Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
-| Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `cargo xtask accept release [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
-| The installer, from the repository | `cargo run -p ferry-install -- install\|uninstall\|status\|diagnose --package <release folder> [--skip scripts,plugin,blender]` (Rust, `packaging/installer`, plan item 22; `diagnose` is read only, plan item 30; the real setup: ask first, `status` and `diagnose` too, they start the real Blenders. Tests add `--data`, `--content-dir`, `--daz-plugins`, `--appdata` (temp folders) and set `BLENDER_USER_RESOURCES`; a step not redirected is refused; test mode reads no real Daz settings, Daz log, Smart App Control state or Code Integrity log. `cargo test -p ferry-install --test install_cmd -- --ignored` runs `diagnose` against real Blender 5.2 and 5.3, test profiles only: heavy) |
+| Build the release package (both sides') | `cargo xtask build-release [--no-blender-build]` (root `AGENTS.md`) |
+| The release zip installed, used, migrated to and removed | `cargo xtask accept install` (root `AGENTS.md`; the Daz part needs the release's DLL installed and refuses while our scripts are in a real content directory) |
+| The installer, from the repository | root `AGENTS.md` (`..\crates\installer`, root plan item 72) |
 
 - The Python module `dbb_format` (plan item 29) is Rust: `crates/dbb-format` (logic, `cargo test`) and
   `crates/dbb-format-py` (Python names and types, `tests/test_core.py`; it puts its submodules into `sys.modules`). A
@@ -110,9 +110,9 @@ tools from this folder: it is what makes a command both sides have work on Ferry
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
 - 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (replaced by Ropeway, root plan item 66); the
   repository folder (`bridge\` since the 2026-12-18 merge), the extension id (until root plan item 71) and the public interfaces
-  keep their names (the DLL and the variables too until root plan item 70). A release zip with `install.cmd`/`uninstall.cmd`
-  (scripts into Daz's first content directory, the DLL into `plugins`, the extension into every Blender 5.2+); the
-  plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
+  keep their names (the DLL and the variables too until root plan item 70). A release zip (its `.cmd` files were
+  replaced by `ropeway.exe` in root plan item 72) puts the scripts into Daz's first content directory, the DLL into
+  `plugins` and the extension into every Blender 5.2+; the plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
   GPLv3 section 7 linking exception for Daz Studio and its SDK, the release ships the prebuilt DLL.
 - 2026-12-08 (plan item 16, history.md "已答复" 20; its version and repository name were replaced on 2026-12-23, root plan
   item 66): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only

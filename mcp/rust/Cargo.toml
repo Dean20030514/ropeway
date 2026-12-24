@@ -3,12 +3,12 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
-name = "dbmcp"
+name = "ropeway"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "DazBlenderMCP: MCP server and installer for Daz Studio and Blender"
+description = "ropeway.exe: the MCP server for Daz Studio and Blender, and the installer of everything"
 publish = false
 
 # The only external crates (human decision 2026-12-10, plan item 30). preserve_order keeps JSON objects in the
@@ -17,12 +17,13 @@ publish = false
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
-# the installer: registry, UAC, processes, the console, Code Integrity's event log; content search: junctions. The
-# Windows calls both sides share (the DazBlender root's crates/win, root plan item 57), through which windows-sys
-# comes in.
+# content search: junctions; a double click: the console. Windows calls of our own (crates/win, root plan item 57),
+# through which windows-sys comes in.
 win = { package = "dazblender-win", path = "../../crates/win" }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
 dazblender-mailbox = { path = "../../crates/mailbox" }
+# `ropeway install|uninstall|status` and the double-click menu (root plan item 72)
+installer = { package = "dazblender-installer", path = "../../crates/installer" }
 
 # The black-box tests read the local clock from Windows themselves (tests/installer.rs), apart from the code they test.
 [dev-dependencies]

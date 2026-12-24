@@ -352,9 +352,8 @@ fn instances() {
     assert!(is_error(&r));
     let t = text_of(&r);
     assert!(t.contains("没有找到正在监听的 DAZ Studio"));
-    // plan item 26: it says how to run the installer's self-check, with a script that is there: status\.cmd
-    // 自检，或在命令行运行 "([^"]+)" status
-    let head = "status.cmd 自检，或在命令行运行 \"";
+    // plan item 26: it says how to run the installer's self-check, with a program that is there
+    let head = "双击发布包里的 ropeway.exe 选“检查”，或在命令行运行 \"";
     let program = t.find(head).map(|at| &t[at + head.len()..]).and_then(|rest| rest.find('"').map(|end| (&rest[..end], &rest[end..])));
     let (program, after) = program.unwrap_or_else(|| panic!("{t}"));
     assert!(after.starts_with("\" status") && !program.is_empty() && std::path::Path::new(program).is_file(), "{t}");
@@ -419,7 +418,7 @@ fn restart_and_version_notes() {
     assert!(is_error(&r));
     assert!(blocks(&r)[0].contains("boom"));
     assert_eq!(blocks(&r)[1], format!("注意：DAZ Studio（pid 7373）里的 DazBlenderMCP 插件是 0.1.9，服务器是 {}，两边版本\
-        不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 install.cmd），再重开 DAZ Studio 和 AI 客户端。",
+        不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 DAZ Studio 和 AI 客户端。",
         common::VERSION));
     assert_eq!(blocks(&h.tool("get_app_info", json!({}), 13)).len(), 1);
     leased(&mut h, "use_instance", json!({"pid": 7373}), 14, chat("chat-y"));

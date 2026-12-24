@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! A dbmcp.exe started with `--test-hooks` and fake Daz Studio or Blender listeners ticking on threads (they were
+//! A ropeway.exe started with `--test-hooks` and fake Daz Studio or Blender listeners ticking on threads (they were
 //! tests/exe_server.py and tests/test_server.py's `Harness`, plan item 37).
 //!
 //! Messages go to the process's stdin; what it writes to stdout is kept in `out`. What the tests set on the server
@@ -65,7 +65,7 @@ impl Shared {
     }
 }
 
-/// dbmcp.exe with `--test-hooks`.
+/// ropeway.exe with `--test-hooks`.
 pub struct Server {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -87,7 +87,7 @@ impl Server {
             command.args(["--poll", &format!("{s:?}")]);
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn().expect("starting dbmcp.exe");
+        let mut child = command.spawn().expect("starting ropeway.exe");
         let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         let shared = Arc::new(Shared::default());
         let s = Arc::clone(&shared);
@@ -139,10 +139,10 @@ impl Server {
                 break a;
             }
             let left = end.saturating_duration_since(Instant::now());
-            assert!(!left.is_zero(), "dbmcp.exe did not answer {method}");
+            assert!(!left.is_zero(), "ropeway.exe did not answer {method}");
             pipes = self.shared.changed.wait_timeout(pipes, left).unwrap().0;
         };
-        assert!(answer.get("error").is_none(), "dbmcp.exe refused {method}: {}", answer["error"]);
+        assert!(answer.get("error").is_none(), "ropeway.exe refused {method}: {}", answer["error"]);
         answer["result"].clone()
     }
 

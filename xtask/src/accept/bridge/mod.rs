@@ -30,7 +30,6 @@ mod menu;
 mod probe;
 mod quick_dialog;
 mod real_daz;
-mod release;
 mod render_job;
 mod scale;
 mod shape_g9;
@@ -38,6 +37,11 @@ mod sliders;
 mod undo_clothing;
 mod undo_timeline;
 mod uvsets;
+
+// what the release installed, used by Daz Studio: `accept install`
+pub(super) use link::main as link_main;
+pub(super) use menu::main as menu_main;
+pub(super) use real_daz::{installed_scripts, real_content_dirs, refusal};
 
 use super::daz::{DazRun, daz_run_in};
 use crate::live::{indented, normcase, truthy};
@@ -56,8 +60,6 @@ const USAGE: &str = "usage: cargo xtask accept <name> [options]   (in bridge\\)
       cameras alone and lights alone, one click, Daz Studio to Blender 5.2 and 5.3 (plan items 19.1, 19.2)
   quick-dialog
       the one-click send still shows its report or its dialog when it should (plan item 12.1's negative control)
-  release [--zip <release zip>] [--g9 <package folder>] [--no-daz] [--upgrade-from <older release zip>]
-      the release zip installed, used and removed, every location redirected (plan item 11 acceptances 3-5)
   make-job <job> <folder> [options]
       what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo
       | load-probe <package with Genesis9> <folder> [<tag>] | camera [--export] [--only <shot>,...]
@@ -90,7 +92,6 @@ fn driver(name: &str) -> Option<fn(Vec<String>) -> u8> {
         "link" => link::main,
         "link-camera" => link_camera::main,
         "quick-dialog" => quick_dialog::main,
-        "release" => release::main,
         "make-job" => jobs::main,
         _ => return None,
     })
@@ -144,7 +145,7 @@ fn run_folder(args: Vec<String>) -> Result<PathBuf, u8> {
 // ---------------------------------------------------------------- the installed plugin
 
 /// The folder of the transfer's scripts in a content directory.
-const SCRIPTS_FOLDER: &str = "Scripts/Ropeway";
+pub(super) const SCRIPTS_FOLDER: &str = "Scripts/Ropeway";
 
 fn installed_plugin() -> PathBuf {
     PathBuf::from(super::daz::INSTALLED)
@@ -314,7 +315,7 @@ fn daz_run(script: &str, instance: &str, job: &Path, timeout_s: u32, more: &[&st
 const DAZ_IS_OPEN: i32 = 3;
 
 /// `blender-run --version <version> tests\blender\<script> -- <args>` of this program, not started yet.
-fn blender_run(version: &str, script: &str, args: &[&str]) -> Command {
+pub(super) fn blender_run(version: &str, script: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new(std::env::current_exe().expect("this program's path"));
     cmd.args(["blender-run", "--version", version])
         .arg(util::bridge().join("tests").join("blender").join(script))
@@ -407,7 +408,7 @@ mod tests {
         for name in listed.split('|') {
             assert!(check(name.split_whitespace().next().unwrap()).is_some(), "{name}");
         }
-        for name in ["menu", "link", "link-camera", "quick-dialog", "release", "make-job"] {
+        for name in ["menu", "link", "link-camera", "quick-dialog", "make-job"] {
             assert!(driver(name).is_some() && USAGE.contains(&format!("\n  {name}")), "{name}");
         }
         assert_eq!((main(&[]), main(&["daz-check".into()]), main(&["nothing".into()])), (2, 2, 2));

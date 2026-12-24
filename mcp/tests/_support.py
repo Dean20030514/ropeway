@@ -46,7 +46,7 @@ def assemble_extension(out):
 
 
 def server_version():
-    """dbmcp.exe's version (rust/Cargo.toml)."""
+    """ropeway.exe's version (rust/Cargo.toml)."""
     with open(os.path.join(ROOT, "rust", "Cargo.toml"), encoding="utf-8") as f:
         return re.search(r'^version = "([^"]+)"', f.read(), re.M).group(1)
 

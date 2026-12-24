@@ -3,7 +3,7 @@
 How the programs of this repository talk to each other on one computer: small JSON messages in one folder. Two kinds of
 request (their `action`) go through it:
 
-- `run_tool`: the MCP server (`dbmcp.exe`) asks a chosen Daz Studio or Blender to run one of its tools
+- `run_tool`: the MCP server (`ropeway.exe`) asks a chosen Daz Studio or Blender to run one of its tools
   (`mcp/protocol/SPEC.md` has the tools);
 - `import_package`: Daz Studio or Blender, having written an exchange package, asks the other program to bring it in
   (one-click send; `bridge/format/SPEC.md` has the package format).
@@ -11,7 +11,7 @@ request (their `action`) go through it:
 Format `ropeway-mailbox`, version `0.1` (root plan item 69). It replaces `dazblender-mcp-mailbox` 0.1 and
 `dazblender-mailbox` 0.2, whose folders it neither reads nor removes. The implementation is the Rust crate
 `crates/mailbox`: `mailbox.rs` (the files, both ends), `listener.rs` (the listening side) and `records.rs` (the tables
-below; its test `records_match_the_spec` keeps them equal). `dbmcp.exe`, Daz Studio's plugin (through the C interface
+below; its test `records_match_the_spec` keeps them equal). `ropeway.exe`, Daz Studio's plugin (through the C interface
 `crates/mailbox-c`) and the Blender extension are built with it. DAZ Script cannot call it: `daz/scripts/dbb_link.js`
 has the sending side and the claim of a package request in its own code, and follows the same rules.
 

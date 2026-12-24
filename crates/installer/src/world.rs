@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+
+//! Everything the installer reaches outside the file system: the registry, the processes, the programs it runs,
+//! administrator rights, the console. The tests replace it.
+
+use crate::text;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+/// Daz Studio's settings (the user's real ones), read only.
+const DAZ_KEY: &str = r"Software\DAZ\Studio6";
+/// Smart App Control's state: HKLM\<this> VerifiedAndReputablePolicyState, 0 off, 1 on, 2 evaluation (as Microsoft's
+/// "Test your app with Smart App Control" names it).
+const SAC_KEY: &str = r"SYSTEM\CurrentControlSet\Control\CI\Policy";
+const SAC_VALUE: &str = "VerifiedAndReputablePolicyState";
+/// Windows' Code Integrity events, the one for a file it did not let load, and how many of the newest are looked at.
+pub const CI_LOG: &str = "Microsoft-Windows-CodeIntegrity/Operational";
+pub const CI_BLOCKED: u32 = 3077;
+const CI_LOOKED_AT: usize = 200;
+/// How a Blender prints its state (`blender.rs`).
+pub const STATE: &str = "ROPEWAY-STATE ";
+
+/// What a program printed and how it ended.
+pub struct Ran {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Ran {
+    /// The last `n` characters it printed, or its exit code.
+    pub fn tail(&self, n: usize) -> String {
+        let text = format!("{}{}", self.stdout, self.stderr);
+        let text = text.trim();
+        if text.is_empty() {
+            return format!("退出码 {}", self.code.map_or("?".to_string(), |c| c.to_string()));
+        }
+        text.chars().skip(text::len(text).saturating_sub(n)).collect()
+    }
+}
+
+pub trait World {
+    /// The text values of HKCU\Software\DAZ\Studio6 (the user's real Daz Studio settings), read only.
+    fn daz_settings(&self) -> BTreeMap<String, String>;
+    /// Lower-case image names of the running processes.
+    fn processes(&self) -> BTreeSet<String>;
+    /// When the Claude desktop app that runs now started (its first process), or None when it does not run.
+    fn desktop_started(&self) -> Option<SystemTime>;
+    /// Runs `program` with `args` and the extra environment `envs` (stdin from NUL), at most `timeout`.
+    fn run(&self, program: &Path, args: &[String], envs: &[(String, String)], timeout: Duration) -> io::Result<Ran>;
+    /// Runs this program again as administrator with `args` (the user answers the UAC prompt): Ok(Some(exit code)),
+    /// Ok(None) when the user said no, Err(Windows error code) when Windows could not ask.
+    fn elevate(&self, args: &[String]) -> Result<Option<u32>, u32>;
+    /// Asks `prompt` on the console: the answer ("n" at the end of input), or None when nobody can answer there.
+    fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String>;
+    /// Smart App Control's state (0 off, 1 on, 2 evaluation), or None when it cannot be read.
+    fn smart_app_control(&self) -> Option<u32>;
+    /// The newest block events (3077) of Code Integrity as XML, newest first; Err(Windows error code) when the log
+    /// cannot be read.
+    fn code_integrity_blocks(&self) -> Result<Vec<String>, u32>;
+}
+
+/// The real world. With `sandbox` (--home) it reads nothing of the user's real setup: no Daz Studio settings, no
+/// Claude desktop process, no Smart App Control state, no Code Integrity events, only what the --test-* options give.
+#[derive(Debug, Default)]
+pub struct System {
+    pub sandbox: bool,
+    /// tests: the running processes' names
+    pub running: Option<BTreeSet<String>>,
+    /// tests: a file with the state every Blender is to report, instead of running it
+    pub blender_state: Option<PathBuf>,
+    pub sac: Option<Option<u32>>,
+    pub desktop: Option<Option<SystemTime>>,
+    /// tests: a file with a JSON list of event XML texts standing for Code Integrity's block events
+    pub ci_events: Option<PathBuf>,
+}
+
+impl World for System {
+    fn daz_settings(&self) -> BTreeMap<String, String> {
+        if self.sandbox { BTreeMap::new() } else { win::registry_text(DAZ_KEY) }
+    }
+
+    fn processes(&self) -> BTreeSet<String> {
+        self.running.clone().unwrap_or_else(win::process_names)
+    }
+
+    fn desktop_started(&self) -> Option<SystemTime> {
+        if let Some(started) = self.desktop {
+            return started;
+        }
+        if self.sandbox {
+            return None;
+        }
+        // a process whose start time cannot be read: as if it had started long ago
+        win::processes_named("claude.exe")
+            .into_iter()
+            .filter(|(path, _)| crate::clients::is_desktop_exe(path))
+            .map(|(_, started)| started.unwrap_or(SystemTime::UNIX_EPOCH))
+            .min()
+    }
+
+    fn run(&self, program: &Path, args: &[String], envs: &[(String, String)], timeout: Duration) -> io::Result<Ran> {
+        if let Some(file) = self.blender_state.as_ref().filter(|_| args.iter().any(|a| a == "--python-expr")) {
+            let stdout = format!("{STATE}{}\n", std::fs::read_to_string(file)?.replace('\n', " "));
+            return Ok(Ran { code: Some(0), stdout, stderr: String::new() });
+        }
+        run(program, args, envs, timeout)
+    }
+
+    fn elevate(&self, args: &[String]) -> Result<Option<u32>, u32> {
+        let exe = std::env::current_exe().map_err(|e| e.raw_os_error().unwrap_or(1) as u32)?;
+        win::elevate(&exe, &command_line(args))
+    }
+
+    fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String> {
+        if !win::stdin_is_console() {
+            return None;
+        }
+        let _ = write!(out, "{prompt}");
+        let _ = out.flush();
+        let mut line = String::new();
+        match io::stdin().read_line(&mut line) {
+            Ok(0) | Err(_) => Some("n".into()),
+            Ok(_) => Some(line),
+        }
+    }
+
+    fn smart_app_control(&self) -> Option<u32> {
+        if let Some(state) = self.sac {
+            return state;
+        }
+        if self.sandbox { None } else { sac_from(&win::registry_values(true, SAC_KEY)) }
+    }
+
+    fn code_integrity_blocks(&self) -> Result<Vec<String>, u32> {
+        if let Some(file) = &self.ci_events {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            return Ok(serde_json::from_str(&text).unwrap_or_default());
+        }
+        if self.sandbox { Ok(Vec::new()) } else { win::events(CI_LOG, CI_BLOCKED, CI_LOOKED_AT) }
+    }
+}
+
+/// VerifiedAndReputablePolicyState when it is a number.
+pub fn sac_from(values: &[(String, win::RegValue)]) -> Option<u32> {
+    values.iter().find(|(name, _)| name == SAC_VALUE).and_then(|(_, v)| match v {
+        win::RegValue::Number(n) => Some(*n),
+        _ => None,
+    })
+}
+
+/// Runs `program` with `args` and extra environment variables, at most `timeout` (then kills it); stdin from NUL.
+pub fn run(program: &Path, args: &[String], envs: &[(String, String)], timeout: Duration) -> io::Result<Ran> {
+    let mut child = Command::new(program)
+        .args(args)
+        .envs(envs.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let reader = |stream: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut s) = stream {
+                let _ = s.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    };
+    let out = reader(child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let err = reader(child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("{} 超过 {} 秒没有结束", program.display(), timeout.as_secs()),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Ran { code: status.code(), stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
+/// One argument quoted for a Windows command line, as programs built with Microsoft's C runtime (and Rust's) read it.
+pub fn quote(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.to_string();
+    }
+    let mut quoted = String::from('"');
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
+pub fn command_line(args: &[String]) -> String {
+    args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smart_app_control_from_the_registry() {
+        use win::RegValue::{Number, Text};
+        let state = |values: Vec<(&str, win::RegValue)>| {
+            sac_from(&values.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Vec<_>>())
+        };
+        assert_eq!(state(vec![(SAC_VALUE, Number(1)), ("Other", Text("x".into()))]), Some(1));
+        assert_eq!(state(vec![]), None);
+        assert_eq!(state(vec![(SAC_VALUE, Text("1".into()))]), None);
+    }
+}

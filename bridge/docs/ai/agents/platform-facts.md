@@ -848,8 +848,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   0.1.0 at 07:33, upgraded to 0.2.0 at 20:12 by running `install.cmd --yes` over it outside the app package (the
   0.1.0 scripts were checked unchanged against the record first, since install overwrites them; the DLL was already
   the release's, so no UAC). `xtask/src/accept/bridge/real_daz.rs` looks in the `ContentDir<n>` registry values and the
-  record; `accept menu`, `accept link --installed` and `accept release` (without `--no-daz`)
-  exit 2 with that message before starting anything. Runs with `ROPEWAY_SCRIPTS` (`accept link` without
+  installer's record (`%USERPROFILE%\.ropeway\install.json` since root plan item 72); `accept menu`, `accept link
+  --installed` and `accept install` (without `--no-daz`) exit 2 with that message before starting anything. Runs with `ROPEWAY_SCRIPTS` (`accept link` without
   `--installed`, `daz-run` by default) are not affected: the plugin takes the variable first. Scripts installed by 0.4.0
   and older are in `Scripts/DazBlenderBridge`, where `dsp_Ropeway.dll` does not look, so they stop nothing.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
@@ -870,10 +870,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   `tests/blender/link_g9.py` stops before Send to Daz if a package lists anything outside `work/`.
   `tests/blender/_ext.py` refuses any export write outside `work/` and the temp folder in every Blender test.
 
-### The release installed and removed (plan item 11, `accept release`)
+### The release installed and removed (plan item 11; `accept install` since root plan item 72, `accept release` before)
 
-- Everything is redirected into `work/release-runs/<time>/`: `install.cmd --data --content-dir --daz-plugins` and
-  `BLENDER_USER_RESOURCES=<run>\blender`, which the installer's test mode splits into one profile per version
+- Everything is redirected into `work/install-runs/<run>/`: `ropeway install --home --content-dir --daz-plugins`
+  (`install.cmd --data ...` up to 0.4.0) and `BLENDER_USER_RESOURCES=<run>\blender`, which the installer's test mode splits into one profile per version
   (`<run>\blender\5.2`, `...\5.3`). The installer refuses a step whose location is not redirected.
 - `BLENDER_USER_RESOURCES` must name a folder that exists before Blender starts (measured 2026-12-08, Blender 5.2.5
   and 5.3.0): while it is missing, Blender loads the user's real preferences (their enabled add-ons, here the real

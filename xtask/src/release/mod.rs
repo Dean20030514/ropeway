@@ -3,40 +3,70 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask build-release [--no-blender-build]`: a side's release package and its zip, in the side's release/. What
-//! each package holds and its own checks are in `mcp.rs` and `bridge.rs`; here is what both do:
-//! - The Daz plugin (one for both, root plan item 70) must be built first (`cargo xtask build-daz-plugin`); a DLL built
-//!   before a file under daz/plugin or the mailbox crates changed is refused (built: the time of build-daz-plugin's
-//!   stamp when it names this DLL, else the DLL's own).
-//! - The crate table of the side's THIRD-PARTY-NOTICES.md must list exactly the crates compiled into what it ships
-//!   (`Shipped`), and THIRD-PARTY-LICENSES.txt is written from them: Rust's standard library and each crate, with the
-//!   text of its license.
+//! `cargo xtask build-release [--no-blender-build]`: the release package release/Ropeway-<version>/ and its zip (root
+//! plan item 72: one for both sides), the same from any folder. Installs nothing, publishes nothing.
+//! - Every version in the repository must agree (`versions`), and both CHANGELOG.md need an entry for it.
+//! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin or
+//!   the mailbox crates changed is refused (built: the time of build-daz-plugin's stamp when it names this DLL, else
+//!   the DLL's own).
+//! - The crate table of THIRD-PARTY-NOTICES.md must match what ships, and THIRD-PARTY-LICENSES.txt is written
+//!   (`crates.rs`).
+//! - ropeway.exe, the server and the installer, is built here with the workspace's profile mcp-release.
 //! - The Blender extension zip is rebuilt as `cargo xtask build-blender-ext --zip` does (heavy: Blender 5.3 validates
 //!   and builds it in a throwaway profile), unless --no-blender-build is given and dist/ already has this version's.
-//! - SHA256SUMS.txt inside the package, <zip>.sha256 next to the zip. Installs nothing.
+//! - Then `audit`: nothing from the DS6 SDK, no Daz content, no __pycache__ (inside the extension zip too), every file
+//!   there, and SHA256SUMS.txt matches them.
+//! - Next to the zip: its .sha256, and <name>-notes.md, this version's changelog entries for the GitHub release.
 //!
 //! Exit code 0 = built; 1 = a build step or a check of the package failed; 2 = a part is missing or out of date.
 
 use crate::blender_ext;
 use crate::daz_plugin;
-use crate::side::{self, Side};
-use crate::util::{self, take_flag, walk};
-use serde_json::Value;
+use crate::util::{self, copy_tree, take_flag, walk};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-mod bridge;
-#[cfg(windows)]
-mod mcp;
+mod crates;
 
-#[cfg(windows)]
-pub use mcp::crate_version;
+const NAME: &str = "Ropeway";
+const EXE: &str = "ropeway.exe";
+/// Where a content directory has the Daz scripts.
+const SCRIPTS: &str = "Scripts/Ropeway";
+const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
+const NOTICES: &str = "THIRD-PARTY-NOTICES.md";
 
-/// What the shipped programs are built for, and what THIRD-PARTY-LICENSES.txt lists the crates of.
-const TARGET: &str = "x86_64-pc-windows-msvc";
+/// package path: repository path. (Until root plan item 73 makes them one, each side's guide, changelog and exception.)
+const FILES: [(&str, &str); 9] = [
+    ("安装.md", "docs/安装.md"),
+    ("LICENSE", "mcp/LICENSE"),
+    ("LICENSE-EXCEPTION-DazBlenderMCP.txt", "mcp/LICENSE-EXCEPTION.txt"),
+    ("LICENSE-EXCEPTION-Ferry.txt", "bridge/LICENSE-EXCEPTION.txt"),
+    (NOTICES, NOTICES),
+    ("docs/互传.md", "bridge/docs/安装与使用.md"),
+    ("docs/互传-更新日志.md", "bridge/CHANGELOG.md"),
+    ("docs/AI 助手.md", "mcp/docs/安装与使用.md"),
+    ("docs/AI 助手-更新日志.md", "mcp/CHANGELOG.md"),
+];
+/// The two changelogs, with the heading of each one's entry in the notes.
+const CHANGELOGS: [(&str, &str); 2] =
+    [("bridge/CHANGELOG.md", "DAZ Studio 和 Blender 互传"), ("mcp/CHANGELOG.md", "AI 助手")];
+
+const SERVER: &str = "mcp/rust/Cargo.toml";
+const INSTALLER: &str = "crates/installer/Cargo.toml";
+const PLUGIN: &str = "daz/plugin/CMakeLists.txt";
+const MANIFEST: &str = "blender/ropeway/blender_manifest.toml";
+const EXPORTER: &str = "blender/ropeway/exporter.py";
+const IMPORT_SCRIPT: &str = "daz/scripts/dbb_import.js";
+/// The plugin version the link's live acceptance expects Daz to report.
+const ACCEPT_LINK: &str = "xtask/src/accept/bridge/link_g9.rs";
+
+// never in a release: the DS6 SDK (licensed to the user), Daz content, build leftovers
+const FORBIDDEN_DIRS: [&str; 5] = ["__pycache__", "include", "dzcore", "data", "Runtime"];
+const FORBIDDEN_SUFFIXES: [&str; 14] =
+    [".pyc", ".lib", ".h", ".hpp", ".exp", ".pdb", ".obj", ".duf", ".dsf", ".dhdm", ".dso", ".tip", ".blend", ".blend1"];
 
 pub fn main(args: &[String]) -> u8 {
     let mut args = args.to_vec();
@@ -45,16 +75,22 @@ pub fn main(args: &[String]) -> u8 {
         println!("usage: cargo xtask build-release [--no-blender-build]");
         return 2;
     }
-    side::each(|side| {
-        let built = match side {
-            #[cfg(windows)]
-            Side::Mcp => mcp::build(no_blender_build),
-            #[cfg(not(windows))]
-            Side::Mcp => Err(2), // side::each leaves it out
-            Side::Bridge => bridge::build(no_blender_build),
-        };
-        built.err().unwrap_or(0)
-    })
+    build(no_blender_build).err().unwrap_or(0)
+}
+
+/// The release package's folder of `version`: release/Ropeway-<version>; its zip is beside it.
+#[cfg(windows)]
+pub fn package(version: &str) -> PathBuf {
+    util::root().join("release").join(format!("{NAME}-{version}"))
+}
+
+// ---- versions -------------------------------------------------------------------------------------------------------
+
+/// The [package] version of the crate whose Cargo.toml is `manifest`, "0.0.0" when there is none.
+#[cfg(windows)]
+pub fn crate_version(manifest: &Path) -> String {
+    let text = fs::read_to_string(manifest).unwrap_or_default();
+    toml_version(&text, Some("[package]")).unwrap_or_else(|| "0.0.0".to_string())
 }
 
 /// Every version of the CMakeLists.txt's project() calls (`^project\(\S+ VERSION (\S+)`).
@@ -93,11 +129,107 @@ pub fn toml_version(text: &str, table: Option<&str>) -> Option<String> {
     None
 }
 
-/// The version of a Cargo.toml's [package].
-#[cfg(windows)]
-fn cargo_version(text: &str) -> Option<String> {
-    toml_version(text, Some("[package]"))
+/// The one value a line pattern finds in `text`, or `<n matches>`.
+fn one(found: Vec<String>) -> String {
+    if found.len() == 1 { found.into_iter().next().unwrap() } else { format!("<{} matches>", found.len()) }
 }
+
+/// The value between `start` and `end` on each line that is `start` + value + `end` + `rest` (`rest_allowed`).
+fn lines_between(text: &str, start: &str, end: &str, rest_allowed: bool) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let after = line.strip_prefix(start)?;
+            let close = after.find(end)?;
+            let value = &after[..close];
+            let ok = !value.is_empty() && (rest_allowed || close + end.len() == after.len());
+            ok.then(|| value.to_string())
+        })
+        .collect()
+}
+
+/// The version super::toml_version finds, or `<no version>`.
+fn toml(text: &str, table: Option<&str>) -> String {
+    toml_version(text, table).unwrap_or_else(|| "<no version>".into())
+}
+
+/// {where: version} for every place that states the version; `read` gives a repository file's text.
+fn versions(read: &dyn Fn(&str) -> String) -> BTreeMap<&'static str, String> {
+    let mut found = BTreeMap::new();
+    for rel in [SERVER, INSTALLER] {
+        found.insert(rel, toml(&read(rel), Some("[package]")));
+    }
+    found.insert(MANIFEST, toml(&read(MANIFEST), None));
+    found.insert(PLUGIN, one(cmake_versions(&read(PLUGIN))));
+    found.insert(EXPORTER, one(lines_between(&read(EXPORTER), "PLUGIN_VERSION = \"", "\"", false)));
+    // dbb_export.js keeps its own line: accept daz 19 reads the version there
+    for rel in ["daz/scripts/dbb_export.js", "daz/scripts/dbb_util.js"] {
+        found.insert(rel, one(lines_between(&read(rel), "const PLUGIN_VERSION = \"", "\";", false)));
+    }
+    let import = read(IMPORT_SCRIPT);
+    let indented: Vec<String> = import
+        .lines()
+        .filter(|l| l.starts_with(char::is_whitespace))
+        .flat_map(|l| lines_between(l.trim_start(), "PLUGIN_VERSION: \"", "\",", true))
+        .collect();
+    found.insert(IMPORT_SCRIPT, one(indented));
+    found.insert(ACCEPT_LINK, one(lines_between(&read(ACCEPT_LINK), "pub const PLUGIN_VERSION: &str = \"", "\";", false)));
+    found
+}
+
+fn read_repo(rel: &str) -> String {
+    fs::read_to_string(util::root().join(rel)).unwrap_or_default()
+}
+
+/// The one version, or Err naming the places that disagree.
+fn version(read: &dyn Fn(&str) -> String) -> Result<String, String> {
+    let found = versions(read);
+    let distinct: BTreeSet<&String> = found.values().collect();
+    match distinct.into_iter().collect::<Vec<_>>()[..] {
+        [one] => Ok(one.clone()),
+        _ => {
+            let list: Vec<String> = found.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+            Err(format!("versions differ: {}", list.join(", ")))
+        }
+    }
+}
+
+/// The body of CHANGELOG.md's '## <version>' section, up to the next '## ' heading; None if missing or empty.
+fn changelog_entry(text: &str, version: &str) -> Option<String> {
+    let mut body: Option<Vec<&str>> = None;
+    for line in text.lines() {
+        if line.starts_with("## ") {
+            if body.is_some() {
+                break;
+            }
+            // `## <version>` not followed by a word character or a dot (0.2.0 is not 0.2.01 or 0.2.0.1)
+            let whole = line.strip_prefix("## ").and_then(|l| l.strip_prefix(version)).is_some_and(|rest| {
+                !rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
+            });
+            if whole {
+                body = Some(Vec::new());
+            }
+        } else if let Some(b) = &mut body {
+            b.push(line);
+        }
+    }
+    let text = body.unwrap_or_default().join("\n");
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// This version's entries of both changelogs under one heading each, or Err naming the ones without.
+fn notes(read: &dyn Fn(&str) -> String, version: &str) -> Result<String, String> {
+    let (mut parts, mut missing) = (Vec::new(), Vec::new());
+    for (rel, heading) in CHANGELOGS {
+        match changelog_entry(&read(rel), version) {
+            Some(entry) => parts.push(format!("## {heading}\n\n{entry}\n")),
+            None => missing.push(format!("{rel} has no entry for {version}")),
+        }
+    }
+    if missing.is_empty() { Ok(parts.join("\n")) } else { Err(missing.join("\n")) }
+}
+
+// ---- the built parts ------------------------------------------------------------------------------------------------
 
 /// The built plugin DLL; Err(2), said, when it is not there or older than its sources.
 fn built_plugin() -> Result<PathBuf, u8> {
@@ -145,202 +277,136 @@ fn extension_zip(version: &str, keep: bool) -> Result<PathBuf, u8> {
     }
 }
 
-/// A crate compiled into what is shipped.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Crate {
-    name: String,
-    version: String,
-    license: String,
-    /// its source, where its license files are
-    folder: PathBuf,
+/// ropeway.exe, built now; Err(1), said.
+fn program() -> Result<PathBuf, u8> {
+    let build = ["build", "--profile", "mcp-release", "--locked", "--package", "ropeway"];
+    let status = Command::new(util::cargo()).args(build).current_dir(util::root()).status();
+    let exe = util::target_dir().join("mcp-release").join(EXE);
+    if !matches!(status, Ok(s) if s.success()) || !exe.is_file() {
+        println!("building it did not leave {}", exe.display());
+        return Err(1);
+    }
+    Ok(exe)
 }
 
-/// The programs a side ships, for the crates in them.
-struct Shipped {
-    /// the workspace's crates they are built from
-    crates: &'static [&'static str],
-    /// whether the crates their build scripts use count too
-    build_dependencies: bool,
-    /// how a crate they do not have is reported: "..., which <without>"
-    without: &'static str,
-    /// the start of THIRD-PARTY-LICENSES.txt
-    intro: &'static str,
+/// The built parts a package is made of, besides the repository's files.
+struct Built<'a> {
+    exe: &'a Path,
+    dll: &'a Path,
+    ext_zip: &'a Path,
+    /// THIRD-PARTY-LICENSES.txt
+    licenses: &'a str,
 }
 
-impl Shipped {
-    /// The crates compiled into them for Windows, from `cargo metadata`.
-    fn crates(&self) -> Result<Vec<Crate>, String> {
-        let out = Command::new(util::cargo())
-            .args(["metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET])
-            .current_dir(util::root())
-            .output()
-            .map_err(|e| format!("cargo metadata: {e}"))?;
-        if !out.status.success() {
-            return Err(format!("cargo metadata failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        let meta: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
-        crates_from(&meta, self)
-    }
+// ---- the package ----------------------------------------------------------------------------------------------------
 
-    /// `crates`; Err(2), said, when they cannot be read.
-    fn rows(&self) -> Result<Vec<Crate>, u8> {
-        self.crates().map_err(|e| {
-            println!("{e}");
-            2
-        })
-    }
+/// copytree's ignore patterns `__pycache__`, `*.pyc`, `*.tmp` (case ignored, as fnmatch on Windows).
+fn build_leftover(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "__pycache__" || lower.ends_with(".pyc") || lower.ends_with(".tmp")
+}
 
-    /// What the crate table of THIRD-PARTY-NOTICES.md (rows `| name | version | license |`) lacks or lists too many of,
-    /// against `rows` from `crates`.
-    fn notice_problems(&self, notices: &str, rows: &[Crate]) -> Vec<String> {
-        let listed = notice_rows(notices);
-        let wanted: BTreeSet<(String, String, String)> =
-            rows.iter().map(|c| (c.name.clone(), c.version.clone(), c.license.clone())).collect();
-        let lacks =
-            wanted.difference(&listed).map(|(n, v, l)| format!("THIRD-PARTY-NOTICES.md lacks the crate {n} {v} ({l})"));
-        let extra = listed
-            .difference(&wanted)
-            .map(|(n, v, _)| format!("THIRD-PARTY-NOTICES.md lists the crate {n} {v}, which {}", self.without));
-        lacks.chain(extra).collect()
+/// Writes <out>/Ropeway-<version>/ from the repository `root` and the built parts; returns its path.
+fn assemble(root: &Path, out: &Path, version: &str, built: &Built) -> std::io::Result<PathBuf> {
+    let dest = out.join(format!("{NAME}-{version}"));
+    if dest.is_dir() {
+        fs::remove_dir_all(&dest)?;
     }
+    for folder in ["docs", "daz", "blender"] {
+        fs::create_dir_all(dest.join(folder))?;
+    }
+    for (rel, src) in FILES {
+        fs::copy(root.join(src), dest.join(rel))?;
+    }
+    fs::copy(built.exe, dest.join(EXE))?;
+    fs::write(dest.join(LICENSES), built.licenses)?;
+    fs::write(dest.join("VERSION"), format!("{version}\n"))?;
+    copy_tree(&root.join("daz").join("scripts"), &dest.join("Content").join(SCRIPTS), &build_leftover)?;
+    fs::copy(built.dll, dest.join("daz").join(daz_plugin::DLL))?;
+    fs::copy(built.ext_zip, dest.join("blender").join(built.ext_zip.file_name().expect("a zip file name")))?;
+    let (files, _) = walk(&dest)?;
+    fs::write(dest.join("SHA256SUMS.txt"), sums(&dest, &files)?)?;
+    Ok(dest)
+}
 
-    /// THIRD-PARTY-LICENSES.txt; Err(2), said, when a license is not found.
-    fn licenses(&self, rows: &[Crate]) -> Result<String, u8> {
-        licenses_text(self.intro, rows).map_err(|e| {
-            println!("THIRD-PARTY-LICENSES.txt: {e}");
-            2
-        })
+/// Python's os.path.splitext(name)[1]: the last dot's suffix, unless only dots come before it.
+fn extension(name: &str) -> &str {
+    match name.rfind('.') {
+        Some(i) if name[..i].chars().any(|c| c != '.') => &name[i..],
+        _ => "",
     }
 }
 
-/// What `shipped` is built from: the normal dependencies of its crates and theirs, with `build_dependencies` those of
-/// their build scripts too; not their dev-dependencies, nor this workspace's own crates.
-fn crates_from(meta: &Value, shipped: &Shipped) -> Result<Vec<Crate>, String> {
-    let members: BTreeSet<&str> = meta["workspace_members"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let packages: BTreeMap<&str, &Value> =
-        meta["packages"].as_array().into_iter().flatten().filter_map(|p| Some((p["id"].as_str()?, p))).collect();
-    let nodes: BTreeMap<&str, &Value> =
-        meta["resolve"]["nodes"].as_array().into_iter().flatten().filter_map(|n| Some((n["id"].as_str()?, n))).collect();
-    let mut todo = Vec::new();
-    for name in shipped.crates {
-        let start = packages
-            .iter()
-            .find(|(id, p)| members.contains(**id) && p["name"] == *name)
-            .map(|(id, _)| id.to_string())
-            .ok_or_else(|| format!("cargo metadata has no {name}"))?;
-        todo.push(start);
-    }
-    let mut found = BTreeSet::new();
-    while let Some(id) = todo.pop() {
-        let node = nodes.get(id.as_str()).ok_or_else(|| format!("cargo metadata has no node {id}"))?;
-        for dep in node["deps"].as_array().into_iter().flatten() {
-            let mut kinds = dep["dep_kinds"].as_array().into_iter().flatten();
-            let used = kinds.any(|k| k["kind"].is_null() || shipped.build_dependencies && k["kind"] == "build");
-            if let Some(pkg) = dep["pkg"].as_str()
-                && used
-                && found.insert(pkg.to_string())
-            {
-                todo.push(pkg.to_string());
-            }
-        }
-    }
-    let mut rows: Vec<Crate> = found
+/// The paths among `names` (forward slashes; folders end in `/`) that must not be in a release.
+fn forbidden(names: &[String]) -> Vec<String> {
+    names
         .iter()
-        .filter(|id| !members.contains(id.as_str()))
-        .filter_map(|id| packages.get(id.as_str()))
-        .map(|p| Crate {
-            name: p["name"].as_str().unwrap_or_default().to_string(),
-            version: p["version"].as_str().unwrap_or_default().to_string(),
-            license: p["license"].as_str().unwrap_or("<none>").to_string(),
-            folder: Path::new(p["manifest_path"].as_str().unwrap_or_default()).parent().map(PathBuf::from).unwrap_or_default(),
+        .filter(|name| {
+            let parts: Vec<&str> = name.trim_matches('/').split('/').collect();
+            let folders = if name.ends_with('/') { &parts[..] } else { &parts[..parts.len() - 1] };
+            let last = parts[parts.len() - 1];
+            folders.iter().any(|p| FORBIDDEN_DIRS.contains(p))
+                || FORBIDDEN_SUFFIXES.contains(&extension(last).to_lowercase().as_str())
         })
-        .collect();
-    rows.sort();
-    Ok(rows)
-}
-
-/// The rows `| name | version | license |` of THIRD-PARTY-NOTICES.md's crate table
-/// (`^\| ([\w-]+) \| (\d[^ |]*) \| ([^|]+?) \|$`).
-fn notice_rows(text: &str) -> BTreeSet<(String, String, String)> {
-    text.lines()
-        .filter_map(|line| {
-            let inner = line.strip_prefix("| ")?.strip_suffix(" |")?;
-            let mut cells = inner.splitn(3, " | ");
-            let (name, version, license) = (cells.next()?, cells.next()?, cells.next()?.trim());
-            let ok = !name.is_empty()
-                && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-                && version.starts_with(|c: char| c.is_ascii_digit())
-                && !version.contains([' ', '|'])
-                && !license.is_empty()
-                && !license.contains('|');
-            ok.then(|| (name.to_string(), version.to_string(), license.to_string()))
-        })
+        .cloned()
         .collect()
 }
 
-/// The license files a crate is distributed under here: its MIT one when it offers MIT, else its only one; and, for
-/// a license its expression adds with AND (`(MIT OR Apache-2.0) AND Unicode-3.0`), that license's own file.
-fn license_files(folder: &Path, license: &str) -> Result<Vec<PathBuf>, String> {
-    let mut names: Vec<String> = fs::read_dir(folder)
-        .map_err(|e| format!("{}: {e}", folder.display()))?
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.to_uppercase().starts_with("LICENSE") || n.to_uppercase().starts_with("COPYING"))
+/// Problems with a built package folder (empty when it is fine).
+fn audit(folder: &Path) -> Vec<String> {
+    let Ok((files, dirs)) = walk(folder) else { return vec![format!("cannot read {}", folder.display())] };
+    let mut all: Vec<String> = files.iter().chain(&dirs).cloned().collect();
+    all.sort();
+    let mut problems: Vec<String> = forbidden(&all).into_iter().map(|n| format!("must not ship: {n}")).collect();
+    for z in files.iter().filter(|f| f.ends_with(".zip")) {
+        match zip::names(&folder.join(z)) {
+            Ok(names) => problems.extend(forbidden(&names).into_iter().map(|n| format!("must not ship: {z}:{n}"))),
+            Err(e) => problems.push(format!("cannot read {z}: {e}")),
+        }
+    }
+    let Ok(text) = fs::read_to_string(folder.join("SHA256SUMS.txt")) else {
+        problems.push("SHA256SUMS.txt is missing".into());
+        return problems;
+    };
+    let listed: Vec<(String, String)> = text
+        .split('\n')
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let (h, rel) = l.split_once("  ").unwrap_or((l, ""));
+            (rel.to_string(), h.to_string())
+        })
         .collect();
-    names.sort();
-    let mut files = Vec::new();
-    // the license (or choice of licenses) before an AND, and each one added with AND
-    let mut terms = license.split(" AND ").map(|t| t.trim_matches(|c| c == '(' || c == ')' || c == ' '));
-    let first = terms.next().unwrap_or_default();
-    let added: Vec<&str> = terms.collect();
-    let named = |n: &&String, term: &str| {
-        let key = term.split(['-', ' ']).next().unwrap_or(term).to_uppercase();
-        n.to_uppercase().contains(&key)
-    };
-    let others: Vec<&String> = names.iter().filter(|n| !added.iter().any(|a| named(n, a))).collect();
-    if let Some(mit) = others.iter().find(|n| n.to_uppercase().contains("MIT")).filter(|_| first.contains("MIT")) {
-        files.push(folder.join(mit));
-    } else {
-        match &others[..] {
-            [only] => files.push(folder.join(only)),
-            _ => return Err(format!("{}: no MIT license and not one license file ({names:?})", folder.display())),
+    let actual: Vec<&String> = files.iter().filter(|f| *f != "SHA256SUMS.txt").collect();
+    let is_listed = |f: &str| listed.iter().any(|(rel, _)| rel == f);
+    problems.extend(actual.iter().filter(|f| !is_listed(f)).map(|f| format!("not in SHA256SUMS.txt: {f}")));
+    problems.extend(
+        listed.iter().filter(|(rel, _)| !actual.contains(&rel)).map(|(rel, _)| format!("listed but missing: {rel}")),
+    );
+    for f in &actual {
+        if let Some((_, h)) = listed.iter().find(|(rel, _)| rel == *f)
+            && sha256::file(&folder.join(f)).ok().as_ref() != Some(h)
+        {
+            problems.push(format!("checksum differs: {f}"));
         }
     }
-    for term in added {
-        match names.iter().find(|n| named(n, term)) {
-            Some(n) => files.push(folder.join(n)),
-            None => return Err(format!("{}: no license file for {term} ({names:?})", folder.display())),
+    let required = FILES.iter().map(|(rel, _)| rel.to_string()).chain([
+        EXE.to_string(),
+        LICENSES.to_string(),
+        "VERSION".to_string(),
+        format!("daz/{}", daz_plugin::DLL),
+        format!("Content/{SCRIPTS}/Load from Blender.dsa"),
+        format!("Content/{SCRIPTS}/Send to Blender.dsa"),
+    ]);
+    for rel in required {
+        if !actual.iter().any(|a| **a == rel) {
+            problems.push(format!("missing: {rel}"));
         }
     }
-    Ok(files)
-}
-
-/// `intro`, then Rust's standard library and each crate of `rows`, with its license.
-fn licenses_text(intro: &str, rows: &[Crate]) -> Result<String, String> {
-    let rustc = |arg: &str| -> Result<String, String> {
-        let out = Command::new("rustc").arg(arg).output().map_err(|e| format!("rustc {arg}: {e}"))?;
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
-    let sysroot = rustc("--print=sysroot")?;
-    let version = rustc("--version")?;
-    let version = version.split_whitespace().nth(1).unwrap_or("?").to_string();
-    // LF only, however the crate wrote it
-    let read = |path: &Path| {
-        fs::read_to_string(path)
-            .map(|t| t.replace("\r\n", "\n").replace('\r', "\n").trim().to_string())
-            .map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let mit = read(&Path::new(&sysroot).join("share").join("doc").join("rust").join("licenses").join("MIT.txt"))?;
-    let mit = mit.replace("Copyright (c) <year> <copyright holders>", "Copyright (c) The Rust Project Contributors");
-    if mit.contains("<copyright holders>") {
-        return Err("Rust's MIT.txt has a copyright line of another form".into());
+    let ext = blender_ext::ID;
+    if !actual.iter().any(|f| f.starts_with(&format!("blender/{ext}-")) && f.ends_with(".zip")) {
+        problems.push(format!("missing: blender/{ext}-<version>.zip"));
     }
-    let mut parts = vec![intro.to_string(), format!("Rust standard library {version} (MIT OR Apache-2.0)\n\n{mit}\n")];
-    for c in rows {
-        let texts = license_files(&c.folder, &c.license)?.iter().map(|f| read(f)).collect::<Result<Vec<_>, _>>()?;
-        parts.push(format!("{} {} ({})\n\n{}\n", c.name, c.version, c.license, texts.join("\n\n")));
-    }
-    Ok(parts.join(&format!("\n{}\n\n", "=".repeat(80))))
+    problems
 }
 
 /// SHA256SUMS.txt's lines for `files` (relative to `dest`).
@@ -352,7 +418,7 @@ fn sums(dest: &Path, files: &[String]) -> std::io::Result<String> {
     Ok(text)
 }
 
-/// <folder>.zip with every file under `folder` (named from its parent: Ferry-<version>/...), and <folder>.zip.sha256.
+/// <folder>.zip with every file under `folder` (named from its parent: Ropeway-<version>/...), and <folder>.zip.sha256.
 fn make_zip(folder: &Path) -> std::io::Result<PathBuf> {
     let base = folder.file_name().expect("a package folder").to_string_lossy().into_owned();
     let path = folder.with_file_name(format!("{base}.zip"));
@@ -367,10 +433,75 @@ fn make_zip(folder: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Builds the package and audits it; Err(exit code), said.
+fn build(no_blender_build: bool) -> Result<(), u8> {
+    let root = util::root();
+    let said = |code: u8| {
+        move |e: String| {
+            println!("{e}");
+            code
+        }
+    };
+    let version = version(&read_repo).map_err(said(2))?;
+    let notes = notes(&read_repo, &version).map_err(said(2))?;
+    let missing: Vec<&str> = FILES.iter().map(|(_, src)| *src).filter(|src| !root.join(src).is_file()).collect();
+    if !missing.is_empty() {
+        println!("missing in the repository: {}", missing.join(", "));
+        return Err(2);
+    }
+    let rows = crates::shipped().map_err(said(2))?;
+    let stale = crates::notice_problems(&read_repo(NOTICES), &rows);
+    if !stale.is_empty() {
+        println!("{}", stale.join("\n"));
+        return Err(2);
+    }
+    let licenses = crates::licenses_text(&rows).map_err(|e| said(2)(format!("{LICENSES}: {e}")))?;
+    let dll = built_plugin()?;
+    let exe = program()?;
+    let ext_zip = extension_zip(&version, no_blender_build)?;
+    let parts = Built { exe: &exe, dll: &dll, ext_zip: &ext_zip, licenses: &licenses };
+    let dest = assemble(&root, &root.join("release"), &version, &parts)
+        .map_err(|e| said(1)(format!("assembling the package failed: {e}")))?;
+    let problems = audit(&dest);
+    for p in &problems {
+        println!("FAIL {p}");
+    }
+    if !problems.is_empty() {
+        return Err(1);
+    }
+    let zip = make_zip(&dest)
+        .and_then(|zip| {
+            fs::write(dest.with_file_name(format!("{NAME}-{version}-notes.md")), &notes)?;
+            Ok(zip)
+        })
+        .map_err(|e| said(1)(format!("writing the zip failed: {e}")))?;
+    let size = fs::metadata(&zip).map(|m| m.len()).unwrap_or(0);
+    println!("built {} ({size} bytes), audit passed", zip.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::util::tests::scratch;
+
+    const LOG: &str = "# 更新日志
+
+## 0.2.01
+newer
+## 0.2.0（未发布）
+
+body line
+
+### 内容
+- a
+## 0.1.0
+old
+## 0.3.0
+
+## 0.0.9.1
+odd
+";
 
     #[test]
     fn the_plugin_sources_are_there() {
@@ -380,21 +511,205 @@ mod tests {
     }
 
     #[test]
-    fn the_mit_license_is_chosen() {
-        let tmp = scratch("licenses");
-        for name in ["LICENSE-APACHE", "LICENSE-MIT", "README.md"] {
-            fs::write(tmp.path().join(name), name).unwrap();
+    fn versions_agree() {
+        let found = versions(&read_repo);
+        let distinct: BTreeSet<&String> = found.values().collect();
+        assert_eq!(distinct.len(), 1, "{found:?}");
+        let v = version(&read_repo).unwrap();
+        notes(&read_repo, &v).unwrap();
+        let parts: Vec<&str> = v.split('.').collect();
+        assert!(parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{v}");
+    }
+
+    #[test]
+    fn a_differing_version_is_caught() {
+        let bumped = |rel: &str| {
+            let text = read_repo(rel);
+            if rel.ends_with("dbb_import.js") { text.replace("PLUGIN_VERSION: \"", "PLUGIN_VERSION: \"9") } else { text }
+        };
+        let err = version(&bumped).unwrap_err();
+        assert!(err.contains("dbb_import.js = 9"), "{err}");
+    }
+
+    #[test]
+    fn version_patterns() {
+        assert_eq!(toml("id = \"x\"\nversion = \"1.2.3\"\n[build]\nversion = \"9\"\n", None), "1.2.3");
+        // a dependency's version is not the package's
+        let cargo = "[package]\nname = \"x\"\n# the version\nversion = \"0.4.0\"\n[dependencies]\ny = { version = \"9\" }\n";
+        assert_eq!(toml(cargo, Some("[package]")), "0.4.0");
+        assert_eq!(toml("[workspace]\nversion = \"1\"\n[package]\nname = \"x\"\n", Some("[package]")), "<no version>");
+        assert_eq!(lines_between("PLUGIN_VERSION = \"1.0\"\nPLUGIN_VERSION = \"2\" # x\n", "PLUGIN_VERSION = \"", "\"", false), ["1.0"]);
+        let text = |rel: &str| match rel {
+            PLUGIN => "cmake_minimum_required(VERSION 3.28)\nproject(Dbb VERSION 0.4.0 LANGUAGES CXX)\n".to_string(),
+            ACCEPT_LINK => "pub const PLUGIN_VERSION: &str = \"0.4.0\";\n".repeat(2),
+            INSTALLER => "[package]\nname = \"dazblender-installer\"\nversion = \"0.4.1\"\n".to_string(),
+            _ => String::new(),
+        };
+        let found = versions(&text);
+        assert_eq!(found[PLUGIN], "0.4.0");
+        assert_eq!(found[INSTALLER], "0.4.1");
+        assert_eq!(found[SERVER], "<no version>");
+        assert_eq!(found[ACCEPT_LINK], "<2 matches>");
+        assert_eq!(found[EXPORTER], "<0 matches>");
+    }
+
+    #[test]
+    fn changelog_entry_is_the_versions_section() {
+        assert_eq!(changelog_entry(LOG, "0.2.0").as_deref(), Some("body line\n\n### 内容\n- a"));
+        assert_eq!(changelog_entry(LOG, "0.1.0").as_deref(), Some("old"));
+        assert_eq!(changelog_entry(LOG, "0.3.0"), None); // empty
+        assert_eq!(changelog_entry(LOG, "0.4.0"), None); // missing
+        assert_eq!(changelog_entry(LOG, "0.0.9"), None); // only 0.0.9.1
+        assert_eq!(changelog_entry(LOG, "0.2"), None); // only 0.2.0 and 0.2.01
+    }
+
+    #[test]
+    fn the_notes_are_both_changelogs_entries() {
+        let both = |rel: &str| if rel.starts_with("mcp/") { LOG.to_string() } else { "## 0.1.0（x）\nmoved\n".to_string() };
+        assert_eq!(notes(&both, "0.1.0").unwrap(), "## DAZ Studio 和 Blender 互传\n\nmoved\n\n## AI 助手\n\nold\n");
+        assert_eq!(notes(&both, "0.2.0").unwrap_err(), "bridge/CHANGELOG.md has no entry for 0.2.0");
+        assert_eq!(notes(&both, "0.4.0").unwrap_err().lines().count(), 2);
+    }
+
+    #[test]
+    fn package_files() {
+        let missing: Vec<&str> = FILES.iter().map(|(_, src)| *src).filter(|src| !util::root().join(src).is_file()).collect();
+        assert_eq!(missing, Vec::<&str>::new());
+        // the guide names this version's zip
+        let v = version(&read_repo).unwrap();
+        assert!(read_repo("docs/安装.md").contains(&format!("{NAME}-{v}.zip")));
+    }
+
+    struct Package {
+        _tmp: crate::util::TempDir,
+        dir: PathBuf,
+    }
+
+    impl Package {
+        fn write(&self, rel: &str, data: &[u8]) {
+            let path = self.dir.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, data).unwrap();
         }
-        let p = |name: &str| tmp.path().join(name);
-        assert_eq!(license_files(tmp.path(), "MIT OR Apache-2.0").unwrap(), [p("LICENSE-MIT")]);
-        // a license added with AND comes with its own file; without that file the crate is refused
-        fs::write(p("LICENSE-UNICODE"), "u").unwrap();
-        assert_eq!(license_files(tmp.path(), "(MIT OR Apache-2.0) AND Unicode-3.0").unwrap(), [p("LICENSE-MIT"), p("LICENSE-UNICODE")]);
-        fs::remove_file(p("LICENSE-UNICODE")).unwrap();
-        assert!(license_files(tmp.path(), "(MIT OR Apache-2.0) AND Unicode-3.0").is_err());
-        fs::remove_file(p("LICENSE-MIT")).unwrap();
-        assert_eq!(license_files(tmp.path(), "MIT OR Apache-2.0").unwrap(), [p("LICENSE-APACHE")]);
-        fs::write(p("COPYING"), "x").unwrap();
-        assert!(license_files(tmp.path(), "MIT OR Apache-2.0").is_err());
+
+        fn ext(&self, extra: Option<&str>) {
+            let mut z = zip::ZipWriter::new(Vec::new());
+            z.add("blender_manifest.toml", b"id = 'ropeway'\n").unwrap();
+            z.add("dbb_format.pyd", b"").unwrap();
+            if let Some(name) = extra {
+                z.add(name, b"").unwrap();
+            }
+            self.write("blender/ropeway-0.1.0.zip", &z.finish().unwrap());
+        }
+
+        fn sums(&self) {
+            let (files, _) = walk(&self.dir).unwrap();
+            let files: Vec<String> = files.into_iter().filter(|f| f != "SHA256SUMS.txt").collect();
+            fs::write(self.dir.join("SHA256SUMS.txt"), sums(&self.dir, &files).unwrap()).unwrap();
+        }
+    }
+
+    fn package() -> Package {
+        let tmp = scratch("release");
+        let dir = tmp.path().join("Ropeway-0.1.0");
+        let p = Package { _tmp: tmp, dir };
+        let rels = FILES.iter().map(|(rel, _)| rel.to_string()).chain(
+            [EXE, LICENSES, "VERSION", "daz/dsp_Ropeway.dll",
+             "Content/Scripts/Ropeway/Load from Blender.dsa", "Content/Scripts/Ropeway/Send to Blender.dsa"]
+            .map(String::from),
+        );
+        for rel in rels {
+            p.write(&rel, rel.as_bytes());
+        }
+        p.ext(None);
+        p
+    }
+
+    #[test]
+    fn a_good_package_passes() {
+        let p = package();
+        p.sums();
+        assert_eq!(audit(&p.dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pycache_and_sdk_and_content_are_caught() {
+        let p = package();
+        p.write("Content/Scripts/Ropeway/__pycache__/x.pyc", b"x");
+        p.write("daz/include/dzapp.h", b"x");
+        p.write("daz/dzcore.lib", b"x");
+        p.write("Content/data/DAZ 3D/Genesis 9/morph.dsf", b"x");
+        p.sums();
+        let problems = audit(&p.dir);
+        for name in ["__pycache__", "dzapp.h", "dzcore.lib", "morph.dsf"] {
+            assert!(problems.iter().any(|q| q.contains(name)), "{name}: {problems:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_pycache_folder_is_caught() {
+        let p = package();
+        fs::create_dir_all(p.dir.join("Content").join("__pycache__")).unwrap();
+        p.sums();
+        assert!(audit(&p.dir).iter().any(|q| q.contains("__pycache__")));
+    }
+
+    #[test]
+    fn inside_the_extension_zip() {
+        let p = package();
+        p.ext(Some("__pycache__/importer.cpython-313.pyc"));
+        p.sums();
+        assert!(audit(&p.dir).iter().any(|q| q.contains(":__pycache__")));
+    }
+
+    #[test]
+    fn checksums() {
+        let p = package();
+        p.sums();
+        p.write("LICENSE", b"changed after the sums");
+        p.write("extra.txt", b"x");
+        fs::remove_file(p.dir.join("安装.md")).unwrap();
+        let problems = audit(&p.dir);
+        for expected in
+            ["checksum differs: LICENSE", "not in SHA256SUMS.txt: extra.txt", "listed but missing: 安装.md", "missing: 安装.md"]
+        {
+            assert!(problems.iter().any(|q| q == expected), "{expected}: {problems:?}");
+        }
+    }
+
+    #[test]
+    fn suffixes_as_python_reads_them() {
+        assert_eq!(extension("a.tar.gz"), ".gz");
+        assert_eq!(extension(".pyc"), "");
+        assert_eq!(extension("..x"), "");
+        assert_eq!(extension("x."), ".");
+        assert_eq!(forbidden(&["a/B.PDB".into(), "data/".into(), "ok/readme".into()]), ["a/B.PDB", "data/"]);
+    }
+
+    #[test]
+    fn the_release_zip_holds_the_folder() {
+        let p = package();
+        p.sums();
+        let path = make_zip(&p.dir).unwrap();
+        let data = fs::read(&path).unwrap();
+        let found = zip::entries(&data).unwrap();
+        let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
+        assert!(names.contains(&"Ropeway-0.1.0/docs/AI 助手.md") && names.contains(&"Ropeway-0.1.0/SHA256SUMS.txt"), "{names:?}");
+        let license = found.iter().find(|e| e.name == "Ropeway-0.1.0/LICENSE").unwrap();
+        assert_eq!(zip::read(&data, license).unwrap(), b"LICENSE");
+        let side = fs::read_to_string(p.dir.with_file_name("Ropeway-0.1.0.zip.sha256")).unwrap();
+        assert_eq!(side, format!("{}  Ropeway-0.1.0.zip\n", sha256::hex(&data)));
+    }
+
+    #[test]
+    fn the_program_is_required() {
+        let p = package();
+        fs::remove_file(p.dir.join(EXE)).unwrap();
+        fs::remove_file(p.dir.join(LICENSES)).unwrap();
+        p.sums();
+        let problems = audit(&p.dir);
+        for expected in [format!("missing: {EXE}"), format!("missing: {LICENSES}")] {
+            assert!(problems.contains(&expected), "{expected}: {problems:?}");
+        }
     }
 }

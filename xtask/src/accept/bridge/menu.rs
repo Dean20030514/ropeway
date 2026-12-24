@@ -7,7 +7,7 @@
 //! Blender... in one isolated Daz instance. (was tests/menu_actions.py)
 //!
 //! Without --content, copies the repository's Daz scripts into work/menu-actions/<time>/content/Scripts/Ropeway (the
-//! layout install.cmd leaves in a content directory). Runs tests/daz/menu_actions.dsa through daz-run with "scripts":
+//! layout the installer leaves in a content directory). Runs tests/daz/menu_actions.dsa through daz-run with "scripts":
 //! "content" (no ROPEWAY_SCRIPTS: the plugin and its menu items look in the content directories, as for a user) and a
 //! test mailbox, then checks result.json and, after Daz closed, the plugin's lines in the copied log:
 //!   - both actions exist with their text, the group "Bridges" and the default menu "&File/Send To", and sit in the one
@@ -92,7 +92,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     if let Err(problem) = plugin_is_this_build() {
         return refuse(&problem);
     }
-    let real = real_daz::ferry_scripts();
+    let real = real_daz::installed_scripts();
     if !real.is_empty() {
         return refuse(&real_daz::refusal(&real));
     }

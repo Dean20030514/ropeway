@@ -1,6 +1,6 @@
 # DazBlenderMCP protocol
 
-How the MCP server (`dbmcp.exe`, `rust/src/`) talks to MCP clients over stdio, and what the listeners in Daz Studio
+How the MCP server (`ropeway.exe`, `rust/src/`) talks to MCP clients over stdio, and what the listeners in Daz Studio
 and Blender do with the tool calls it sends them. The messages between them go through a local mailbox folder, whose
 format and rules (`M1` to `M19`) are in `../spec/MAILBOX.md`: one mailbox for tool calls and DazBlenderBridge's package
 transfers since root plan item 69. The Blender extension's compiled module `dbb_format`
@@ -32,7 +32,7 @@ Plan item 51: Blender's `apply_motion` (B22) calls the extension's `motion` modu
 
 ## MCP server
 
-One program, started once per client and app: `dbmcp.exe serve --app daz|blender [--mailbox <folder>]`.
+One program, started once per client and app: `ropeway.exe serve --app daz|blender [--mailbox <folder>]`.
 
 - **S1 stdio.** One JSON-RPC message per line, UTF-8, LF, no newline inside a message. Standard output carries MCP
   messages only: the server writes it from one place, the writer of its messages; logs and panics go to standard

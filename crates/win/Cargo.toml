@@ -9,13 +9,13 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "The Windows calls of dbmcp.exe, ferry-install.exe and both sides' xtask and daz-run (root plan item 57)"
+description = "The Windows calls of ropeway.exe, xtask and daz-run (root plan item 57)"
 publish = false
 
 [lib]
 name = "win"
 
-# serde_json without features: those the programs set stay theirs (ferry-install has preserve_order only)
+# serde_json without features: those the programs set stay theirs
 [dependencies]
 serde_json = "1.0.157"
 

@@ -19,11 +19,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes.
+/// ropeway.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes.
 pub fn server_exe() -> PathBuf {
     util::env_nonempty("ROPEWAY_EXE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"))
+        .unwrap_or_else(|| util::target_dir().join("debug").join("ropeway.exe"))
 }
 
 /// A log file opened for appending (several servers of one run may write into the same one).

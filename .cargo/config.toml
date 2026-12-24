@@ -10,11 +10,11 @@ xtask = "run --quiet --package xtask --"
 
 [build]
 jobs = 4 # global rule: build tools use at most 4 workers
-# Build output for both sides: target\debug\dbmcp.exe, target\release\dbb_format_py.dll and so on. The xtask finds it with
+# Build output for both sides: target\debug\ropeway.exe, target\release\dbb_format_py.dll and so on. The xtask finds it with
 # util::target_dir().
 target-dir = "target"
 
 [env]
 # the same rule for the test programs: libtest runs as many tests at once as the machine has threads (32 here), and
-# DazBlenderMCP's integration tests (mcp/rust/tests) each start dbmcp.exe and more
+# DazBlenderMCP's integration tests (mcp/rust/tests) each start ropeway.exe and more
 RUST_TEST_THREADS = "4"

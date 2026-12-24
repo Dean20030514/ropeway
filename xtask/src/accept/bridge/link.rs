@@ -148,7 +148,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         return refuse(&format!("--plugin: {problem}"));
     }
     // without --installed, ROPEWAY_SCRIPTS comes first
-    let real = if installed.is_some() { real_daz::ferry_scripts() } else { Vec::new() };
+    let real = if installed.is_some() { real_daz::installed_scripts() } else { Vec::new() };
     if !real.is_empty() {
         return refuse(&real_daz::refusal(&real));
     }

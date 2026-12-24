@@ -6,28 +6,29 @@
 # One Cargo workspace for both sides (root plan item 56), with one Cargo.lock; cargo builds into target\
 # (.cargo\config.toml, which also has the `cargo xtask` alias). Commands name their packages (-p), never --workspace,
 # which would unify the other side's dependency features.
-# - mcp\ (DazBlenderMCP): the MCP server and installer (dbmcp.exe in its release package).
-# - bridge\ (Ferry): the installer (ferry-install.exe), the exchange format library, the Blender extension's compiled
+# - mcp\ (DazBlenderMCP): the MCP server, ropeway.exe (package ropeway), with the installer (crates\installer) built in.
+# - bridge\ (Ferry): the exchange format library, the Blender extension's compiled
 #   module (dbb-format-py: dbb_format, the format and the mailbox) and the test data made with the library (dbb-synth,
 #   never shipped).
 # - xtask\: the development tools of both sides (root plan item 68.2), never shipped.
 # - crates\: code both sides share (root plan item 57), packages dazblender-*: SHA-256 (dazblender-sha256), zip archives
 #   (dazblender-zip), the Windows calls (dazblender-win), the isolated Daz Studio driver behind `cargo
 #   xtask daz-run` (dazblender-daz-run), the mailbox (dazblender-mailbox, root plan item 69) and its C interface for
-#   both Daz Studio plugins (dazblender-mailbox-c, a static library each plugin DLL links). They use only what both
+#   the Daz Studio plugin (dazblender-mailbox-c, a static library the DLL links), the installer in ropeway.exe
+#   (dazblender-installer, root plan item 72, Windows only). They use only what both
 #   sides allow (serde_json, flate2, windows-sys) and build where Ferry's code does (Windows, Linux).
 [workspace]
 members = [
     "xtask",
     "mcp/rust",
-    "bridge/packaging/installer",
+    "crates/installer",
     "bridge/crates/dbb-format", "bridge/crates/dbb-format-py", "bridge/crates/dbb-synth",
     "crates/sha256", "crates/zip", "crates/win", "crates/daz-run", "crates/mailbox", "crates/mailbox-c",
 ]
 resolver = "3"
 
 # Ferry and the Blender extension's module build with the default release profile. DazBlenderMCP's release build
-# (dbmcp.exe) uses this one, its release profile before the workspace: `--profile mcp-release`, into target\mcp-release
+# (ropeway.exe) uses this one, its release profile before the workspace: `--profile mcp-release`, into target\mcp-release
 # (root plan item 56).
 [profile.mcp-release]
 inherits = "release"

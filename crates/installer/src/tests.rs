@@ -1,31 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! The installer against a fake package, a fake Blender and temporary folders standing in for the user's real content
-//! directory and Daz Studio (plan item 11.2 acceptance 2; ported from tests/test_installer.py in plan item 22, one
-//! test per scenario, then the ones item 22 added). Nothing here starts Daz Studio or Blender or touches the real
-//! setup: the registry, the process list, the programs run and elevation all go through [`Fake`].
+//! directory and Daz Studio. Nothing here starts Daz Studio or Blender or touches the real setup: the registry, the
+//! process list, the programs run and elevation all go through [`Fake`]. The program itself, with its options and the
+//! clients' configurations, is tested in mcp/rust/tests/installer.rs.
+
+mod status;
 
 use super::*;
+use crate::blender::{EXT_ID, find};
+use crate::daz::{DLL, OLD_DLLS, Scripts};
+use crate::env::read_json;
+use crate::world::{Ran, STATE};
+use serde_json::Value;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::SystemTime;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
+/// A new temporary folder.
+pub fn temp(label: &str) -> PathBuf {
+    let n = NEXT.fetch_add(1, Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!("ropeway-unit {label} {}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
 /// A temporary folder, removed when dropped.
 struct Tmp(PathBuf);
-
-impl Tmp {
-    fn new() -> Tmp {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("ferry-installer-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).unwrap();
-        Tmp(path)
-    }
-}
 
 impl Drop for Tmp {
     fn drop(&mut self) {
@@ -33,7 +41,7 @@ impl Drop for Tmp {
     }
 }
 
-fn write(path: &Path, data: &[u8]) {
+fn write(path: &Path, data: impl AsRef<[u8]>) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, data).unwrap();
 }
@@ -44,36 +52,60 @@ fn scripts_in(root: &Path) -> PathBuf {
 
 fn make_package(root: &Path) -> PathBuf {
     let pkg = root.join("pkg");
-    write(&scripts_in(&pkg).join("Send to Blender.dsa"), b"// send\n");
-    write(&scripts_in(&pkg).join("dbb_export.js"), b"// export\n");
-    write(&pkg.join("daz").join(DLL), b"MZ plugin");
-    write(&pkg.join("blender").join(format!("{EXT_ID}-0.1.0.zip")), b"PK zip");
-    write(&pkg.join("VERSION"), b"0.1.0\n");
+    write(&scripts_in(&pkg).join("Send to Blender.dsa"), "// send\n");
+    write(&scripts_in(&pkg).join("dbb_export.js"), "// export\n");
+    write(&pkg.join("daz").join(DLL), "MZ plugin");
+    write(&pkg.join("blender").join(format!("{EXT_ID}-{VERSION}.zip")), "PK zip");
+    write(&pkg.join(EXE), format!("MZ ropeway {VERSION}"));
     pkg
 }
 
-/// The outside world of a test: `real` stands for the user's real content directory and Daz Studio, reached only
-/// through the registry; Blender is simulated on the files of BLENDER_USER_RESOURCES/<version>.
-struct Fake {
-    real: PathBuf,
-    running: RefCell<BTreeSet<String>>,
-    commands: RefCell<Vec<Vec<String>>>,
+/// The outside world of a test: `real` stands for the user's real Daz Studio, reached only through the registry;
+/// Blender is simulated on the files of BLENDER_USER_RESOURCES/<version>: its extensions' folders, `prefs.json` (what
+/// is enabled) and `values.json` (the preferences set in each).
+pub struct Fake {
+    pub real: PathBuf,
+    pub running: RefCell<BTreeSet<String>>,
+    pub commands: RefCell<Vec<Vec<String>>>,
     /// Blender started with BLENDER_USER_RESOURCES missing reads the real preferences
-    real_prefs_loaded: RefCell<Vec<String>>,
-    /// what a person types at the prompt; None: nobody can answer
-    answer: Option<String>,
+    pub real_prefs_loaded: RefCell<Vec<String>>,
+    /// what a person types at the prompts, one after the other; empty: nobody can answer
+    pub answers: RefCell<Vec<String>>,
     /// Daz Studio starts once the process list has been looked at this many times (while a UAC prompt is up)
-    daz_after: Cell<Option<usize>>,
-    looks: Cell<usize>,
-    /// the exit code of a hidden command run as administrator; None: a test must never get that far
-    elevation: Cell<Option<u32>>,
-    /// Smart App Control's state and Code Integrity's block events, as the registry and the log would give them
-    sac: Cell<Option<u32>>,
-    ci_events: RefCell<Result<Vec<String>, u32>>,
+    pub daz_after: Cell<Option<usize>>,
+    pub looks: Cell<usize>,
+    /// how a hidden command run as administrator ends; None: a test must never get that far
+    pub elevation: Cell<Option<Result<Option<u32>, u32>>>,
+    pub sac: Cell<Option<u32>>,
+    pub ci_events: RefCell<Result<Vec<String>, u32>>,
+    pub desktop: Option<SystemTime>,
     /// the extension is enabled but did not load (its compiled module blocked)
-    ext_blocked: Cell<bool>,
-    /// Daz Studio settings besides ContentDir0 and InstallPath-64 (more content directories)
-    more_settings: RefCell<BTreeMap<String, String>>,
+    pub ext_blocked: Cell<bool>,
+    /// Blender says it removed an old extension, but it is still there
+    pub old_stays: Cell<bool>,
+    /// Daz Studio's settings
+    pub settings: RefCell<BTreeMap<String, String>>,
+}
+
+impl Default for Fake {
+    fn default() -> Fake {
+        Fake {
+            real: PathBuf::new(),
+            running: RefCell::default(),
+            commands: RefCell::default(),
+            real_prefs_loaded: RefCell::default(),
+            answers: RefCell::default(),
+            daz_after: Cell::new(None),
+            looks: Cell::new(0),
+            elevation: Cell::new(None),
+            sac: Cell::new(Some(0)),
+            ci_events: RefCell::new(Ok(Vec::new())),
+            desktop: None,
+            ext_blocked: Cell::new(false),
+            old_stays: Cell::new(false),
+            settings: RefCell::default(),
+        }
+    }
 }
 
 /// Holds `file` so it can be neither replaced nor removed, as a Daz Studio holds the plugin DLL it loaded. On Windows
@@ -124,28 +156,47 @@ impl Drop for Held {
     }
 }
 
-impl Fake {
-    fn new(root: &Path) -> Fake {
-        let real = root.join("real");
-        fs::create_dir_all(real.join("My Library")).unwrap();
-        fs::create_dir_all(real.join("DAZStudio6").join("plugins")).unwrap();
-        write(&real.join("DAZStudio6").join("DAZStudio.exe"), b"x");
-        Fake {
-            real,
-            running: RefCell::new(BTreeSet::new()),
-            commands: RefCell::new(Vec::new()),
-            real_prefs_loaded: RefCell::new(Vec::new()),
-            answer: None,
-            daz_after: Cell::new(None),
-            looks: Cell::new(0),
-            elevation: Cell::new(None),
-            sac: Cell::new(Some(0)),
-            ci_events: RefCell::new(Ok(Vec::new())),
-            ext_blocked: Cell::new(false),
-            more_settings: RefCell::new(BTreeMap::new()),
-        }
+/// A fake Blender's profile.
+struct Profile(PathBuf);
+
+impl Profile {
+    fn extension(&self, repo: &str, id: &str) -> PathBuf {
+        self.0.join("extensions").join(repo).join(id)
     }
 
+    /// The enabled extensions, "bl_ext.<repo>.<id>", in order.
+    fn enabled(&self) -> Vec<String> {
+        let text = fs::read_to_string(self.0.join("prefs.json")).unwrap_or_else(|_| "[]".into());
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn enable(&self, key: &str, on: bool) {
+        let mut enabled = self.enabled();
+        enabled.retain(|e| e != key);
+        if on {
+            enabled.push(key.to_string());
+        }
+        write(&self.0.join("prefs.json"), serde_json::to_string(&enabled).unwrap());
+    }
+
+    /// {extension key: {preference: value}}: the preferences that were set.
+    fn values(&self) -> serde_json::Map<String, Value> {
+        read_json(&self.0.join("values.json"))
+    }
+
+    fn set_values(&self, values: &Value) {
+        write(&self.0.join("values.json"), values.to_string());
+    }
+
+    fn put(&self, repo: &str, id: &str, version: &str, enabled: bool) {
+        write(&self.extension(repo, id).join("blender_manifest.toml"), version);
+        self.enable(&format!("bl_ext.{repo}.{id}"), enabled);
+    }
+}
+
+const OURS: &str = "bl_ext.user_default.ropeway";
+
+impl Fake {
     fn set_running(&self, names: &[&str]) {
         *self.running.borrow_mut() = names.iter().map(|n| n.to_string()).collect();
     }
@@ -153,16 +204,72 @@ impl Fake {
     fn blender_commands(&self, verb: &str) -> Vec<Vec<String>> {
         self.commands.borrow().iter().filter(|c| c.iter().any(|a| a == verb)).cloned().collect()
     }
+
+    /// What Blender prints for `args` in `profile`.
+    fn blender(&self, profile: &Profile, args: &[String]) -> String {
+        let after = |verb: &str| args.iter().position(|a| a == verb).map(|i| &args[i + 1..]);
+        if after("install-file").is_some() {
+            let stem = Path::new(args.last().unwrap()).file_stem().unwrap().to_string_lossy().into_owned();
+            let (id, version) = stem.split_once('-').unwrap();
+            profile.put("user_default", id, version, true);
+        } else if let Some([target, ..]) = after("remove") {
+            let (repo, id) = target.split_once('.').unwrap();
+            if id == EXT_ID || !self.old_stays.get() {
+                let _ = fs::remove_dir_all(profile.extension(repo, id));
+                profile.enable(&format!("bl_ext.{repo}.{id}"), false);
+            }
+        } else if let Some([script, ..]) = after("--python-expr") {
+            let state = if script.contains("addon_utils") { self.state(profile) } else { moved_preferences(profile) };
+            return format!("Blender 5.2.6\n{STATE}{state}\n");
+        }
+        String::new()
+    }
+
+    fn state(&self, profile: &Profile) -> Value {
+        let (enabled, folder) = (profile.enabled(), profile.0.join("extensions").join("user_default"));
+        let manifest = |repo: &str, id: &str| profile.extension(repo, id).join("blender_manifest.toml");
+        let mut old = Vec::new();
+        for repo in ["blender_org", "user_default"] {
+            for id in ["dbb_bridge", "dazblender_mcp"] {
+                let on = enabled.contains(&format!("bl_ext.{repo}.{id}"));
+                if on || manifest(repo, id).is_file() {
+                    old.push(json!({"repo": repo, "id": id, "enabled": on}));
+                }
+            }
+        }
+        let user_data = profile.extension(".user", "user_default").join(EXT_ID);
+        json!({
+            "enabled": enabled.iter().any(|e| e == OURS),
+            "installed": manifest("user_default", EXT_ID).is_file(),
+            "loaded": enabled.iter().any(|e| e == OURS) && !self.ext_blocked.get(),
+            "version": fs::read_to_string(manifest("user_default", EXT_ID)).ok(),
+            "folder": show(&folder),
+            "user_data": if user_data.is_dir() { show(&user_data) } else { String::new() },
+            "old": old,
+        })
+    }
+}
+
+/// What the script that moves the preferences does: from each enabled old extension what is set there and not in ours.
+fn moved_preferences(profile: &Profile) -> Value {
+    let mut values = profile.values();
+    let mut moved = Vec::new();
+    for key in profile.enabled().iter().filter(|k| *k != OURS) {
+        for (name, value) in values.get(key).and_then(Value::as_object).cloned().unwrap_or_default() {
+            let ours = values.entry(OURS).or_insert(json!({}));
+            if ours.get(&name).is_none() {
+                ours[&name] = value;
+                moved.push(name);
+            }
+        }
+    }
+    profile.set_values(&Value::Object(values));
+    json!({ "moved": moved })
 }
 
 impl World for Fake {
     fn daz_settings(&self) -> BTreeMap<String, String> {
-        let mut settings = BTreeMap::from([
-            ("ContentDir0".to_string(), show(&self.real.join("My Library"))),
-            ("InstallPath-64".to_string(), show(&self.real.join("DAZStudio6"))),
-        ]);
-        settings.extend(self.more_settings.borrow().clone());
-        settings
+        self.settings.borrow().clone()
     }
 
     fn processes(&self) -> BTreeSet<String> {
@@ -175,59 +282,38 @@ impl World for Fake {
         running
     }
 
-    fn run(&self, program: &str, args: &[String], envs: &[(String, String)], _timeout: Duration) -> io::Result<Ran> {
-        self.commands.borrow_mut().push([program.to_string()].into_iter().chain(args.iter().cloned()).collect());
+    fn desktop_started(&self) -> Option<SystemTime> {
+        self.desktop
+    }
+
+    fn run(&self, program: &Path, args: &[String], envs: &[(String, String)], _timeout: Duration) -> io::Result<Ran> {
+        self.commands.borrow_mut().push([show(program)].into_iter().chain(args.iter().cloned()).collect());
+        let ran = |code: i32, stdout: String| Ok(Ran { code: Some(code), stdout, stderr: String::new() });
+        if args == ["--version"] {
+            return match fs::read_to_string(program).ok().and_then(|t| Some(t.strip_prefix("MZ ")?.to_string())) {
+                Some(said) => ran(0, said),
+                None => ran(1, "not a program".into()),
+            };
+        }
         let given = envs.iter().find(|(k, _)| k == "BLENDER_USER_RESOURCES").map(|(_, v)| PathBuf::from(v));
         let profile = given.clone().unwrap_or_else(|| self.real.join("blender-profile"));
         if given.is_some() && !profile.is_dir() {
             self.real_prefs_loaded.borrow_mut().push(show(&profile));
         }
-        let ext = profile.join("extensions");
-        let prefs = profile.join("prefs.json");
-        let mut enabled: Vec<String> =
-            fs::read_to_string(&prefs).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let ours = format!("bl_ext.user_default.{EXT_ID}");
-        let mut stdout = String::new();
-        let has = |a: &str| args.iter().any(|x| x == a);
-        if has("install-file") {
-            write(&ext.join("user_default").join(EXT_ID).join("blender_manifest.toml"), b"x");
-            if !enabled.contains(&ours) {
-                enabled.push(ours.clone());
-                enabled.sort();
-            }
-        } else if has("remove") {
-            let i = args.iter().position(|a| a == "remove").unwrap();
-            let pkg = args[i + 1].split_once('.').unwrap().1.to_string();
-            let _ = fs::remove_dir_all(ext.join("user_default").join(&pkg));
-            enabled.retain(|e| *e != format!("bl_ext.user_default.{pkg}"));
-        } else if has("--python-expr") {
-            let d = ext.join("user_default");
-            let old: Vec<&str> = ["dbb_bridge", "dazblender_mcp"].into_iter()
-                .filter(|id| enabled.contains(&format!("bl_ext.user_default.{id}"))).collect();
-            let mut state = json!({
-                "enabled": enabled.contains(&ours),
-                "installed": d.join(EXT_ID).join("blender_manifest.toml").is_file(),
-                "folder": show(&d),
-                "user_data": show(&ext.join(".user").join("user_default").join(EXT_ID)),
-                "old": old,
-            });
-            if args.iter().any(|a| a.contains("addon_utils")) {
-                state["loaded"] = Value::from(enabled.contains(&ours) && !self.ext_blocked.get());
-            }
-            stdout = format!("FERRY-STATE {state}\n");
-        }
-        write(&prefs, serde_json::to_string(&enabled).unwrap().as_bytes());
-        Ok(Ran { code: Some(0), stdout, stderr: String::new() })
+        ran(0, self.blender(&Profile(profile), args))
     }
 
     fn elevate(&self, _args: &[String]) -> Result<Option<u32>, u32> {
-        Ok(Some(self.elevation.get().expect("a test must never ask for administrator rights")))
+        self.elevation.get().expect("a test must never ask for administrator rights")
     }
 
     fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String> {
-        let answer = self.answer.clone()?;
+        let mut answers = self.answers.borrow_mut();
+        if answers.is_empty() {
+            return None;
+        }
         let _ = write!(out, "{prompt}");
-        Some(answer)
+        Some(answers.remove(0))
     }
 
     fn smart_app_control(&self) -> Option<u32> {
@@ -239,35 +325,10 @@ impl World for Fake {
     }
 }
 
-/// An Env for `root` whose test mode (--data) redirects the parts named in `redirect`: content, plugins, blender,
-/// appdata (Daz Studio's log).
-fn env<'w>(world: &'w Fake, root: &Path, redirect: &[&str]) -> Env<'w> {
-    let mut vars = BTreeMap::new();
-    if redirect.contains(&"blender") {
-        vars.insert("BLENDER_USER_RESOURCES".to_string(), show(&root.join("blender-profiles")));
-    }
-    let folder = |name: &str, part: &str| redirect.contains(&part).then(|| show(&root.join(name)));
-    let args = Args {
-        data: Some(show(&root.join("data"))),
-        program_files: Some(show(&root.join("program-files"))),
-        content_dir: folder("content", "content"),
-        daz_plugins: folder("plugins", "plugins"),
-        appdata: folder("appdata", "appdata"),
-        ..Args::default()
-    };
-    let env = Env::new(world, vars, &args);
-    if let Some(plugins) = &env.daz_plugins {
-        fs::create_dir_all(plugins).unwrap();
-    }
-    env
-}
-
-fn fake_blenders(env: &Env, versions: &[(u32, u32)]) {
-    for (a, b) in versions {
-        let folder = env.program_files.join("Blender Foundation").join(format!("Blender {a}.{b}"));
-        fs::create_dir_all(folder.join(format!("{a}.{b}"))).unwrap();
-        write(&folder.join("blender.exe"), b"x");
-    }
+/// An Env for the sandbox `home` with nothing else redirected.
+pub fn home_env<'w>(world: &'w Fake, home: &Path) -> Env<'w> {
+    let args = Args { home: Some(show(home)), program_files: Some(show(&home.join("pf"))), ..Args::default() };
+    Env::new(world, BTreeMap::new(), &args)
 }
 
 /// The files under `folder`, relative, sorted (empty when it is missing).
@@ -288,19 +349,24 @@ fn files_under(folder: &Path) -> Vec<String> {
     out
 }
 
-/// Runs `action --yes <extra>`: (exit code, what it printed).
-fn run(env: &Env, action: &str, package: Option<&Path>, extra: &[&str]) -> (u8, String) {
-    let argv: Vec<String> = [action, "--yes"].iter().chain(extra).map(|s| s.to_string()).collect();
-    let args = parse(&argv).unwrap();
+fn copy_tree(from: &Path, to: &Path) {
+    for f in files_under(from) {
+        write(&to.join(&f), fs::read(from.join(&f)).unwrap());
+    }
+}
+
+/// Runs `argv`: (exit code, what it printed).
+fn run(env: &Env, argv: &[&str]) -> (i32, String) {
+    let (args, _) = parse(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
     let mut out = Vec::new();
-    let code = match args.action {
-        Action::Install => install(env, &args, package.unwrap(), &mut out).unwrap(),
-        Action::Uninstall => uninstall(env, &args, &mut out).unwrap(),
-        Action::Status => status(env, &args, package.unwrap(), &mut out),
-        Action::Diagnose => diagnose::diagnose(env, &args, package.unwrap(), &mut out),
-    };
+    let code = crate::run(env, &args, &mut out);
     (code, String::from_utf8(out).unwrap())
 }
+
+const INSTALL_IT: [&str; 2] = ["install", "--yes"];
+const REMOVE_IT: [&str; 2] = ["uninstall", "--yes"];
+const ALL: [&str; 3] = ["content", "plugins", "blender"];
+const VERSIONS: [&str; 2] = ["5.2", "5.3"];
 
 /// One test's folder, package and world.
 struct Case {
@@ -311,136 +377,184 @@ struct Case {
 
 impl Case {
     fn new() -> Case {
-        let tmp = Tmp::new();
-        let pkg = make_package(&tmp.0);
-        let world = Fake::new(&tmp.0);
-        Case { tmp, pkg, world }
+        let tmp = Tmp(temp("case"));
+        let real = tmp.0.join("real");
+        fs::create_dir_all(real.join("My Library")).unwrap();
+        write(&real.join("DAZStudio6").join("DAZStudio.exe"), "x");
+        fs::create_dir_all(real.join("DAZStudio6").join("plugins")).unwrap();
+        let settings = BTreeMap::from([
+            ("ContentDir0".to_string(), show(&real.join("My Library"))),
+            ("InstallPath-64".to_string(), show(&real.join("DAZStudio6"))),
+        ]);
+        let world = Fake { real, settings: RefCell::new(settings), ..Fake::default() };
+        Case { pkg: make_package(&tmp.0), tmp, world }
     }
 
     fn root(&self) -> &Path {
         &self.tmp.0
     }
 
-    /// An Env redirecting `redirect`, with Blender 4.5, 5.2 and 5.3 under its Program Files.
+    /// An Env in test mode (--home) that redirects the parts named in `redirect`, with Blender 4.5, 5.2 and 5.3 under
+    /// its Program Files. This program is the package's.
     fn env(&self, redirect: &[&str]) -> Env<'_> {
-        let env = env(&self.world, self.root(), redirect);
-        fake_blenders(&env, &[(4, 5), (5, 2), (5, 3)]);
+        let folder = |name: &str, part: &str| redirect.contains(&part).then(|| show(&self.root().join(name)));
+        let args = Args {
+            home: Some(show(&self.root().join("home"))),
+            program_files: Some(show(&self.root().join("program-files"))),
+            content_dir: folder("content", "content").into_iter().collect(),
+            daz_plugins: folder("plugins", "plugins"),
+            ..Args::default()
+        };
+        let vars = folder("blender-profiles", "blender").map(|f| ("BLENDER_USER_RESOURCES".to_string(), f));
+        let mut env = Env::new(&self.world, vars.into_iter().collect(), &args);
+        env.exe = self.pkg.join(EXE);
+        for folder in env.content_dirs.iter().chain(&env.daz_plugins) {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for v in ["4.5", "5.2", "5.3"] {
+            let folder = env.program_files.join("Blender Foundation").join(format!("Blender {v}"));
+            fs::create_dir_all(folder.join(v)).unwrap();
+            write(&folder.join("blender.exe"), "x");
+        }
         env
     }
 
-    fn scripts(&self, env: &Env) -> PathBuf {
-        env.content_dir.as_ref().unwrap().join("Scripts").join("Ropeway")
+    fn plugins(&self) -> PathBuf {
+        self.root().join("plugins")
     }
 
-    fn profile(&self, env: &Env, version: &str) -> PathBuf {
-        PathBuf::from(env.var("BLENDER_USER_RESOURCES").unwrap()).join(version)
+    fn scripts(&self) -> PathBuf {
+        self.root().join("content").join("Scripts").join("Ropeway")
+    }
+
+    fn profile(&self, version: &str) -> Profile {
+        Profile(self.root().join("blender-profiles").join(version))
     }
 
     fn assert_real_untouched(&self) {
         let real = &self.world.real;
         assert_eq!(files_under(&real.join("My Library")), Vec::<String>::new());
         assert_eq!(files_under(&real.join("DAZStudio6").join("plugins")), Vec::<String>::new());
-        assert!(!real.join("blender-profile").join("extensions").exists());
+        assert!(!real.join("blender-profile").exists());
+        // 2026-12-08: Blender 5.2 and 5.3 load the user's real preferences while BLENDER_USER_RESOURCES is missing
+        assert!(self.world.real_prefs_loaded.borrow().is_empty());
     }
 }
 
-const ALL: [&str; 3] = ["content", "plugins", "blender"];
-
-// -- test mode: a step whose location is not redirected is refused -----------------------------------------------
+// ---- test mode: a step whose location is not redirected is refused --------------------------------------------------
 
 #[test]
-fn scripts_refused_without_content_dir() {
-    let c = Case::new();
-    let env = c.env(&["plugins", "blender"]);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("✗ DAZ 脚本"), "{out}");
-    c.assert_real_untouched();
+fn a_part_not_redirected_is_refused_in_test_mode() {
+    for (part, step) in [("content", "DAZ 脚本"), ("plugins", "DAZ 插件"), ("blender", "Blender 扩展")] {
+        let c = Case::new();
+        let redirect: Vec<&str> = ALL.into_iter().filter(|p| *p != part).collect();
+        let env = c.env(&redirect);
+        let (code, out) = run(&env, &INSTALL_IT);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains(&format!("✗ {step}：没有完成。测试模式（--home）下要同时")), "{part}\n{out}");
+        assert_eq!(c.world.blender_commands("install-file").is_empty(), part == "blender");
+        c.assert_real_untouched();
+        // nor removed there, and what it was asked to look at stays unread
+        let (code, out) = run(&env, &REMOVE_IT);
+        assert!(code == 1 || part == "content", "{part}\n{out}"); // nothing recorded, so no script to remove
+        c.assert_real_untouched();
+    }
 }
 
 #[test]
-fn plugin_refused_without_daz_plugins() {
-    let c = Case::new();
-    let env = c.env(&["content", "blender"]);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("✗ DAZ 插件"), "{out}");
-    c.assert_real_untouched();
-}
-
-#[test]
-fn blender_refused_without_user_resources() {
-    let c = Case::new();
-    let env = c.env(&["content", "plugins"]);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("✗ Blender 扩展"), "{out}");
-    assert!(c.world.blender_commands("install-file").is_empty());
-    c.assert_real_untouched();
-}
-
-#[test]
-fn uninstall_refused_in_test_mode_without_content_dir() {
+fn an_uninstall_in_test_mode_leaves_scripts_it_was_not_given() {
     let c = Case::new();
     let full = c.env(&ALL);
-    assert_eq!(run(&full, "install", Some(&c.pkg), &[]).0, 0);
-    let bare = env(&c.world, c.root(), &["plugins", "blender"]);
-    let (code, out) = run(&bare, "uninstall", None, &[]);
+    assert_eq!(run(&full, &INSTALL_IT).0, 0);
+    let bare = c.env(&["plugins", "blender"]);
+    let (code, out) = run(&bare, &REMOVE_IT);
     assert_eq!(code, 1, "{out}");
-    assert_eq!(files_under(&c.scripts(&full)).len(), 2);
+    assert_eq!(files_under(&c.scripts()).len(), 2);
 }
 
-// -- a running program skips its steps -------------------------------------------------------------------------------
+#[test]
+fn test_mode_reads_nothing_real() {
+    let home = Tmp(temp("guard"));
+    let world = System { sandbox: true, ..System::default() };
+    let args = Args { home: Some(show(&home.0)), ..Args::default() };
+    let real = BTreeMap::from(["APPDATA", "LOCALAPPDATA"].map(|k| (k.to_string(), "C:\\real".to_string())));
+    let env = Env::new(&world, real, &args);
+    assert!(env.claude_redirected().is_err() && env.blender_redirected().is_err());
+    assert!(daz::plugins(&env).is_err() && daz::content_dir(&env).is_err());
+    assert_eq!(daz::content_dirs(&env), Vec::<PathBuf>::new());
+    assert_eq!((world.smart_app_control(), world.desktop_started()), (None, None));
+    assert_eq!((world.daz_settings().len(), world.code_integrity_blocks()), (0, Ok(Vec::new())));
+    for folder in [env.local(), env.roaming(), env.temp(), env.data(), env.mailbox_root()] {
+        assert!(folder.starts_with(&home.0), "{}", folder.display());
+    }
+}
+
+// ---- a running program skips its steps ------------------------------------------------------------------------------
 
 #[test]
 fn daz_running_skips_the_daz_steps() {
     let c = Case::new();
     c.world.set_running(&["dazstudio.exe"]);
     let env = c.env(&ALL);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("– DAZ 脚本：跳过"), "{out}");
-    assert!(out.contains("– DAZ 插件：跳过"), "{out}");
-    assert!(!c.scripts(&env).exists());
-    assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), Vec::<String>::new());
-    assert!(out.contains("✓ Blender 扩展"), "{out}");
+    assert!(out.contains("– DAZ 脚本：跳过") && out.contains("– DAZ 插件：跳过"), "{out}");
+    assert!(out.contains("✓ Blender 扩展") && out.contains("有 2 步跳过"), "{out}");
+    assert!(!c.scripts().exists());
+    assert_eq!(files_under(&c.plugins()), Vec::<String>::new());
+    // and nothing of an install is removed under it
+    c.world.set_running(&[]);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    c.world.set_running(&["dazstudio.exe"]);
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(files_under(&c.scripts()).len(), 2);
+    assert_eq!(files_under(&c.plugins()), [DLL]);
+    // so the record and the server stay too, for the next try
+    assert!(env.record_path().is_file() && env.installed_exe().is_file(), "{out}");
 }
 
 #[test]
-fn daz_running_skips_the_daz_uninstall() {
+fn blender_running_skips_the_blender_step() {
     let c = Case::new();
+    c.world.set_running(&["blender.exe"]);
     let env = c.env(&ALL);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    c.world.set_running(&["dazstudio.exe"]);
-    let (code, out) = run(&env, "uninstall", None, &[]);
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(&c.scripts(&env)).len(), 2);
-    assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), vec![DLL.to_string()]);
+    assert!(out.contains("– Blender 扩展：跳过"), "{out}");
+    assert!(c.world.blender_commands("install-file").is_empty());
+    assert_eq!(files_under(&c.scripts()).len(), 2);
+    c.world.set_running(&[]);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    c.world.set_running(&["blender.exe"]);
+    run(&env, &REMOVE_IT);
+    assert!(c.world.blender_commands("remove").is_empty());
 }
 
-/// Plan item 22 acceptance 3: a sibling project's isolated Daz Studio started while the UAC prompt was up and loaded
-/// the plugin, so its DLL could be neither replaced nor removed, by the administrator either. Then the step is left
-/// for later (close Daz Studio, run again), not reported as a failure with no reason; when no Daz Studio is open, the
-/// failure stays a failure.
+/// Ferry plan item 22 acceptance 3: a sibling project's isolated Daz Studio started while the UAC prompt was up and
+/// loaded the plugin, so its DLL could be neither replaced nor removed, by the administrator either. Then the step is
+/// left for later (close Daz Studio, run again), not reported as a failure with no reason; when no Daz Studio is open,
+/// the failure stays a failure.
 #[test]
 fn daz_started_during_the_plugin_step_skips_it() {
+    const PLUGIN_ONLY: &str = "server,scripts,blender";
     for daz in [Some(1), None] {
         let c = Case::new();
         let env = c.env(&ALL);
-        assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-        let dll = env.daz_plugins.as_ref().unwrap().join(DLL);
+        assert_eq!(run(&env, &INSTALL_IT).0, 0);
+        let dll = c.plugins().join(DLL);
         let held = Held::new(&dll);
         let before = fs::read(&dll).unwrap();
         c.world.looks.set(0);
         c.world.daz_after.set(daz);
-        c.world.elevation.set(Some(5));
-        let (code, out) = run(&env, "uninstall", None, &["--skip", "scripts,blender"]);
+        c.world.elevation.set(Some(Ok(Some(5))));
+        let (code, out) = run(&env, &["uninstall", "--yes", "--skip", PLUGIN_ONLY]);
         drop(held);
         assert_eq!(fs::read(&dll).unwrap(), before);
         if daz.is_some() {
             assert_eq!(code, 0, "{out}");
             assert!(out.contains("– DAZ 插件：跳过"), "{out}");
-            assert!(fs::read_to_string(record_path(&env)).unwrap().contains("\"plugin\""));
+            assert!(env.read_record().contains_key("plugin"));
         } else {
             assert_eq!(code, 1, "{out}");
             assert!(out.contains("✗ DAZ 插件"), "{out}");
@@ -449,12 +563,14 @@ fn daz_started_during_the_plugin_step_skips_it() {
         // read-only too: writing it is then refused as "access denied" (on Windows, else "in use"), so the copy is
         // tried as administrator, as in Program Files
         for readonly in [false, true] {
-            write(&dll, b"MZ old");
+            write(&dll, "MZ old");
             let held = Held::new(&dll);
-            set_readonly(&dll, readonly);
+            if readonly {
+                set_readonly(&dll, true); // never false here: off Windows that would let go of what Held holds
+            }
             let before = fs::read(&dll).unwrap();
             c.world.looks.set(0);
-            let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
+            let (code, out) = run(&env, &["install", "--yes", "--skip", PLUGIN_ONLY]);
             drop(held);
             set_readonly(&dll, false);
             assert_eq!(fs::read(&dll).unwrap(), before);
@@ -476,33 +592,42 @@ fn set_readonly(file: &Path, readonly: bool) {
     fs::set_permissions(file, permissions).unwrap();
 }
 
+/// The real install of 2026-12-09 said "UAC 被拒绝" for any failure to elevate: a no, Windows' refusal to ask and an
+/// error of the administrator's process are told apart.
 #[test]
-fn blender_running_skips_the_blender_step() {
-    let c = Case::new();
-    c.world.set_running(&["blender.exe"]);
-    let env = c.env(&ALL);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("– Blender 扩展：跳过"), "{out}");
-    assert!(c.world.blender_commands("install-file").is_empty());
-    assert_eq!(files_under(&c.scripts(&env)).len(), 2);
-    c.world.set_running(&[]);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    c.world.set_running(&["blender.exe"]);
-    run(&env, "uninstall", None, &[]);
-    assert!(c.world.blender_commands("remove").is_empty());
+fn elevation_failures_say_which() {
+    for (answer, words) in [
+        (Ok(None), "UAC 被拒绝"),
+        (Err(5), "Windows 错误 5"),
+        (Ok(Some(5)), "os error 5"),
+        (Ok(Some(0)), "没有删掉"), // it says it is done, but the file is there
+    ] {
+        let c = Case::new();
+        let env = c.env(&ALL);
+        let dll = c.plugins().join(DLL);
+        write(&dll, "MZ");
+        let held = Held::new(&dll);
+        c.world.elevation.set(Some(answer));
+        let (code, out) = run(&env, &["uninstall", "--yes", "--skip", "server,scripts,blender"]);
+        drop(held);
+        assert!(code == 1 && dll.is_file(), "{out}");
+        let line = out.lines().find(|l| l.starts_with("✗ DAZ 插件：没有完成。")).unwrap_or_else(|| panic!("{out}"));
+        assert!(line.contains(words), "{line}");
+    }
 }
 
-// -- install and uninstall -----------------------------------------------------------------------------------------
+// ---- install and uninstall ------------------------------------------------------------------------------------------
 
 #[test]
 fn install_puts_each_part_in_place() {
     let c = Case::new();
     let env = c.env(&ALL);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(&c.scripts(&env)), ["Send to Blender.dsa", "dbb_export.js"]);
-    assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), [DLL]);
+    assert_eq!(files_under(&env.data()), ["install.json".to_string(), show(&Path::new("server").join(EXE))]);
+    assert_eq!(fs::read(env.installed_exe()).unwrap(), fs::read(&env.exe).unwrap());
+    assert_eq!(files_under(&c.scripts()), ["Send to Blender.dsa", "dbb_export.js"]);
+    assert_eq!(files_under(&c.plugins()), [DLL]);
     let folders: Vec<String> = c
         .world
         .blender_commands("install-file")
@@ -510,56 +635,65 @@ fn install_puts_each_part_in_place() {
         .map(|cmd| Path::new(&cmd[0]).parent().unwrap().file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(folders, ["Blender 5.2", "Blender 5.3"]);
-    for v in ["5.2", "5.3"] {
-        let manifest = c.profile(&env, v).join("extensions").join("user_default").join(EXT_ID).join("blender_manifest.toml");
-        assert!(manifest.is_file(), "{}", manifest.display());
+    for v in VERSIONS {
+        assert_eq!(c.profile(v).enabled(), [OURS]);
     }
-    let record = read_record(&env);
-    assert_eq!(record["version"], "0.1.0");
+    let record = env.read_record();
+    assert_eq!(record["version"], VERSION);
+    assert_eq!(record["exe"], show(&env.installed_exe()));
     let files: Vec<&String> = record["scripts"]["files"].as_object().unwrap().keys().collect();
     assert_eq!(files, ["Send to Blender.dsa", "dbb_export.js"]);
+    assert_eq!(
+        (record["plugin"].as_str().unwrap(), record["blenders"].as_array().unwrap().len()),
+        (show(&c.plugins().join(DLL)).as_str(), 2)
+    );
+    assert!(out.contains("安装完成。") && !out.contains("旧版"), "{out}");
     c.assert_real_untouched();
-    assert_eq!(run(&env, "status", Some(&c.pkg), &[]).0, 0);
-    // 2026-12-08: Blender 5.2 and 5.3 load the user's real preferences while BLENDER_USER_RESOURCES is missing
-    assert!(c.world.real_prefs_loaded.borrow().is_empty());
+    // again: nothing is copied that is there, nothing is asked of an administrator
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert!(code == 0 && out.contains("已是这个版本"), "{out}");
 }
 
 #[test]
 fn uninstall_leaves_other_files_and_extensions() {
     let c = Case::new();
     let env = c.env(&ALL);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    write(&c.scripts(&env).join("my own script.dsa"), b"// the user's");
-    write(&c.scripts(&env).join("dbb_export.js"), b"// edited by the user");
-    let neighbour = env.content_dir.as_ref().unwrap().join("Scripts").join("Other").join("tool.dsa");
-    write(&neighbour, b"x");
-    let other_ext = c.profile(&env, "5.3").join("extensions").join("user_default").join("other_ext").join("blender_manifest.toml");
-    write(&other_ext, b"x");
-    let (code, out) = run(&env, "uninstall", None, &[]);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    write(&c.scripts().join("my own script.dsa"), "// the user's");
+    write(&c.scripts().join("dbb_export.js"), "// edited by the user");
+    let neighbour = c.root().join("content").join("Scripts").join("Other").join("tool.dsa");
+    write(&neighbour, "x");
+    c.profile("5.3").put("user_default", "other_ext", "1.0.0", true);
+    // the extension's own user data goes with it
+    let user_data = c.profile("5.2").extension(".user", "user_default").join(EXT_ID).join("settings.json");
+    write(&user_data, "x");
+    let (code, out) = run(&env, &REMOVE_IT);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(&c.scripts(&env)), ["dbb_export.js", "my own script.dsa"]);
+    assert_eq!(files_under(&c.scripts()), ["dbb_export.js", "my own script.dsa"]);
+    assert!(out.contains("dbb_export.js（装好后被改过，留着）"), "{out}");
     assert!(neighbour.is_file());
-    assert!(other_ext.is_file());
-    assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), Vec::<String>::new());
-    for v in ["5.2", "5.3"] {
-        assert!(!c.profile(&env, v).join("extensions").join("user_default").join(EXT_ID).exists());
+    assert_eq!(c.profile("5.3").enabled(), ["bl_ext.user_default.other_ext"]);
+    assert_eq!(files_under(&c.plugins()), Vec::<String>::new());
+    for v in VERSIONS {
+        assert!(!c.profile(v).extension("user_default", EXT_ID).exists());
     }
-    let removed: Vec<String> = c.world.blender_commands("remove").iter().map(|cmd| cmd.last().unwrap().clone()).collect();
-    assert_eq!(removed, [format!("user_default.{EXT_ID}"), format!("user_default.{EXT_ID}")]);
-    assert!(!env.data.exists());
+    assert!(!user_data.parent().unwrap().exists());
+    let removed: Vec<String> =
+        c.world.blender_commands("remove").iter().map(|cmd| cmd.last().unwrap().clone()).collect();
+    assert_eq!(removed, ["user_default.ropeway", "user_default.ropeway"]);
+    assert!(!env.data().exists(), "{out}");
 }
 
 #[test]
-fn uninstall_removes_the_folder_it_emptied_and_the_extension_user_data() {
+fn uninstall_removes_the_scripts_folder_it_emptied() {
     let c = Case::new();
     let env = c.env(&ALL);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    let user_data = c.profile(&env, "5.2").join("extensions").join(".user").join("user_default").join(EXT_ID).join("settings.json");
-    write(&user_data, b"x");
-    assert_eq!(run(&env, "uninstall", None, &[]).0, 0);
-    assert!(!c.scripts(&env).exists());
-    assert!(env.content_dir.as_ref().unwrap().join("Scripts").is_dir());
-    assert!(!user_data.parent().unwrap().exists());
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    write(&scripts_in(&c.pkg).join("dbb_export.js"), "// export 2\n"); // an update in between
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert_eq!(fs::read(c.scripts().join("dbb_export.js")).unwrap(), b"// export 2\n");
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
+    assert!(!c.scripts().exists() && c.scripts().parent().unwrap().is_dir());
 }
 
 #[test]
@@ -568,71 +702,83 @@ fn uninstall_refuses_a_record_outside_the_content_dir() {
     let env = c.env(&ALL);
     let elsewhere = c.root().join("elsewhere").join("Scripts").join("Ropeway");
     let file = elsewhere.join("Send to Blender.dsa");
-    write(&file, b"// send\n");
+    write(&file, "// send\n");
     let digest = sha256::file(&file).unwrap();
     let record = json!({"scripts": {"folder": show(&elsewhere), "files": {"Send to Blender.dsa": digest}}});
-    write_record(&env, record.as_object().unwrap()).unwrap();
-    let (code, out) = run(&env, "uninstall", None, &["--skip", "plugin,blender"]);
+    env.write_record(record.as_object().unwrap()).unwrap();
+    let (code, out) = run(&env, &["uninstall", "--yes", "--skip", "plugin,blender"]);
     assert_eq!(code, 1, "{out}");
     assert!(file.is_file());
 }
 
+/// While something listens on the mailbox, the folder it is in stays.
 #[test]
-fn reinstall_after_an_update() {
+fn uninstall_leaves_a_mailbox_in_use() {
     let c = Case::new();
     let env = c.env(&ALL);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    write(&scripts_in(&c.pkg).join("dbb_export.js"), b"// export 2\n");
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    assert_eq!(fs::read(c.scripts(&env).join("dbb_export.js")).unwrap(), b"// export 2\n");
-    assert_eq!(run(&env, "uninstall", None, &[]).0, 0);
-    assert!(!c.scripts(&env).exists());
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    let presence = env.data().join("mailbox").join("presence").join("blender-77.json");
+    write_presence(&presence, 0.0);
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert!(code == 0 && out.contains("– 本机文件：跳过。Blender（进程 77）还在用"), "{out}");
+    assert!(presence.is_file());
+    // one that stopped updating it more than 20 s ago is gone
+    write_presence(&presence, 21.0);
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert!(code == 0 && !env.data().exists(), "{out}");
+}
+
+/// A presence file last updated `age` seconds ago.
+fn write_presence(path: &Path, age: f64) {
+    let at = (mailbox::now() - age) as i64;
+    let (y, m, d) = mailbox::civil(at.div_euclid(86_400));
+    let s = at.rem_euclid(86_400);
+    let updated = format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60);
+    write(path, json!({"updated": updated}).to_string());
 }
 
 #[test]
-fn find_blenders_from_5_2_on() {
+fn skip_leaves_parts_out() {
     let c = Case::new();
     let env = c.env(&ALL);
-    let versions: Vec<(u32, u32)> = find_blenders(&env, &[]).into_iter().map(|(v, _)| v).collect();
-    assert_eq!(versions, [(5, 2), (5, 3)]);
-}
-
-#[test]
-fn skip_names_steps() {
-    let c = Case::new();
-    let env = c.env(&ALL);
-    let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "plugin,blender"]);
+    let (code, out) = run(&env, &["install", "--yes", "--skip", "plugin,blender"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), Vec::<String>::new());
-    assert!(c.world.blender_commands("install-file").is_empty());
-    let args = parse(&["install".into(), "--yes".into(), "--skip".into(), "clients".into()]).unwrap();
-    let refused = install(&env, &args, &c.pkg, &mut Vec::new()).unwrap_err();
-    assert_eq!(refused, "--skip 只认 scripts,plugin,blender，不认识：clients");
+    assert_eq!(files_under(&c.plugins()), Vec::<String>::new());
+    assert!(c.world.blender_commands("install-file").is_empty() && c.scripts().is_dir());
+    // without the server nothing is registered, and the record says that it is not there
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let codex = env.home.join(".codex").join("config.toml");
+    write(&codex, "model = \"gpt-6\"\n");
+    let (code, out) = run(&env, &["install", "--yes", "--skip", "server"]);
+    assert!(code == 0 && !out.contains("登记") && !out.contains("AI"), "{out}");
+    assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
+    assert!(!env.server_dir().exists() && !env.read_record().contains_key("exe"));
+    assert_eq!(files_under(&c.plugins()), [DLL]);
 }
 
-// -- added with plan item 22 -----------------------------------------------------------------------------------------
+// ---- upgrades -------------------------------------------------------------------------------------------------------
 
 #[test]
 fn an_upgrade_removes_what_only_the_older_release_had() {
-    // plan candidate 14: install.py left a file only the older release had in the content directory, unrecorded
     let c = Case::new();
     let env = c.env(&ALL);
-    write(&scripts_in(&c.pkg).join("dbb_old.js"), b"// old\n");
-    write(&scripts_in(&c.pkg).join("dbb_edited.js"), b"// old too\n");
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    write(&c.scripts(&env).join("dbb_edited.js"), b"// edited by the user");
+    write(&scripts_in(&c.pkg).join("dbb_old.js"), "// old\n");
+    write(&scripts_in(&c.pkg).join("dbb_edited.js"), "// old too\n");
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    write(&c.scripts().join("dbb_edited.js"), "// edited by the user");
     fs::remove_file(scripts_in(&c.pkg).join("dbb_old.js")).unwrap();
     fs::remove_file(scripts_in(&c.pkg).join("dbb_edited.js")).unwrap();
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("删除上一版独有的 1 个文件"), "{out}");
     assert!(out.contains("dbb_edited.js（装好后被改过，留着）"), "{out}");
-    assert_eq!(files_under(&c.scripts(&env)), ["Send to Blender.dsa", "dbb_edited.js", "dbb_export.js"]);
-    let record = read_record(&env);
+    assert_eq!(files_under(&c.scripts()), ["Send to Blender.dsa", "dbb_edited.js", "dbb_export.js"]);
+    let record = env.read_record();
     let files: Vec<&String> = record["scripts"]["files"].as_object().unwrap().keys().collect();
     assert_eq!(files, ["Send to Blender.dsa", "dbb_export.js"]);
-    assert_eq!(run(&env, "uninstall", None, &[]).0, 0);
-    assert_eq!(files_under(&c.scripts(&env)), ["dbb_edited.js"]);
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
+    assert_eq!(files_under(&c.scripts()), ["dbb_edited.js"]);
 }
 
 #[test]
@@ -640,544 +786,489 @@ fn an_upgrade_keeps_a_file_the_new_release_names_in_other_letters() {
     // on Windows DBB_EXPORT.JS and dbb_export.js are one file: the new release's must stay
     let c = Case::new();
     let env = c.env(&ALL);
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    let mut record = read_record(&env);
-    let digest = sha256::file(&c.scripts(&env).join("dbb_export.js")).unwrap();
-    record["scripts"]["files"] = json!({"Send to Blender.dsa": record["scripts"]["files"]["Send to Blender.dsa"], "DBB_EXPORT.JS": digest});
-    write_record(&env, &record).unwrap();
-    let (code, out) = run(&env, "install", Some(&c.pkg), &[]);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    let mut record = env.read_record();
+    let digest = sha256::file(&c.scripts().join("dbb_export.js")).unwrap();
+    record["scripts"]["files"] = json!({"DBB_EXPORT.JS": digest});
+    env.write_record(&record).unwrap();
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert!(c.scripts(&env).join("dbb_export.js").is_file(), "{out}");
+    assert!(c.scripts().join("dbb_export.js").is_file(), "{out}");
 }
 
 #[test]
 fn an_install_elsewhere_is_kept_for_the_uninstall() {
     let c = Case::new();
     let env = c.env(&ALL);
-    let old = env.content_dir.as_ref().unwrap().join("Old Library").join("Scripts").join("DazBlenderBridge");
-    write(&old.join("Send to Blender.dsa"), b"// send\n");
+    let old = c.root().join("content").join("Old Library").join("Scripts").join("Ropeway");
+    write(&old.join("Send to Blender.dsa"), "// send\n");
     let digest = sha256::file(&old.join("Send to Blender.dsa")).unwrap();
-    let record = json!({"scripts": {"folder": show(&old), "files": {"Send to Blender.dsa": digest}}, "version": "0.3.0"});
-    write_record(&env, record.as_object().unwrap()).unwrap();
-    assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-    let record = read_record(&env);
-    assert_eq!(record["old_scripts"][0]["folder"], show(&old));
+    let record = json!({"scripts": {"folder": show(&old), "files": {"Send to Blender.dsa": digest}}});
+    env.write_record(record.as_object().unwrap()).unwrap();
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert_eq!(env.read_record()["old_scripts"][0]["folder"], show(&old));
     assert!(old.join("Send to Blender.dsa").is_file(), "an install elsewhere stays until the uninstall");
-    assert_eq!(run(&env, "uninstall", None, &[]).0, 0);
-    assert!(!old.exists());
-    assert!(!c.scripts(&env).exists());
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
+    assert!(!old.exists() && !c.scripts().exists());
 }
 
-/// Root plan item 70: one plugin took the place of two, and Daz Studio cannot have an old one beside it.
+/// The server in use by a client that is open is moved aside, and removed by a later install.
+#[cfg(windows)]
 #[test]
-fn an_old_plugin_keeps_the_new_one_out() {
-    for old in ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"] {
-        let c = Case::new();
-        let env = c.env(&DIAG);
-        let plugins = env.daz_plugins.clone().unwrap();
-        write(&plugins.join(old), b"MZ old");
-        let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
-        assert_eq!(code, 1, "{out}");
-        assert!(out.contains("✗ DAZ 插件") && out.contains(&format!("还有旧插件 {old}，不能和 dsp_Ropeway.dll 同时装着")), "{out}");
-        assert_eq!(files_under(&plugins), [old]);
-        let (_, out) = run(&env, "status", Some(&c.pkg), &[]);
-        assert!(out.contains(&format!("还有旧插件 {old}")), "{out}");
-        // beside an installed new one it is still the problem, though that DLL is the package's
-        write(&plugins.join(DLL), b"MZ plugin");
-        let (code, out) = diagnose_run(&c, &env);
-        assert_eq!(code, 1, "{out}");
-        let (line, next) = report_line(&out, "✗ DAZ 插件：");
-        assert!(line.contains(&format!("还有旧插件 {old}")) && next.contains("uninstall.cmd"), "{out}");
-        // the uninstall leaves the old one to the package it came from, and says so
-        let (code, out) = run(&env, "uninstall", None, &["--skip", "scripts,blender"]);
-        assert_eq!(code, 0, "{out}");
-        assert_eq!(files_under(&plugins), [old]);
-        assert!(out.contains(&format!("还有旧插件 {old}")) && out.contains("DazBlenderMCP 用的也是这个插件"), "{out}");
-        // without it the same install goes through
-        fs::remove_file(plugins.join(old)).unwrap();
-        let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
-        assert_eq!(code, 0, "{out}");
-        assert_eq!(files_under(&plugins), [DLL]);
-        c.assert_real_untouched();
-    }
-}
-
-#[test]
-fn the_record_is_written_as_install_py_wrote_it() {
-    // json.dump(record, ensure_ascii=False, indent=1), printed by Python 3.15
-    let record = json!({
-        "scripts": {"folder": "C:\\Users\\张三\\Documents\\DAZ 3D\\Studio\\My Library\\Scripts\\DazBlenderBridge",
-                    "files": {"Send to Blender.dsa": "ab", "dbb_export.js": "cd"}},
-        "old_scripts": [],
-        "plugin": "C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins\\dsp_DazBlenderBridge.dll",
-        "blenders": ["C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"],
-        "version": "0.3.0",
-        "installed": "2026-12-08 10:00:00",
-        "note": "tab\there \"q\" \u{1}",
-        "empty": {},
-    });
-    let python = "{\n \"scripts\": {\n  \"folder\": \"C:\\\\Users\\\\张三\\\\Documents\\\\DAZ 3D\\\\Studio\\\\My Library\\\\Scripts\\\\DazBlenderBridge\",\n  \"files\": {\n   \"Send to Blender.dsa\": \"ab\",\n   \"dbb_export.js\": \"cd\"\n  }\n },\n \"old_scripts\": [],\n \"plugin\": \"C:\\\\Program Files\\\\DAZ 3D\\\\DAZStudio6\\\\plugins\\\\dsp_DazBlenderBridge.dll\",\n \"blenders\": [\n  \"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 5.2\\\\blender.exe\"\n ],\n \"version\": \"0.3.0\",\n \"installed\": \"2026-12-08 10:00:00\",\n \"note\": \"tab\\there \\\"q\\\" \\u0001\",\n \"empty\": {}\n}";
-    assert_eq!(record_text(record.as_object().unwrap()), python);
-}
-
-#[test]
-fn a_record_install_py_wrote_is_read_and_removed() {
-    // a 0.3.0 install made by install.py: its record's text, the scripts and the plugin it put in place
+fn a_server_in_use_is_moved_aside() {
     let c = Case::new();
-    let env = c.env(&["content", "plugins", "blender"]);
-    let scripts = env.content_dir.as_ref().unwrap().join("Scripts").join("DazBlenderBridge");
-    write(&scripts.join("Send to Blender.dsa"), b"// send 0.3.0\n");
-    write(&scripts.join("dbb_only_in_030.js"), b"// gone in 0.4.0\n");
-    let plugin = env.daz_plugins.as_ref().unwrap().join("dsp_DazBlenderBridge.dll");
-    write(&plugin, b"MZ 0.3.0");
+    let env = c.env(&ALL);
+    let argv = ["install", "--yes", "--skip", "scripts,plugin,blender"];
+    assert_eq!(run(&env, &argv).0, 0);
+    let held = Held::new(&env.installed_exe());
+    let (code, out) = run(&env, &argv);
+    assert!(code == 0 && out.contains("还有 AI 客户端在用，改名为 ropeway-old-"), "{out}");
+    assert_eq!(fs::read(env.installed_exe()).unwrap(), fs::read(&env.exe).unwrap());
+    assert_eq!(files_under(&env.server_dir()).len(), 2);
+    drop(held);
+    assert_eq!(run(&env, &argv).0, 0);
+    assert_eq!(files_under(&env.server_dir()), [EXE]);
+}
+
+// ---- moving over from Ferry and DazBlenderMCP -----------------------------------------------------------------------
+
+const OLD_SCRIPTS: &str = "DazBlenderBridge";
+
+/// What Ferry 0.4.0's and DazBlenderMCP 0.2.0's installers left, in the redirected places: records, scripts, plugins,
+/// extensions (Ferry's enabled and with preferences, in 5.2; both in 5.3, DazBlenderMCP's from another repository and
+/// not enabled), mailboxes, a server and its registration in Codex.
+fn old_versions(c: &Case, env: &Env) -> PathBuf {
+    let scripts = c.root().join("content").join("Scripts").join(OLD_SCRIPTS);
+    write(&scripts.join("Send to Blender.dsa"), "// send 0.4.0\n");
+    write(&scripts.join("dbb_only_then.js"), "// 0.4.0\n");
+    for dll in OLD_DLLS {
+        write(&c.plugins().join(dll), "MZ old");
+    }
     let digest = |name: &str| sha256::file(&scripts.join(name)).unwrap();
-    let text = format!(
-        "{{\n \"scripts\": {{\n  \"folder\": {},\n  \"files\": {{\n   \"Send to Blender.dsa\": \"{}\",\n   \"dbb_only_in_030.js\": \"{}\"\n  }}\n }},\n \"plugin\": {},\n \"version\": \"0.3.0\",\n \"installed\": \"2026-12-08 10:00:00\"\n}}",
-        Value::from(show(&scripts)),
-        digest("Send to Blender.dsa"),
-        digest("dbb_only_in_030.js"),
-        Value::from(show(&plugin)),
+    let files = json!({"Send to Blender.dsa": digest("Send to Blender.dsa"),
+                       "dbb_only_then.js": digest("dbb_only_then.js")});
+    let ferry = json!({"scripts": {"folder": show(&scripts), "files": files}, "version": "0.4.0",
+                       "plugin": show(&c.plugins().join(OLD_DLLS[0])), "installed": "2026-12-11 19:31:00"});
+    write(&env.local().join("Ferry").join("install.json"), serde_json::to_string_pretty(&ferry).unwrap());
+    let old_home = env.home.join(".dazblendermcp");
+    write(&old_home.join("install.json"), r#"{"version": "0.2.0"}"#);
+    write(&old_home.join("server").join("dbmcp.exe"), "MZ dbmcp 0.2.0");
+    write(&old_home.join("mailbox").join("inbox").join("x.json"), "{}");
+    write(&env.temp().join(OLD_SCRIPTS).join("mailbox").join("inbox").join("y.json"), "{}");
+    let command = show(&old_home.join("server").join("dbmcp.exe")).replace('\\', "\\\\");
+    let table =
+        |app: &str| format!("[mcp_servers.{app}]\ncommand = \"{command}\"\nargs = [\"serve\", \"--app\", \"{app}\"]\n");
+    let codex = env.home.join(".codex").join("config.toml");
+    write(
+        &codex,
+        format!(
+            "model = \"gpt-6\"\n\n# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd\n{}\n{}\
+             # <<< DazBlenderMCP\n",
+            table("daz"),
+            table("blender")
+        ),
     );
-    write(&record_path(&env), text.as_bytes());
-    let (code, out) = run(&env, "status", Some(&c.pkg), &[]);
+    c.profile("5.2").put("user_default", "dbb_bridge", "0.4.0", true);
+    c.profile("5.2").set_values(&json!({"bl_ext.user_default.dbb_bridge": {"content_dir": "D:\\Mine"}}));
+    c.profile("5.3").put("user_default", "dbb_bridge", "0.4.0", true);
+    c.profile("5.3").put("blender_org", "dazblender_mcp", "0.2.0", false);
+    codex
+}
+
+#[test]
+fn an_install_takes_over_from_both_old_versions() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let codex = old_versions(&c, &env);
+    let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("版本 0.3.0，2026-12-08 10:00:00"), "{out}");
-    assert!(out.contains("2/2 个文件在"), "{out}");
-    let (code, out) = run(&env, "uninstall", None, &["--skip", "blender"]);
+    // it says beforehand what goes
+    let announced = |product: &str| {
+        let line = out.lines().find(|l| l.starts_with(&format!("  旧版 {product}：换掉并删除 ")));
+        line.unwrap_or_else(|| panic!("{product}\n{out}")).to_string()
+    };
+    let (ferry, mcp) = (announced("Ferry"), announced("DazBlenderMCP"));
+    for part in [OLD_DLLS[0], "DAZ 脚本", "Blender 5.2 的扩展 Ferry", "Blender 5.3 的扩展 Ferry", "mailbox"] {
+        assert!(ferry.contains(part), "{part}\n{ferry}");
+    }
+    for part in [OLD_DLLS[1], "Blender 5.3 的扩展 DazBlenderMCP", "Codex 里的登记", ".dazblendermcp"] {
+        assert!(mcp.contains(part), "{part}\n{mcp}");
+    }
+    // nothing of them is left
+    assert_eq!(files_under(&c.plugins()), [DLL]);
+    assert_eq!(files_under(&c.root().join("content")).len(), 2);
+    assert!(!c.scripts().with_file_name(OLD_SCRIPTS).exists());
+    for v in VERSIONS {
+        assert_eq!(c.profile(v).enabled(), [OURS]);
+        assert_eq!(files_under(&c.profile(v).0.join("extensions")).len(), 1);
+    }
+    let removed: Vec<String> =
+        c.world.blender_commands("remove").iter().map(|cmd| cmd.last().unwrap().clone()).collect();
+    assert_eq!(removed, ["user_default.dbb_bridge", "blender_org.dazblender_mcp", "user_default.dbb_bridge"]);
+    assert_eq!(c.profile("5.2").values()[OURS], json!({"content_dir": "D:\\Mine"}));
+    assert!(out.contains("Blender 5.2：删除旧扩展 Ferry，偏好设置搬了过来"), "{out}");
+    for folder in [env.local().join("Ferry"), env.home.join(".dazblendermcp"), env.temp().join(OLD_SCRIPTS)] {
+        assert!(!folder.exists(), "{}\n{out}", folder.display());
+    }
+    let text = fs::read_to_string(&codex).unwrap();
+    assert!(!text.contains("dbmcp") && !text.contains("DazBlenderMCP"), "{text}");
+    assert_eq!(text.matches(&show(&env.installed_exe()).replace('\\', "\\\\")).count(), 2, "{text}");
+    assert!(text.starts_with("model = \"gpt-6\"\n"), "{text}");
+    c.assert_real_untouched();
+    // the next time there is nothing old to speak of, and the uninstall leaves nothing
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert!(code == 0 && !out.contains("旧"), "{out}");
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
+    assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
+}
+
+/// The uninstall takes the old versions away as well, without an install in between.
+#[test]
+fn an_uninstall_removes_both_old_versions() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let codex = old_versions(&c, &env);
+    let (code, out) = run(&env, &REMOVE_IT);
     assert_eq!(code, 0, "{out}");
-    assert!(!scripts.exists(), "{out}");
-    // its plugin has another name since root plan item 70: said, not removed (until item 72)
-    assert!(plugin.is_file() && out.contains("还有旧插件 dsp_DazBlenderBridge.dll"), "{out}");
-    assert!(!env.data.exists(), "{out}");
+    assert_eq!(files_under(&c.plugins()), Vec::<String>::new());
+    assert_eq!(files_under(&c.root().join("content")), Vec::<String>::new());
+    for v in VERSIONS {
+        assert_eq!(files_under(&c.profile(v).0.join("extensions")), Vec::<String>::new());
+    }
+    assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
+    let kept: Vec<String> = files_under(&env.home).into_iter().filter(|f| !f.starts_with(".codex")).collect();
+    assert_eq!(kept, Vec::<String>::new(), "{out}");
+}
+
+/// The old versions' records and files stay while a part of them does.
+#[test]
+fn an_old_version_not_replaced_yet_keeps_its_files() {
+    // a step the user left out
+    let c = Case::new();
+    let env = c.env(&ALL);
+    old_versions(&c, &env);
+    let (code, out) = run(&env, &["install", "--yes", "--skip", "plugin"]);
+    assert_eq!(code, 0, "{out}");
+    let ferry = env.local().join("Ferry").join("install.json");
+    let line = out.lines().find(|l| l.starts_with("– 清理旧版 Ferry：跳过。")).unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains(OLD_DLLS[0]) && line.contains("还没有都换掉"), "{line}");
+    assert!(ferry.is_file() && out.contains("– 清理旧版 DazBlenderMCP：跳过。"), "{out}");
+    // a program that still runs the old version
+    let c = Case::new();
+    let env = c.env(&ALL);
+    old_versions(&c, &env);
+    let presence = env.temp().join(OLD_SCRIPTS).join("mailbox").join("presence").join("daz-4711.json");
+    write_presence(&presence, 1.0);
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("– 清理旧版 Ferry：跳过。DAZ Studio（进程 4711）还载入着旧版"), "{out}");
+    assert!(out.contains("✓ 清理旧版 DazBlenderMCP"), "{out}");
+    assert!(presence.is_file() && env.local().join("Ferry").join("install.json").is_file());
+    write_presence(&presence, 30.0);
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert!(code == 0 && out.contains("✓ 清理旧版 Ferry"), "{out}");
+    assert!(!presence.exists() && !env.local().join("Ferry").exists());
+}
+
+#[test]
+fn an_old_script_the_user_changed_stays() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    old_versions(&c, &env);
+    let edited = c.scripts().with_file_name(OLD_SCRIPTS).join("dbb_only_then.js");
+    write(&edited, "// mine");
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("旧版 Ferry：") && out.contains("dbb_only_then.js（装好后被改过，留着）"), "{out}");
+    assert_eq!(files_under(edited.parent().unwrap()), ["dbb_only_then.js"]);
+    assert!(!env.local().join("Ferry").exists(), "{out}"); // all that Ferry put there is gone
+}
+
+#[test]
+fn an_old_extension_that_stays_is_a_failure() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    old_versions(&c, &env);
+    c.world.old_stays.set(true);
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ Blender 扩展：没有完成。Blender 5.2 的旧扩展 Ferry 没删掉"), "{out}");
+    assert!(env.local().join("Ferry").is_dir() && env.home.join(".dazblendermcp").is_dir());
+}
+
+#[test]
+fn an_extension_that_does_not_load_is_a_failure() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    c.world.ext_blocked.set(true);
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("Blender 5.2 的扩展已安装并启用，但载入失败"), "{out}");
+}
+
+// ---- the questions --------------------------------------------------------------------------------------------------
+
+fn answers(c: &Case, given: &[&str]) {
+    *c.world.answers.borrow_mut() = given.iter().map(|a| format!("{a}\r\n")).collect();
 }
 
 #[test]
 fn no_at_the_prompt_changes_nothing() {
-    let mut c = Case::new();
-    c.world.answer = Some("n\n".into());
+    let c = Case::new();
     let env = c.env(&ALL);
-    let args = parse(&["install".to_string()]).unwrap();
-    let mut out = Vec::new();
-    assert_eq!(install(&env, &args, &c.pkg, &mut out).unwrap(), 1);
-    let out = String::from_utf8(out).unwrap();
-    assert!(out.contains("继续吗？[Y/n] 没有做任何改动。"), "{out}");
-    assert!(!env.data.exists() && !c.scripts(&env).exists());
+    for command in ["install", "uninstall"] {
+        answers(&c, &["n"]);
+        let (code, out) = run(&env, &[command]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("继续吗？[Y/n] 没有做任何改动。"), "{out}");
+        assert!(!env.data().exists() && !c.scripts().exists());
+    }
+    for yes in ["", "Y", "yes"] {
+        answers(&c, &[yes]);
+        assert_eq!(run(&env, &["install"]).0, 0);
+        assert!(c.scripts().exists());
+    }
+    // nobody to ask (a script runs it): it goes on, as the installers it replaced did
+    assert_eq!(run(&env, &["uninstall"]).0, 0);
+    assert!(!env.data().exists());
+}
+
+/// Explorer unpacks only the program when it is opened inside the zip.
+#[test]
+fn a_program_without_its_package_does_nothing() {
+    let c = Case::new();
+    let mut env = c.env(&ALL);
+    env.exe = c.root().join("alone").join(EXE);
+    write(&env.exe, "MZ");
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("先把整个 zip 解压出来") && out.contains("没有做任何改动"), "{out}");
+    assert!(!env.data().exists());
+    // the server alone needs no more than the program
+    assert_eq!(run(&env, &["install", "--yes", "--skip", "scripts,plugin,blender"]).0, 0);
+    // and one missing part fails alone
+    fs::remove_dir_all(c.pkg.join("daz")).unwrap();
+    let env = c.env(&ALL);
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert!(code == 1 && out.contains("✗ DAZ 插件：没有完成。发布包里没有") && out.contains("✓ DAZ 脚本"), "{out}");
+}
+
+/// Runs the menu with `given` typed; (exit code, what was printed, the commands it ran).
+fn menu(given: &[&str], result: Result<i32, &'static str>) -> (i32, String, Vec<(Action, bool)>) {
+    let world = Fake::default();
+    *world.answers.borrow_mut() = given.iter().map(|a| format!("{a}\r\n")).collect();
+    let (mut out, mut ran) = (Vec::new(), Vec::new());
+    let code = menu_with(&world, &mut out, &mut |args, out| {
+        ran.push((args.action, args.has("server") || args.has("clients")));
+        let _ = writeln!(out, "it ran");
+        result.unwrap_or_else(|text| std::panic::panic_any(text))
+    });
+    assert!(world.answers.borrow().is_empty(), "an answer was not asked for");
+    (code, String::from_utf8(out).unwrap(), ran)
 }
 
 #[test]
-fn the_hidden_commands_touch_the_plugin_dll_only() {
-    let t = Tmp::new();
-    let src = t.0.join("pkg").join(DLL);
-    write(&src, b"MZ plugin");
-    let other = t.0.join("pkg").join("other.dll");
-    write(&other, b"MZ other");
-    let dst = t.0.join("plugins").join(DLL);
-    fs::create_dir_all(dst.parent().unwrap()).unwrap();
-    let a = |v: &[&Path]| v.iter().map(|p| show(p)).collect::<Vec<String>>();
-    let with = |cmd: &str, v: &[&Path]| elevated(&[vec![cmd.to_string()], a(v)].concat());
-    assert_eq!(with(COPY_PLUGIN, &[&other, &dst]), Some(NOT_THE_DLL));
-    assert!(!dst.exists());
-    assert_eq!(with(COPY_PLUGIN, &[&src, &dst.with_file_name("x.dll")]), Some(NOT_THE_DLL));
-    assert_eq!(with(COPY_PLUGIN, &[&src, &dst]), Some(0));
-    assert_eq!(fs::read(&dst).unwrap(), b"MZ plugin");
-    assert_eq!(with(REMOVE_PLUGIN, &[&other]), Some(NOT_THE_DLL));
-    assert!(other.exists());
-    assert_eq!(with(REMOVE_PLUGIN, &[&dst]), Some(0));
-    assert!(!dst.exists());
-    // what failed comes back as its OS error code (here: no such file), for the starting program's message
-    let gone = io::Error::from(io::ErrorKind::NotFound);
-    let code = with(REMOVE_PLUGIN, &[&dst]).unwrap();
-    assert!(code != 0 && code != NOT_THE_DLL && io::Error::from_raw_os_error(code).kind() == gone.kind(), "{code}");
-    assert_eq!(elevated(&["install".into()]), None);
-    assert_eq!(elevated(&[COPY_PLUGIN.into(), show(&src)]), None);
+fn the_menu_runs_what_is_chosen_and_waits() {
+    const WAIT: &str = "按回车键关闭这个窗口。";
+    for (choice, action, ai) in [
+        ("", Action::Install, true),
+        ("1", Action::Install, true),
+        ("2", Action::Install, false),
+        ("3", Action::Status, true),
+        ("4", Action::Uninstall, true),
+    ] {
+        let (code, out, ran) = menu(&[choice, ""], Ok(0));
+        assert_eq!((code, ran), (0, vec![(action, ai)]), "{choice}");
+        assert!(out.contains("it ran\n") && out.ends_with(WAIT), "{out}");
+    }
+    let (code, out, ran) = menu(&["7", "x", "3", ""], Ok(1));
+    assert_eq!((code, ran.len()), (1, 1));
+    assert!(out.contains("没有这一项：7") && out.contains("没有这一项：x"), "{out}");
+    let (code, out, ran) = menu(&["0"], Ok(0)); // leaving waits for nothing
+    assert!(code == 0 && ran.is_empty() && !out.contains(WAIT), "{out}");
+    // a crash leaves the window open too
+    let (code, out, _) = menu(&["1", ""], Err("a bug"));
+    assert!(code == 1 && out.ends_with(WAIT), "{out}");
 }
 
+// ---- as administrator -----------------------------------------------------------------------------------------------
+
 #[test]
-fn the_administrator_process_is_quoted_in_the_message() {
-    assert_eq!(child_said(0), "管理员进程报告成功");
-    let said = child_said(5);
-    assert!(said.starts_with("管理员进程：") && said.contains("os error 5"), "{said}");
+fn the_hidden_command_touches_the_three_plugins_only() {
+    let t = Tmp(temp("admin"));
+    let (plugins, src, other) = (t.0.join("plugins"), t.0.join("pkg").join(DLL), t.0.join("pkg").join("other.dll"));
+    write(&src, "MZ plugin");
+    write(&other, "MZ other");
+    let run = |args: &[&Path]| {
+        crate::main(&[vec![daz::AS_ADMIN.to_string()], args.iter().map(|p| show(p)).collect()].concat())
+    };
+    let fill = || {
+        for name in OLD_DLLS.iter().chain(&["dsp_Other.dll"]) {
+            write(&plugins.join(name), "MZ");
+        }
+    };
+    fill();
+    let before = files_under(&t.0);
+    let elsewhere = t.0.join("elsewhere");
+    copy_tree(&plugins, &elsewhere);
+    fs::rename(elsewhere, t.0.join("not plugins")).unwrap();
+    for refused in [
+        vec![plugins.as_path(), &other], // not our DLL
+        vec![&t.0.join("not plugins")],  // not a plugins folder
+        vec![Path::new("plugins")],      // a relative one
+        vec![&plugins, Path::new(DLL)],  // a relative source
+        vec![&plugins, &src, &src],
+        vec![],
+    ] {
+        assert_eq!(run(&refused), 87, "{refused:?}");
+    }
+    fs::remove_dir_all(t.0.join("not plugins")).unwrap();
+    assert_eq!(files_under(&t.0), before);
+    assert_eq!(run(&[&plugins, &src]), 0);
+    assert_eq!(files_under(&plugins), ["dsp_Other.dll", DLL]);
+    assert_eq!(fs::read(plugins.join(DLL)).unwrap(), b"MZ plugin");
+    fill();
+    assert_eq!(run(&[&plugins]), 0);
+    assert_eq!(files_under(&plugins), ["dsp_Other.dll"]);
+    // what failed comes back as Windows' error code, for the starting program's message
+    let code = run(&[&t.0.join("missing").join("plugins"), &src]);
+    let missing = io::Error::from_raw_os_error(code).kind();
+    assert!(code != 87 && missing == io::ErrorKind::NotFound, "{code}");
 }
 
 #[test]
 fn command_lines_quote_as_windows_reads_them() {
+    use crate::world::{command_line, quote};
     assert_eq!(quote(r"C:\plugins\x.dll"), r"C:\plugins\x.dll");
     assert_eq!(quote(r"C:\Program Files\DAZ 3D\x.dll"), r#""C:\Program Files\DAZ 3D\x.dll""#);
     assert_eq!(quote(r"C:\a b\"), r#""C:\a b\\""#);
     assert_eq!(quote(r#"say "hi""#), r#""say \"hi\"""#);
     assert_eq!(quote(""), r#""""#);
-    assert_eq!(command_line(&[COPY_PLUGIN.into(), r"C:\a b\x.dll".into()]), r#"__copy-plugin "C:\a b\x.dll""#);
+    assert_eq!(command_line(&["__plugins".into(), r"C:\a b\plugins".into()]), r#"__plugins "C:\a b\plugins""#);
+}
+
+// ---- where things are -----------------------------------------------------------------------------------------------
+
+#[test]
+fn one_blender_per_version_from_5_2_on() {
+    let world = Fake::default();
+    let home = Tmp(temp("pf"));
+    let env = home_env(&world, &home.0);
+    let root = env.program_files.join("Blender Foundation");
+    for (folder, version) in [
+        ("Blender 5.1", "5.1"),
+        ("Blender 5.2.3-old", "5.2"),
+        ("Blender 5.2", "5.2"),
+        ("Blender 5.3", "5.3"),
+        ("Blender junk", "scripts"),
+        ("Portable", "5.4"),
+    ] {
+        let at = if folder == "Portable" { &home.0 } else { &root };
+        fs::create_dir_all(at.join(folder).join(version)).unwrap();
+        write(&at.join(folder).join("blender.exe"), "");
+    }
+    let recorded = show(&home.0.join("Portable").join("blender.exe"));
+    let names = |given: &[String], recorded: &[String]| -> Vec<(blender::Version, String)> {
+        let folder = |exe: &Path| exe.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        find(&env, given, recorded).into_iter().map(|(v, exe)| (v, folder(&exe))).collect()
+    };
+    let installed = [((5, 2), "Blender 5.2".to_string()), ((5, 3), "Blender 5.3".to_string())];
+    assert_eq!(names(&[], &["C:\\gone\\blender.exe".into()]), installed);
+    // one a record names, and only the ones given
+    assert_eq!(names(&[], std::slice::from_ref(&recorded))[2], ((5, 4), "Portable".to_string()));
+    assert_eq!(names(std::slice::from_ref(&recorded), &[]), [((5, 4), "Portable".to_string())]);
 }
 
 #[test]
-fn blender_is_asked_what_install_py_asked() {
-    // and, since root plan item 71, which of the two extensions ours replaced are enabled
+fn content_directories_from_the_registry() {
+    // ContentDir<n> in number order, empty ones skipped; none at all gives Daz's two default libraries
+    let world = Fake::default();
+    let args = Args { home: Some("C:\\Users\\me".into()), ..Args::default() };
+    let mut env = Env::new(&world, BTreeMap::from([("PUBLIC".to_string(), "C:\\Users\\Public".to_string())]), &args);
+    env.sandbox = false;
+    let set = |values: &[(&str, &str)]| {
+        *world.settings.borrow_mut() = values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    };
+    set(&[("ContentDir10", "D:\\Ten"), ("Language", "zh"), ("ContentDir", "x"), ("ContentDirs", "y")]);
+    assert_eq!(daz::content_dirs(&env), [PathBuf::from("D:\\Ten")]);
+    set(&[("ContentDir10", "D:\\Ten"), ("ContentDir2", ""), ("ContentDir0", "C:\\Zero"), ("LastPath", "C:\\x")]);
+    assert_eq!(daz::content_dirs(&env), [PathBuf::from("C:\\Zero"), PathBuf::from("D:\\Ten")]);
+    set(&[("Language", "zh")]);
+    let dirs = daz::content_dirs(&env);
+    assert!(dirs[0].ends_with(Path::new("Documents").join("DAZ 3D").join("Studio").join("My Library")), "{dirs:?}");
+    assert_eq!(dirs[1], Path::new("C:\\Users\\Public").join("Documents").join("My DAZ 3D Library"));
+}
+
+#[test]
+fn a_record_ferry_wrote_is_read() {
+    // as 0.3.0's install.py wrote it, printed by Python 3.15 (json.dump, ensure_ascii=False, indent=1)
+    let text = "{\n \"scripts\": {\n  \"folder\": \"C:\\\\Users\\\\张三\\\\Documents\\\\DAZ 3D\\\\Studio\\\\My Library\\\\Scripts\\\\DazBlenderBridge\",\n  \"files\": {\n   \"Send to Blender.dsa\": \"ab\",\n   \"dbb_export.js\": \"cd\"\n  }\n },\n \"old_scripts\": [],\n \"plugin\": \"C:\\\\Program Files\\\\DAZ 3D\\\\DAZStudio6\\\\plugins\\\\dsp_DazBlenderBridge.dll\",\n \"blenders\": [\n  \"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 5.2\\\\blender.exe\"\n ],\n \"version\": \"0.3.0\",\n \"installed\": \"2026-12-08 10:00:00\"\n}";
+    let (world, home) = (Fake::default(), Tmp(temp("record")));
+    let env = home_env(&world, &home.0);
+    write(&env.local().join("Ferry").join("install.json"), text);
+    let record = old::ferry_record(&env);
+    let scripts = Scripts::all(&record).unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert!(scripts[0].folder.ends_with("Scripts\\DazBlenderBridge") && scripts[0].folder.contains("张三"));
     assert_eq!(
-        blender_state_expr(),
-        "import bpy, json, os; d = bpy.utils.user_resource('EXTENSIONS', path='user_default'); print('FERRY-STATE ' + \
-         json.dumps({'enabled': 'bl_ext.user_default.ropeway' in bpy.context.preferences.addons, 'installed': \
-         os.path.isfile(os.path.join(d, 'ropeway', 'blender_manifest.toml')), 'folder': d, 'user_data': \
-         os.path.join(bpy.utils.user_resource('EXTENSIONS'), '.user', 'user_default', 'ropeway'), 'old': [i for i in \
-         ('dbb_bridge', 'dazblender_mcp') if 'bl_ext.user_default.' + i in bpy.context.preferences.addons]}))"
+        scripts[0].files,
+        [("Send to Blender.dsa", "ab"), ("dbb_export.js", "cd")].map(|(a, b)| (a.into(), b.into()))
     );
+    assert_eq!(blender::recorded(&env), ["C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"]);
 }
 
 #[test]
-fn the_command_line_reads_as_argparse_read_it() {
+fn a_name_in_a_record_cannot_leave_its_folder() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let outside = c.root().join("content").join("outside.dsa");
+    write(&outside, "x");
+    fs::create_dir_all(c.scripts()).unwrap();
+    let digest = sha256::file(&outside).unwrap();
+    let files = json!({"../../outside.dsa": digest, "..\\..\\outside.dsa": digest, show(&outside): digest});
+    env.write_record(json!({"scripts": {"folder": show(&c.scripts()), "files": files}}).as_object().unwrap()).unwrap();
+    let (code, out) = run(&env, &["uninstall", "--yes", "--skip", "plugin,blender"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(outside.is_file());
+}
+
+// ---- the command line -----------------------------------------------------------------------------------------------
+
+#[test]
+fn the_command_line() {
     let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    let a = parse(&argv("--yes status --skip=plugin --blender a.exe --blender b.exe --data d")).unwrap();
-    assert_eq!((a.action, a.yes, a.skip.as_deref(), a.data.as_deref()), (Action::Status, true, Some("plugin"), Some("d")));
+    let (a, _) =
+        parse(&argv("install --yes --skip=plugin --blender a.exe --blender b.exe --clients codex,dsh")).unwrap();
+    assert_eq!((a.action, a.yes, &a.skip), (Action::Install, true, &BTreeSet::from(["plugin".to_string()])));
     assert_eq!(a.blender, ["a.exe", "b.exe"]);
-    assert_eq!(parse(&[]).unwrap().action, Action::Install);
-    assert_eq!(parse(&argv("uninstall")).unwrap().action, Action::Uninstall);
-    assert_eq!(parse(&argv("diagnose")).unwrap().action, Action::Diagnose);
-    assert_eq!(parse(&argv("--help")).unwrap_err(), ParseStop::Help);
-    for bad in ["remove", "install status", "--skip", "--skip --yes", "--frobnicate", "--yes=1"] {
+    assert_eq!(a.clients().iter().map(|c| c.key()).collect::<Vec<_>>(), ["codex", "dsh"]);
+    let (a, _) = parse(&argv("install --skip server")).unwrap();
+    assert!(a.clients().is_empty() && !a.has("clients") && a.has("scripts"));
+    assert_eq!(parse(&argv("uninstall")).unwrap().0.action, Action::Uninstall);
+    for same in ["status", "diagnose"] {
+        assert_eq!(parse(&argv(same)).unwrap().0.action, Action::Status);
+    }
+    assert_eq!(parse(&argv("install --help")).unwrap_err(), ParseStop::Help);
+    for bad in [
+        "remove",
+        "install status",
+        "status --skip",
+        "status --skip --yes",
+        "status --frobnicate",
+        "status --yes=1",
+        "install --skip daz",
+        "install --skip clients,x",
+        "install --clients claude,vscode",
+        "status --test-running x",
+        "status --home h --test-sac x",
+    ] {
         assert!(matches!(parse(&argv(bad)), Err(ParseStop::Usage(_))), "{bad}");
     }
-}
-
-#[test]
-fn inside_means_the_folder_or_under_it() {
-    let root = Path::new("/c/content");
-    assert!(inside("/c/content", root));
-    assert!(inside("/c/content/Scripts/DazBlenderBridge", root));
-    assert!(!inside("/c/content2/Scripts", root));
-    assert!(!inside("/c", root));
-}
-
-// -- diagnose (plan item 30): each check fine, missing and blocked; read only ---------------------------------------
-
-/// The parts diagnose reads, all redirected.
-const DIAG: [&str; 4] = ["content", "plugins", "blender", "appdata"];
-const LOADED: &str = "[VERBOSE] :: \tdsp_Ropeway.dll successfully loaded";
-
-/// (file, sha256) of every file under `folder`.
-fn digests(folder: &Path) -> Vec<(String, String)> {
-    files_under(folder).into_iter().map(|f| (f.clone(), sha256::file(&folder.join(&f)).unwrap())).collect()
-}
-
-/// Runs diagnose: (exit code, what it printed). It must change no file it reads (the content directory, plugins, the
-/// install record, Daz Studio's log; the Blender side is simulated by Fake).
-fn diagnose_run(c: &Case, env: &Env) -> (u8, String) {
-    let parts = ["content", "plugins", "data", "appdata"].map(|p| c.root().join(p));
-    let before: Vec<_> = parts.iter().map(|p| digests(p)).collect();
-    let r = run(env, "diagnose", Some(&c.pkg), &[]);
-    let after: Vec<_> = parts.iter().map(|p| digests(p)).collect();
-    assert_eq!(after, before, "diagnose changed a file\n{}", r.1);
-    r
-}
-
-/// The report line that starts with `start`, and the "next step" line under it (empty when none).
-fn report_line<'a>(out: &'a str, start: &str) -> (&'a str, &'a str) {
-    let lines: Vec<&str> = out.lines().collect();
-    let i = lines.iter().position(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line {start:?} in\n{out}"));
-    let next = lines.get(i + 1).filter(|l| l.starts_with("    下一步：")).copied().unwrap_or("");
-    (lines[i], next)
-}
-
-/// Daz Studio's log in the redirected %APPDATA%: one start per item, each with the line given for our plugin (None:
-/// no line). Starts are dated 2026-12-10, -11, ...
-fn write_daz_log(env: &Env, starts: &[Option<&str>]) -> PathBuf {
-    let mut text = String::new();
-    for (i, line) in starts.iter().enumerate() {
-        let day = format!("2026-12-1{i}");
-        text.push_str(&format!("{day} 16:04:59.710 +++++++++++++++ Daz Studio 6.26.2026.30901 starting +++++++++++++++++\n"));
-        text.push_str(&format!("{day} 16:05:02.924 [INFO] :: Loading plugins...\n"));
-        text.push_str(&format!("{day} 16:05:02.927 [VERBOSE] :: \tdsp_ClothesSimulation.dll successfully loaded\n"));
-        if let Some(line) = line {
-            text.push_str(&format!("{day} 16:05:02.930 {line}\n"));
-        }
-        text.push_str(&format!("{day} 16:05:04.238 [INFO] :: Ropeway: plugin 0.1.0 started\n"));
-        text.push_str(&format!("{day} 16:05:04.261 [INFO] :: DAZ Studio started\n"));
-    }
-    let path = env.appdata.as_ref().unwrap().join("DAZ 3D").join("Studio6").join("log.txt");
-    write(&path, text.as_bytes());
-    path
-}
-
-/// `t` as an event's SystemTime: "2026-12-11T04:35:02.1234567Z".
-fn utc_text(t: SystemTime) -> String {
-    let since = t.duration_since(SystemTime::UNIX_EPOCH).unwrap();
-    let secs = since.as_secs() as i64;
-    let (y, m, d) = diagnose::civil_from_days(secs.div_euclid(86_400));
-    let s = secs.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:07}Z", s / 3600, s / 60 % 60, s % 60, since.subsec_nanos() / 100)
-}
-
-/// A Code Integrity block event (3077) as Windows renders it, for `file`, at `at`, by `policy`.
-fn ci_event(file: &Path, at: SystemTime, policy: &str) -> String {
-    let shown = show(file);
-    let tail = if shown.as_bytes().get(1) == Some(&b':') { &shown[2..] } else { shown.as_str() };
-    format!(
-        "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>3077</EventID>\
-         <TimeCreated SystemTime='{}'/></System><EventData><Data Name='File Name'>\\Device\\HarddiskVolume3{tail}</Data>\
-         <Data Name='Process Name'>\\Device\\HarddiskVolume3\\Program Files\\DAZ 3D\\DAZStudio6\\DAZStudio.exe</Data>\
-         <Data Name='PolicyName'>{policy}</Data></EventData></Event>",
-        utc_text(at)
-    )
-}
-
-/// A Case with Ferry installed into every redirected part, and Daz Studio started since (its log says it loaded the
-/// plugin).
-fn installed() -> Case {
-    let c = Case::new();
-    {
-        let env = c.env(&DIAG);
-        assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
-        write_daz_log(&env, &[Some(LOADED)]);
-    }
-    c
-}
-
-fn plugin_dll(env: &Env) -> PathBuf {
-    env.daz_plugins.as_ref().unwrap().join(DLL)
-}
-
-#[test]
-fn diagnose_finds_nothing_wrong_after_an_install() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 0, "{out}");
-    for check in ["✓ DAZ 脚本", "✓ DAZ 插件", "✓ DAZ 日志", "✓ Blender 5.2", "✓ Blender 5.3", "✓ 智能应用控制", "✓ 代码完整性"] {
-        report_line(&out, check);
-    }
-    assert!(!out.contains('✗') && !out.contains("\n–") && !out.contains("\n!"), "{out}");
-    assert!(out.starts_with("Ferry 0.1.0 诊断：只读，不改任何东西。\n") && out.ends_with("没有发现问题。\n"), "{out}");
-    assert!(report_line(&out, "✓ DAZ 日志").0.contains("（2026-12-10 16:04:59）载入了插件，插件 0.1.0 已启动"), "{out}");
-    c.assert_real_untouched();
-}
-
-#[test]
-fn diagnose_names_what_is_missing() {
-    let c = Case::new();
-    let env = c.env(&DIAG);
-    c.world.sac.set(None);
-    *c.world.ci_events.borrow_mut() = Err(5);
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let next = "    下一步：关掉 DAZ Studio 和 Blender，运行发布包里的 install.cmd";
-    assert_eq!(report_line(&out, "✗ DAZ 脚本：DAZ Studio 的第一个内容目录").1, next, "{out}");
-    assert!(report_line(&out, "✗ DAZ 插件：没有安装").1.starts_with(next), "{out}");
-    report_line(&out, "– DAZ 日志：没有 ");
-    assert_eq!(report_line(&out, "✗ Blender 5.2：没有安装扩展").1, next, "{out}");
-    report_line(&out, "✗ Blender 5.3：没有安装扩展");
-    report_line(&out, "– 智能应用控制：读不到状态");
-    report_line(&out, "– 代码完整性：读不了 Windows 的日志 Microsoft-Windows-CodeIntegrity/Operational");
-    assert!(out.ends_with("发现 4 个问题（3 项查不了，见 –），下一步见每个 ✗ 下面；处理后再运行一次诊断。\n"), "{out}");
-    c.assert_real_untouched();
-}
-
-#[test]
-fn diagnose_scripts() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    let folder = c.scripts(&env);
-    // changed: another version of one file
-    write(&folder.join("dbb_export.js"), b"// export 0.0.9\n");
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (line, next) = report_line(&out, "✗ DAZ 脚本：");
-    assert!(line.ends_with("里有 1 个文件与发布包里的不同（别的版本或改过）：dbb_export.js") && next.contains("同一个发布包"), "{out}");
-    // missing: one file
-    fs::remove_file(folder.join("dbb_export.js")).unwrap();
-    let out = diagnose_run(&c, &env).1;
-    assert!(report_line(&out, "✗ DAZ 脚本：").0.ends_with("缺 1 个文件：dbb_export.js"), "{out}");
-    // all missing from the first content directory, but in another one: Daz Studio finds them there
-    let other = c.root().join("other library");
-    copy_tree(&scripts_in(&c.pkg), &other.join("Scripts").join("Ropeway"));
-    fs::remove_dir_all(&folder).unwrap();
-    c.world.more_settings.borrow_mut().insert("ContentDir1".into(), show(&other));
-    let (code, out) = diagnose_run(&c, &env);
-    assert!(report_line(&out, "! DAZ 脚本：不在第一个内容目录").0.contains(&show(&other)), "{out}");
-    assert_eq!(code, 0, "{out}");
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    for f in files_under(from) {
-        write(&to.join(&f), &fs::read(from.join(&f)).unwrap());
-    }
-}
-
-#[test]
-fn diagnose_plugin() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    let dll = plugin_dll(&env);
-    write(&dll, b"MZ another version");
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (line, next) = report_line(&out, "✗ DAZ 插件：");
-    assert!(line.ends_with("与发布包里的不同（别的版本）") && next.contains("同一个发布包"), "{out}");
-    fs::remove_file(&dll).unwrap();
-    write_daz_log(&env, &[None]);
-    let out = diagnose_run(&c, &env).1;
-    assert!(report_line(&out, "✗ DAZ 插件：没有安装").1.contains("UAC"), "{out}");
-    // without the plugin the log has no line about it: nothing to fix there
-    report_line(&out, "! DAZ 日志：DAZ Studio 最近一次启动（2026-12-10 16:04:59）没有载入插件（没有安装）");
-}
-
-#[test]
-fn diagnose_daz_log() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    // the last start disabled it (an earlier one had loaded it)
-    let log = write_daz_log(&env, &[Some(LOADED), Some("[WARNING] :: \tdsp_Ropeway.dll is manually disabled")]);
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (line, next) = report_line(&out, "✗ DAZ 日志：");
-    assert_eq!(line, "✗ DAZ 日志：DAZ Studio 最近一次启动（2026-12-11 16:04:59）没有载入插件：dsp_Ropeway.dll is manually disabled");
-    assert!(next.contains("About Installed Plugins"), "{out}");
-    write_daz_log(&env, &[Some("[WARNING] :: \tdsp_Ropeway.dll cannot be loaded - it was made for an unsupported version of Daz Studio")]);
-    assert!(report_line(&diagnose_run(&c, &env).1, "✗ DAZ 日志：").1.contains("6.26"));
-    // loaded, but an environment variable keeps it from listening
-    write_daz_log(&env, &[Some(LOADED)]);
-    let text = fs::read_to_string(&log).unwrap();
-    write(&log, text.replace("0.1.0 started\n", "0.1.0 started, not listening (ROPEWAY_LISTEN=0)\n").as_bytes());
-    let (code, out) = diagnose_run(&c, &env);
-    assert!(report_line(&out, "! DAZ 日志：").0.contains("插件 0.1.0 已启动，但环境变量 ROPEWAY_LISTEN=0 让它不接收"), "{out}");
-    assert_eq!(code, 0, "{out}");
-    // no line for an installed plugin: Windows did not let it load
-    write_daz_log(&env, &[None]);
-    let out = diagnose_run(&c, &env).1;
-    assert!(report_line(&out, "✗ DAZ 日志：").0.contains("没有提到插件"), "{out}");
-    // ... unless it was installed after that start
-    let earlier = fs::File::options().write(true).open(&log).unwrap();
-    earlier.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
-    drop(earlier);
-    let (code, out) = diagnose_run(&c, &env);
-    report_line(&out, "! DAZ 日志：插件是 DAZ Studio 最近一次启动（2026-12-10 16:04:59）之后装上的");
-    assert_eq!(code, 0, "{out}");
-    // a start that loaded an earlier copy (the real setup on 2026-12-18: 0.3.0 in the log, 0.4.0 installed later)
-    let log = write_daz_log(&env, &[Some(LOADED)]);
-    let earlier = fs::File::options().write(true).open(&log).unwrap();
-    earlier.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
-    drop(earlier);
-    let (code, out) = diagnose_run(&c, &env);
-    let line = report_line(&out, "! DAZ 日志：DAZ Studio 最近一次启动（2026-12-10 16:04:59）载入了插件").0;
-    assert!(line.ends_with("现在的插件是之后装上的，重开 DAZ Studio 才会载入"), "{out}");
-    assert_eq!(code, 0, "{out}");
-    fs::remove_file(&log).unwrap();
-    report_line(&diagnose_run(&c, &env).1, "– DAZ 日志：没有 ");
-}
-
-#[test]
-fn diagnose_never_reads_the_real_daz_log_in_test_mode() {
-    let c = installed();
-    // APPDATA is always set: in test mode only --appdata counts
-    let real = c.root().join("real-appdata");
-    write(&real.join("DAZ 3D").join("Studio6").join("log.txt"), LOADED.as_bytes());
-    let mut env = c.env(&ALL);
-    env.vars.insert("APPDATA".into(), show(&real));
-    let out = run(&env, "diagnose", Some(&c.pkg), &[]).1;
-    report_line(&out, "– DAZ 日志：测试模式（--data）下要同时给 --appdata，否则会读真实的 DAZ 日志");
-}
-
-#[test]
-fn diagnose_blender() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    c.world.ext_blocked.set(true);
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (line, next) = report_line(&out, "✗ Blender 5.3：");
-    assert!(line.contains("已启用，但载入失败") && next.contains("Ropeway could not load"), "{out}");
-    c.world.ext_blocked.set(false);
-    let prefs = c.profile(&env, "5.2").join("prefs.json");
-    write(&prefs, b"[]");
-    let out = diagnose_run(&c, &env).1;
-    report_line(&out, "✗ Blender 5.2：扩展已安装，没有启用");
-    report_line(&out, "✓ Blender 5.3：扩展已安装、启用并载入");
-    // diagnose asks whether it loaded; install and status still ask what install.py asked
-    assert!(c.world.commands.borrow().iter().any(|cmd| cmd.iter().any(|a| a == &blender_loaded_expr())));
-    assert_eq!(blender_loaded_expr(), blender_state_expr().replace(
-        "'installed':",
-        "'loaded': bool(__import__('addon_utils').check('bl_ext.user_default.ropeway')[1]), 'installed':"
-    ));
-}
-
-/// Root plan item 71: the extension does nothing while one of the two it replaced is enabled; the user removes those.
-#[test]
-fn an_old_extension_beside_ours_is_named() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    let prefs = c.profile(&env, "5.2").join("prefs.json");
-    write(&prefs, br#"["bl_ext.user_default.dbb_bridge", "bl_ext.user_default.ropeway"]"#);
-    let what = "旧扩展 Ferry 还启用着，Ropeway 扩展在它停用前不工作";
-    let next = "在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载 Ferry，再重启 Blender";
-    let (code, out) = diagnose_run(&c, &env);
-    let line = report_line(&out, "✗ Blender 5.2：");
-    assert!(code == 1 && line.0.ends_with(what) && line.1.contains(next), "{out}");
-    report_line(&out, "✓ Blender 5.3：");
-    let out = run(&env, "status", Some(&c.pkg), &[]).1;
-    assert!(out.contains(&format!("Blender 5.2：已安装并启用，但{what}：{next}")) && out.contains("Blender 5.3：已安装并启用\n"), "{out}");
-    let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,plugin"]);
-    assert!(code == 0 && out.contains(&format!("Blender 5.2：{what}：{next}")) && !out.contains("5.3：旧"), "{out}");
-}
-
-#[test]
-fn diagnose_smart_app_control() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    c.world.sac.set(Some(1));
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    assert!(report_line(&out, "✗ 智能应用控制：开着").1.contains("Windows 安全中心"), "{out}");
-    c.world.sac.set(Some(2));
-    let (code, out) = diagnose_run(&c, &env);
-    report_line(&out, "! 智能应用控制：评估模式");
-    assert_eq!(code, 0, "{out}");
-}
-
-#[test]
-fn diagnose_code_integrity() {
-    let c = installed();
-    let env = c.env(&DIAG);
-    let dll = plugin_dll(&env);
-    let later = SystemTime::now() + Duration::from_secs(60);
-    let set = |events: Vec<String>| *c.world.ci_events.borrow_mut() = Ok(events);
-    // Smart App Control blocked the installed plugin
-    c.world.sac.set(Some(1));
-    set(vec![ci_event(&c.root().join("elsewhere.dll"), later, "VerifiedAndReputableDesktop"), ci_event(&dll, later, "VerifiedAndReputableDesktop")]);
-    let out = diagnose_run(&c, &env).1;
-    let (line, next) = report_line(&out, "✗ 代码完整性：DAZ 插件 ");
-    assert!(line.ends_with("被智能应用控制拦下，DAZ Studio 载入不了它（事件 3077）") && next.contains("智能应用控制"), "{out}");
-    // a block from before the file was put there was another copy; Smart App Control's blocks end when it is off
-    set(vec![ci_event(&dll, SystemTime::now() - Duration::from_secs(3600), "VerifiedAndReputableDesktop")]);
-    report_line(&diagnose_run(&c, &env).1, "✓ 代码完整性：最近 1 条拦截记录里没有 DAZ 插件、Blender 5.2 扩展的编译模块、Blender 5.3 扩展的编译模块");
-    c.world.sac.set(Some(0));
-    set(vec![ci_event(&dll, later, "VerifiedAndReputableDesktop")]);
-    assert_eq!(diagnose_run(&c, &env).0, 0);
-    // another policy, and the extension's compiled module
-    let module = c.profile(&env, "5.3").join("extensions").join("user_default").join(EXT_ID).join(
-        if cfg!(windows) { "dbb_format.pyd" } else { "dbb_format.abi3.so" },
-    );
-    set(vec![ci_event(&module, later, "Contoso Lockdown")]);
-    let (code, out) = diagnose_run(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (line, next) = report_line(&out, "✗ 代码完整性：Blender 5.3 扩展的编译模块 ");
-    assert!(line.ends_with("被应用控制策略 Contoso Lockdown 拦下，Blender 5.3 载入不了它（事件 3077）") && next.contains("管理员"), "{out}");
-    // none at all
-    *c.world.ci_events.borrow_mut() = Err(15007);
-    report_line(&diagnose_run(&c, &env).1, "– 代码完整性：读不了");
-}
-
-#[test]
-fn a_daz_log_is_read_from_its_last_start() {
-    let (time, lines) = diagnose::last_start("a\n2026-12-17 16:04:59.710 +++ Daz Studio 6.26 starting +++\nb\n2026-12-18 08:00:00.000 +++ Daz Studio 6.26 starting +++\nc\n");
-    assert_eq!((time.as_deref(), lines), (Some("2026-12-18 08:00:00"), vec!["2026-12-18 08:00:00.000 +++ Daz Studio 6.26 starting +++", "c"]));
-    assert_eq!(diagnose::last_start("x\ny"), (None, vec!["x", "y"]));
-}
-
-#[test]
-fn code_integrity_events_are_read_as_windows_writes_them() {
-    let xml = "<Event><System><TimeCreated SystemTime=\"2026-12-11T04:35:02.1234567Z\"/></System><EventData>\
-               <Data Name=\"File Name\">\\Device\\HarddiskVolume3\\A &amp; B\\x.dll</Data><Data Name=\"PolicyName\">P&#x41;</Data>\
-               </EventData></Event>";
-    let block = diagnose::ci_block(xml).unwrap();
-    assert_eq!((block.file.as_str(), block.policy.as_str()), (r"\Device\HarddiskVolume3\A & B\x.dll", "PA"));
-    assert_eq!(utc_text(block.time.unwrap()), "2026-12-11T04:35:02.1234567Z");
-    assert!(diagnose::ci_block("<Event><EventData></EventData></Event>").is_none());
-    assert_eq!(diagnose::utc_time("2026-13-01T00:00:00Z"), None);
+    assert!(matches!(parse(&[]), Err(ParseStop::Usage(_))));
+    let Err(ParseStop::Usage(text)) = parse(&argv("install --skip plugin,daz")) else { panic!() };
+    assert_eq!(text, "--skip 只认 server,clients,scripts,plugin,blender，不认识：daz");
+    let (_, world) =
+        parse(&argv("status --home h --test-running blender.exe --test-sac 1 --test-desktop none")).unwrap();
+    assert!(world.sandbox && world.processes().contains("blender.exe"));
+    assert_eq!((world.sac, world.desktop), (Some(Some(1)), Some(None)));
 }

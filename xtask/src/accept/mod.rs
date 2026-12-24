@@ -46,14 +46,16 @@ mod daz5b;
 mod daz5c;
 mod daz5d;
 mod daz9b;
-mod install6;
+mod install;
 mod scene;
 
 use crate::live::blender::blender_exe;
 use crate::side::{self, Side};
 use crate::util;
 
-pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
+pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options], or, from any folder,
+       cargo xtask accept install [--zip <release zip>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]
+      root plan item 72: the release zip installed, used, moved to from the old products and removed
   blender 3 [--only window,background] [--versions 5.2,5.3]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]
@@ -118,12 +120,16 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
   daz 51 [--handoff <file>] [--bridge <repo>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
-  install 6 [--package <release folder>] [--no-daz] [--keep]
-      plan item 6: install, use and uninstall the release package in a throwaway home, status.cmd (plan item 26)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
 pub fn main(args: &[String]) -> u8 {
+    match args {
+        // both sides', from any folder
+        [name, rest @ ..] if name == "install" => return install::main(rest.to_vec()),
+        [name, rest @ ..] if name == "install-window" => return install::window_main(rest.to_vec()),
+        _ => {}
+    }
     match side::one("accept") {
         Ok(Side::Mcp) => mcp(args),
         Ok(Side::Bridge) => bridge::main(args),
@@ -190,8 +196,7 @@ fn mcp(args: &[String]) -> u8 {
         ("daz-check", "34") => daz34::check_main,
         ("daz", "51") => daz51::main,
         ("daz-check", "51") => daz51::check_main,
-        ("install", "6") => install6::main,
-        ("daz-check", "6") => install6::check_main,
+        ("daz-check", "install") => install::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

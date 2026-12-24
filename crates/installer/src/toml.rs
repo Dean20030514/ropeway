@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! A TOML 1.1 reader, a port of Python 3.15's tomllib (same rules for redefined tables, dotted keys and frozen inline
 //! values, the same error messages except that keys and characters are quoted as JSON, plan item 40). The installer
@@ -720,8 +721,8 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
-    /// The corpus tests/toml_cases.json: [text, what tomllib reads (null: an error)], checked against Python's
-    /// tomllib by tests/test_toml_cases.py. Dates read as "<datetime>", inf and nan as "<inf>", "<-inf>", "<nan>".
+    /// The corpus mcp/tests/toml_cases.json: [text, what tomllib reads (null: an error)], checked against Python's
+    /// tomllib by mcp/tests/test_toml_cases.py. Dates read as "<datetime>", inf and nan as "<inf>", "<-inf>", "<nan>".
     fn as_corpus(value: &Toml) -> Value {
         match value {
             Toml::Datetime(_) => json!("<datetime>"),
@@ -736,7 +737,8 @@ mod tests {
 
     #[test]
     fn reads_as_tomllib_does() {
-        let corpus: Vec<(String, Value)> = serde_json::from_str(include_str!("../../tests/toml_cases.json")).unwrap();
+        let corpus: Vec<(String, Value)> =
+            serde_json::from_str(include_str!("../../../mcp/tests/toml_cases.json")).unwrap();
         assert!(corpus.len() > 60);
         let mut wrong = Vec::new();
         for (text, expected) in &corpus {

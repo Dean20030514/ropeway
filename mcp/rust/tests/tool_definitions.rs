@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The tool definitions sent to clients (protocol/tools-<app>.json, the source dbmcp.exe embeds): their size, their
+//! The tool definitions sent to clients (protocol/tools-<app>.json, the source ropeway.exe embeds): their size, their
 //! layout and form, and that changing the wording never changes an argument. Ported from
 //! tests/test_tool_definitions.py (plan item 37).
 //!
 //! Every tools/list is read by the model in each session (Codex, Cursor and dsh load all of it), so it has a budget.
 //! tests/tool_schemas.json holds each tool's input schema without its descriptions: a deliberate change to an argument
 //! (a new tool, a new option, another default) updates it with
-//! `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package dbmcp --test tool_definitions`.
+//! `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package ropeway --test tool_definitions`.
 //!
 //! The files are laid out as serde_json's pretty printer writes them, two spaces (tool_schemas.json: one), which is
 //! what Python's `json.dumps(indent=2, ensure_ascii=False)` wrote before: the two differ only for floats below 1e-4 or
@@ -285,7 +285,7 @@ fn snapshot_comparison_catches_a_changed_default() {
 
 #[test]
 fn files_keep_their_layout() {
-    // plan item 30.4: protocol/tools-<app>.json are the source, edited by hand; dbmcp.exe embeds them. One layout keeps
+    // plan item 30.4: protocol/tools-<app>.json are the source, edited by hand; ropeway.exe embeds them. One layout keeps
     // diffs small, and a duplicate key (the reader keeps the last) shows up here
     for app in apps() {
         let written = std::fs::read_to_string(path_of(app)).unwrap();

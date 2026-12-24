@@ -2,7 +2,7 @@
 
 让 AI 助手经 MCP 操作 DAZ Studio 6 和 Blender 5.x（“AI to DAZ”和“AI to Blender”）。用自己的本机通道，不依赖 DazScriptServer 及其所有 DAZ 实例共用的 API 令牌，也不依赖其他第三方桥。
 
-> **English:** MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer. One program, `dbmcp.exe` (Rust), is the installer and is registered as two servers, `daz` and `blender`; DAZ Studio 6.26+ gets a C++ plugin and Blender 5.2+ an extension. Windows only. To install, download `DazBlenderMCP-<version>.zip` from Releases, close DAZ Studio and Blender, and run `install.cmd`. The documentation is in Chinese.
+> **English:** MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer. One program, `ropeway.exe` (Rust), is the installer and is registered as two servers, `daz` and `blender`; DAZ Studio 6.26+ gets a C++ plugin and Blender 5.2+ an extension. Windows only. To install, unzip `Ropeway-<version>.zip`, close DAZ Studio and Blender, and double-click `ropeway.exe`. The documentation is in Chinese.
 
 ## 状态
 
@@ -66,13 +66,11 @@
 | `delete_objects` | 删除物体（默认连同子物体）。 |
 | `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
 
-会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 需要另外装好 DazBlenderBridge；`send_to_*` 还要 DAZ 和 Blender 都开着。
+会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《使用说明》](docs/安装与使用.md)。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的是同一个发布包里的互传部分（Ferry，即 DazBlenderBridge）；`send_to_*` 还要 DAZ 和 Blender 都开着。
 
 ## 安装
 
-下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。连不上时双击 `status.cmd` 自检，它只读，逐项说哪里不对、怎么修。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
-
-在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要用 Ferry 0.5.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge）的发布包装好 DAZ 那边的脚本。Blender 这边不用另装：两个项目用的是同一个扩展，Ferry 的导入、导出和套动作（`apply_motion`）都在里面。
+发布包是 `Ropeway-<版本>.zip`，和 Ferry 的互传在一起：先解除锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`，按回车安装。它把服务器装到 `%USERPROFILE%\.ropeway`，登记到本机的 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把脚本和插件装进 DAZ Studio（会弹一次 UAC）。连不上时选菜单里的 3 检查，它只读，逐项说哪里不对、怎么修。要求、参数、更新、手动登记和卸载见[《安装》](../docs/安装.md)，怎么用见[《使用说明》](docs/安装与使用.md)（发布包里都有）。
 
 - 规划：[`docs/ai/agents/plan.md`](../docs/ai/agents/plan.md)（仓库根目录，两边一份）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
@@ -80,7 +78,7 @@
 
 ## 试一试（开发用）
 
-需要 Python 3.13 或更新版本（测试只用标准库）和 Rust（`rustup` 装的稳定版）。开发工具都是 `cargo xtask <命令>`，在仓库根目录运行。下面这条先编译 `dbmcp.exe`（MCP 服务器和安装程序）并跑单元测试，再拿它跑全部测试：
+需要 Python 3.13 或更新版本（测试只用标准库）和 Rust（`rustup` 装的稳定版）。开发工具都是 `cargo xtask <命令>`，在仓库根目录运行。下面这条先编译 `ropeway.exe`（MCP 服务器和安装程序）并跑单元测试，再拿它跑全部测试：
 
 ```powershell
 cargo xtask check
@@ -98,7 +96,7 @@ cargo xtask build-daz-plugin
 cargo xtask build-blender-ext --zip
 ```
 
-生成发布包（先编好 DAZ 端插件；会编译发布版 `dbmcp.exe`、用 Blender 5.3 重新打包扩展；只生成到 `release/`，不安装）：
+生成发布包（先编好 DAZ 端插件；会编译发布版 `ropeway.exe`、用 Blender 5.3 重新打包扩展；只生成到仓库根目录的 `release/`，不安装）：
 
 ```powershell
 cargo xtask build-release
@@ -112,4 +110,4 @@ cargo xtask claude-code-check
 
 ## 许可
 
-GPL-3.0-or-later，见 [`LICENSE`](LICENSE)。另加 GPLv3 第 7 节附加许可，允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发，见 [`LICENSE-EXCEPTION.txt`](LICENSE-EXCEPTION.txt)；第三方组件见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
+GPL-3.0-or-later，见 [`LICENSE`](LICENSE)。另加 GPLv3 第 7 节附加许可，允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发，见 [`LICENSE-EXCEPTION.txt`](LICENSE-EXCEPTION.txt)；第三方组件见 [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md)。

@@ -69,7 +69,7 @@ body:
     id: sac
     attributes:
       label: Smart App Control（智能应用控制）
-      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ferry 的 DAZ 插件加载不了（见《安装与使用》第 7 节）。
+      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ferry 的 DAZ 插件加载不了（见《安装.md》的“检查和排错”）。
       options:
         - 关
         - 评估
@@ -110,8 +110,8 @@ body:
   - type: textarea
     id: install-status
     attributes:
-      label: install.cmd status 的输出（安装相关的问题）
-      description: 在解压的发布包文件夹里打开命令行，运行 `install.cmd status`。
+      label: 检查的输出（安装相关的问题）
+      description: 双击发布包里的 `ropeway.exe` 选 3（检查），复制窗口里的文字；或者在那个文件夹里打开命令行，运行 `.\ropeway.exe status`。
       render: text
   - type: checkboxes
     id: no-content

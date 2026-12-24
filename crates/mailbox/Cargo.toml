@@ -12,8 +12,8 @@ license = "GPL-3.0-or-later"
 description = "The mailbox (spec/MAILBOX.md): its records, the sending side and the listening side"
 publish = false
 
-# Shared by dbmcp.exe, both Blender extensions' modules, both Daz Studio plugins (through crates/mailbox-c) and xtask
-# (root plan item 69): serde_json only, so that dbmcp.exe keeps its three crates. preserve_order and float_roundtrip as
+# Shared by ropeway.exe, both Blender extensions' modules, both Daz Studio plugins (through crates/mailbox-c) and xtask
+# (root plan item 69): serde_json only, so that ropeway.exe keeps its three crates. preserve_order and float_roundtrip as
 # in mcp/rust/Cargo.toml.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

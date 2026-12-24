@@ -4,10 +4,10 @@
 
 ## 0.5.0（未发布）
 
-- DAZ 插件和 DazBlenderMCP 的合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：两个产品装的是同一个文件，菜单项和自动载入不变，另带 DazBlenderMCP 的 AI 工具（要装了它才用得上）。旧插件不能和它同时装着：安装时碰到会停下来写明是哪一个，先用当初的发布包的 `uninstall.cmd` 卸掉。
+- 一个发布包 `Ropeway-<版本>.zip`、一个安装程序：解压后双击 `ropeway.exe`，在菜单里选安装、只装互传、检查或卸载，取代 Ferry 和 DazBlenderMCP 原来的两个发布包和里面的五个 `.cmd`；也可以用命令行（`ropeway install|uninstall|status`）。装着 Ferry 0.4.0 及更早、DazBlenderMCP 0.2.0 及更早的直接装新的，不用先卸载：旧插件、旧扩展、旧脚本会被换掉（你改过的脚本留着），旧扩展的偏好设置搬进新扩展。见《安装.md》。原来的 `diagnose` 并进了 `status`。安装记录从 `%LOCALAPPDATA%\Ferry` 换到 `%USERPROFILE%\.ropeway`。
+- DAZ 插件和 DazBlenderMCP 的合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：两个产品装的是同一个文件，菜单项和自动载入不变，另带 DazBlenderMCP 的 AI 工具（装了 AI 助手那一部分才用得上）。旧插件不能和它同时装着，安装时会换掉。
 - Blender 扩展和 DazBlenderMCP 的合成一个 `ropeway`（界面上叫 Ropeway），取代 `dbb_bridge` 和 `dazblender_mcp`：两个产品装的是同一个文件，带着两边的全部功能，菜单项不变，侧栏从 Daz 和 MCP 两个标签变成一个 Ropeway 标签。要留意：
-  - 对 Blender 来说这是一个新扩展，旧扩展要自己卸载（编辑 > 偏好设置 > 扩展），卸载后重启 Blender。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
-  - 旧扩展的偏好设置带不过来：自己填过 Daz 内容目录的，卸载前先记下，在新扩展里重新填；关掉过接收开关的也要重新关。
+  - 对 Blender 来说这是一个新扩展。安装程序会把旧扩展的偏好设置（Daz 内容目录、接收开关）搬过来，再卸载旧扩展；不用安装程序、自己从磁盘装扩展的，要先在 编辑 > 偏好设置 > 扩展 里卸载旧的再重启 Blender，偏好设置也要重新填。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
   - 原来绑在按钮和菜单项上的快捷键照旧能用（操作的名字没改）。
   - Blender 开着时更新扩展，要重启才用上新版本，没重启时扩展不工作并写明原因。
 - DAZ 脚本换到内容目录的 `Scripts\Ropeway`（以前是 `Scripts\DazBlenderBridge`），内容库里也在 Scripts > Ropeway 下。换脚本文件夹的环境变量改名 `ROPEWAY_SCRIPTS`，旧名 `DBB_SCRIPTS` 还认。

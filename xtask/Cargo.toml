@@ -36,7 +36,8 @@ flate2 = "1.1.11"
 # the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
 # item 57)
 win = { package = "dazblender-win", path = "../crates/win" }
-
-[target.'cfg(windows)'.dev-dependencies]
-# a mapped DLL (pyd.rs); the other Windows calls come from win
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+# accept install: the installer's TOML reader, for the Codex configuration it wrote
+installer = { package = "dazblender-installer", path = "../crates/installer" }
+# accept install: the console window a double click opens (accept/install/window.rs); a mapped DLL in the tests (pyd.rs).
+# The other Windows calls come from win.
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Threading"] }

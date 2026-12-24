@@ -4,9 +4,9 @@
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask codex-lease-check`: rule S19 with the real Codex (plan item 21's live check, run again for plan items
-//! 30 and 36; it replaced tools/codex_lease_check.py). Codex shares dbmcp.exe through connection leases. A temporary
+//! 30 and 36; it replaced tools/codex_lease_check.py). Codex shares ropeway.exe through connection leases. A temporary
 //! `-c` registration (no config.toml change; the real daz and blender registrations are turned off for this run)
-//! starts dbmcp.exe (ROPEWAY_EXE, else the debug build) behind `xtask lease-proxy`, which logs every line; two fake Daz
+//! starts ropeway.exe (ROPEWAY_EXE, else the debug build) behind `xtask lease-proxy`, which logs every line; two fake Daz
 //! Studios listen on a temporary mailbox. Codex lists the instances, picks the one with the smaller pid and asks it
 //! for its info. One `codex exec` (uses Codex quota, about 45k tokens). Record in work/codex-lease-<time>/; exit 0 =
 //! every check passed. Codex runs as `node <its codex.js>`, not through codex.cmd (a batch file).
@@ -146,7 +146,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let prepared = (|| -> Result<_, String> {
-        let exe = server_exe().ok_or("no dbmcp.exe (ROPEWAY_EXE, else ../target/debug/dbmcp.exe)")?;
+        let exe = server_exe().ok_or("no ropeway.exe (ROPEWAY_EXE, else ../target/debug/ropeway.exe)")?;
 
         let (node, script) = codex()?;
         let xtask = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;

@@ -16,39 +16,39 @@ what else to read and when.
 
 ## Commands
 
-The MCP server and the installer are one Rust program, `dbmcp.exe` (`rust/`); the development tools are
-`cargo xtask <command>` (package `xtask` in `..\xtask`, both sides' and never shipped; `cargo xtask` lists them). Run
-both from this folder: it is what makes a command both sides have work on mcp. The Cargo workspace, `-j 4` and the build
-folder `..\target` are the DazBlender root's (root plan item 56: `-p` this side's packages, never `--workspace`;
-release builds `--profile mcp-release`, into `..\target\mcp-release`). Python, for the tests
-and what the Blender extension ships, uses the standard library only; run it with `python -I`. Exit code 0 = pass.
+The MCP server is the Rust program `ropeway.exe` (`rust/`), with the installer (`..\crates\installer`, root plan item
+72) built in; the development tools are `cargo xtask <command>` (package `xtask` in `..\xtask`, both sides' and never
+shipped; `cargo xtask` lists them). Run both from this folder: it is what makes a command both sides have work on mcp.
+The Cargo workspace, `-j 4` and the build folder `..\target` are the DazBlender root's (root plan item 56: `-p` this
+side's packages, never `--workspace`; release builds `--profile mcp-release`, into `..\target\mcp-release`). Python,
+for the tests and what the Blender extension ships, uses the standard library only; run it with `python -I`. Exit code
+0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (builds `dbmcp.exe` and the extension's module `dbb_format` (`..\bridge\src\dbb_format.pyd`) and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
-| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `..\target\debug\dbmcp.exe`), `cargo test -p dbmcp -p dazblender-mailbox`; the tools' own: `cargo test -p xtask` |
+| Before every commit | `cargo xtask check` (builds `ropeway.exe` and the extension's module `dbb_format` (`..\bridge\src\dbb_format.pyd`) and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Build `ropeway.exe`, the unit tests | `cargo build --package ropeway` (into `..\target\debug\ropeway.exe`), `cargo test -p ropeway -p dazblender-installer -p dazblender-mailbox`; the tools' own: `cargo test -p xtask` |
 | One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (the tests import `..\bridge\src\dbb_format.pyd`: run `cargo xtask pymodule` first) |
-| Run the server by hand | `..\target\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
+| Run the server by hand | `..\target\debug\ropeway.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]` |
 | Claude Code end to end (plan item 1 acceptance) | `cargo xtask claude-code-check [--app daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
 | Build the Daz plugin and run its C++ tests (heavy) | `cargo xtask build-daz-plugin` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `..\build\daz-plugin\Release`; builds only, never installs) |
 | One run in an isolated Daz (heavy) | `cargo xtask daz-run --script <file.dsa> --instance <Name> [--then <check.py>] [--no-listen] [--repo-scripts] [--bridge-scripts ..\daz\scripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension (both sides') | `cargo xtask build-blender-ext [--out <folder>] [--zip]` (from `..\blender\ropeway` into `..\build\ropeway`, with the release `dbb_format.pyd` and its build id `dbb_format.build`; `--zip` validates and builds `..\dist\ropeway-<version>.zip` with Blender 5.3 and tries it in a throwaway profile; never installs into the user's) |
-| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `..\daz\plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe and in `dbb_format.pyd` (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
-| The installer, from the repository | `..\target\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,claude-desktop,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. Claude desktop's folders are then looked for under `<home>\AppData`. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`, `--test-desktop`, `--test-ci-events`) |
-| Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout serde_json's pretty printer writes; `rust/tests/tool_definitions.rs` checks it, the form and the budget); a changed argument also needs `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package dbmcp --test tool_definitions` |
+| Build the release package, run the installer from the repository, its acceptance | root `AGENTS.md` |
+| Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout serde_json's pretty printer writes; `rust/tests/tool_definitions.rs` checks it, the form and the budget); a changed argument also needs `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package ropeway --test tool_definitions` |
 
-`rust/tests/parity.rs` holds `dbmcp.exe` to the bytes of `tests/golden/session-<app>.txt`, first recorded from the
+`rust/tests/parity.rs` holds `ropeway.exe` to the bytes of `tests/golden/session-<app>.txt`, first recorded from the
 Python server it replaced (0.2.0); since plan item 40 results are compact JSON. Record them again from the exe with
-`$env:ROPEWAY_RECORD_GOLDEN=1; cargo test --package dbmcp --test parity` only for a deliberate change of what the
-server writes, and say so in the commit. The black-box tests of `dbmcp.exe` are `rust/tests/*.rs`, with a fake Daz
+`$env:ROPEWAY_RECORD_GOLDEN=1; cargo test --package ropeway --test parity` only for a deliberate change of what the
+server writes, and say so in the commit. The black-box tests of `ropeway.exe` are `rust/tests/*.rs`, with a fake Daz
 Studio or Blender in `rust/tests/common/` (plan item 37); `tests/test_*.py` test what stays Python or loads into it.
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 
-- The mailbox is the root's crate `..\crates\mailbox` (records, files, the listening side), built into `dbmcp.exe` and
+- The mailbox is the root's crate `..\crates\mailbox` (records, files, the listening side), built into `ropeway.exe` and
   into the Blender extension's `dbb_format` (`mailbox` in it; `..\bridge\crates\dbb-format-py`, the only crate with
-  PyO3: `cargo tree -p dbmcp` must not show it).
+  PyO3: `cargo tree -p ropeway` must not show it).
 - The Blender tools are `..\blender\ropeway\ai` (root plan item 71): `pyrun.py` and `ai/__init__.py` (`ToolError`,
   `text`, `image`) are tested outside Blender, so no `bpy` in them; Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative
   imports only. What imports, exports or applies motions for Ferry's side is called directly (`ai/transfer.py`).
@@ -128,10 +128,10 @@ specifications and MCP tool names and descriptions are English.
   items, all at 0, and the fitted clothing (DazBlenderBridge's loader fits clothing outside the undo history, its
   commit `a087fd2`). Accepted and recorded (SPEC.md D12, the tool's description); the acceptance asserts it.
 
-- 2026-12-07 (plan item 6; plan-history.md "2026-12-07 定范围"): a release zip with `install.cmd`/`uninstall.cmd` that does
-  every step by default (`--skip` opts out); the server is copied to `%USERPROFILE%\.dazblendermcp\server` and
-  registered by its absolute path as `daz` and `blender`, replacing same-name registrations (DazScriptServer is
-  abandoned); the Blender Lab connector is left alone. The real install that day removed the `E:/game` Claude Code local
+- 2026-12-07 (plan item 6; plan-history.md "2026-12-07 定范围"): a release zip whose installer does every step by default
+  (`--skip` opts out; its `.cmd` files and the folder `.dazblendermcp` were replaced in root plan item 72); the server is
+  copied to `%USERPROFILE%\.ropeway\server` and registered by its absolute path as `daz` and `blender`, replacing
+  same-name registrations (DazScriptServer is abandoned); the Blender Lab connector is left alone. The real install that day removed the `E:/game` Claude Code local
   `daz`, rewrote the dsh skill `daz-studio` and removed `dsp_DazScriptServer-ds6.26-windows.dll` (backups in
   `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261207\`; its token and registry settings untouched): the user's
   real Daz no longer loads DazScriptServer.
@@ -141,17 +141,16 @@ specifications and MCP tool names and descriptions are English.
   files and prints the lines a file lacks.
 
 - 2026-12-10 (plan items 27-30, landed in item 30.3 on 2026-12-11): the MCP server and the installer are one Rust
-  program, `dbmcp.exe`, with the crates `serde_json`, `flate2` and `windows-sys` only and no MCP SDK; the Python
-  server and installer are deleted. Item 30.4 (user decision 2026-12-11, "删掉，改以 JSON 为源"):
+  program (`ropeway.exe` since root plan item 72), with the crates `serde_json`, `flate2` and `windows-sys` only and no
+  MCP SDK; the Python server and installer are deleted. Item 30.4 (user decision 2026-12-11, "删掉，改以 JSON 为源"):
   `protocol/tools-<app>.json` are the source of the tool definitions the exe embeds.
 - 2026-12-16 (plan-history.md "已答复（2026-12-16，本轮选题）"): no release work (version numbers, the release
   package, the GitHub repository, tags, code signing, public CI) until the user asks for a release; plan items 16 and
   38 are paused. The
   extension's `records.py` and `mailbox.py` are to become Rust (a `.pyd`, plan item 42; its crate joined Ferry's
   `dbb-format-py` in root plan item 71), as are the Daz plugin's mailbox core (a static library, item 43) and the release `.cmd`
-  files (`dbmcp.exe`, item 44); `dbmcp.exe` keeps the three crates, and `pyrun.py` stays Python. Until each item
-  lands, the code stays as it is and the rules above apply. Item 42 landed on 2026-12-17; items 43 and 44 are now the
-  root plan's items 69 and 72.
+  files (item 44); the program keeps the three crates, and `pyrun.py` stays Python. All landed: item 42 on 2026-12-17,
+  43 and 44 as the root plan's items 69 and 72.
 
 ## Read on demand
 

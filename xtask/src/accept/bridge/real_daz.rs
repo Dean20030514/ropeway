@@ -7,7 +7,7 @@
 //!
 //! An isolated Daz instance lists the real content directories, and Daz finds a script in the first one that holds it,
 //! so a real install shadows the copy a test maps for its session: `accept menu`, `accept link --installed` and the Daz
-//! part of the release acceptance refuse to run while one is there (exit 2) instead of failing their checks. An install
+//! part of `accept install` refuse to run while one is there (exit 2) instead of failing their checks. An install
 //! from before root plan item 70 does not count: its folder is Scripts/DazBlenderBridge, where the plugin no longer
 //! looks. Reads the registry and the folders only; changes nothing.
 
@@ -35,9 +35,9 @@ pub fn real_content_dirs() -> Vec<PathBuf> {
         public.join("Documents").join("My DAZ 3D Library")]
 }
 
-/// The folders at Scripts/Ropeway in the installer's record (<local app data>\Ferry\install.json), if any.
-fn recorded_script_folders(local_appdata: &Path) -> Vec<PathBuf> {
-    let Some(record) = read_json(&local_appdata.join("Ferry").join("install.json")) else { return Vec::new() };
+/// The folders at Scripts/Ropeway in the installer's record (<home>\.ropeway\install.json), if any.
+fn recorded_script_folders(home: &Path) -> Vec<PathBuf> {
+    let Some(record) = read_json(&home.join(".ropeway").join("install.json")) else { return Vec::new() };
     std::iter::once(&record["scripts"])
         .chain(super::items(&record["old_scripts"]))
         .filter_map(|e| e["folder"].as_str())
@@ -46,30 +46,30 @@ fn recorded_script_folders(local_appdata: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Ferry's menu scripts found in `content_dirs` or in the folders the installer's record names, each folder once.
-fn scripts_in(content_dirs: &[PathBuf], local_appdata: &Path) -> Vec<PathBuf> {
+/// The menu scripts found in `content_dirs` or in the folders the installer's record names, each folder once.
+fn scripts_in(content_dirs: &[PathBuf], home: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     content_dirs
         .iter()
         .map(|dir| dir.join(SCRIPTS_FOLDER))
-        .chain(recorded_script_folders(local_appdata))
+        .chain(recorded_script_folders(home))
         .filter(|folder| seen.insert(norm(&folder.to_string_lossy())))
         .flat_map(|folder| SCRIPTS.map(|name| folder.join(name)))
         .filter(|script| script.is_file())
         .collect()
 }
 
-/// Ferry's menu scripts in the user's real setup.
-pub fn ferry_scripts() -> Vec<PathBuf> {
-    scripts_in(&real_content_dirs(), &env("LOCALAPPDATA"))
+/// The menu scripts in the user's real setup.
+pub fn installed_scripts() -> Vec<PathBuf> {
+    scripts_in(&real_content_dirs(), &env("USERPROFILE"))
 }
 
 /// What the live tests say before they end with 2.
 pub fn refusal(found: &[PathBuf]) -> String {
     let list: Vec<String> = found.iter().map(|p| format!("\n  {}", p.display())).collect();
-    format!("Ferry's Daz scripts are installed in the real content directories:{}\nAn isolated Daz finds them before the \
-             test's own copy, so this test cannot check that copy. Uninstall Ferry first (uninstall.cmd; the user's real \
-             setup: ask first), or run the Blender part only (accept release --no-daz).", list.concat())
+    format!("Our Daz scripts are installed in the real content directories:{}\nAn isolated Daz finds them before the \
+             test's own copy, so this test cannot check that copy. Uninstall them first (ropeway uninstall; the user's \
+             real setup: ask first), or leave Daz Studio out (accept install --no-daz).", list.concat())
 }
 
 #[cfg(test)]
@@ -79,7 +79,7 @@ mod tests {
     use serde_json::json;
     use std::fs;
 
-    /// Two libraries and a stand-in for %LOCALAPPDATA%: never the real record.
+    /// Two libraries and a stand-in for %USERPROFILE%: never the real record.
     struct Setup {
         dir: TempDir,
         libs: Vec<PathBuf>,
@@ -104,17 +104,17 @@ mod tests {
             self.put(self.libs[i].join("Scripts").join("Ropeway"), names)
         }
 
-        fn local(&self) -> PathBuf {
-            self.dir.path().join("local")
+        fn home(&self) -> PathBuf {
+            self.dir.path().join("home")
         }
 
         fn record(&self, text: &str) {
-            let folder = self.put(self.local().join("Ferry"), &[]);
+            let folder = self.put(self.home().join(".ropeway"), &[]);
             fs::write(folder.join("install.json"), text).unwrap();
         }
 
         fn found(&self) -> Vec<PathBuf> {
-            scripts_in(&self.libs, &self.local())
+            scripts_in(&self.libs, &self.home())
         }
     }
 
@@ -188,7 +188,7 @@ mod tests {
     fn a_refusal_names_the_scripts_and_the_way_out() {
         let script = r"C:\lib\Scripts\Ropeway\Load from Blender.dsa";
         let said = refusal(&[PathBuf::from(script)]);
-        for part in [script, "uninstall.cmd", "--no-daz"] {
+        for part in [script, "ropeway uninstall", "--no-daz"] {
             assert!(said.contains(part), "{part}: {said}");
         }
     }

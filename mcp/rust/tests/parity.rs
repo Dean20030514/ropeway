@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Fixed sessions with a server process: dbmcp.exe writes byte for byte what tests/golden/session-<app>.txt holds,
+//! Fixed sessions with a server process: ropeway.exe writes byte for byte what tests/golden/session-<app>.txt holds,
 //! first recorded from the Python server it replaced (0.2.0, plan item 30; results compact since item 40). Ported
 //! from tests/test_parity.py and tests/parity_session.py (plan item 37).
 //!
 //! A session records every line the server writes to stdout, in order, then replaces what differs between runs: the
 //! mailbox and content folders, times, confirmation tokens and the self-check's command (which names the program that
-//! runs). `ROPEWAY_RECORD_GOLDEN=1` writes the golden files again from dbmcp.exe instead of comparing: only for a
+//! runs). `ROPEWAY_RECORD_GOLDEN=1` writes the golden files again from ropeway.exe instead of comparing: only for a
 //! deliberate change of what the server writes, said in the commit.
 //!
 //! Each step is one line to the server; a legacy ping follows it, and the step ends at the ping's answer (the server
@@ -191,9 +191,9 @@ fn normalize(lines: &[Vec<u8>], paths: &[(&Path, &str)]) -> String {
         let rest = r.strip_prefix("confirm（")?;
         (hex16(rest) && rest[16..].starts_with('）')).then(|| (r.len() - rest.len() + 16 + '）'.len_utf8(), "confirm（<token>）".into()))
     });
-    // the self-check's command: 仍不行时运行发布包里的 status\.cmd 自检，或在命令行运行 .*?status。
+    // the self-check's command: 仍不行时双击发布包里的 ropeway\.exe 选“检查”，或在命令行运行 .*?status。
     text = replace_matches(&text, |r| {
-        let head = "仍不行时运行发布包里的 status.cmd 自检，或在命令行运行 ";
+        let head = "仍不行时双击发布包里的 ropeway.exe 选“检查”，或在命令行运行 ";
         let rest = r.strip_prefix(head)?;
         let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
         line.find("status。").map(|at| (head.len() + at + "status。".len(), "<self-check>".into()))
@@ -465,7 +465,7 @@ fn blender_session_writes_the_golden_bytes() {
 fn the_normalizing_matches_the_python_patterns() {
     let lines = [br#"{"t":"2026-12-17T09:01:51.123Z","x":"2026-12-17T09:01:51Z"}"#.to_vec(), b"\n".to_vec(),
         r#"\"confirm\": \"0123456789abcdef\" \"confirm\":\"0123456789ABCDEF\" confirm（0123456789abcdef）"#.as_bytes().to_vec(),
-        "\n仍不行时运行发布包里的 status.cmd 自检，或在命令行运行 C:\\x\\dbmcp.exe status。\n".as_bytes().to_vec(),
+        "\n仍不行时双击发布包里的 ropeway.exe 选“检查”，或在命令行运行 C:\\x\\ropeway.exe status。\n".as_bytes().to_vec(),
         format!(r#"{{"serverInfo":{{"name":"daz","version":"{v}"}},"d":"version {v}",\"plugin_version\":\"{v}\"}}"#,
             v = common::VERSION).into_bytes()];
     let got = normalize(&lines, &[]);

@@ -282,7 +282,7 @@ def _prefs(context):
 
 def package_content_dir(mesh):
     """The first existing content directory Daz Studio listed in the package `mesh` came from (plan item 12.2: the
-    one install.cmd put the scripts into), else "" (a package written before, or none of them exists)."""
+    one the installer put the scripts into), else "" (a package written before, or none of them exists)."""
     try:
         dirs = json.loads(mesh.get("dbb_content_dirs") or "[]")
     except ValueError:

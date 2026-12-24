@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe's version (rust/Cargo.toml): the fake plugins are of the server's version, so that no call gets the
+/// ropeway.exe's version (rust/Cargo.toml): the fake plugins are of the server's version, so that no call gets the
 /// note of rule S21.
 pub fn server_version(root: &Path) -> String {
     crate::release::crate_version(&root.join("rust").join("Cargo.toml"))

@@ -67,24 +67,6 @@ pub fn sides() -> Result<Vec<Side>, u8> {
     if sides.is_empty() { Err(2) } else { Ok(sides) }
 }
 
-/// Runs `command` for each side this run is for, one after the other, also after one failed; the first exit code that
-/// is not 0.
-pub fn each(command: impl Fn(Side) -> u8) -> u8 {
-    let sides = match sides() {
-        Ok(sides) => sides,
-        Err(code) => return code,
-    };
-    let mut code = 0;
-    for side in &sides {
-        if sides.len() > 1 {
-            println!("== {}", side.folder());
-        }
-        let done = command(*side);
-        code = if code == 0 { done } else { code };
-    }
-    code
-}
-
 /// The one side `command` is run for; Err(2), said, outside both folders.
 pub fn one(command: &str) -> Result<Side, u8> {
     let here = here();

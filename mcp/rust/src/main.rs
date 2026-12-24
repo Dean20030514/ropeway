@@ -2,31 +2,30 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! dbmcp: the DazBlenderMCP server (MCP over stdio), one program registered as two MCP servers, and its installer.
+//! ropeway: the MCP server (MCP over stdio), one program registered as two MCP servers, and the installer of everything
+//! in the release package (crates/installer).
 //!
-//! `dbmcp serve --app daz|blender [--mailbox <folder>]` serves Daz Studio or Blender; the word `serve` may be left out.
-//! `dbmcp install|uninstall|status [options]` installs, removes or checks DazBlenderMCP (plan item 30.2).
-//! `dbmcp --version` prints `dbmcp <version>`.
+//! `ropeway serve --app daz|blender [--mailbox <folder>]` serves Daz Studio or Blender; the word `serve` may be left
+//! out. `ropeway install|uninstall|status [options]` installs, removes or checks Ropeway. `ropeway --version` prints
+//! `ropeway <version>`. A double click opens the installer's menu.
 
 mod catalog;
 mod content;
-mod installer;
 mod server;
-mod toml;
 
 use dazblender_mailbox::{mailbox, text};
-
 use serde_json::Value;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-const USAGE: &str = "usage: dbmcp [serve] --app {blender,daz} [--mailbox MAILBOX]
-       dbmcp {install,uninstall,status} [options] (dbmcp install --help)
-       dbmcp --version";
+const USAGE: &str = "usage: ropeway [serve] --app {blender,daz} [--mailbox MAILBOX]
+       ropeway {install,uninstall,status} [options] (ropeway install --help)
+       ropeway --version";
 
 fn usage_error(message: &str) -> ExitCode {
-    eprintln!("{USAGE}\ndbmcp: error: {message}");
+    eprintln!("{USAGE}\nropeway: error: {message}");
     ExitCode::from(2)
 }
 
@@ -55,7 +54,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             continue;
         }
         if flag == "-h" || flag == "--help" {
-            println!("{USAGE}\n\nDazBlenderMCP server (MCP over stdio).");
+            println!("{USAGE}\n\nMCP server for Daz Studio and Blender (MCP over stdio).");
             std::process::exit(0);
         }
         let known = ["--app", "--mailbox", "--catalog", "--claim-timeout", "--poll"];
@@ -83,14 +82,22 @@ fn parse(argv: &[String]) -> Result<Args, String> {
     Ok(args)
 }
 
+/// Whether a person started the program without a console of their own (a double click in Explorer): the console window
+/// was made for it alone. A client that starts the server gives it pipes, and arguments.
+fn double_clicked() -> bool {
+    win::alone_in_console() && win::stdin_is_console() && std::io::stdout().is_terminal()
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
-        Some("install" | "uninstall" | "status") => return ExitCode::from(installer::main(&argv)),
+        // exit(): a Windows error code can be past 255, which ExitCode cannot carry
+        Some(command) if installer::COMMANDS.contains(&command) => std::process::exit(installer::main(&argv)),
         Some("--version") => {
-            println!("dbmcp {}", env!("CARGO_PKG_VERSION"));
+            println!("ropeway {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
+        None if double_clicked() => std::process::exit(installer::menu()),
         _ => {}
     }
     let args = match parse(&argv) {
@@ -108,7 +115,7 @@ fn main() -> ExitCode {
         {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("dbmcp: cannot read --catalog {path}: {e}");
+                eprintln!("ropeway: cannot read --catalog {path}: {e}");
                 return ExitCode::from(1);
             }
         };
@@ -126,7 +133,7 @@ fn main() -> ExitCode {
     };
     let server = Arc::new(server::Server::new(options, Box::new(std::io::stdout())));
     eprintln!(
-        "dbmcp {}: serving {}, mailbox {}",
+        "ropeway {}: serving {}, mailbox {}",
         env!("CARGO_PKG_VERSION"),
         server.app_name(),
         server.root().display()

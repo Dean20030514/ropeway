@@ -147,7 +147,7 @@ struct CallState {
     finished_at: f64,
     detached: bool,
     job: Option<String>, // a task's id too (S22)
-    created: f64, // when it became a job or a task, and when that last changed: wall clock
+    created: f64,        // when it became a job or a task, and when that last changed: wall clock
     updated: f64,
     result: Option<Value>,
     stopping: bool, // M17: wait_for_job's cancel asked the app to stop it
@@ -248,8 +248,8 @@ fn takes_tasks(params: &Map<String, Value>) -> bool {
 
 /// Where to look next when nothing is listening: the installer's read-only self-check (plan item 26).
 fn self_check() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "dbmcp.exe".into());
-    format!("仍不行时运行发布包里的 status.cmd 自检，或在命令行运行 \"{exe}\" status。")
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "ropeway.exe".into());
+    format!("仍不行时双击发布包里的 ropeway.exe 选“检查”，或在命令行运行 \"{exe}\" status。")
 }
 
 fn failure(message: impl Into<String>) -> Value {
@@ -516,7 +516,7 @@ impl Server {
             Ok(()) => {}
             Err(Stop::Rpc(e)) => self.error(&request_id, e.code, &e.message, e.data),
             Err(Stop::Internal(kind, text)) => {
-                eprintln!("dbmcp: internal error in {method}: {kind}: {text}");
+                eprintln!("ropeway: internal error in {method}: {kind}: {text}");
                 self.error(&request_id, INTERNAL_ERROR, &format!("Internal error: {kind}"), None);
             }
         }
@@ -881,7 +881,7 @@ impl Server {
                     st.told.remove(0);
                 }
                 notes.push(format!(
-                    "注意：{name}（pid {pid}）里的 DazBlenderMCP 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 install.cmd），再重开 {name} 和 AI 客户端。"
+                    "注意：{name}（pid {pid}）里的 DazBlenderMCP 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 {name} 和 AI 客户端。"
                 ));
             }
         }
@@ -906,7 +906,7 @@ impl Server {
             Ok(r) => r,
             Err(Fail::Tool(text)) => failure(text),
             Err(Fail::Internal(kind, text)) => {
-                eprintln!("dbmcp: tool {} failed: {kind}: {text}", definition["name"].as_str().unwrap_or_default());
+                eprintln!("ropeway: tool {} failed: {kind}: {text}", definition["name"].as_str().unwrap_or_default());
                 failure(format!("服务器内部错误：{kind}: {text}"))
             }
         };

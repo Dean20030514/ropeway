@@ -5,14 +5,14 @@
 
 //! `cargo xtask check [--only-this-python] [--require-blender]`: all of a side's tests, at the repository root both
 //! sides'. First what the tests need is built: the Python module dbb_format (`pymodule.rs`, into bridge/src/, which git
-//! ignores) and for mcp dbmcp.exe. Then the Rust tests (`cargo test`) of the side's packages, of this program and of
+//! ignores) and for mcp ropeway.exe. Then the Rust tests (`cargo test`) of the side's packages, of this program and of
 //! crates/, then every `tests/test_*.py` of the side with this Python (`python` on PATH) and with the Python inside each
 //! installed Blender (5.2, 5.3; `blender.rs` says where). One that failed does not stop the rest. Exit code 0 = all
 //! passed.
 //!
 //! Starts no Blender, only its bundled interpreter: the extension's module must load in Blender's Python 3.13. A Blender
 //! not found is skipped with a warning, or fails with --require-blender (CI). The Python tests get `ROPEWAY_XTASK` (this
-//! program: it assembles the extension for them and makes Ferry's test data) and `ROPEWAY_EXE` (the debug dbmcp.exe).
+//! program: it assembles the extension for them and makes Ferry's test data) and `ROPEWAY_EXE` (the debug ropeway.exe).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::pymodule;
@@ -24,10 +24,10 @@ use std::process::Command;
 /// A side's packages, and those of neither side. Each group is tested by a cargo run of its own, never --workspace: that
 /// would unify the dependency features of one group into another's (root plan item 56). dbb-format-py is the Python
 /// module: `pymodule` builds it as one, and the Python tests test it.
-const MCP: [&str; 1] = ["dbmcp"];
-const BRIDGE: [&str; 3] = ["ferry-install", "dbb-format", "dbb-synth"];
-const SHARED: [&str; 7] = ["xtask", "dazblender-sha256", "dazblender-zip", "dazblender-win", "dazblender-daz-run",
-    "dazblender-mailbox", "dazblender-mailbox-c"];
+const MCP: [&str; 1] = ["ropeway"];
+const BRIDGE: [&str; 2] = ["dbb-format", "dbb-synth"];
+const SHARED: [&str; 8] = ["xtask", "dazblender-installer", "dazblender-sha256", "dazblender-zip", "dazblender-win",
+    "dazblender-daz-run", "dazblender-mailbox", "dazblender-mailbox-c"];
 
 fn cargo(args: &[&str]) -> bool {
     println!("== cargo {}", args.join(" "));
@@ -45,8 +45,8 @@ fn cargo_test(packages: &[&str]) -> bool {
 
 /// Builds what the tests of `sides` need.
 fn build(sides: &[Side]) -> Result<(), String> {
-    if sides.contains(&Side::Mcp) && !cargo(&["build", "--package", "dbmcp"]) {
-        return Err("cargo build (mcp's tests need dbmcp.exe)".into());
+    if sides.contains(&Side::Mcp) && !cargo(&["build", "--package", "ropeway"]) {
+        return Err("cargo build (mcp's tests need ropeway.exe)".into());
     }
     // both sides' Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
     println!("== pymodule");
@@ -95,7 +95,7 @@ fn python_tests(side: Side, label: &str, exe: &Path) -> bool {
         tests.env("ROPEWAY_XTASK", xtask);
     }
     if side == Side::Mcp {
-        tests.env("ROPEWAY_EXE", util::target_dir().join("debug").join("dbmcp.exe"));
+        tests.env("ROPEWAY_EXE", util::target_dir().join("debug").join("ropeway.exe"));
     }
     matches!(tests.status(), Ok(s) if s.success())
 }

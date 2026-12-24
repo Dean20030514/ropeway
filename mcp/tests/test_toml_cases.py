@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The TOML corpus for the Rust installer's reader (plan item 30.2): rust/src/toml.rs must read each case as Python's
-tomllib does, and tests/toml_cases.json holds what tomllib read. This test checks that file against tomllib (TOML 1.1,
-Python 3.15 and later); `python -I tests/test_toml_cases.py --record` writes it after CASES change."""
+"""The TOML corpus for the Rust installer's reader (plan item 30.2): crates/installer/src/toml.rs must read each case as
+Python's tomllib does, and tests/toml_cases.json holds what tomllib read. This test checks that file against tomllib
+(TOML 1.1, Python 3.15 and later); `python -I tests/test_toml_cases.py --record` writes it after CASES change."""
 
 import datetime
 import json

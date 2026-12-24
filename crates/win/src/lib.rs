@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! The Windows calls of both sides of the DazBlender repository (root plan item 57), one copy of what were four:
-//! DazBlenderMCP's `dbmcp.exe` (its installer and content search) and xtask, Ferry's `ferry-install.exe` and xtask.
+//! `ropeway.exe` (the server's content search, the installer) and both sides' xtask, now one.
 //! The registry (values read, HKCU keys also listed and deleted), running processes (names; ids with their parents;
 //! paths and start times; CPU time), waiting for a process, a process and everything it starts killed together (a
 //! job object), closing a program's main window, running a program as administrator (the user answers the UAC
@@ -102,7 +102,7 @@ mod imp {
         FILE_ATTRIBUTE_REPARSE_POINT, FileTimeToLocalFileTime, FindClose, FindExInfoBasic, FindExSearchNameMatch,
         FindFirstFileExW, GetShortPathNameW, WIN32_FIND_DATAW,
     };
-    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE};
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetConsoleProcessList, GetStdHandle, STD_INPUT_HANDLE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
@@ -549,6 +549,15 @@ mod imp {
         }
     }
 
+    /// Whether this process is the only one attached to its console window: Windows made the window for it, as when it
+    /// is started by Explorer (a double click; measured 2026-12-23), and closes it when it ends. Started from a shell,
+    /// the shell is attached too.
+    pub fn alone_in_console() -> bool {
+        let mut ids = [0u32; 2];
+        // SAFETY: buffer length matches.
+        unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 }
+    }
+
     /// The 8.3 form of an existing path, or the path itself when Windows has none.
     pub fn short_path(path: &str) -> String {
         let long = wide(path);
@@ -686,6 +695,10 @@ mod stand_in {
     }
 
     pub fn stdin_is_console() -> bool {
+        false
+    }
+
+    pub fn alone_in_console() -> bool {
         false
     }
 

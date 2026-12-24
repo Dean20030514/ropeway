@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 11 acceptance 3: import one exchange package and write what the scene shows, so the extension the release
-installer put into a profile can be compared point by point with the repository's (tests/accept_release.py).
+installer put into a profile can be compared point by point with the repository's (`accept release`).
 
     cargo xtask blender-run --version 5.3 tests/blender/import_dump.py -- --package <folder> --out <prefix>
 

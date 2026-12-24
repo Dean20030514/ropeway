@@ -14,7 +14,7 @@
 //! not found or the extension not assembled. Timeout: ROPEWAY_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a
 //! time, never in subagents.
 //!
-//! ROPEWAY_BLENDER_PROFILES=<folder> (the release acceptance, tests/accept_release.py): use <folder>/<version> as the
+//! ROPEWAY_BLENDER_PROFILES=<folder> (the release acceptance, `accept release`): use <folder>/<version> as the
 //! profile instead of a temporary one and start without --factory-startup, so the preferences the release installer
 //! wrote (the extension enabled) are loaded; ROPEWAY_TEST_INSTALLED=1 is set for the script (tests/blender/_ext.py then
 //! uses the installed extension instead of the repository's). The folder must be under work/.

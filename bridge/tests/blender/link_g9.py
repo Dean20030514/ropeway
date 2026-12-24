@@ -5,10 +5,10 @@
 """Plan item 7 acceptance, Blender side: listen on a test mailbox, import what tests/daz/link_g9.dsa sends, edit it
 like plan item 4 (tests/blender/_g9_edit.py) and press Send to Daz; then wait for Daz Studio's reply.
 
-Started by tests/link_g9.py, not on its own:
+Started by `accept link`, not on its own:
     cargo xtask blender-run --version all tests/blender/link_g9.py -- --mailbox <run>/mailbox --out <run>
 Writes <out>/<tag>/ (tag = 52 or 53): content/ (a temporary Daz content directory, never mapped in Daz) and
-expected.json for tests/daz/check_link_g9.py. Gives up early when <out>/stop exists (the Daz run ended).
+expected.json for `accept daz-check link-g9`. Gives up early when <out>/stop exists (the Daz run ended).
 Plan item 12.2: the content directory preference stays empty; the package Daz sends lists a missing folder and
 content/ (tests/daz/link_g9.dsa), and Send to Daz saves into content/, the first that exists. Before the button the test
 refuses a package that lists any folder outside work/ (it would be Daz's real libraries), and tests/blender/_ext.py

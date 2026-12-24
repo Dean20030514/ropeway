@@ -777,7 +777,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   toes (Broyden's estimate of how a toe and the metatarsal it moves respond) and 2 on Genesis 9's own animation; what
   is left is about 4e-7 radians, the pose matrices' single precision.
 
-## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
+## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `accept link`)
 
 - A `DzTimer` fires only while its script runs: after the script returns it never fires again. A script that never
   returns can poll (`processEvents()` plus `sleep(20)`: 409 rounds in 12 s, worst gap 58 ms, other scripts still run
@@ -825,15 +825,15 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   repository's scripts for a job with `"plugin": true`, else to a missing folder, so other tests are not raced.
 - The sibling DazBlenderMCP's plugin (`dsp_DazBlenderMCP.dll`, not installed on 2026-12-05) would load in every
   instance too: `daz-run` sets `DBMCP_MAILBOX` to `<run folder>\dbmcp-mailbox` and `DBMCP_LISTEN=0` (no presence,
-  no claims), and `check_link_g9.py` checks Daz saw both.
+  no claims), and `accept daz-check link-g9` checks Daz saw both.
 - Its log lines start with `DazBlenderBridge: ` (started, listening on, loading request, request ... done, stopped
   listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
-- Live test with the plugin: `python -I tests/link_g9.py --plugin` (refuses to start unless the installed DLL is the
+- Live test with the plugin: `cargo xtask accept link --plugin` (refuses to start unless the installed DLL is the
   build); after Daz closed it checks the copied `daz-log.txt` and that the plugin's presence is gone.
 - Menu items (plan item 11.1): `DbbSendToBlenderAction` and `DbbLoadFromBlenderAction` (group "Bridges", default menu
   `&File/Send To`) find their script as the plugin does and run it. Under `-noPrompt` Daz quits when any dialog
   opens, so with prompts off they only log ("... was not found ...", "prompts are off (-noPrompt), so ... was not
-  run"): `tests/menu_actions.py` triggers them before and after mapping a content directory for the session and reads
+  run"): `accept menu` triggers them before and after mapping a content directory for the session and reads
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
 - A job with `"scripts": "content"` makes `daz-run` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
@@ -842,9 +842,9 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the user's real setup (approved in chat; scripts in `ContentDir0`, record in `%LOCALAPPDATA%\Ferry\install.json`):
   0.1.0 at 07:33, upgraded to 0.2.0 at 20:12 by running `install.cmd --yes` over it outside the app package (the
   0.1.0 scripts were checked unchanged against the record first, since install overwrites them; the DLL was already
-  the release's, so no UAC). `tests/_real_daz.py` looks in the `ContentDir<n>` registry values and the
-  record; `tests/menu_actions.py`, `tests/link_g9.py --installed` and `tests/accept_release.py` (without `--no-daz`)
-  exit 2 with that message before starting anything. Runs with `DBB_SCRIPTS` (`tests/link_g9.py` without
+  the release's, so no UAC). `xtask/src/accept/bridge/real_daz.rs` looks in the `ContentDir<n>` registry values and the
+  record; `accept menu`, `accept link --installed` and `accept release` (without `--no-daz`)
+  exit 2 with that message before starting anything. Runs with `DBB_SCRIPTS` (`accept link` without
   `--installed`, `daz-run` by default) are not affected: the plugin takes `DBB_SCRIPTS` first.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
   although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
@@ -853,19 +853,19 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   permission check on 2026-12-07, before any UAC prompt; the standing approval stands, but then the user runs the copy
   themselves.
 - The one-click item (plan item 12.1) `DbbQuickSendToBlenderAction` runs `Send to Blender.dsa` with `{quick: true}`;
-  `tests/menu_actions.py` does not trigger it (under `-noPrompt` it only logs, like the other two). Its quiet path is
-  proven by `tests/link_g9.py --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
-  `tests/quick_send_dialog.py`; the item itself (text, menu, finding the script) by `tests/daz/quick_action.dsa`
+  `accept menu` does not trigger it (under `-noPrompt` it only logs, like the other two). Its quiet path is
+  proven by `accept link --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
+  `accept quick-dialog`; the item itself (text, menu, finding the script) by `tests/daz/quick_action.dsa`
   (run 20261207-200809-QuickAction). Passing `{quick: true}` from C++ (`DzScript::execute(QVariantList)`) is not
   covered: the same call with a map of strings is (the plugin hands each request to Load from Blender.dsa that way,
-  `tests/link_g9.py --plugin`), the boolean is not; if Daz hands the script no `quick === true`, the item falls back
+  `accept link --plugin`), the boolean is not; if Daz hands the script no `quick === true`, the item falls back
   to the options dialog.
 - Content directories in packages (plan item 12.2): an isolated instance lists the user's real content directories,
   so every live test that exports passes `contentDirs` of its own (folders under `work/`), and
   `tests/blender/link_g9.py` stops before Send to Daz if a package lists anything outside `work/`.
   `tests/blender/_ext.py` refuses any export write outside `work/` and the temp folder in every Blender test.
 
-### The release installed and removed (plan item 11, `tests/accept_release.py`)
+### The release installed and removed (plan item 11, `accept release`)
 
 - Everything is redirected into `work/release-runs/<time>/`: `install.cmd --data --content-dir --daz-plugins` and
   `BLENDER_USER_RESOURCES=<run>\blender`, which the installer's test mode splits into one profile per version
@@ -880,11 +880,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   profile and starts without `--factory-startup` (the installer's preferences enable the extension), and sets
   `ROPEWAY_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
   repository's, and every test refuses an extension loaded from anywhere but the profile.
-- Daz with the installed scripts: `tests/link_g9.py --installed <content dir> --profiles <run>\blender` maps the
+- Daz with the installed scripts: `accept link --installed <content dir> --profiles <run>\blender` maps the
   content directory for the session (no `DBB_SCRIPTS`), so the plugin listens with the installed
   `Load from Blender.dsa`; the Daz instance still loads the DLL from Program Files, so that one must be the release's.
-  That mapped folder is under `work/`, so `check_link_g9.py`'s "no content directory under work/" check exempts the
-  job's `content` folder only (any other folder under `work/` still fails it).
+  That mapped folder is under `work/`, so `accept daz-check link-g9`'s "no content directory under work/" check exempts
+  the job's `content` folder only (any other folder under `work/` still fails it).
 - An upgrade (plan item 24, release run 20261211-124236, Blender 5.2.5 and 5.3.1): 0.4.0's `install.cmd` over 0.3.0
   (`blender --command extension install-file -r user_default -e` with the newer zip) replaces the extension in place:
   one copy per profile, enabled, its add-on preferences (a content directory set, "Listen for Daz Studio" off) kept.

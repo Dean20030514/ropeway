@@ -33,7 +33,7 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收是草稿，开工前确认 |
+| 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收 2026-12-23 已确认，进行中 |
 | 7 | 69 | 一套信箱 | 插件重编 |
 | 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
@@ -184,7 +184,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - 分批（bridge 审过后调了 68.1、68.2 的先后）：
   - 68.1：已完成（2026-12-23），mcp 驱动里重复最多的两类合并了，记录在 `history.md`。
   - 68.2：已完成（2026-12-23），一个 xtask，CI 挪到了根目录，记录在 `history.md`。
-  - 68.3：Ferry 的 Python 驱动换成 Rust（原 Ferry 38.1–38.4）。范围、分批和验收照文末的 Ferry 38；验收还是草稿，要用户在对话里确认后才开工（bridge 补）。
+  - 68.3：Ferry 的 Python 驱动换成 Rust（原 Ferry 38.1–38.4）。范围、分批和验收照文末的 Ferry 38；验收用户 2026-12-23 在对话里确认了。
   - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。
 - CI 在 Linux 上从根目录跑 `cargo xtask check --require-blender` 和 `cargo xtask build-blender-ext --zip`，后面各项改完都要照常能跑。
 - `ci.yml` 里还没改的（用户 2026-12-23 只准了挪位置和改两处，已做），第一次推送之前要再问用户：
@@ -402,19 +402,20 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### Ferry 38. 测试驱动改用 Rust（R5，并进第 68.3 项）
 
-- 2026-12-18：并进根目录第 68.3 项（根目录规划“已答复（2026-12-18，合成一个产品）”）。范围和分批照本项；验收照旧是草稿，开工前在对话里确认。
-- 来源：候选 R5（全局约定：能用 Rust 的都换）；调研第 19 节。用户 2026-12-18 定了顺序和分批（“已答复”第 54 条）；验收是按全局约定的替换规则写的草稿，开工前在对话里再确认。
-- 范围：`tests/daz/*.py`、顶层实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`）和 `tests/test_real_daz.py`、`test_render_job.py`、`test_live_scripts.py`，共约 4800 行 Python，改成 `xtask/src/accept/` 里的命令，照 DazBlenderMCP 的做法：`cargo xtask accept …`，DAZ 跑完后的核对用 `daz-check <名字>`，由 `daz-run --then-check` 启动；直接链 `dbb-format` crate，不另建测试 crate。`_support.py` 留 Python（`tests/blender` 里五个脚本导入它）。互相导入的脚本一起换（`check_sliders_g9` 被另外四个导入，`make_render_job` 被相机和灯光的任务脚本导入）。
+- 2026-12-18：并进根目录第 68.3 项（根目录规划“已答复（2026-12-18，合成一个产品）”）。范围和分批照本项。
+- 来源：候选 R5（全局约定：能用 Rust 的都换）；调研第 19 节。用户 2026-12-18 定了顺序和分批（“已答复”第 54 条）；验收按全局约定的替换规则起草，用户 2026-12-23 开工前确认，改动写在下面各条里。
+- 范围：`tests/daz/*.py`、顶层实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`）和 `tests/test_real_daz.py`、`test_render_job.py`、`test_live_scripts.py`、`test_daz_versions.py`（最后一个 2026-12-23 用户确认时加进来，45 行，改成 `dbb-format` 的测试），共约 4900 行 Python，改成 `xtask/src/accept/` 里的命令，照 DazBlenderMCP 的做法：`cargo xtask accept …`，DAZ 跑完后的核对用 `daz-check <名字>`，由 `daz-run --then-check` 启动；直接链 `dbb-format` crate，不另建测试 crate。`_support.py` 留 Python（`tests/blender` 里五个脚本导入它）。互相导入的脚本一起换（`check_sliders_g9` 被另外四个导入，`make_render_job` 被相机和灯光的任务脚本导入）。
 - 分批（每批一次改动，同一次删掉换下的 Python 和它们在文档里的用法）：
-  - 38.1：`accept` 分派、`daz-check`、`daz-run --then-check`（现在 `--then` 要 Python），`menu_actions`、`link_g9`、`link_camera`、`quick_send_dialog`、`_real_daz`（连同 `test_real_daz`），`check_load_g9` 和 `check_link_g9`。
-  - 38.2：`accept_release`；不用 `dbb_format` 的核对 `check_jcm`、`check_load_graft`、`check_undo_clothing`、`check_undo_timeline`、`light_fit`；只用已是 Rust 的模块的 `check_shape_g9` 和 `check_apply_g9`、`check_erc`（恢复 `--negative`）、`check_hd_order`、`check_probe`。
+  - 38.1：`accept` 分派、`daz-check`、`daz-run --then-check`（现在 `--then` 要 Python），`menu_actions`、`link_g9`、`link_camera`、`quick_send_dialog`、`_real_daz`（连同 `test_real_daz`），`check_load_g9` 和 `check_link_g9`。完成（2026-12-23）；`accept_release` 从 38.2 提前到这批（它导入 `_real_daz` 并启动其中两个驱动，互相导入的一起换），`test_daz_versions` 也在这批。
+  - 38.2：不用 `dbb_format` 的核对 `check_jcm`、`check_load_graft`、`check_undo_clothing`、`check_undo_timeline`、`light_fit`；只用已是 Rust 的模块的 `check_shape_g9` 和 `check_apply_g9`、`check_erc`（恢复 `--negative`）、`check_hd_order`、`check_probe`。
   - 38.3（29.3 之后）：`check_sliders_g9` 一组（`check_arkit_g9`、`check_arkit_bake_g9`、`check_anim_to_daz_g9`、`check_retarget_to_daz`）、`check_uvsets` 和 `check_export_uvsets`、`make_clothing_probe` 和 `make_undo_job`、`check_scale`、`make_load_probe`。
   - 38.4：（29.4 已完成）`make_render_job`、`make_camera_job`、`make_light_job`、`test_render_job`，最后删掉 `test_live_scripts.py`。
 - 顺序：根目录第 57 项（daz-run、Windows 辅助、zip 合成一份）之后，免得多出第三份同样的辅助函数。开工前和 DazBlenderMCP 对一下：它的 `live/mod.rs`（`py_eq`、`py_cmp`、`wait_until`、`read_json`）和 `accept/daz.rs`（`daz_run`、`DazCheck`/`run_steps`、`finish_record`）是否挪进共用的 crate。
-- 验收（草稿，待确认）：
-  1. 每批 `cargo xtask check` 通过；受影响的实测各跑一次，结果和最后一次 Python 版的记录逐项相同。
+- 验收（用户 2026-12-23 在对话里确认）：
+  1. 每批 `cargo xtask check` 通过。对照用同一份输入各跑一遍（原草稿是和最后一次 Python 版的记录比）：核对脚本对同一个 DAZ 运行文件夹先跑 Python 版再跑 Rust 版，检查名、顺序、结果、数值、退出码和写出的文件相同；生成任务的脚本比生成的文件；自己起 DAZ 的驱动两版各实测一次。
   2. 负向对照：每个换过来的核对改坏一处判断时变红。
-  3. 换下的 Python 文件、AGENTS.md 命令表和 `acceptance-commands.md` 里的旧用法在同一批删掉；38.4 之后 `tests/` 下只剩 `_support.py` 和调 `bpy` 的 `tests/blender`。
+  3. 换下的 Python 文件、AGENTS.md 命令表和 `acceptance-commands.md` 里的旧用法在同一批删掉。`tests/` 下留下的 Python 是 `_support.py`、`_synth.py`、`test_core.py` 和 `tests/blender`（原草稿只留 `_support.py`；`_synth.py`、`test_core.py` 测的是 Blender 载入的扩展模块，给 `tests/blender` 用）。
+  4. 菜单项（11.1）和发布包验收的 DAZ 部分要在没有装 Ferry 的真实环境里跑：用户同意为此临时卸载 Ferry，跑完装回同一版（0.4.0），UAC 由用户点；只限这一次。
 - 代价：每批都要独立 DAZ 实例的实测（重任务）。
 
 ## 暂停：等用户要求发布
@@ -441,6 +442,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ## 待答问题
 
 - mcp 16 的旧问题 B（GitHub 仓库公开还是私有、建在哪个账号下）：2026-12-10 答过“公开”，建在 Dean20030514 名下；要发布时再确认一次。
-- 68.3 的验收（Ferry 38 的草稿）、第 72 项的包：开工时问。
+- 第 72 项的包：开工时问。（68.3 的验收 2026-12-23 答复了，写在 Ferry 38 里。）
 
 AI–AV 的原文和答复在 `history.md`；两边以前的答复在各自的历史文件里。

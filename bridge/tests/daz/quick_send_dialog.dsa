@@ -3,12 +3,12 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 12.1, negative control for tests/link_g9.py --quick: the one-click Send to Blender still shows its report
+// Plan item 12.1, negative control for `accept link --quick`: the one-click Send to Blender still shows its report
 // or its options dialog when it should. Daz runs with -noPrompt: a dialog window makes it quit (this script never gets
 // to result.json and done.json), a message box is answered at once and logged as "MessageBox::... :: Send to Blender".
 // job.case: "nobody" (settings saved, nobody listens: the export is written, then the report message box; the script
 // runs to the end) or "unsaved" (no settings saved yet: the options dialog, Daz quits, nothing exported).
-// Run: python -I tests/quick_send_dialog.py   (both cases, one isolated Daz each, and the check)
+// Run: cargo xtask accept quick-dialog   (both cases, one isolated Daz each, and the check)
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
@@ -45,6 +45,6 @@
     // a mailbox nobody listens on (the folder does not even exist)
     out.execute = String(s.execute([{ quick: true, mailbox: dir + "/mailbox-nobody" }]));
     out.reachedEnd = true;
-    out.ok = true;  // ran to the end; tests/quick_send_dialog.py decides whether that was right for the case
+    out.ok = true;  // ran to the end; `accept quick-dialog` decides whether that was right for the case
     h.finish(dbb, dir, out);
 })();

@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 24 acceptance 3: the installed extension's preferences, set before an upgrade and read after it
-(tests/accept_release.py --upgrade-from).
+(`accept release --upgrade-from`).
 
     ROPEWAY_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
         [--set <dir>] --out <file.json>

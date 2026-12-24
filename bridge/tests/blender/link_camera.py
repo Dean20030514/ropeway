@@ -7,7 +7,7 @@ lights tests/daz/link_camera.dsa sends alone with the one-click Send to Blender,
 package's cameras and lights and nothing else (which ones tests/daz/link_camera.dsa checks in the package); with
 cameras the active one (else the first) the scene's camera at the render size Daz had, Daz's focal length and frame.
 
-Started by tests/link_camera.py, not on its own:
+Started by `accept link-camera`, not on its own:
     cargo xtask blender-run --version all tests/blender/link_camera.py -- --mailbox <run>/mailbox --out <run>
 Gives up early when <out>/stop exists (the Daz run ended).
 """

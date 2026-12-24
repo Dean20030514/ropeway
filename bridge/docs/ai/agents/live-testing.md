@@ -10,7 +10,7 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 | What | Command | Exit code |
 |---|---|---|
 | Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
-| Daz, isolated instance | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
+| Daz, isolated instance | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check> \| --then <check.py>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 
 The commands for each plan item's acceptance, the probes and the tests on generated data are in `acceptance-commands.md`.
 
@@ -26,8 +26,9 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   `readJob`, `stepper` (a step that records errors and timings) and `finish` (the result files); a job loads it with
   `require(<run folder> + "/harness.js")`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
   profile files and removes the instance folder and key (`--keep` leaves them). `summary.json` records all of it.
-- `--then <check.py>` runs `python -I <check.py> <run folder>` after `done.json`, while Daz is still open and idle
-  (at most 120 s; output in `then.txt`). Use it for anything that must talk to the running Daz, such as HTTP.
+- `--then-check <check>` runs `cargo xtask accept daz-check <check> <run folder>` after `done.json`, while Daz is still
+  open and idle (at most 120 s; output in `then.txt`); `--then <check.py>` does the same with a Python file of your own.
+  The checks are Rust, `xtask\src\accept\bridge\` (root plan item 68.3); `cargo xtask accept` lists them.
 - `daz-run` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
 - A run of `probe_api.dsa` takes about 25 s of script time (Genesis 9 loads in 9 to 13 s); the whole round about 40 s.
 
@@ -41,7 +42,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - `-noPrompt` makes Daz exit as soon as a dialog window opens (a `DzBasicDialog` such as a script's options dialog;
   logged "ScriptBasicDialog(DzBasicDialog) displayed while -noPrompt is used"). A `MessageBox` does not: it is answered
   with its default button at once, the script goes on, and the log gets `MessageBox::<Information|Warning|...> ::
-  <caption> : <text>` (seen 2026-12-07, tests/quick_send_dialog.py). So "Daz did not exit" proves no dialog window
+  <caption> : <text>` (seen 2026-12-07, accept quick-dialog). So "Daz did not exit" proves no dialog window
   opened, and "no `MessageBox::` line" proves no message box. Use it for scripted export/import checks; check dialogs
   without it (sibling).
 - A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it

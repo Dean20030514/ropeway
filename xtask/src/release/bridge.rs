@@ -26,6 +26,8 @@ const NAME: &str = "Ferry";
 /// The installer: its crate and the file the package has it as.
 const INSTALLER_CRATE: &str = "ferry-install";
 const INSTALLER: &str = "ferry-install.exe";
+/// The plugin version the link's live acceptance expects Daz to report, from the side's folder.
+const ACCEPT_LINK: &str = "../xtask/src/accept/bridge/link_g9.rs";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 /// The installer, without what only its build scripts need: that is not in the exe.
 const SHIPPED: Shipped = Shipped {
@@ -71,11 +73,6 @@ fn lines_between(text: &str, start: &str, end: &str, rest_allowed: bool) -> Vec<
         .collect()
 }
 
-/// A word with no spaces: `\S+`.
-fn word(s: &str) -> bool {
-    !s.is_empty() && !s.contains(char::is_whitespace)
-}
-
 /// The version super::toml_version finds, or `<no version>`.
 fn toml(text: &str, table: Option<&str>) -> String {
     toml_version(text, table).unwrap_or_else(|| "<no version>".into())
@@ -103,19 +100,9 @@ pub fn versions(read: &dyn Fn(&str) -> String) -> BTreeMap<&'static str, String>
     found.insert("daz/plugin/CMakeLists.txt", one(cmake_versions(&read("daz/plugin/CMakeLists.txt"))));
     found.insert("packaging/installer/Cargo.toml", toml(&read("packaging/installer/Cargo.toml"), Some("[package]")));
     found.insert(
-        "tests/daz/check_link_g9.py",
-        one(lines_between(&read("tests/daz/check_link_g9.py"), "PLUGIN_VERSION = \"", "\"", true)),
+        ACCEPT_LINK,
+        one(lines_between(&read(ACCEPT_LINK), "pub const PLUGIN_VERSION: &str = \"", "\";", false)),
     );
-    let link = read("tests/link_g9.py");
-    let started: Vec<String> = link
-        .match_indices("\"plugin ")
-        .filter_map(|(i, m)| {
-            let rest = &link[i + m.len()..];
-            let (version, after) = rest.split_once(' ')?;
-            (word(version) && after.starts_with("started\"")).then(|| version.to_string())
-        })
-        .collect();
-    found.insert("tests/link_g9.py", one(started));
     // the newest entry: a release needs its changelog
     let newest = read("CHANGELOG.md")
         .lines()
@@ -351,7 +338,7 @@ mod tests {
         assert_eq!(lines_between("PLUGIN_VERSION = \"1.0\"\nPLUGIN_VERSION = \"2\" # x\n", "PLUGIN_VERSION = \"", "\"", false), ["1.0"]);
         let text = |rel: &str| match rel {
             "daz/plugin/CMakeLists.txt" => "project(Dbb VERSION 0.4.0 LANGUAGES CXX)\n".to_string(),
-            "tests/link_g9.py" => "x = \"plugin 0.4.0 started\" + \"plugin 0.4.0 started\"\n".to_string(),
+            ACCEPT_LINK => "pub const PLUGIN_VERSION: &str = \"0.4.0\";\n".repeat(2),
             "CHANGELOG.md" => "# Log\n## 0.4.0 (2026-12-11)\n## 0.3.0\n".to_string(),
             "packaging/installer/Cargo.toml" => "[package]\nname = \"ferry-install\"\nversion = \"0.4.1\"\n".to_string(),
             _ => String::new(),
@@ -359,7 +346,7 @@ mod tests {
         let found = versions(&text);
         assert_eq!(found["daz/plugin/CMakeLists.txt"], "0.4.0");
         assert_eq!(found["packaging/installer/Cargo.toml"], "0.4.1");
-        assert_eq!(found["tests/link_g9.py"], "<2 matches>");
+        assert_eq!(found[ACCEPT_LINK], "<2 matches>");
         assert_eq!(found["CHANGELOG.md"], "0.4.0");
         assert_eq!(found["blender/dbb_bridge/exporter.py"], "<0 matches>");
     }

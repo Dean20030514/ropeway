@@ -361,8 +361,8 @@ impl Record {
     }
 }
 
-/// Writes `value` to `path` with one space per level, as the Python drivers' json.dump(indent=1) did.
-pub fn write_json(path: &Path, value: &Value) {
+/// `value` with one space per level, as the Python drivers' json.dumps(indent=1) wrote it.
+pub fn indented(value: &Value) -> String {
     fn put(v: &Value, depth: usize, out: &mut String) {
         let pad = |n: usize| format!("\n{}", " ".repeat(n));
         match v {
@@ -393,7 +393,12 @@ pub fn write_json(path: &Path, value: &Value) {
     }
     let mut out = String::new();
     put(value, 0, &mut out);
-    fs::write(path, out).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    out
+}
+
+/// Writes `value` to `path`, [`indented`].
+pub fn write_json(path: &Path, value: &Value) {
+    fs::write(path, indented(value)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
 }
 
 /// The message of a panic caught with catch_unwind.

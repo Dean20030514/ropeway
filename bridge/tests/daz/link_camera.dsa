@@ -8,7 +8,7 @@
 // cameras, two lights and a node that is neither. Round 1: one camera selected, "every camera" off: that camera alone
 // goes. Round 2: nothing selected, "every camera" on: both cameras go, the lights and the node do not (a light is a
 // DzCamera too). Round 3: one light selected, "every light" on: both lights go, once each, no camera. Round 4: nothing
-// selected, "every light" on: both lights. Started by tests/link_camera.py, which checks Daz's log for the status line
+// selected, "every light" on: both lights. Started by `accept link-camera`, which checks Daz's log for the status line
 // of each quiet send (and no message box); tests/blender/link_camera.py checks what Blender made.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

@@ -85,10 +85,15 @@ impl DazRun {
 }
 
 pub fn daz_run(args: &[String]) -> DazRun {
+    daz_run_in(&util::mcp(), args)
+}
+
+/// [`daz_run`] for the side whose folder `root` is.
+pub fn daz_run_in(root: &Path, args: &[String]) -> DazRun {
     println!("> cargo xtask daz-run {}", args.join(" "));
     let started = Instant::now();
     let exe = std::env::current_exe().expect("this program's path");
-    let out = Command::new(exe).arg("daz-run").args(args).current_dir(util::mcp()).output();
+    let out = Command::new(exe).arg("daz-run").args(args).current_dir(root).output();
     let seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     match out {
         Ok(o) => {

@@ -6,11 +6,11 @@
 // Plan item 4 acceptance, Daz side: loads Genesis 9 (read only), then for each package written by
 // tests/blender/export_g9_to_daz.py loads its morph with daz/Scripts/DazBlenderBridge/dbb_import.js, measures the
 // morph at rest, runs "Load from Blender.dsa" without its dialog (the same morph again, now replaced in place, and
-// the pose), and records what Daz shows. tests/daz/check_load_g9.py compares that with expected.json.
+// the pose), and records what Daz shows. `accept daz-check load-g9` compares that with expected.json.
 // It also checks what the loader refuses. No content directory is added to Daz; everything is written into the run
 // folder (result.json, measured.json with bone matrices and morph deltas) and the package folders (work/).
 // Run: cargo xtask daz-run --script tests\daz\load_g9.dsa --instance LoadG9 --job work\to-daz\job.json
-//          --then tests\daz\check_load_g9.py --timeout 600
+//          --then-check load-g9 --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

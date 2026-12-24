@@ -3,7 +3,10 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept <side> <item> [options]`: a plan item's live acceptance in Blender, Daz Studio or the
+//! `cargo xtask accept ...`: the live acceptances of the side whose folder it is run in. Ferry's are in `bridge/` (root
+//! plan item 68.3); this file dispatches DazBlenderMCP's.
+//!
+//! `cargo xtask accept <side> <item> [options]` in mcp\: a plan item's live acceptance in Blender, Daz Studio or the
 //! installer (plan item 37: the Rust drivers that replaced tests/blender/accept_*.py, tests/daz/accept_*.py and
 //! tests/install/accept_item6.py). Each is heavy: one at a time, never in a subagent. The command and
 //! isolation of each: docs/ai/agents/acceptance.md. Exit code 0 = every check passed, 2 = it could not start.
@@ -23,6 +26,7 @@ mod blender5b;
 mod blender5c;
 mod blender5d;
 mod blender9a;
+mod bridge;
 mod daz;
 mod daz11;
 mod daz12;
@@ -46,6 +50,7 @@ mod install6;
 mod scene;
 
 use crate::live::blender::blender_exe;
+use crate::side::{self, Side};
 use crate::util;
 
 pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
@@ -119,6 +124,14 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
 pub fn main(args: &[String]) -> u8 {
+    match side::one("accept") {
+        Ok(Side::Mcp) => mcp(args),
+        Ok(Side::Bridge) => bridge::main(args),
+        Err(code) => code,
+    }
+}
+
+fn mcp(args: &[String]) -> u8 {
     let (side, item, rest) = match args {
         [side, item, rest @ ..] => (side.as_str(), item.as_str(), rest.to_vec()),
         _ => {

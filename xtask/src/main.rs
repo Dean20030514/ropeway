@@ -7,7 +7,8 @@
 //! <command>` (mcp plan item 36, Ferry plan item 25; one program since root plan item 68.2). A command both sides have
 //! works on the side whose folder it is run in, at the repository root on both (`side.rs`).
 //!
-//! mcp's own commands are compiled on Windows only, like the programs they drive; Ferry's build on Linux too (CI).
+//! mcp's own commands and the live acceptances of both sides are compiled on Windows only, like the programs they drive;
+//! the rest of Ferry's build on Linux too (CI).
 
 use std::process::ExitCode;
 
@@ -59,7 +60,7 @@ use dbmcp_mailbox::{mailbox, records, text};
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
 
-for the side whose folder it is run in, mcp\\ or bridge\\; at the repository root for both, but daz-run:
+for the side whose folder it is run in, mcp\\ or bridge\\; at the repository root for both, but daz-run and accept:
   check [--only-this-python] [--require-blender]
       the programs and modules the tests need built, cargo test, then every tests/test_*.py with this Python and the
       Python inside Blender 5.2 and 5.3 (--require-blender: fails without one of them)
@@ -71,15 +72,17 @@ for the side whose folder it is run in, mcp\\ or bridge\\; at the repository roo
       the Daz plugin and its tests (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
       release/DazBlenderMCP-<version>/ or release/Ferry-<version>/ and its zip (heavy)
-  daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-          [--then-timeout N] [--then-at-start] [--keep]
+  daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py> |
+          --then-check <check>] [--then-timeout N] [--then-at-start] [--keep]
           and in mcp\\ [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>] [--bridge-scripts <folder>]
       one DAZ Script in an isolated Daz Studio instance, Mc<Name> or Bx<Name>, cleaned up afterwards, output in the
       side's work/daz-runs/ (heavy; exit 3: a Daz is open: ask, never close it)
 
+  accept <item> [options]
+      the side's live acceptances in Blender, Daz Studio or the installer (heavy; Windows; only in mcp\\ or bridge\\:
+      cargo xtask accept there lists them)
+
 mcp's (Windows):
-  accept <side> <item> [options]
-      a plan item's live acceptance in Blender, Daz Studio or the installer (heavy; cargo xtask accept lists them)
   claude-code-check [--app daz|blender]
       Claude Code calls the server through a temporary MCP config (one claude -p: uses Claude quota)
   codex-lease-check
@@ -99,9 +102,9 @@ Ferry's:
   validate <package folder> [--strict]
       reads and checks an exchange package (exit code 1 = invalid, the problems printed)";
 
-/// mcp's own commands; None for a name that is none of them.
+/// The commands compiled on Windows only: mcp's own and both sides' live acceptances; None for any other name.
 #[cfg(windows)]
-fn mcp_command(name: &str, rest: &[String]) -> Option<u8> {
+fn windows_command(name: &str, rest: &[String]) -> Option<u8> {
     Some(match name {
         "accept" => accept::main(rest),
         "claude-code-check" => claude_check::main(rest),
@@ -114,7 +117,7 @@ fn mcp_command(name: &str, rest: &[String]) -> Option<u8> {
 }
 
 #[cfg(not(windows))]
-fn mcp_command(_: &str, _: &[String]) -> Option<u8> {
+fn windows_command(_: &str, _: &[String]) -> Option<u8> {
     None
 }
 
@@ -132,7 +135,7 @@ fn main() -> ExitCode {
         "blender-run" => blender_run::main(rest),
         "synth" => synth::main(rest),
         "validate" => validate::main(rest),
-        _ => mcp_command(name, rest).unwrap_or_else(|| {
+        _ => windows_command(name, rest).unwrap_or_else(|| {
             println!("{USAGE}");
             2
         }),

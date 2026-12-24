@@ -4,8 +4,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 7 acceptance, Daz side: one-click send between this Daz and headless Blender 5.2 and 5.3
-// (tests/blender/link_g9.py) through a test mailbox under work/. Started by tests/link_g9.py, which also runs the
-// check (tests/daz/check_link_g9.py). Per Blender: Genesis 9 (read only), posed, goes out with Send to Blender (the
+// (tests/blender/link_g9.py) through a test mailbox under work/. Started by `accept link`, which also runs the
+// check (`accept daz-check link-g9`). Per Blender: Genesis 9 (read only), posed, goes out with Send to Blender (the
 // module in the first round, the menu script without its dialog in the second); Blender imports it, sculpts and poses
 // it like plan item 4 and presses Send to Daz. Without job.plugin no Daz plugin listens (daz-run keeps it
 // silent), so the request waits and Load from Blender (menu script, no dialog) loads it; with job.plugin the
@@ -24,7 +24,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    // job.content (tests/link_g9.py --installed): the scripts the release installer put into that content directory,
+    // job.content (`accept link --installed`): the scripts the release installer put into that content directory,
     // mapped for this session only so the plugin (no DBB_SCRIPTS) finds Load from Blender.dsa there too
     const scripts = job.content ? job.content + "/Scripts/DazBlenderBridge" : job.repoRoot + "/daz/Scripts/DazBlenderBridge";
     if (job.content) {
@@ -256,7 +256,7 @@
             selectFigure();
             const t = Date.now();
             if (job.plugin) {
-                rec.reply = waiting.reply; // checked by check_link_g9.py (Blender's send state too)
+                rec.reply = waiting.reply; // checked by `accept daz-check link-g9` (Blender's send state too)
                 rec.sendState = waiting.state;
                 rec.loadMs = waiting.reply ? Math.round(waiting.reply.seconds * 1000) : null;
             } else {

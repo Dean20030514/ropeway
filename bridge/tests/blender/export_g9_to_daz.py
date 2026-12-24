@@ -4,7 +4,7 @@
 
 """Plan item 4 acceptance, Blender side: Genesis 9 from a tests/daz/export_g9.dsa package gets a sculpted shape key
 and a changed pose, both are exported for Daz, and what Daz must show is written to expected.json for
-tests/daz/load_g9.dsa and tests/daz/check_load_g9.py.
+tests/daz/load_g9.dsa and `accept daz-check load-g9`.
 
 Run: cargo xtask blender-run tests/blender/export_g9_to_daz.py -- --src work/daz-runs/<time>-Export/pkg-pose1
          --out work/to-daz

@@ -11,7 +11,7 @@
 // DBB_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
 // "Send to Blender: prompts are off (-noPrompt), so <path> was not run" instead of running it (DbbActions.cpp); without
 // that job DBB_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
-// Needs no content directory, so a real Ferry install does not matter (tests/menu_actions.py covers the
+// Needs no content directory, so a real Ferry install does not matter (`accept menu` covers the
 // content-directory search and refuses while Ferry is installed).
 // Run: cargo xtask daz-run --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
 // then check <run>/result.json and that <run>/daz-log.txt holds the line above.

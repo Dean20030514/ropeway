@@ -27,7 +27,7 @@ tools belong to the Blender server; without that server, ask the user to connect
 
 - Check with the Blender server's `get_scene_summary` and `capture_viewport`.
 - What comes back to Daz Studio: shape keys (as morphs), the shape sliders, the pose, Multires sculpting (as displacement
-  maps), animation, cameras, and clothing modelled for the figure.
+  maps), animation, cameras, clothing modelled for the figure, and other meshes made in Blender as props.
 - What does not: an edited base mesh. Keep the figure's vertex count and order; sculpt into a new shape key.
 
 ## 4. Bring it back
@@ -42,11 +42,13 @@ tools belong to the Blender server; without that server, ask the user to connect
 | Multires sculpting | `bake_detail`: true, and `content_dir` |
 | A garment mesh | `object`: the garment, `figure`: the imported figure, and `content_dir` |
 | Cameras alone | `cameras`: their names, and `folder`: a new folder for the package |
+| Other new meshes | `props`: their names, and `folder`: a new folder for the package |
 
 - Several of the first four go in one call. Changed shape sliders go along with any of them, cameras too (then without
   `folder`).
 - `content_dir` is where the morphs, poses and maps are saved: one of the folders the Daz server's `get_app_info` lists. Do not
   choose the user's main library without asking.
+- A prop sent again is another one in Daz Studio: tell the user to delete the old one, or to keep both.
 - `replace` overwrites what an earlier round saved: ask before you use it.
 
 ## 5. Check

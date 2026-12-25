@@ -101,7 +101,7 @@ def handler_names(tools_source):
     return []
 
 
-EXPORT_STEPS = ("plan_cameras", "plan_export", "plan_clothing", "lexists", "write_export", "export_to_daz", "export_clothing")
+EXPORT_STEPS = ("plan_cameras", "plan_props", "plan_export", "plan_clothing", "lexists", "write_export", "export_to_daz", "export_clothing")
 
 
 def export_calls(text):
@@ -358,11 +358,13 @@ class BlenderExtensionTest(unittest.TestCase):
         clothing. Cameras are camera objects, each once."""
         text = source("transfer.py")
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
-                and n.name in ("export_kind", "camera_objects")]
+                and n.name in ("export_kind", "camera_objects", "prop_objects")]
         bridge = constants("transfer.py")
         objects = {"Cam": types.SimpleNamespace(name="Cam", type="CAMERA"),
                    "Cam.001": types.SimpleNamespace(name="Cam.001", type="CAMERA"),
-                   "Genesis 9": types.SimpleNamespace(name="Genesis 9", type="ARMATURE")}
+                   "Genesis 9": types.SimpleNamespace(name="Genesis 9", type="ARMATURE"),
+                   "Crate": types.SimpleNamespace(name="Crate", type="MESH", own=True),
+                   "Shirt": types.SimpleNamespace(name="Shirt", type="MESH")}
 
         def invalid(message):  # tools.invalid
             return ToolError("invalid_arguments", message)
@@ -372,8 +374,9 @@ class BlenderExtensionTest(unittest.TestCase):
                 raise invalid(f"no object named {name!r}")
             return objects[name]
         namespace = {"ToolError": ToolError, "invalid": invalid, "calls": calls,
+                     "props": types.SimpleNamespace(can_go=lambda o: hasattr(o, "own")),
                      "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n], find_object=find_object),
-                     **{k: bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")}}
+                     **{k: bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS", "PROP_OPTIONS")}}
         exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
         kind, objs = namespace["export_kind"], namespace["camera_objects"]
         alone = {"cameras": ["Cam"], "folder": "C:/out/cams"}
@@ -383,6 +386,16 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(kind({"content_dir": "C:/L", "pose": True, "cameras": ["Cam"]}), "figure")
         self.assertEqual(kind({"content_dir": "C:/L", "shape_keys": ["Belly"]}), "figure")
         self.assertEqual(kind({"content_dir": "C:/L", "figure": "Genesis 9"}), "clothing")
+        crate = {"props": ["Crate"], "folder": "C:/out/props"}
+        for given in (crate, dict(crate, content_dir="C:/L"), dict(crate, content_dir="C:/L", save_props=True, replace=True),
+                      dict(crate, pose=False)):
+            self.assertEqual(kind(given), "props", given)
+        self.assertEqual(kind(dict(alone, save_props=False)), "cameras")
+        own = namespace["prop_objects"]
+        self.assertEqual([o.name for o in own(None, ["Crate", "Crate"])], ["Crate"])
+        for name, words in (("Shirt", "'Shirt' came from Daz Studio"), ("Cam", "'Cam' is a camera object")):
+            with self.assertRaisesRegex(ToolError, words + ": only a mesh made in Blender goes as a prop"):
+                own(None, ["Crate", name])
         for given, words in ((dict(alone, object="Genesis 9"), "object do not apply to cameras alone"),
                              (dict(alone, replace=True, pose_name="P"), "replace, pose_name do not apply to cameras"),
                              (dict(alone, map_size=1024), "map_size do not apply to cameras alone"),
@@ -392,7 +405,15 @@ class BlenderExtensionTest(unittest.TestCase):
                              ({"cameras": ["Cam"], "figure": "Genesis 9", "content_dir": "C:/L"},
                               "cameras do not go with clothing"),
                              ({"pose": True}, "give content_dir"),
-                             ({"content_dir": "C:/L"}, "Blender-made mesh as clothing, or cameras)")):
+                             ({"content_dir": "C:/L"}, "Blender-made mesh as clothing; or props; or cameras)"),
+                             # plan item 101: props
+                             (dict(crate, figure="Genesis 9", pose=True, cameras=["Cam"]),
+                              "figure, cameras, pose do not apply to props"),
+                             (dict(crate, object="Crate"), "object do not apply to props"),
+                             (dict(crate, save_clothing=True), "save_clothing do not apply to props"),
+                             ({"props": ["Crate"]}, "give folder (a new folder for the package): props"),
+                             (dict(crate, save_props=True), "give content_dir to save the props in"),
+                             (dict(alone, save_props=True), "save_props apply only to props")):
             with self.assertRaises(ToolError) as caught:
                 kind(given)
             self.assertEqual(caught.exception.code, "invalid_arguments", given)
@@ -450,12 +471,12 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B14: the exporter's plan_* build the files without writing them; the existing ones are checked
         # (os.path.lexists) before write_export, and export_to_daz / export_clothing, which write at once, are not used
         text = source("transfer.py")
-        self.assertEqual(export_calls(text), ["plan_cameras", "plan_clothing", "plan_export", "lexists", "write_export"])
+        self.assertEqual(export_calls(text), ["plan_cameras", "plan_props", "plan_clothing", "plan_export", "lexists", "write_export"])
         # negative controls: writing before the check, and the exporter's own writing entry point, show up
         early = text.replace("    # B14: files already in the content directory",
                              "    exporter.write_export(files, manifest, folder)\n"
                              "    # B14: files already in the content directory")
-        self.assertEqual(export_calls(early), ["plan_cameras", "plan_clothing", "plan_export", "write_export", "lexists",
+        self.assertEqual(export_calls(early), ["plan_cameras", "plan_props", "plan_clothing", "plan_export", "write_export", "lexists",
                                               "write_export"])
         direct = text.replace("exporter.write_export(files, manifest, folder)", "exporter.export_to_daz(context, obj)")
         self.assertIn("export_to_daz", export_calls(direct))
@@ -472,7 +493,7 @@ class BlenderExtensionTest(unittest.TestCase):
         # the animation options are figure options
         self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
         # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
-        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")]
+        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS", "PROP_OPTIONS")]
         for given, words in (({"animation": True}, "give pose: true too"),
                              ({"frame_start": 1}, "apply only with animation: true"), ({}, "nothing to send")):
             with self.assertRaisesRegex(ValueError, words):
@@ -484,14 +505,14 @@ class BlenderExtensionTest(unittest.TestCase):
             rows = re.findall(r"^\| (?!Changed)(\w[^|]*) \| ([^|]*) \|$", f.read(), re.M)
         props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
         bridge = constants("transfer.py")
-        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")]
+        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS", "PROP_OPTIONS")]
         value = {"boolean": True, "string": "C:/x", "array": ["Cam"]}
         kinds = {}
         for changed, cell in rows:
             names = re.findall(r"`(\w+)`", cell)
             self.assertLessEqual(set(names), set(props), changed)
             kinds[changed] = calls.export_kind({n: value[props[n]["type"]] for n in names}, *lists)
-        self.assertEqual(sorted(kinds.values()), ["cameras", "clothing"] + 4 * ["figure"], kinds)
+        self.assertEqual(sorted(kinds.values()), ["cameras", "clothing"] + 4 * ["figure"] + ["props"], kinds)
 
     def test_attached_rows(self):
         """Rule B13: an object the importer attached to a figure already in the scene (its report's attached_to,

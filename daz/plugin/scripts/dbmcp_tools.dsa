@@ -1954,6 +1954,11 @@
         return row;
     }
 
+    function propRow(p) {
+        return {name: clip(p.name), label: clip(p.label), vertices: p.vertices, surfaces: p.surfaces,
+                parent: p.parent ? clip(p.parent) : null, saved: p.saved ? clip(p.saved, 500) : null};
+    }
+
     // Daz Studio's timeline
     function timelineNow() {
         var anim = Scene.getAnimRange();
@@ -2092,7 +2097,7 @@
                            current_frame: t.current_frame} : null,
             shapes: firstRows(r.shapes, poseRow),  // loaded before the poses
             poses: firstRows(r.poses, poseRow), maps: firstRows(r.maps, mapRow),
-            clothing: firstRows(r.clothing, clothingRow),
+            clothing: firstRows(r.clothing, clothingRow), props: firstRows(r.props, propRow),
             // the cameras and, with set_camera, what the viewport and the render settings
             // got and had before: not part of the undo step (D12)
             cameras: camRows, scene: scene,

@@ -106,24 +106,99 @@ def _png(img):
             return f.read()
 
 
+# inputs of the Principled BSDF that Daz does not get, and what they do; each does nothing at 0
+UNSENT = (("Subsurface Weight", "subsurface scattering"), ("Transmission Weight", "transmission (glass)"),
+          ("Coat Weight", "coat"), ("Sheen Weight", "sheen"), ("Thin Film Thickness", "thin film"),
+          ("Anisotropic", "anisotropy"))
+SENT = ("Base Color", "Metallic", "Roughness", "Alpha")
+
+
+def _between(socket):
+    """The kinds of the nodes between an input and the picture it shows, None when it shows none."""
+    if not socket.is_linked:
+        return None
+    node = socket.links[0].from_node
+    if node.type == "TEX_IMAGE":
+        return []
+    for inp in node.inputs:
+        if inp.is_linked and _linked_image(inp) is not None:
+            return [node.type, *(_between(inp) or [])]
+    return None
+
+
+def _moved(tex):
+    """Whether a picture is shown tiled, moved or turned."""
+    if tex is None or not tex.inputs["Vector"].is_linked:
+        return False
+    node = tex.inputs["Vector"].links[0].from_node
+    if node.type != "MAPPING":
+        return node.type not in ("UVMAP", "TEX_COORD", "REROUTE")
+    at = {name: tuple(node.inputs[name].default_value) for name in ("Location", "Rotation", "Scale") if name in node.inputs}
+    return any(i.is_linked for i in node.inputs if i.name != "Vector") or any(
+        abs(v - (1.0 if name == "Scale" else 0.0)) > 1e-6 for name, value in at.items() for v in value)
+
+
+def left_behind(mat, bsdf):
+    """What of the material's look Daz does not get, in words for a sentence."""
+    out, ins = [], bsdf.inputs
+    surface = next((n.inputs["Surface"] for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and
+                    n.is_active_output), None)
+    if surface is None or not surface.is_linked or surface.links[0].from_node != bsdf:
+        out.append("the other shaders of its surface")
+    elif surface.node.inputs["Displacement"].is_linked:
+        out.append("displacement")
+    for name, what in UNSENT:
+        if name in ins and (ins[name].is_linked or ins[name].default_value > 0.0):
+            out.append(what)
+    if ins["Emission Strength"].is_linked or (ins["Emission Strength"].default_value > 0.0 and (
+            ins["Emission Color"].is_linked or max(ins["Emission Color"].default_value[:3]) > 0.0)):
+        out.append("emission")
+    textures = []
+    for name in SENT:
+        nodes = _between(ins[name])
+        if nodes is not None:
+            textures.append(_linked_image(ins[name]))
+        if ins[name].is_linked and (nodes is None or nodes):
+            out.append(f"what nodes make of {name}")
+    if "Specular IOR Level" in ins and ins["Specular IOR Level"].is_linked:
+        out.append("what nodes make of Specular IOR Level")
+    if ins["Normal"].is_linked:
+        node = ins["Normal"].links[0].from_node
+        picture = _linked_image(node.inputs["Color"]) if node.type == "NORMAL_MAP" else None
+        textures.append(picture)
+        if picture is None:
+            out.append("bump and other normals without a normal map")
+    if any(_moved(t) for t in textures):
+        out.append("the tiling, moving or turning of its pictures")
+    return out
+
+
+def _daz_colour(colour):
+    """A linear colour as Daz's colour channels hold it: 8-bit values that Daz reads with gamma 2.2."""
+    return tuple(min(max(c, 0.0), 1.0) ** (1.0 / 2.2) for c in colour[:3])
+
+
 def uber_from_material(mat, warnings, pictures):
     """Iray Uber channels (dson.uber_channels) of a Blender material's Principled BSDF; the viewport colour, metallic
-    and roughness when it has none. `pictures`: a Pictures."""
+    and roughness when it has none. `pictures`: a Pictures. What Daz does not get of it is a warning."""
     if mat is None:
         return dson.uber_channels()
     bsdf = _surface_bsdf(mat)
     if bsdf is None:
         warnings.append(f"{mat.name}: no Principled BSDF; Daz gets its viewport colour")
-        return dson.uber_channels(base_color=mat.diffuse_color[:3], metallic=mat.metallic, roughness=mat.roughness)
+        return dson.uber_channels(base_color=_daz_colour(mat.diffuse_color), metallic=mat.metallic, roughness=mat.roughness)
     what = mat.name
     ins = bsdf.inputs
+    left = left_behind(mat, bsdf)
+    if left:
+        warnings.append(f"{what}: Daz does not get {', '.join(left)}")
 
     def value_or_image(name):
         image = pictures.path(_linked_image(ins[name]), f"{what} {name}", warnings)
         if image:  # Daz multiplies the value with the map: 1 keeps the map as it is
             return (1.0, 1.0, 1.0) if ins[name].type == "RGBA" else 1.0, image
         v = ins[name].default_value
-        return (tuple(v[:3]) if ins[name].type == "RGBA" else float(v)), None
+        return (_daz_colour(v) if ins[name].type == "RGBA" else float(v)), None
 
     base, base_image = value_or_image("Base Color")
     metallic, metallic_image = value_or_image("Metallic")

@@ -17,8 +17,8 @@ conventions and the shared decisions are there. Paths are from the repository ro
   relative imports only.
 - `ai/transfer.py` calls `importer`, `exporter`, `clothing`, `motion` and `dbb_format` directly; what it calls and which
   result keys it reads is in `spec/SERVER.md` B13, B14 and B22, and `tests/test_blender_ext.py` checks the parameters.
-  `exporter.plan_export`, `plan_cameras` and `clothing.plan_clothing` write nothing to disk: the tools check their paths
-  before `write_export`. A changed parameter or result changes the tools in the same commit.
+  `exporter.plan_export`, `plan_cameras`, `clothing.plan_clothing` and `props.plan_props` write nothing to disk: the
+  tools check their paths before `write_export`. A changed parameter or result changes the tools in the same commit.
 - A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
   is drawn there, popups included: a test scene script sets `preferences.view.show_splash = False` (throwaway profile
   only) and checks the picture's pixels, not just its size (`tests/blender/item3_scene.py`).

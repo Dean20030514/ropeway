@@ -164,22 +164,26 @@ def changed_shape_keys(mesh):
 def clothing_mesh(context, obj, fig_mesh, warnings, pictures):
     """(mesh dict for dson.prop_duf, materials [(name, channels)]): the evaluated mesh in the figure's rest space."""
     with collide.off(obj):
-        return _clothing_mesh(context, obj, fig_mesh, warnings, pictures)
+        depsgraph = context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(depsgraph)
+        to_fig = fig_mesh.evaluated_get(depsgraph).matrix_world.inverted() @ ev.matrix_world
+        return mesh_as_shown(ev, to_fig, warnings, pictures)
 
 
-def _clothing_mesh(context, obj, fig_mesh, warnings, pictures):
-    depsgraph = context.evaluated_depsgraph_get()
-    ev = obj.evaluated_get(depsgraph)
-    to_fig = fig_mesh.evaluated_get(depsgraph).matrix_world.inverted() @ ev.matrix_world
-    flip = to_fig.determinant() < 0.0  # a mirroring transform turns the faces inside out
+def mesh_as_shown(ev, to_space, warnings, pictures):
+    """(mesh dict for dson.prop_duf, materials [(name, channels)]) of an evaluated object, its vertices in the space the
+    matrix `to_space` takes them to (Blender's axes and units; the result has Daz's)."""
+    if not ev.is_evaluated:  # its modifiers and its place would be missing
+        raise ClothingError(f"{ev.name} is not shown: enable it in the viewport, and its collection in the view layer")
+    flip = to_space.determinant() < 0.0  # a mirroring transform turns the faces inside out
     me = ev.to_mesh()
     try:
         if not me.polygons:
-            raise ClothingError(f"{obj.name} has no faces")
+            raise ClothingError(f"{ev.name} has no faces")
         n = len(me.vertices)
         co = [0.0] * (n * 3)
         me.vertices.foreach_get("co", co)
-        verts = [axes.point_to_daz(tuple(to_fig @ Vector(co[i:i + 3]))) for i in range(0, len(co), 3)]
+        verts = [axes.point_to_daz(tuple(to_space @ Vector(co[i:i + 3]))) for i in range(0, len(co), 3)]
         faces = exporter.mesh_faces(me)
         nf = len(faces)
         mat_index = [0] * nf
@@ -203,9 +207,9 @@ def _clothing_mesh(context, obj, fig_mesh, warnings, pictures):
                 face_uvs.append(corners)
             uv = {"name": layer.name, "coords": coords, "face_indices": face_uvs}
         if layer is not None and len(me.uv_layers) > 1:
-            warnings.append(f"{obj.name}: only the active UV map ({layer.name}) is sent")
+            warnings.append(f"{ev.name}: only the active UV map ({layer.name}) is sent")
         if layer is None:
-            warnings.append(f"{obj.name} has no UV map; Daz gets the clothing without UVs")
+            warnings.append(f"{ev.name} has no UV map; Daz gets it without UVs")
         if flip:
             faces = [f[::-1] for f in faces]
             if uv:
@@ -229,7 +233,7 @@ def _clothing_mesh(context, obj, fig_mesh, warnings, pictures):
     if not names:
         names, channels, slot_to = [DEFAULT_MATERIAL], [dson.uber_channels()], [0]
     face_materials = [slot_to[min(i, len(slot_to) - 1)] for i in mat_index]
-    mesh = {"vertices": verts, "faces": faces, "face_groups": [exporter.safe_name(obj.name)],
+    mesh = {"vertices": verts, "faces": faces, "face_groups": [exporter.safe_name(ev.name)],
             "face_group_indices": [0] * nf, "face_materials": face_materials}
     if uv:
         mesh["uv"] = uv

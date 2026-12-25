@@ -1887,7 +1887,10 @@ fn test_load_from_blender() {
                                       "content_type": "Follower/Wardrobe/Skirt"},
                                      {"name": "Belt", "label": "Belt", "figure": "Genesis 9", "vertices": 40, "bones": 20,
                                       "template": null, "fit_error": 0, "saved": null, "smoothing": null,
-                                      "content_type": null}]});
+                                      "content_type": null}],
+                        // root plan item 101
+                        "props": [{"name": "Lid_001", "label": "Lid.001 (2)", "vertices": 8, "surfaces": 2,
+                                   "parent": "Crate", "saved": null, "more": "not passed on"}]});
     // a mapped directory as Daz Studio may give it: backslashes, a trailing one, another case
     let mapped = format!("{}\\", content.to_uppercase().replace('/', "\\"));
     let base = json!({"content": {"dirs": [lib, mapped], "loads": {}}, "bridge": {"load": {"result": result}}});
@@ -1908,6 +1911,8 @@ fn test_load_from_blender() {
                                  "smoothing": result.k("clothing").i(1).k("smoothing"),
                                  "content_type": "Follower/Wardrobe/Skirt"});
     same!(json!([r.k("clothing").i(2).k("smoothing"), r.k("clothing").i(2).k("content_type")]), [null, null]);
+    same!(r.k("props"), [{"name": "Lid_001", "label": "Lid.001 (2)", "vertices": 8, "surfaces": 2, "parent": "Crate",
+                          "saved": null}]);
     // the content directories the assets use, and whether Daz Studio has them mapped (trailing slash ignored)
     same!(r.k("content_directories"), [{"path": other, "mapped": false}, {"path": content, "mapped": true}]);
     same!(json!([r.k("warnings"), r.k("warnings_total"), r.k("replaced")]),

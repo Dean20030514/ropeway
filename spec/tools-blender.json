@@ -1017,7 +1017,7 @@
     {
       "name": "export_to_daz",
       "title": "Send to Daz Studio",
-      "description": "Send a figure imported with import_daz_package back to Daz Studio, a Blender mesh as clothing, or cameras, as a Ropeway package. Returns the manifest path for the Daz server's load_from_blender. A figure (object: mesh or armature) sends shape_keys as morphs, its shape when shape sliders changed since Daz sent it, pose (with slider values), bake_detail (Multires sculpting as displacement maps); animation (with pose) keys frame_start to frame_end; cameras go along, or alone (then folder, no object or content_dir; animation keys them). Clothing: object is the mesh, figure the imported figure (at rest) it is for. content_dir: one the Daz server's get_app_info lists, not the main library unless asked; existing files there need replace. folder: new or empty, outside content_dir. Needs Object Mode.",
+      "description": "Send to Daz Studio, as a Ropeway package: a figure from import_daz_package, a mesh as clothing, meshes as props, or cameras. Returns the manifest path for the Daz server's load_from_blender. A figure (object: mesh or armature) sends shape_keys as morphs, its shape when shape sliders changed since Daz sent it, pose (with slider values), bake_detail (Multires as displacement maps); animation (with pose) keys frame_start to frame_end; cameras go along, or alone (then folder, no object or content_dir; animation keys them). Clothing: object is the mesh, figure the imported figure (at rest) it is for. props: meshes made in Blender, each where it is, on its parent when that goes too (folder; save_props also into content_dir). content_dir: one the Daz server's get_app_info lists, not the main library unless asked; existing files there need replace. folder: new or empty, outside content_dir. Needs Object Mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1092,8 +1092,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255
-            },
-            "description": "Camera object names."
+            }
           },
           "figure": {
             "type": "string",
@@ -1148,7 +1147,7 @@
             },
             "additionalProperties": false,
             "default": true,
-            "description": "Daz's mesh smoothing as Daz's own clothing has it (base_shape_matching, 2 iterations, collide with the figure, 3 collision iterations); false for none, an object to change fields."
+            "description": "Default: as Daz's own clothing (base_shape_matching, 2 iterations, collide, 3 collision iterations); an object changes fields."
           },
           "face_groups": {
             "type": "string",
@@ -1157,7 +1156,7 @@
               "blender"
             ],
             "default": "figure",
-            "description": "blender keeps the item's own face group: a click then selects it, not a bone."
+            "description": "blender: its own, so a click selects it, not a bone."
           },
           "content_type": {
             "type": "string",
@@ -1165,6 +1164,20 @@
             "pattern": "^Follower/Wardrobe",
             "default": "Follower/Wardrobe",
             "description": "E.g. Follower/Wardrobe/Shirt."
+          },
+          "props": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "save_props": {
+            "type": "boolean",
+            "default": false
           },
           "replace": {
             "type": "boolean",

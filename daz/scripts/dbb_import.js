@@ -3,8 +3,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Blender to Daz" loader: brings the morphs, shape presets, pose presets, displacement maps, clothing and cameras of
-// a blender_to_daz package (spec/FORMAT.md, format 0.12) into the current scene.
+// "Blender to Daz" loader: brings the morphs, shape presets, pose presets, displacement maps, clothing, props and
+// cameras of a blender_to_daz package (spec/FORMAT.md, format 0.12) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, shape: true, pose: true, maps: true,
 //                       clothing: true, cameras: true, camera: true })
@@ -13,6 +13,7 @@
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved, smoothing, content_type }],
+//           props: [{ name, label, vertices, surfaces, parent, saved }],
 //           cameras: [{ id, name, label, created, animated, frames, problems }],
 //           timeline, scene: { camera, render_size } (camera: the viewport's now, unless camera: false),
 //           warnings: [...], timings: {...} }.
@@ -997,6 +998,73 @@ function loadClothing(fig, asset, warnings) {
     }
 }
 
+// ---------------------------------------------------------------- props (plan item 101, spec/FORMAT.md "Props")
+
+function loadProps(path, assets, warnings) {
+    // The scene file `path`, which holds a prop and what is parented to it, merged as File > Merge does; `assets` are
+    // the props in it. Returns a row of the report for each.
+    if (!new DzFileInfo(path).exists()) {
+        throw new Error("the prop file " + path + " is missing");
+    }
+    const known = {};
+    const labels = {};
+    sceneNodes().forEach(function (n) {
+        known[elementKey(n)] = true;
+        if (!n.inherits("DzBone")) {
+            labels["=" + n.getLabel()] = true;
+        }
+    });
+    Scene.selectAllNodes(false); // what is selected could become its parent
+    App.getContentMgr().openFile(path, true);
+    dbb.settle();
+    const added = sceneNodes().filter(function (n) { return !known[elementKey(n)] && !n.inherits("DzBone"); });
+    if (!added.length) {
+        throw new Error("Daz did not load " + path + " (see Help > Troubleshooting > View Log File)");
+    }
+    return assets.map(function (asset) {
+        const node = added.filter(function (n) { return n.getObject() && String(n.getName()) === asset.name; })[0];
+        if (!node) {
+            throw new Error("Daz did not load " + asset.target_label + " from " + path);
+        }
+        const label = String(node.getLabel());
+        if (labels["=" + asset.target_label]) {
+            warnings.push(asset.target_label + ": there was one of this name in the scene already; it stays as it is, "
+                + "and the one that came is another" + (label === asset.target_label ? "" : ", " + label));
+        }
+        const shape = node.getObject().getCurrentShape();
+        const parent = node.getNodeParent();
+        return { name: asset.name, label: label, vertices: shape.getGeometry().getNumVertices(),
+            surfaces: shape.getNumMaterials(), parent: parent ? String(parent.getLabel()) : null,
+            saved: asset.saved_path || null };
+    });
+}
+
+// The props of a package, each of its files once.
+function loadPropFiles(assets, result, failed) {
+    const files = [];
+    assets.forEach(function (a) {
+        if (files.indexOf(a.path) < 0) {
+            files.push(a.path);
+        }
+        const dir = a.content_dir;
+        if (a.saved_path && !App.getContentMgr().contentDirectoryIsMapped(dir)) {
+            const text = dir + " is not a Daz content directory, so Daz does not list the props saved there; add it in "
+                + "Edit > Preferences > Content > Content Directory Manager";
+            if (result.warnings.indexOf(text) < 0) {
+                result.warnings.push(text);
+            }
+        }
+    });
+    files.forEach(function (path) {
+        const here = assets.filter(function (a) { return a.path === path; });
+        try {
+            result.props = result.props.concat(loadProps(path, here, result.warnings));
+        } catch (e) {
+            failed(here[0].target_label, e);
+        }
+    });
+}
+
 // ---------------------------------------------------------------- cameras (plan item 19.3, spec/FORMAT.md "Cameras")
 
 // Camera record fields by property name (tests/daz/probe_cameras.dsa: names, not labels; "Depth of Field" is the focal
@@ -1314,7 +1382,7 @@ function showCamera(cam, size, warnings) {
 // ---------------------------------------------------------------- package
 
 function emptyResult(manifest) {
-    return { ok: false, manifest: manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [], cameras: [],
+    return { ok: false, manifest: manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [], props: [], cameras: [],
         warnings: [], failures: [], saved_files: [], timeline: null, scene: {}, timings: { total: 0 } };
 }
 
@@ -1390,6 +1458,7 @@ function loadPackage(opts, replaced) {
                 result.morphs.push(r.info);
             });
         });
+        loadPropFiles(manifest.assets.filter(function (a) { return a.type === "prop"; }), result, failed);
         // cameras (plan item 19.3): the active one (Blender's scene camera), else the first, into the viewport
         let shown = null;
         (opts.cameras === false ? [] : manifest.cameras || []).forEach(function (rec) {
@@ -1417,7 +1486,7 @@ function loadPackage(opts, replaced) {
         restoreSelection(saved);
     }
     result.ok = !result.failures.length && result.morphs.length + result.shapes.length + result.poses.length
-        + result.maps.length + result.clothing.length + result.cameras.length > 0;
+        + result.maps.length + result.clothing.length + result.props.length + result.cameras.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }

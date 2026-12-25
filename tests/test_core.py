@@ -47,6 +47,7 @@ SIGNATURES = {
         "author='DazBlenderBridge', modified=None)",
     ("dson", "pose_duf"): "(asset_id, bones, figure=None, morphs=None, author='DazBlenderBridge', modified=None)",
     ("dson", "prop_duf"): "(asset_id, name, label, mesh, materials, author='DazBlenderBridge', modified=None)",
+    ("dson", "props_duf"): "(asset_id, props, author='DazBlenderBridge', modified=None)",
     ("dson", "shape_duf"): "(asset_id, morphs, author='DazBlenderBridge', modified=None)",
     ("dson", "uber_channels"):
         "(base_color=(0.8, 0.8, 0.8), base_image=None, metallic=0.0, metallic_image=None, roughness=0.5, "
@@ -701,11 +702,11 @@ class ModulesTest(unittest.TestCase):
         refuses is in test_blender_ext.py (test_export_cameras)."""
         self.assertEqual(calls.split_path("a[0].b[2]"), ("a[0]", "b", 2))
         self.assertEqual(calls.split_path("hide_render"), ("", "hide_render", None))
-        self.assertEqual(calls.export_kind({"figure": "G9", "content_dir": "C:/L"}, (), (), ()), "clothing")
+        self.assertEqual(calls.export_kind({"figure": "G9", "content_dir": "C:/L"}, (), (), (), ()), "clothing")
         with self.assertRaisesRegex(ValueError, "does not end in a property name"):
             calls.split_path('["x"]')
         with self.assertRaisesRegex(ValueError, "give content_dir"):
-            calls.export_kind({}, (), (), ())
+            calls.export_kind({}, (), (), (), ())
 
     def test_mailbox(self):
         # what the Python layer adds to crates/mailbox/tests/packages.rs: the arguments and results as Python values,

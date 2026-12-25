@@ -64,11 +64,23 @@ pub struct ExportOptions<'a> {
     pub figure: &'a [String],
     pub clothing: &'a [String],
     pub cameras: &'a [String],
+    pub props: &'a [String],
+}
+
+/// `names`, each once
+fn unique(names: Vec<&str>) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for n in names {
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
 }
 
 /// What a call of export_to_daz sends (B14): "clothing" (`figure` given), "figure" (a figure's changes) or "cameras"
-/// (`cameras` without a figure's changes: a package of cameras only, plan item mcp 34). Options of another kind, and
-/// options that do not go together, are refused.
+/// (`cameras` without a figure's changes: a package of cameras only, plan item mcp 34), or "props" (`props` given, root
+/// plan item 101). Options of another kind, and options that do not go together, are refused.
 pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'static str> {
     let given = |key: &str| arguments.get(key).is_some();
     let on = |key: &str| arguments.get(key).is_some_and(Value::truthy);
@@ -76,6 +88,29 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
     let changes = on("shape_keys") || on("pose") || on("bake_detail");
     let frames = given("frame_start") || given("frame_end");
     let wear = given("figure");
+    if given("props") {
+        let others = options.figure.iter().chain(options.clothing).chain(options.cameras).map(String::as_str);
+        let wrong: Vec<&str> = ["object", "figure", "cameras"]
+            .into_iter()
+            .chain(others)
+            .filter(|k| !["folder", "content_dir"].contains(k))
+            .filter(|k| !matches!(arguments.get(k), None | Some(Value::Bool(false))))
+            .collect();
+        if !wrong.is_empty() {
+            return refuse(format!("{} do not apply to props: send them in a call of their own", unique(wrong).join(", ")));
+        }
+        if !given("folder") {
+            return refuse("give folder (a new folder for the package): props have no import package to put it next to".into());
+        }
+        if on("save_props") && !given("content_dir") {
+            return refuse("give content_dir to save the props in".into());
+        }
+        return Ok("props");
+    }
+    let stray: Vec<&str> = options.props.iter().map(String::as_str).filter(|k| on(k)).collect();
+    if !stray.is_empty() {
+        return refuse(format!("{} apply only to props: give props too", stray.join(", ")));
+    }
     if wear && given("cameras") {
         return refuse(
             "cameras do not go with clothing (figure is given): send them in a call of their own, or with the figure's \
@@ -130,7 +165,7 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
     if !wear && !changes {
         return refuse(
             "nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a Blender-made mesh \
-             as clothing, or cameras)"
+             as clothing; or props; or cameras)"
                 .into(),
         );
     }

@@ -52,6 +52,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 - 在 Blender 里做的衣服回到 DAZ 成为能贴合、能存成资产的衣服。
 - 多级精度上的雕刻细节烘成置换贴图，接到 DAZ 的材质上。
 - 相机的位置、焦距和景深，可带动画。
+- Blender 里新做的物体当道具：材质、贴图、位置、朝向和父子关系都带过去，可以选存进 DAZ 内容库。
 - Blender 里的动画（原生骨骼、Rigify、经约束带动的骨架、ARKit 面捕）逐帧回到 DAZ 的时间轴。
 
 **面捕**
@@ -110,7 +111,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
 | `import_daz_package` | 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上。 |
-| `export_to_daz` | 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服的网格。 |
+| `export_to_daz` | 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服、当道具的网格。 |
 | `apply_motion` | 把 `.bvh`、`.fbx` 动作（Mixamo 等）套到导入的人物上：按名字认骨骼，每帧一个关键帧，有 Rigify 控制骨架时转到控制器上；可以只预览认出的骨骼，也可以手动改对应。送回 DAZ 用 `export_to_daz` 的动画。 |
 | `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |
 | `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |

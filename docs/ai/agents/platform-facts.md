@@ -571,6 +571,24 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   extends it (smoothing, content type, face groups, the G9 Base Shirt yardstick, the navel control): the fit
   needs a G9 rest package in the current format, so export it again after a format change.
 
+## Daz: props made in Blender (DS 6.26, Blender 5.2.6 and 5.3.1, root plan item 101, `tests/daz/props.dsa`)
+
+- A `.duf`'s colours (`diffuse`, `[r, g, b]` 0 to 1) are what Daz's colour controls show, 8 bits a channel, and Iray
+  reads them with gamma 2.2: a linear colour written as it is came out too dark (clothing too until this item). Blender's
+  colour inputs are linear, so the exporter writes `c ^ (1 / 2.2)`.
+- `openFile(path, true)` of a file with props undoes and redoes in one step with the rest of the hold, unlike the
+  Transfer Utility's clothing. The loader clears the selection before it, in case Daz would parent them there (not
+  measured).
+- A second node of the same name gets the label "Crate (2)"; its name stays "Crate".
+- A scene saved after the merge holds the props' geometry itself: it opens the same when the package's `.duf` files are
+  gone. Its pictures are still paths into the package folder.
+- A child node's `translation` is in its parent's space, the parent's rotation applied; the exporter writes parents first.
+- Blender: `evaluated_get()` of an object that is disabled in viewports, or in a collection excluded from the view layer,
+  gives the object itself, without its modifiers and with a stale `matrix_world` (`is_evaluated` is false). One hidden
+  with the eye is evaluated.
+- Blender: the geometry `evaluated_geometry()` returns has to be kept in a variable while its parts are read: they are
+  freed with it.
+
 ## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`, `tests/daz/undo_timeline.dsa`)
 
 Reported by the AI tools (2026-12-06), which wrap `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo

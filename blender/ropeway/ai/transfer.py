@@ -30,7 +30,7 @@ import time
 import bpy
 
 from . import ToolError, anim, edit, tools
-from .. import clothing, exporter, motion, rollback, sculpts
+from .. import clothing, exporter, motion, props, rollback, sculpts
 from ..dbb_format import calls, dson, schema
 from ..rigify_rig import channelbag
 from ..rollback import Snapshot
@@ -47,6 +47,7 @@ FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", 
                   "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing", "smoothing", "face_groups", "content_type")
 CAMERA_OPTIONS = ("animation", "frame_start", "frame_end")  # what a package of cameras only takes (plan item 34)
+PROP_OPTIONS = ("save_props",)
 # what goes to plan_clothing only when given, so that its own defaults apply otherwise (exchange format 0.12)
 CLOTHING_DEFAULTED = ("smoothing", "face_groups", "content_type")
 SMOOTHING_TYPES = ("base_shape_matching", "generic")
@@ -243,7 +244,7 @@ def imported_package(mesh):
 
 def shown(path, content_dir):
     """A path as the result gives it: relative to the content directory when inside it."""
-    if exporter.is_inside(path, content_dir):
+    if content_dir is not None and exporter.is_inside(path, content_dir):
         return os.path.relpath(path, content_dir).replace("\\", "/")
     return path.replace("\\", "/")
 
@@ -274,10 +275,11 @@ def put_back(saved):
 
 
 def export_kind(a):
-    """B14: "clothing" (`figure` given), "figure" (a figure's changes) or "cameras" (plan item 34: `cameras` without a
-    figure's changes, a package of cameras only); options that do not go together are refused."""
+    """B14: "clothing" (`figure` given), "figure" (a figure's changes), "cameras" (plan item 34: `cameras` without a
+    figure's changes, a package of cameras only) or "props" (`props` given); options that do not go together are
+    refused."""
     try:
-        return calls.export_kind(a, FIGURE_OPTIONS, CLOTHING_OPTIONS, CAMERA_OPTIONS)
+        return calls.export_kind(a, FIGURE_OPTIONS, CLOTHING_OPTIONS, CAMERA_OPTIONS, PROP_OPTIONS)
     except ValueError as e:
         raise invalid(str(e)) from None
 
@@ -289,6 +291,19 @@ def camera_objects(scene, names):
         obj = tools.find_object(scene, name)
         if obj.type != "CAMERA":
             raise invalid(f"{obj.name!r} is a {obj.type.lower()} object, not a camera")
+        if obj not in out:
+            out.append(obj)
+    return out
+
+
+def prop_objects(scene, names):
+    """B14: the meshes made in Blender that `props` names, each once."""
+    out = []
+    for name in names:
+        obj = tools.find_object(scene, name)
+        if not props.can_go(obj):
+            raise invalid(f"{obj.name!r} " + ("came from Daz Studio" if obj.type == "MESH" else
+                                              f"is a {obj.type.lower()} object") + ": only a mesh made in Blender goes as a prop")
         if obj not in out:
             out.append(obj)
     return out
@@ -350,7 +365,8 @@ def export_to_daz(call):
     wear = kind == "clothing"
     content_dir = content_folder(a["content_dir"]) if "content_dir" in a else None
     cams = camera_objects(scene, a["cameras"]) if "cameras" in a else []
-    if kind == "cameras":
+    chosen = prop_objects(scene, a["props"]) if kind == "props" else []
+    if kind in ("cameras", "props"):
         obj = None
     elif "object" in a:
         obj = tools.find_object(scene, a["object"])
@@ -362,7 +378,7 @@ def export_to_daz(call):
     edit.need_object_mode()  # the exporter would switch modes itself; the other tools refuse instead
 
     # what the exporter raises for what it refuses (anything else is a failure of its own)
-    expected = (exporter.ExportError_, clothing.ClothingError, dson.DsonError)
+    expected = (exporter.ExportError_, clothing.ClothingError, props.PropError, dson.DsonError)
 
     def parts(o):
         try:
@@ -372,7 +388,7 @@ def export_to_daz(call):
 
     report = {}
     try:
-        rig = exporter.figure_parts(figure if wear else obj)[1] if kind != "cameras" else None
+        rig = exporter.figure_parts(figure if wear else obj)[1] if obj is not None else None
     except expected:
         rig = None
     pose = pose_of(rig)
@@ -382,6 +398,10 @@ def export_to_daz(call):
             files, manifest = exporter.plan_cameras(context, cams, folder, report=report,
                                                     **{k: a[k] for k in CAMERA_OPTIONS if k in a})
             warnings = exporter.export_warnings(None, report)
+        elif kind == "props":  # B14 (plan item 101)
+            folder = package_target(a["folder"], None, "Props", content_dir)
+            files, manifest, warnings = props.plan_props(context, chosen, content_dir, folder,
+                                                         save_asset=a.get("save_props", False))
         elif wear:
             folder = package_target(a.get("folder"), imported_package(parts(figure)), obj.name, content_dir)
             files, manifest, warnings = clothing.plan_clothing(
@@ -416,9 +436,9 @@ def export_to_daz(call):
 
     # B14: files already in the content directory are overwritten only with replace (the package's own are new)
     assets = manifest.get("assets", [])
-    targets = [path for path, _ in files if exporter.is_inside(path, content_dir)]
+    targets = [path for path, _ in files if content_dir is not None and exporter.is_inside(path, content_dir)]
     for asset in assets:
-        if asset.get("saved_path"):  # the clothing Daz Studio saves: its .duf and its data folder
+        if asset["type"] == "clothing" and asset["saved_path"]:  # the clothing Daz Studio saves: its .duf and its data folder
             targets += [os.path.normpath(asset["saved_path"]),
                         os.path.join(content_dir, "data", AUTHOR, "Clothing", asset["name"])]
     existing = [p for p in dict.fromkeys(targets) if os.path.lexists(p)]
@@ -437,6 +457,7 @@ def export_to_daz(call):
     warnings += more
     if kind == "figure":
         exporter.keys_sent(report)
+    props.note_sent(chosen)
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
@@ -452,7 +473,7 @@ def export_to_daz(call):
            "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings),
            "seconds": round(time.monotonic() - t0, 2),
            "next": "Daz Studio: load_from_blender with this manifest" +
-                   ("" if kind == "cameras" else " (the figure must be in Daz Studio's scene)")}
+                   ("" if kind in ("cameras", "props") else " (the figure must be in Daz Studio's scene)")}
     if cams:  # B14 (plan item 34): the cameras that went, by the package id Daz Studio's result names them by
         sent = report.get("cameras") or []
         out["cameras"] = [{k: c.get(k) for k in ("id", "name", "label", "animated")} for c in sent[:MAX_ROWS]]

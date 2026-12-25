@@ -383,8 +383,8 @@ def main():
         lib = {m["id"]: m for m in duf["material_library"]}
         fab = lib["Fabric"]
         chans = {c["channel"]["id"]: c["channel"] for c in fab["extra"][1]["channels"]}
-        checks["fabric_values"] = (
-            max(abs(a - b) for a, b in zip(fab["diffuse"]["channel"]["value"], (0.1, 0.2, 0.6))) < 1e-6
+        checks["fabric_values"] = (  # 0.1, 0.2, 0.6 to the power of 1 / 2.2: Daz reads its colours with gamma 2.2
+            max(abs(a - b) for a, b in zip(fab["diffuse"]["channel"]["value"], (0.351119, 0.481157, 0.792793))) < 1e-6
             and abs(chans["Glossy Roughness"]["value"] - 0.7) < 1e-6
             and abs(chans["Glossy Reflectivity"]["value"] - 0.4) < 1e-6
             and chans["Glossy Layered Weight"]["value"] == 1.0 and "Normal Map" not in chans)

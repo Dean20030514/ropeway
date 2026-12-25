@@ -17,6 +17,7 @@ use crate::json;
 use crate::num::{self, Float, Int, Num};
 use crate::package::{nt_normpath, nt_splitroot, posix_normpath, utc_now};
 use crate::record::{compared, field, index, items, num_value, number};
+use crate::rotation::{self, Order};
 use crate::sha1;
 use crate::text;
 use crate::value::{Dict, Value};
@@ -912,15 +913,34 @@ fn uv_name(name: &str) -> String {
     out
 }
 
-/// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
-/// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
-///
-/// `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
-/// `face_group_indices`, `face_materials` (index into `materials`), optional `uv` (name, coords, per face and corner
-/// an index into coords). `materials`: [(name, channels)] with channels from `uber_channels`. Returns (dict, source
-/// face of each Daz polygon).
-pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)],
-                author: &Value, modified: &Value) -> Result<(Value, Vec<i64>)> {
+/// The parts of a scene file that belong to one prop
+struct PropParts {
+    geometry: Value,
+    uv_set: Option<Value>,
+    node: Value,
+    library: Vec<Value>,
+    scene_node: Vec<(&'static str, Value)>,
+    scene_materials: Vec<Value>,
+    scene_uv: Option<Value>,
+    /// source face of each Daz polygon
+    source: Vec<i64>,
+}
+
+/// x, y and z as DSON writes three values
+fn axis_values(c: [Num; 3]) -> Value {
+    Value::List(
+        ["x", "y", "z"]
+            .iter()
+            .zip(c)
+            .map(|(a, v)| dict(vec![("id", s(*a)), ("type", s("float")), ("value", num_value(v))]))
+            .collect(),
+    )
+}
+
+/// `prefix`: before the ids of its materials and UV set, which must be unique in the file. `origin`: the point it turns
+/// about; without one, the bottom centre of its bounds.
+fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)], prefix: &str,
+              origin: Option<[Num; 3]>) -> Result<PropParts> {
     check_name(name, "prop name")?;
     let name = text_of(name)?;
     let (verts, faces) = (&mesh.vertices, &mesh.faces);
@@ -995,13 +1015,14 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
         ("polylist", dict(vec![("count", Value::Int(polys.len() as i64)), ("values", Value::List(polylist))])),
     ];
     let mut uv_id = None;
-    let mut uv_lib = Vec::new();
+    let mut uv_set_ = None;
     if let Some((uv_label, coords, face_indices)) = &mesh.uv {
         let mut id = uv_name(text_of(uv_label)?);
         if id.is_empty() {
             id = "UVs".into();
         }
-        uv_lib.push(uv_set(&id, uv_label, verts.len(), coords, face_indices, &polys, &source, faces)?);
+        id.insert_str(0, prefix);
+        uv_set_ = Some(uv_set(&id, uv_label, verts.len(), coords, face_indices, &polys, &source, faces)?);
         geometry.push(("default_uv_set", s(format!("#{}", quote(&id)))));
         uv_id = Some(id);
     }
@@ -1015,15 +1036,9 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
     let lo: [Num; 3] = std::array::from_fn(|k| bound(num::min, k));
     let hi: [Num; 3] = std::array::from_fn(|k| bound(num::max, k));
     let half = |a: Num, b: Num| (a + b).div(Int(2));
-    let center = [half(lo[0], hi[0])?, lo[1], half(lo[2], hi[2])?];
-    let point = |c: [Num; 3]| {
-        Value::List(
-            ["x", "y", "z"]
-                .iter()
-                .zip(c)
-                .map(|(a, v)| dict(vec![("id", s(*a)), ("type", s("float")), ("value", num_value(v))]))
-                .collect(),
-        )
+    let center = match origin {
+        Some(o) => o,
+        None => [half(lo[0], hi[0])?, lo[1], half(lo[2], hi[2])?],
     };
     let node = dict(vec![
         ("id", s(name)),
@@ -1032,12 +1047,12 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
         ("label", label.clone()),
         ("rotation_order", s("XYZ")),
         ("inherits_scale", Value::Bool(true)),
-        ("center_point", point(center)),
-        ("end_point", point([center[0], hi[1], center[2]])),
+        ("center_point", axis_values(center)),
+        ("end_point", axis_values([center[0], hi[1], center[2]])),
         ("presentation", dict(vec![("type", s("Prop")), ("label", s("")), ("description", s(""))])),
     ]);
     let geom_inst = format!("{geom_id}-1");
-    let scene_node = dict(vec![
+    let scene_node = vec![
         ("id", s(format!("{name}-1"))),
         ("url", s(format!("#{}", quote(name)))),
         ("name", s(name)),
@@ -1051,12 +1066,12 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
                 ("type", s("polygon_mesh")),
             ])]),
         ),
-    ]);
+    ];
     let mut instances = Vec::new();
     for (mat_name, channels) in materials {
         let mat_name = text_of(mat_name)?;
-        let Value::Dict(mut inst) = material(&format!("{mat_name}-1"), channels, true)? else { unreachable!() };
-        inst.insert("url", s(format!("#{}", quote(mat_name))));
+        let Value::Dict(mut inst) = material(&format!("{prefix}{mat_name}-1"), channels, true)? else { unreachable!() };
+        inst.insert("url", s(format!("#{}", quote(&format!("{prefix}{mat_name}")))));
         inst.insert("geometry", s(format!("#{geom_inst}")));
         inst.insert("groups", Value::List(vec![s(mat_name)]));
         if let Some(id) = &uv_id {
@@ -1064,33 +1079,139 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
         }
         instances.push(Value::Dict(inst));
     }
-    let mut scene = vec![("nodes", Value::List(vec![scene_node])), ("materials", Value::List(instances))];
-    if let Some(id) = &uv_id {
-        scene.push((
-            "uvs",
-            Value::List(vec![dict(vec![
-                ("id", s(format!("{id}-1"))),
-                ("url", s(format!("#{}", quote(id)))),
-                ("parent", s(format!("#{geom_inst}"))),
-            ])]),
-        ));
-    }
+    let scene_uv = uv_id.map(|id| {
+        dict(vec![
+            ("id", s(format!("{id}-1"))),
+            ("url", s(format!("#{}", quote(&id)))),
+            ("parent", s(format!("#{geom_inst}"))),
+        ])
+    });
     let library = materials
         .iter()
-        .map(|(m, ch)| material(text_of(m)?, ch, false))
+        .map(|(m, ch)| material(&format!("{prefix}{}", text_of(m)?), ch, false))
         .collect::<Result<Vec<_>>>()?;
+    Ok(PropParts {
+        geometry: dict(geometry),
+        uv_set: uv_set_,
+        node,
+        library,
+        scene_node,
+        scene_materials: instances,
+        scene_uv,
+        source,
+    })
+}
+
+/// The scene file of `parts`
+fn props_file(asset_id: &Value, parts: Vec<PropParts>, author: &Value, modified: &Value) -> Value {
+    let (mut geometries, mut nodes, mut library, mut uv_sets) = (vec![], vec![], vec![], vec![]);
+    let (mut scene_nodes, mut scene_materials, mut scene_uvs) = (vec![], vec![], vec![]);
+    for p in parts {
+        geometries.push(p.geometry);
+        nodes.push(p.node);
+        library.extend(p.library);
+        uv_sets.extend(p.uv_set);
+        scene_nodes.push(dict(p.scene_node));
+        scene_materials.extend(p.scene_materials);
+        scene_uvs.extend(p.scene_uv);
+    }
+    let mut scene = vec![("nodes", Value::List(scene_nodes)), ("materials", Value::List(scene_materials))];
+    if !scene_uvs.is_empty() {
+        scene.push(("uvs", Value::List(scene_uvs)));
+    }
     let mut data = vec![
         ("file_version", s(DSF_FILE_VERSION)),
         ("asset_info", asset_info(asset_id, "scene_subset", author, modified)),
-        ("geometry_library", Value::List(vec![dict(geometry)])),
-        ("node_library", Value::List(vec![node])),
+        ("geometry_library", Value::List(geometries)),
+        ("node_library", Value::List(nodes)),
         ("material_library", Value::List(library)),
         ("scene", dict(scene)),
     ];
-    if !uv_lib.is_empty() {
-        data.push(("uv_set_library", Value::List(uv_lib)));
+    if !uv_sets.is_empty() {
+        data.push(("uv_set_library", Value::List(uv_sets)));
     }
-    Ok((dict(data), source))
+    dict(data)
+}
+
+/// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
+/// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
+///
+/// `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
+/// `face_group_indices`, `face_materials` (index into `materials`), optional `uv` (name, coords, per face and corner
+/// an index into coords). `materials`: [(name, channels)] with channels from `uber_channels`. Returns (dict, source
+/// face of each Daz polygon).
+pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)],
+                author: &Value, modified: &Value) -> Result<(Value, Vec<i64>)> {
+    let mut parts = prop_parts(name, label, mesh, materials, "", None)?;
+    let source = std::mem::take(&mut parts.source);
+    Ok((props_file(asset_id, vec![parts], author, modified), source))
+}
+
+/// One prop of `props_duf`
+pub struct Prop {
+    pub name: Value,
+    pub label: Value,
+    /// in its own space: its origin at 0
+    pub mesh: PropMesh,
+    pub materials: Vec<(Value, Value)>,
+    /// the index of its parent, which comes before it
+    pub parent: Option<usize>,
+    /// the rows of its place in its parent, or in the world: a rotation and a translation in cm, no scale
+    pub matrix: [[f64; 4]; 3],
+}
+
+/// The largest difference from a rotation (rows of length 1, at right angles, not mirrored) that rounding explains
+const ROTATION_TOLERANCE: f64 = 1e-5;
+
+fn is_rotation(m: &[[f64; 4]; 3]) -> bool {
+    let dot = |a: usize, b: usize| (0..3).map(|k| m[a][k] * m[b][k]).sum::<f64>();
+    let det = (0..3).map(|k| m[0][k] * (m[1][(k + 1) % 3] * m[2][(k + 2) % 3] - m[1][(k + 2) % 3] * m[2][(k + 1) % 3])).sum::<f64>();
+    let right = (0..3).all(|a| (0..3).all(|b| (dot(a, b) - if a == b { 1.0 } else { 0.0 }).abs() <= ROTATION_TOLERANCE));
+    right && det > 0.0
+}
+
+/// A DSON scene file (dict) like `prop_duf`'s with several props, each where `matrix` puts it in its parent
+/// (spec/FORMAT.md "Props").
+pub fn props_duf(asset_id: &Value, props: &[Prop], author: &Value, modified: &Value) -> Result<Value> {
+    if props.is_empty() {
+        return Err(dson_error("no prop"));
+    }
+    let mut names = HashSet::new();
+    let mut parts = Vec::new();
+    for (i, p) in props.iter().enumerate() {
+        check_name(&p.name, "prop name")?;
+        let name = text_of(&p.name)?;
+        if !names.insert(name) {
+            return Err(dson_error(format!("two props are named {name}")));
+        }
+        if p.parent.is_some_and(|up| up >= i) {
+            return Err(dson_error(format!("{name}: its parent must come before it")));
+        }
+        if !p.matrix.iter().flatten().all(|v| v.is_finite()) || !is_rotation(&p.matrix) {
+            return Err(dson_error(format!("{name}: its place is not a rotation and a translation")));
+        }
+        let mut part = prop_parts(&p.name, &p.label, &p.mesh, &p.materials, &format!("{name}-"), Some([Float(0.0); 3]))?;
+        if let Some(up) = p.parent {
+            part.scene_node.push(("parent", s(format!("#{}-1", text_of(&props[up].name)?))));
+        }
+        let turn = p.matrix.map(|[a, b, c, _]| [a, b, c]);
+        let channels = |name: &str, values: [f64; 3]| {
+            let one = |(k, v): (usize, f64)| {
+                let axis = ["x", "y", "z"][k];
+                dict(vec![
+                    ("id", s(axis)),
+                    ("type", s("float")),
+                    ("name", s(format!("{}{name}", axis.to_uppercase()))),
+                    ("current_value", Value::Float(v)),
+                ])
+            };
+            Value::List(values.into_iter().enumerate().map(one).collect())
+        };
+        part.scene_node.push(("translation", channels("Translate", p.matrix.map(|row| row[3]))));
+        part.scene_node.push(("rotation", channels("Rotate", rotation::channels_from_matrix(&turn, Order([0, 1, 2])))));
+        parts.push(part);
+    }
+    Ok(props_file(asset_id, parts, author, modified))
 }
 
 // ------------------------------------------------------------------ files

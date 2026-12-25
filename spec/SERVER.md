@@ -454,7 +454,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `daz_to_blender` package), a `figure` that is not a figure, a package with nothing left to load once `morphs`,
   `shape` (a shape preset, plan item 33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may
   be all it holds: Ferry plan item 19.3, plan item 34 here) (each default true, and each passed on to the loader) are
-  applied, and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's
+  applied (props have no such argument: a package with props holds nothing else), and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's
   content directory) already exists, unless `replace` is true. `figure` is passed on (without it the loader finds the
   figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step named `Ropeway
   load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose presets keyed at
@@ -485,7 +485,10 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
   without one, and `content_type`), cameras (up to 50, each with its package id, name, label, whether it was created
   and is animated, its frames, how many problems the loader's read-back found, `local_dimensions` when Use Local
-  Dimensions is on and `point_at` naming the node its Point At aims it at, each of these two also a warning), `scene`
+  Dimensions is on and `point_at` naming the node its Point At aims it at, each of these two also a warning), props
+  (root plan item 101; up to 50, each with its node's name, its label, which is another one than in Blender when the
+  scene had an object of that name, vertices, surfaces, the label of its parent and the file saved in the content
+  directory), `scene`
   when `set_camera` put a camera into the viewport (its name, the render size set and `before`: the viewport camera's
   label and name, image size, aspect ratio, aspect lock, Constrain Proportions, render type and renderer as they
   were), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
@@ -842,10 +845,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it
   (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.
 - **B14 Sending to Daz Studio.** `export_to_daz` writes an exchange package for Daz Studio with the
-  extension's exporter, as its Send to Daz does. `content_dir` (required, no default, except for cameras alone) is an absolute path
+  extension's exporter, as its Send to Daz does. `content_dir` (required, no default, except for cameras alone and for
+  props that are not saved) is an absolute path
   without `..` of an existing Daz content directory: morph, pose and texture files go into it where Daz Studio looks for them (the transfer's
   `FORMAT.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
-  not the user's main library unless the user asks. A call is one of three kinds. Without `figure`, `object` (default:
+  not the user's main library unless the user asks. A call is one of four kinds. Without `figure`, `object` (default:
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
   Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
@@ -865,7 +869,12 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   only (`plan_cameras`, Ferry plan item 19.3), which takes `folder` (required), `animation`,
   `frame_start` and `frame_end` (`animation` keys what Daz Studio can key of each camera, and the manifest gets a
   timeline when one changes), `content_dir` (optional, unused but for the check below), and no other option. Cameras
-  never go with clothing. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in
+  never go with clothing. `props` (root plan item 101), names of meshes made in Blender (each sent once; a mesh from Daz
+  Studio or another object is `invalid_arguments`), makes the fourth kind: each goes as a prop of its own, on its parent
+  when that goes too (`props.plan_props`, `FORMAT.md` "Props"). It takes `folder` (required), `save_props` (default
+  false: true also writes them into `content_dir`, then required, under `Props/DazBlenderBridge`, their pictures under
+  `Runtime/Textures`), `replace`, and no other option; `save_props` true applies to props only. What went is noted on
+  the objects (`props.note_sent`), so that sending one again gets a warning: Daz Studio gets another one. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in
   Daz Studio by the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. Clothing also takes
   `smoothing`, the fitted item's mesh smoothing modifier (true, the default, gives the exporter's own default, which is
   what Daz's own clothing has: `base_shape_matching`, 2 iterations, colliding with the figure, 3 collision iterations;
@@ -879,18 +888,18 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
   in the package the figure was imported from (`-2` and on when taken), and `folder` is required when there is none.
   It must be outside `content_dir`. Before anything is written it refuses as `invalid_arguments` what the exporter
-  refuses (its `ExportError_`, `ClothingError` and `DsonError`, such as shape keys whose vertex count is not the
+  refuses (its `ExportError_`, `ClothingError`, `PropError` and `DsonError`, such as shape keys whose vertex count is not the
   figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
   `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
   is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
-  `write_export`; `plan_cameras` for cameras alone). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
+  `write_export`; `plan_cameras` for cameras alone, `plan_props` for props). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as the transfer's did
   before its commit `048b389`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the extension's version
-  (`bridge_version`), the kind, object and figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved
-  file and its `smoothing`, `face_groups` and `content_type` as the manifest has them,
+  (`bridge_version`), the kind, object and figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, a prop's and clothing's saved
+  file and clothing's `smoothing`, `face_groups` and `content_type` as the manifest has them,
   a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
   it), the bake (maps, level, size, largest displacement in cm, seconds), the shape when one went (`shape`: how many

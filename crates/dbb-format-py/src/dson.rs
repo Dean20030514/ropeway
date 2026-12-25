@@ -332,6 +332,35 @@ fn split_faces<'py>(py: Python<'py>, faces: &Bound<'py, PyAny>) -> PyResult<Boun
     PyTuple::new(py, [int_rows(py, &polys)?, PyList::new(py, source)?])
 }
 
+/// The mesh dict of `prop_duf`
+fn prop_mesh(mesh: &Bound<'_, PyAny>) -> PyResult<D::PropMesh> {
+    let uv = mesh.call_method1("get", ("uv",))?;
+    let uv = if uv.is_truthy()? {
+        Some((to_value(&uv.get_item("name")?)?, values_of(&uv.get_item("coords")?)?, int_lists(&uv.get_item("face_indices")?)?))
+    } else {
+        None
+    };
+    Ok(D::PropMesh {
+        vertices: items(&mesh.get_item("vertices")?)?.iter().map(nums::<3>).collect::<PyResult<_>>()?,
+        faces: int_lists(&mesh.get_item("faces")?)?,
+        face_groups: values_of(&mesh.get_item("face_groups")?)?,
+        face_group_indices: values_of(&mesh.get_item("face_group_indices")?)?,
+        face_materials: values_of(&mesh.get_item("face_materials")?)?,
+        uv,
+    })
+}
+
+/// [(name, channels)]
+fn prop_materials(materials: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, Value)>> {
+    items(materials)?
+        .iter()
+        .map(|pair| {
+            let [m, ch] = unpack::<2>(pair)?;
+            Ok((to_value(&m)?, to_value(&ch)?))
+        })
+        .collect()
+}
+
 /// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
 /// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
 ///
@@ -353,27 +382,7 @@ fn prop_duf<'py>(
     author: Given<'py>,
     modified: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyTuple>> {
-    let uv = mesh.call_method1("get", ("uv",))?;
-    let uv = if uv.is_truthy()? {
-        Some((to_value(&uv.get_item("name")?)?, values_of(&uv.get_item("coords")?)?, int_lists(&uv.get_item("face_indices")?)?))
-    } else {
-        None
-    };
-    let m = D::PropMesh {
-        vertices: items(&mesh.get_item("vertices")?)?.iter().map(nums::<3>).collect::<PyResult<_>>()?,
-        faces: int_lists(&mesh.get_item("faces")?)?,
-        face_groups: values_of(&mesh.get_item("face_groups")?)?,
-        face_group_indices: values_of(&mesh.get_item("face_group_indices")?)?,
-        face_materials: values_of(&mesh.get_item("face_materials")?)?,
-        uv,
-    };
-    let materials = items(materials)?
-        .iter()
-        .map(|pair| {
-            let [m, ch] = unpack::<2>(pair)?;
-            Ok((to_value(&m)?, to_value(&ch)?))
-        })
-        .collect::<PyResult<Vec<_>>>()?;
+    let (m, materials) = (prop_mesh(mesh)?, prop_materials(materials)?);
     let (data, source) = ok(
         py,
         D::prop_duf(
@@ -387,6 +396,40 @@ fn prop_duf<'py>(
         ),
     )?;
     PyTuple::new(py, [to_py(py, &data, None)?, PyList::new(py, source)?.into_any()])
+}
+
+/// A DSON scene file (dict) like prop_duf's with several props, their materials and what is parented to what
+/// (spec/FORMAT.md "Props").
+///
+/// `props`: dicts of `name`, `label`, `mesh` and `materials` (as prop_duf takes them, the mesh with the prop's origin at
+/// 0), `parent` (the index of an earlier one, or None) and `matrix` (the rows of its place in its parent or in the world:
+/// a rotation and a translation in cm).
+#[pyfunction]
+#[pyo3(signature = (asset_id, props, author=Given(None), modified=None),
+       text_signature = "(asset_id, props, author='DazBlenderBridge', modified=None)")]
+fn props_duf<'py>(
+    py: Python<'py>,
+    asset_id: &Bound<'py, PyAny>,
+    props: &Bound<'py, PyAny>,
+    author: Given<'py>,
+    modified: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let props = items(props)?
+        .iter()
+        .map(|p| {
+            let matrix = items(&p.get_item("matrix")?)?.iter().map(|row| Ok(nums::<4>(row)?.map(|x| x.f()))).collect::<PyResult<Vec<_>>>()?;
+            Ok(D::Prop {
+                name: to_value(&p.get_item("name")?)?,
+                label: to_value(&p.get_item("label")?)?,
+                mesh: prop_mesh(&p.get_item("mesh")?)?,
+                materials: prop_materials(&p.get_item("materials")?)?,
+                parent: p.get_item("parent")?.extract()?,
+                matrix: matrix.try_into().map_err(|_| pyo3::exceptions::PyValueError::new_err("matrix: expected 3 rows"))?,
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let data = ok(py, D::props_duf(&to_value(asset_id)?, &props, &author_or_default(author)?, &modified_of(modified)?))?;
+    to_py(py, &data, None)
 }
 
 /// Write a DSON dict as UTF-8 JSON (gzip-compressed when `compress`, as Daz Studio does by default).
@@ -433,6 +476,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(uber_channels, &m)?)?;
     m.add_function(wrap_pyfunction!(split_faces, &m)?)?;
     m.add_function(wrap_pyfunction!(prop_duf, &m)?)?;
+    m.add_function(wrap_pyfunction!(props_duf, &m)?)?;
     m.add_function(wrap_pyfunction!(write_dson, &m)?)?;
     m.add_function(wrap_pyfunction!(read_dson, &m)?)?;
     Ok(m)

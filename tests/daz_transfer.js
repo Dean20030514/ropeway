@@ -746,6 +746,70 @@ const cases = {
         }
     },
 
+    // plan item 101: the props of a package, each of its files once, told from what the scene had
+    "props, one of the same name in the scene"() {
+        const at = folder("props");
+        fs.mkdirSync(at);
+        const files = ["Crate", "Stool", "Gone"].map((n) => at + "/" + n + ".duf");
+        files.slice(0, 2).forEach((f) => fs.writeFileSync(f, "{}"));
+        const prop = (name, label, path, more) => Object.assign({ type: "prop", name: name, target_label: label, path: path },
+            more);
+        const manifest = at + "/manifest.json";
+        const write = (assets) => fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange",
+            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: assets, cameras: [] }));
+        const opened = [], added = [];
+        const app = globalThis.App;
+        const removeNode = Scene.removeNode;
+        const come = (label) => { const n = node(label); added.push(n); return n; };
+        Scene.removeNode = (n) => { // with everything parented to it
+            scene.nodes = scene.nodes.filter((o) => o !== n && !n.getNodeChildren(true).includes(o));
+            return true;
+        };
+        globalThis.App = Object.assign({}, app, { getContentMgr: () => Object.assign(app.getContentMgr(), {
+            openFile: (path, merge) => {
+                opened.push([path, merge]);
+                if (/Crate/.test(path)) { // Daz gives the second one another label
+                    const crate = Object.assign(come("Crate (2)"), { getName: () => "Crate" });
+                    crate.o.children.push(come("Lid 1"));
+                    crate.o.children[0].o.parent = crate;
+                } else {
+                    come("Stool");
+                }
+                return true;
+            } }) });
+        try {
+            const there = node("Crate");
+            const all = [prop("Crate", "Crate", files[0]), prop("Lid_1", "Lid 1", files[0]),
+                prop("Stool", "Stool", files[1], { content_dir: TMP + "/unmapped", saved_path: TMP + "/unmapped/Stool.duf" })];
+            write(all);
+            const r = dbbIn.loadOrPutBack({ manifest: manifest });
+            assert.equal(r.ok, true, JSON.stringify(r));
+            assert.deepEqual(opened, [[files[0], true], [files[1], true]]); // merged, each file once
+            const row = (name, label, parent, saved) => ({ name: name, label: label, vertices: 4, surfaces: 1, parent: parent,
+                saved: saved });
+            assert.deepEqual(r.props, [row("Crate", "Crate (2)", null, null), row("Lid_1", "Lid 1", "Crate (2)", null),
+                row("Stool", "Stool", null, TMP + "/unmapped/Stool.duf")]);
+            assert.deepEqual(r.warnings, [TMP + "/unmapped is not a Daz content directory, so Daz does not list the props "
+                + "saved there; add it in Edit > Preferences > Content > Content Directory Manager",
+            "Crate: there was one of this name in the scene already; it stays as it is, and the one that came is another, "
+                + "Crate (2)"]);
+            // one that fails takes those that came with it
+            write(all.concat([prop("Gone", "Gone", files[2])]));
+            const failed = dbbIn.loadOrPutBack({ manifest: manifest });
+            assert.equal(dbbIn.failureText(failed), "Daz Studio could not load the package: Gone: the prop file " + files[2]
+                + " is missing. The scene was put back.");
+            assert.ok(added.length === 6 && scene.nodes.length === 4
+                && scene.nodes.every((n) => n === there || added.indexOf(n) < 3)); // the first load's stay
+            // a prop of the package that is not in its file
+            write([prop("Other", "Other", files[1])]);
+            assert.equal(dbbIn.failureText(dbbIn.loadOrPutBack({ manifest: manifest })), "Daz Studio could not load the "
+                + "package: Other: Daz did not load Other from " + files[1] + ". The scene was put back.");
+        } finally {
+            globalThis.App = app;
+            Scene.removeNode = removeNode;
+        }
+    },
+
     // ---- the dialog
     "an emptied or relative package folder: the suggested one"() {
         const widget = class {

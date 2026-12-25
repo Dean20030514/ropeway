@@ -401,6 +401,55 @@ fn rule_21_clothing() {
     assert_manifest_valid(&m, "no optional fields");
 }
 
+/// Root plan item 101: objects made in Blender as props
+#[test]
+fn rule_38_props() {
+    let prop = |name: &str, more: &str| {
+        j(&format!(
+            r#"{{"type": "prop", "path": "C:/Pkg/props/Crate-1.duf", "name": "{name}", "target_geometry_url": null,
+                "target_label": "My {name}", "value": null, {more}}}"#
+        ))
+    };
+    let free = r#""content_dir": "", "saved_path": null"#;
+    let kept = r#""content_dir": "C:/Lib", "saved_path": "C:/Lib/Props/Me/Crate.duf""#;
+    let package = |assets: Vec<Value>| {
+        let mut m = fx("b2d_shape");
+        set(&mut m, "assets", Value::List(assets));
+        m
+    };
+    assert_manifest_valid(&package(vec![prop("Crate", free), prop("Lid", free)]), "two in a file");
+    assert_manifest_valid(&package(vec![prop("Crate", kept)]), "saved");
+    let mut other = prop("Crate", free);
+    set(&mut other, "path", st("C:/Pkg/props/Crate-2.duf"));
+    assert_manifest_valid(&package(vec![prop("Crate", free), other]), "one name in two files");
+    let cases = [
+        case(|a| set(a, "target_geometry_url", st("/data/x.dsf#x")), "has target_geometry_url and value null"),
+        case(|a| set(a, "value", fl(1.0)), "has target_geometry_url and value null"),
+        case(|a| set(a, "name", st("My Crate")), "letters, digits and '_' only"),
+        case(|a| new_suffix(a, "path", ".obj"), "a prop is in a .duf file"),
+        case(|a| set(a, "saved_path", st("D:/Elsewhere/Crate.duf")), "a .duf file inside content_dir"),
+        case(|a| set(a, "saved_path", st("C:/Lib/../Crate.duf")), "a .duf file inside content_dir"),
+        case(|a| set(a, "saved_path", st("C:/Lib/Crate.dsf")), "a .duf file inside content_dir"),
+        case(|a| set(a, "saved_path", Value::Null), "content_dir: empty for a prop that is not saved"),
+        case(
+            |a| {
+                remove(a, "saved_path");
+            },
+            "a prop asset needs saved_path",
+        ),
+        case(|a| set(a, "projection", st("figure")), "projection is only for clothing"),
+        case(|a| set(a, "material", st("Skin")), "material is only for displacement assets"),
+        case(|a| set(a, "shown", j("{}")), "shown is only for pose assets"),
+    ];
+    for (k, (change, text)) in cases.iter().enumerate() {
+        let mut a = prop("Crate", kept);
+        change(&mut a);
+        reported_in(&manifest_errors(&package(vec![a])), text, format!("case {k}"));
+    }
+    let twice = manifest_errors(&package(vec![prop("Crate", free), prop("Crate", free)]));
+    reported_in(&twice, "assets: two props of C:/Pkg/props/Crate-1.duf are named Crate", "twice");
+}
+
 /// Root plan item 85: the smoothing an exported item has in Daz Studio
 #[test]
 fn rule_33_object_smoothing() {

@@ -24,6 +24,8 @@ A package is a folder:
   cache/<id>.pc2         optional: the shape at every frame of an Object with `cache` (PC2, see "Vertex caches")
   clothing/<name>-<time>.duf   optional (blender_to_daz): the prop of a `clothing` asset (see "Clothing")
   clothing/textures/...  optional (blender_to_daz): images of clothing that is not saved as an asset
+  props/<name>-<time>.duf      optional (blender_to_daz): `prop` assets, one and what hangs from it (see "Props")
+  props/textures/...     optional (blender_to_daz): images of props that are not saved as assets
 ```
 
 - `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
@@ -96,7 +98,9 @@ A package is a folder:
   (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
   Sculpt record, rule 35; see "Sculpts"), and (root plan item 97) `hidden_viewport` and `hidden_render` of an Object or
   a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"), and (root plan item 98) the Manifest's `groups` and `instances` and an Object's
-  `instanced_only` (rule 37; see "Groups and instances"); a 0.12 reader that does not know them ignores them.
+  `instanced_only` (rule 37; see "Groups and instances"); a 0.12 reader that does not know them ignores them. And (root
+  plan item 101) props: `AssetEntry.type` `prop` (rule 38; see "Props"), which a 0.12 loader that does not know it leaves
+  out: a package of props has nothing it loads, and it says so.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -598,6 +602,28 @@ An AssetEntry of `type` `clothing` lists it.
 - `content_type`: the fitted item's content type (`DzPresentation` type), `Follower/Wardrobe` or a type under it as
   Daz's own clothing uses (`Follower/Wardrobe/Shirt`, `Pant`, `Skirt`, `Dress`, `Full-Body`, `Footwear`, `Gloves`,
   `Headwear`, `Outerwear/Top`, `Underwear/Bottom`, ...); a saved wearable keeps it. Absent: Daz's own default.
+
+## Props
+
+Meshes made in Blender (not imported from Daz) reach Daz as objects of their own (root plan item 101). An AssetEntry of
+`type` `prop` lists each.
+
+- A prop is the mesh as the viewport shows it, modifiers applied. The Blender side writes a static `.duf` (see "DSON
+  assets written by Blender to Daz") for each prop without a parent among those sent, with everything that hangs from it:
+  `props/<name>-<time>.duf`, a new name each time, because Daz keeps what it loaded from a path. The AssetEntry of each
+  prop in it has the same `path`; `name` is its node's name in the file, `target_label` its label, the name of the Blender
+  object. An object between two that are sent, or a parent that is not a mesh made in Blender, is not sent: the prop hangs
+  from the nearest one above it that is, or stands on its own.
+- A prop's node is where the object is and turned as it is, in its parent, with the object's origin as the point it turns
+  about (`center_point` 0). The object's scale, and any skew its parents' scales give it, is in the vertices, in the
+  node's own space: every node has scale 1, and the vertices of a mirrored object have the faces turned round.
+- Materials are as clothing's. What Daz does not get of a material is a warning that names it.
+- `saved_path`: with "Save in the Content Library" the Blender side writes the same scene also into
+  `<content_dir>/Props/<author>/<name>.duf` (`name` of the prop without a parent), its new images into
+  `Runtime/Textures/<author>/<name>`. The Daz side loads `path` in either case.
+- The Daz loader merges each file once, as File > Merge does, after the clothing and before the cameras. A prop that did
+  not come in fails the load. Nothing in the scene is replaced: when it has an object of the prop's name already, the
+  prop is another one, with a warning. The load is one undo step.
 
 ## Controls
 
@@ -1518,19 +1544,19 @@ One node of Daz Studio that draws another one again, or a node that does so many
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `type` | string | yes | `morph`, `pose`, `shape`, `displacement`, `clothing` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `shape`: a `.duf` shape preset (see "Sliders"); `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"); `clothing`: a `.duf` prop to fit to the figure (see "Clothing"). |
+| `type` | string | yes | `morph`, `pose`, `shape`, `displacement`, `clothing`, `prop` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `shape`: a `.duf` shape preset (see "Sliders"); `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"); `clothing`: a `.duf` prop to fit to the figure (see "Clothing"); `prop`: an object of its own in a `.duf` (see "Props"). |
 | `path` | string | yes | | Absolute path of the written file. |
-| `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into; for clothing, the one `saved_path` is in. |
-| `name` | string | yes | | Morph name, pose or shape preset name, the map's file name without `.png`, or the clothing's node name. |
-| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's or the clothing's figure); null for poses and shapes. |
-| `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages. |
-| `value` | number\|null | yes | | Morph value to set after loading; null for poses, shapes, maps and clothing. |
+| `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into; for clothing and props, the one `saved_path` is in, empty for a prop that is not saved. |
+| `name` | string | yes | | Morph name, pose or shape preset name, the map's file name without `.png`, or the node name of the clothing or the prop. |
+| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's or the clothing's figure); null for poses, shapes and props. |
+| `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages; of a prop, its own. |
+| `value` | number\|null | yes | | Morph value to set after loading; null for poses, shapes, maps, clothing and props. |
 | `material` | string | no | | Displacement maps only: name of the figure's material that gets the map (`Material.name`). |
 | `displacement_min` | number | no | | Displacement maps only: displacement (cm, along the normal) of grey value 0. |
 | `displacement_max` | number | no | | Displacement maps only: displacement (cm) of grey value 65535. |
 | `detail_level` | integer | no | | Displacement maps only: subdivision level the map was baked at (Catmull-Clark steps from the base mesh). |
 | `projection` | string | no | `figure`, `bodysuit_loose`, `bodysuit_tight`, `dress_loose`, `dress_tight`, `footwear`, `long_gloves` | Clothing only: what the Transfer Utility projects weights from: the figure itself or one of its projection templates (see "Clothing"). |
-| `saved_path` | string\|null | no | | Clothing only: absolute path of the wearable `.duf` the fitted item is saved as, inside `content_dir`; null to leave it unsaved. |
+| `saved_path` | string\|null | no | | Clothing and props only, inside `content_dir`: absolute path of the wearable `.duf` the fitted clothing is saved as, or of the `.duf` the Blender side saved the prop in too; null to leave it unsaved. |
 | `smoothing` | Smoothing\|null | no | | Clothing only: the mesh smoothing modifier the fitted item gets; null or absent for none (see "Clothing"). |
 | `face_groups` | string | no | `figure`, `blender` | Clothing only: the figure's regions (default) or the prop's own face groups (see "Clothing"). |
 | `content_type` | string | no | | Clothing only: the fitted item's content type, `Follower/Wardrobe` or under it (see "Clothing"). |
@@ -1601,8 +1627,8 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
 20. Assets: a `displacement` asset has `material`, `displacement_min`, `displacement_max` and `detail_level`, a
     `target_geometry_url` and `value` null; its `path` ends in `.png`; `displacement_min` < `displacement_max`;
     `detail_level` is 1 to 12. Other assets have none of these four fields.
-21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither, nor `smoothing`,
-    `face_groups` or `content_type`), a `target_geometry_url` and `value` null; `name` uses letters, digits and `_`
+21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither, but for a prop's
+    `saved_path`, nor `smoothing`, `face_groups` or `content_type`), a `target_geometry_url` and `value` null; `name` uses letters, digits and `_`
     only; `path` ends in `.duf`; `saved_path` is null or a `.duf` path inside `content_dir`; `smoothing.iterations`
     is 1 to 100 and `collision_iterations` 0 to 100, at least 1 with `collide`; `content_type` is
     `Follower/Wardrobe` or a path under it (segments of letters, digits, spaces and `-`).
@@ -1666,6 +1692,9 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
 37. `groups` and `instances` are only in a `daz_to_blender` package without updates. Their ids are unique among all ids of
     the package. A Group's members are in the package, each in one group at most, and no group is inside itself. An
     Instance's target is an Object or a Group, and its parent and parent bone are as a Camera's (rule 30).
+38. Props: a `prop` asset has `target_geometry_url` and `value` null; `name` uses letters, digits and `_` only, and two
+    props with the same `path` have different names; `path` ends in `.duf`; `saved_path` is a `.duf` path inside
+    `content_dir`, or null with an empty `content_dir`. It has none of the other fields of rules 20 and 21.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -1702,8 +1731,9 @@ shaped as the shape presets Daz Studio saves (checked read only against such fil
   shape is the same at every frame), as Daz does, then sets and checks every own value as it does a pose preset's
   sliders; a shape slider with keys of its own gets frame 0's value only, with a warning.
 
-Static prop (`.duf`) of a clothing asset, written into the package (see "Clothing"), shaped like the scene files Daz
-Studio saves with a prop's geometry inside (`dson.prop_duf`):
+Static props (`.duf`), written into the package: the one of a clothing asset (see "Clothing", `dson.prop_duf`), or a prop
+with those that hang from it (see "Props", `dson.props_duf`); shaped like the scene files Daz Studio saves with the props'
+geometry inside. What follows is there once for each prop:
 
 - `file_version` `0.6.1.0`; `asset_info` with `id` (the file's URL), `type` `scene_subset`, `contributor.author`.
 - `geometry_library`: one `polygon_mesh` with id `<name>-geometry`: `vertices`, `polygon_groups`,
@@ -1712,13 +1742,16 @@ Studio saves with a prop's geometry inside (`dson.prop_duf`):
 - `uv_set_library`: one UV set: a UV per vertex (that of the vertex's first corner) and, for each corner whose UV
   differs, `polygon_vertex_indices` entries `[polygon, vertex, uv]`.
 - `node_library`: one node of `type` `node` with `presentation.type` `Prop`, its centre at the bottom centre of the
-  bounding box.
+  bounding box; a `prop` asset's at 0, where its object's origin is.
 - `material_library`: an Iray Uber material per material (`extra` `{"type": "studio/material/uber_iray", "version":
   "1.1.0.0"}`, then `studio_material_channels`): `diffuse` (Base Color) at the top level; `Metallic Weight`,
   `Glossy Layered Weight`, `Glossy Reflectivity`, `Glossy Roughness`, `Cutout Opacity` and, with an image, `Normal Map`
   in the channels; images as `image_file` URLs of absolute paths.
 - `scene`: the node with its geometry instance, the UV set instance, and one material instance per material whose
-  `groups` is its name.
+  `groups` is its name. The nodes of `prop` assets come parents first, with `parent` (`#` and the parent's id) and the
+  `current_value` of `translation` (centimetres in the parent's space) and `rotation` (degrees, order XYZ).
+- Ids are unique in the file: the materials and UV sets of `prop` assets are named `<name>-<material>` and `<name>-<uv
+  map>`, those of a clothing asset as in Blender.
 
 What the Blender exporter writes:
 
@@ -1786,7 +1819,9 @@ What the Blender exporter writes:
 - Clothing: the mesh as the viewport shows it (modifiers and shape keys evaluated), in the figure's rest space (see
   "Clothing"); faces with more than 4 corners become fans of triangles from their first corner; one face group named
   after the object; the active UV map (none without one); a material per material slot (an empty slot becomes
-  `Default`), with Iray Uber values from its Principled BSDF: Base Color (value or image texture) to `diffuse`,
+  `Default`), with Iray Uber values from its Principled BSDF: Base Color (image texture, or the value to the power of
+  1/2.2: a `.duf` holds colours as Daz's 8-bit channels show them, which Daz reads with gamma 2.2; before plan item 101
+  the linear value was written, too dark in Daz) to `diffuse`,
   Metallic to `Metallic Weight`, Roughness to `Glossy Roughness`, Specular IOR Level to `Glossy Reflectivity` (with
   `Glossy Layered Weight` 1, the inverse of the importer's reading), Alpha to `Cutout Opacity`, a Normal Map node's
   image and strength to `Normal Map`. An image without a file that shows it as it is (packed into the .blend, generated,

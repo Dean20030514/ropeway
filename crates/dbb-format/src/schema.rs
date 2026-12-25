@@ -362,7 +362,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         nv("point", "string", &["center", "end"])]),
     ("ScaleChannel", &[y("bone", "string|null"), y("control", "string")]),
     ("AssetEntry", &[
-        yv("type", "string", &["morph", "pose", "shape", "displacement", "clothing"]),
+        yv("type", "string", &["morph", "pose", "shape", "displacement", "clothing", "prop"]),
         y("path", "string"),
         y("content_dir", "string"),
         y("name", "string"),
@@ -1703,10 +1703,12 @@ fn smoothing_rules(obj: &Value, smooth: &Value, path: &str, errors: &mut Vec<Str
 /// smoothing, face_groups and a content type; other assets have none of these fields.
 fn clothing_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     let d = asset.as_dict().expect("a record");
-    let have: Vec<&str> = CLOTHING_FIELDS.iter().chain(&CLOTHING_OPTIONAL).copied().filter(|k| d.contains(k)).collect();
-    if s(asset, "type") != "clothing" {
-        if let Some(k) = have.first() {
-            errors.push(format!("{path}: {k} is only for clothing assets"));
+    let kind = s(asset, "type");
+    if kind != "clothing" {
+        let have = CLOTHING_FIELDS.iter().chain(&CLOTHING_OPTIONAL).find(|&&k| d.contains(k) && (k, kind) != ("saved_path", "prop"));
+        if let Some(&k) = have {
+            let others = if k == "saved_path" { " and prop" } else { "" };
+            errors.push(format!("{path}: {k} is only for clothing{others} assets"));
         }
         return;
     }
@@ -1742,6 +1744,32 @@ fn clothing_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     }
 }
 
+/// Rule 38: a prop is a node in a .duf of the package, saved into a content directory too or not.
+fn prop_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
+    if s(asset, "type") != "prop" {
+        return;
+    }
+    if !f(asset, "target_geometry_url").is_null() || !f(asset, "value").is_null() {
+        errors.push(format!("{path}: a prop asset has target_geometry_url and value null"));
+    }
+    if !name_ok(s(asset, "name")) {
+        errors.push(format!("{path}.name: a prop's name uses letters, digits and '_' only"));
+    }
+    if !s(asset, "path").to_lowercase().ends_with(".duf") {
+        errors.push(format!("{path}.path: a prop is in a .duf file"));
+    }
+    let dir = s(asset, "content_dir");
+    if !asset.as_dict().expect("a record").contains("saved_path") {
+        errors.push(format!("{path}: a prop asset needs saved_path"));
+    } else if let Some(saved) = f(asset, "saved_path").as_str() {
+        if !saved.to_lowercase().ends_with(".duf") || !inside(saved, dir) {
+            errors.push(format!("{path}.saved_path: expected a .duf file inside content_dir"));
+        }
+    } else if !dir.is_empty() {
+        errors.push(format!("{path}.content_dir: empty for a prop that is not saved"));
+    }
+}
+
 /// Rule 28: only a pose asset has `shown`; its keys are channel URLs, each with one value or one per frame.
 fn shown_rule(asset: &Value, path: &str, timeline: Option<&Value>, errors: &mut Vec<String>) {
     let Some(shown) = asset.get_some("shown") else { return };
@@ -1768,10 +1796,11 @@ fn shown_rule(asset: &Value, path: &str, timeline: Option<&Value>, errors: &mut 
     }
 }
 
-/// Rules 20, 21 and 32: a displacement map names its figure and material and has its range and level; other assets
-/// have none of those fields. Clothing: see clothing_rules. A shape preset is a .duf with no geometry URL or value.
+/// Rules 20, 21, 32 and 38: a displacement map names its figure and material and has its range and level; other assets
+/// have none of those fields. Clothing and props: see clothing_rules and prop_rules. A shape preset is a .duf with no geometry URL or value.
 fn asset_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     clothing_rules(asset, path, errors);
+    prop_rules(asset, path, errors);
     let kind = s(asset, "type");
     if kind == "shape" {
         if !f(asset, "target_geometry_url").is_null() || !f(asset, "value").is_null() {
@@ -1812,7 +1841,7 @@ fn bad_id(id: &str) -> bool {
     !id_ok(id) || id == "." || id == ".."
 }
 
-/// Table checks plus rules 1-3, 20, 21, 24, 28, 32, the timeline's part of 22 and 30 but the parent's bones, which
+/// Table checks plus rules 1-3, 20, 21, 24, 28, 32, 38, the timeline's part of 22 and 30 but the parent's bones, which
 /// need only the manifest.
 pub fn validate_manifest(manifest: &Value, strict: bool) -> Result<Vec<String>> {
     let mut errors = Vec::new();
@@ -1870,6 +1899,14 @@ pub fn validate_manifest(manifest: &Value, strict: bool) -> Result<Vec<String>> 
         let path = format!("assets[{i}]");
         asset_rules(asset, &path, &mut errors);
         shown_rule(asset, &path, timeline, &mut errors);
+    }
+    let mut props: Vec<(&str, &str)> = Vec::new();
+    for asset in list(manifest, "assets").iter().filter(|a| s(a, "type") == "prop") {
+        let one = (s(asset, "path"), s(asset, "name"));
+        if props.contains(&one) {
+            errors.push(format!("assets: two props of {} are named {}", one.0, one.1));
+        }
+        props.push(one);
     }
     let mut ids: Vec<&str> = Vec::new();
     for (i, entry) in list(manifest, "objects").iter().enumerate() {

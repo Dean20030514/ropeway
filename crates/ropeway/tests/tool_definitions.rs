@@ -413,8 +413,9 @@ fn the_sizes_are_counted_as_before() {
     // Item 84: export_to_blender's `simulate` and what it does, 58 more in both of daz's after what its answers and the
     // other sentences say anyway went out
     // Item 93: a node is named Genesis9, without the space, in set_properties' example: 1 fewer in both of daz's
+    // Item 101: export_to_daz's props and save_props, 153 more in both of blender's after its other texts got shorter
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20543, 17092, 25092, 21373]);
+    assert_eq!(sizes, [20543, 17092, 25245, 21526]);
 }
 
 #[test]

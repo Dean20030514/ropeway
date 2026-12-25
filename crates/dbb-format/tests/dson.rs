@@ -649,6 +649,87 @@ fn prop_bad_input() {
     dson_error(r);
 }
 
+// Props with children in one file (plan item 101, spec/FORMAT.md "Props"), as loaded in Daz Studio 6.26 by
+// tests/daz/props_g9.dsa
+
+/// The rows of a rigid transform: turned a quarter about Daz's Y, then moved
+const TURNED: [[f64; 4]; 3] = [[0.0, 0.0, 1.0, 10.0], [0.0, 1.0, 0.0, 20.0], [-1.0, 0.0, 0.0, 30.0]];
+
+fn make_props(props: &[D::Prop]) -> dbb_format::Result<Value> {
+    D::props_duf(&Value::str("/C%3A/Pkg/props/Crate.duf"), props, &author(), &Value::str("2026-12-25T00:00:00Z"))
+}
+
+fn prop(name: &str, parent: Option<usize>, matrix: [[f64; 4]; 3]) -> D::Prop {
+    D::Prop {
+        name: Value::str(name),
+        label: Value::str(format!("The {name}")),
+        mesh: prop_mesh(),
+        materials: materials(),
+        parent,
+        matrix,
+    }
+}
+
+#[test]
+fn props_tree() {
+    let still = [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 2.0], [0.0, 0.0, 1.0, 3.0]];
+    let d = make_props(&[prop("Crate", None, TURNED), prop("Lid", Some(0), still)]).unwrap();
+    let ids = |path: &str| -> Vec<String> {
+        get(&d, path).as_list().unwrap().iter().map(|x| get(x, "id").as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(ids("geometry_library"), ["Crate-geometry", "Lid-geometry"]);
+    assert_eq!(ids("node_library"), ["Crate", "Lid"]);
+    // both have a material "Cloth" and a UV map "Blender UVs": ids are for the whole file
+    assert_eq!(ids("material_library"), ["Crate-Cloth", "Crate-Trim", "Lid-Cloth", "Lid-Trim"]);
+    assert_eq!(ids("uv_set_library"), ["Crate-Blender UVs", "Lid-Blender UVs"]);
+    assert_eq!(get(&d, "geometry_library/1/default_uv_set").as_str(), Some("#Lid-Blender%20UVs"));
+    assert_eq!(get(&d, "uv_set_library/1/label").as_str(), Some("Blender UVs"));
+    let lid = get(&d, "scene/materials/2");
+    assert_eq!(
+        (get(lid, "id").as_str(), get(lid, "url").as_str(), get(lid, "geometry").as_str(), get(lid, "uv_set").as_str()),
+        (Some("Lid-Cloth-1"), Some("#Lid-Cloth"), Some("#Lid-geometry-1"), Some("#Lid-Blender%20UVs"))
+    );
+    assert!(get(lid, "groups").py_eq(&j(r#"["Cloth"]"#))); // the surface keeps the material's name
+    assert_eq!(get(&d, "scene/uvs/1/parent").as_str(), Some("#Lid-geometry-1"));
+    assert_eq!(get(&d, "scene/nodes/1/parent").as_str(), Some("#Crate-1"));
+    assert!(get(&d, "scene/nodes/0").get("parent").is_none());
+    let triple = |node: i64, key: &str| -> Vec<f64> {
+        let path = format!("scene/nodes/{node}/{key}");
+        let c = get(&d, &path).as_list().unwrap().clone();
+        assert_eq!(c.iter().map(|x| get(x, "id").as_str().unwrap()).collect::<Vec<_>>(), ["x", "y", "z"]);
+        c.iter().map(|x| get(x, "current_value").num().unwrap().f()).collect()
+    };
+    assert_eq!(triple(0, "translation"), [10.0, 20.0, 30.0]);
+    assert!(triple(0, "rotation").iter().zip([0.0, 90.0, 0.0]).all(|(a, b)| (a - b).abs() < 1e-9));
+    assert_eq!((triple(1, "translation"), triple(1, "rotation")), (vec![1.0, 2.0, 3.0], vec![0.0, 0.0, 0.0]));
+    for node in get(&d, "node_library").as_list().unwrap() {
+        // the object's origin, not the middle of its bounds
+        let center: Vec<f64> =
+            get(node, "center_point").as_list().unwrap().iter().map(|c| get(c, "value").num().unwrap().f()).collect();
+        assert_eq!(center, vec![0.0, 0.0, 0.0]);
+        assert_eq!(get(node, "rotation_order").as_str(), Some("XYZ"));
+    }
+}
+
+#[test]
+fn props_bad_input() {
+    let bad = |props: &[D::Prop]| dson_error(make_props(props));
+    let still = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+    bad(&[]);
+    bad(&[prop("Crate", None, still), prop("Crate", None, still)]);
+    bad(&[prop("Crate", Some(0), still)]); // a parent comes before its children
+    bad(&[prop("My Crate", None, still)]);
+    let mut scaled = still;
+    scaled[0][0] = 2.0;
+    bad(&[prop("Crate", None, scaled)]); // the scale belongs into the vertices
+    let mut mirrored = still;
+    mirrored[0][0] = -1.0;
+    bad(&[prop("Crate", None, mirrored)]);
+    let mut lost = still;
+    lost[1][3] = f64::INFINITY;
+    bad(&[prop("Crate", None, lost)]);
+}
+
 // ------------------------------------------------------------------ BlenderToDazFlowTest: the way back with the
 // generated figure: edited vertices -> .dsf in a content dir -> blender_to_daz manifest
 

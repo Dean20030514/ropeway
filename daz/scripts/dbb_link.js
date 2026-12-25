@@ -467,10 +467,11 @@ function summary(r) {
     (r.clothing || []).forEach(function (c) { parts.push("clothing " + c.label + (c.saved ? " (saved)" : "")); });
     const first = r.morphs[0] || (r.shapes || [])[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];
     const on = first ? first.figure : "";
+    const props = (r.props || []).map(function (p) { return "prop " + p.label + (p.saved ? " (saved)" : ""); });
     const cams = (r.cameras || []).map(function (c) {
         return "camera " + c.label + (c.created ? " (new)" : "") + (c.animated ? " (" + c.frames + " frames)" : "");
     });
-    return "Daz Studio loaded " + (parts.length ? [parts.join(", ") + (on ? " on " + on : "")] : []).concat(cams).join(", ");
+    return "Daz Studio loaded " + (parts.length ? [parts.join(", ") + (on ? " on " + on : "")] : []).concat(props, cams).join(", ");
 }
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed

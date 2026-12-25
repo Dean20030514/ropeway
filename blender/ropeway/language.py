@@ -647,7 +647,46 @@ MESSAGES = {
     "missing ({})": "找不到文件（{0}）",
     "{}: no Principled BSDF; Daz gets its viewport colour": "{0}：没有原理化 BSDF；发到 DAZ 的是视图显示颜色",
     "{}: only the active UV map ({}) is sent": "{0}：只发送当前的 UV 贴图（{1}）",
-    "{} has no UV map; Daz gets the clothing without UVs": "{0} 没有 UV 贴图；DAZ 里的服装也没有 UV",
+    "{} is not shown: enable it in the viewport, and its collection in the view layer":
+        "{0} 没有显示：请在视图里启用它，并在视图层里启用它所在的集合",
+    "{} has no UV map; Daz gets it without UVs": "{0} 没有 UV 贴图；到了 DAZ 里也没有 UV",
+    "{}: Daz does not get {,}": "{0}：没有带到 DAZ 的有{1}",
+    "the other shaders of its surface": "表面的其他着色器",
+    "displacement": "置换",
+    "subsurface scattering": "次表面散射",
+    "transmission (glass)": "透射（玻璃）",
+    "coat": "涂层",
+    "sheen": "光泽层",
+    "thin film": "薄膜",
+    "anisotropy": "各向异性",
+    "emission": "自发光",
+    "bump and other normals without a normal map": "凹凸等不是法线贴图的法线",
+    "the tiling, moving or turning of its pictures": "贴图的平铺、移动和旋转",
+    "what nodes make of {}": "节点对 {0} 做的处理",
+
+    # ---- props (props.py)
+    "{} is not a mesh: not sent": "{0} 不是网格，没有发送",
+    "{} came from Daz: not sent": "{0} 是从 DAZ 来的，没有发送",
+    "select the meshes made in Blender to send to Daz as props": "请选中要作为道具发到 DAZ 的网格（在 Blender 里做的）",
+    "{}: {}, its parent, is not sent; in Daz it stands where it is, on its own":
+        "{0}：它的父级 {1} 不发送；到了 DAZ 里位置不变，但不跟着别的物体动",
+    "{}: the instances its geometry nodes make are not sent; add a Realize Instances node to send them":
+        "{0}：几何节点生成的实例没有发送；要发送请加一个“实现实例”节点",
+    "{} went to Daz as a prop before: this is another one, the one there stays as it is":
+        "{0} 之前已经作为道具发到 DAZ：这次会多出一份，DAZ 里原来那份不动",
+    "To send: {}": "要发送：{0}",
+    "Sent before: {}. Daz gets another one, and the one there stays as it is":
+        "以前发送过：{0}。DAZ 里会多出一份，原来那份不动",
+    "prop {}": "道具 {0}",
+    "prop {} (saved)": "道具 {0}（已保存）",
+    "{}: there was one of this name in the scene already; it stays as it is, and the one that came is another":
+        "{0}：场景里原来就有同名的物体，它没有变；这次来的是另一份",
+    "{}: there was one of this name in the scene already; it stays as it is, and the one that came is another, {}":
+        "{0}：场景里原来就有同名的物体，它没有变；这次来的是另一份：{1}",
+    "{} is not a Daz content directory, so Daz does not list the props saved there; add it in Edit > Preferences > Content "
+    "> Content Directory Manager":
+        "{0} 不是 DAZ 的内容目录，所以 DAZ 的内容库里看不到存在那里的道具；可以在 DAZ 的 Edit > Preferences > Content > "
+        "Content Directory Manager 里加上它",
     "{}: with Blender's face groups kept, the projection template makes Daz deform it differently (about 1 cm in big "
     "poses)": "{0}：保留了 Blender 的面组，用投影模板时 DAZ 里的变形会不同（大幅度姿势下约 1 厘米）",
     "{}: shape keys not at the values Daz had ({}); Daz fits the clothing to the figure as Daz shows it":
@@ -812,6 +851,8 @@ MESSAGES = {
     "{}: Daz kept the content type {}, not {}": "{0}：DAZ 保留了内容类型 {1}，没有改成 {2}",
     "Daz could not save {} (error {})": "DAZ 存不了 {0}（错误 {1}）",
     "the clothing file {} is missing": "找不到服装文件 {0}",
+    "the prop file {} is missing": "找不到道具文件 {0}",
+    "Daz did not load {} from {}": "DAZ 没能从 {1} 载入 {0}",
     "{}: {} has no {} projection template; weights come from the figure itself":
         "{0}：{1} 没有 {2} 投影模板；权重取自人物本身",
     "{}: {} is parented to {}; the clothing was placed for the figure at the origin":

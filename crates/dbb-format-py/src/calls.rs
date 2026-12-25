@@ -16,8 +16,9 @@ fn split_path<'a>(py: Python<'_>, path: &'a str) -> PyResult<(&'a str, &'a str, 
     Ok((p.head, p.name, p.index))
 }
 
-/// "clothing", "figure" or "cameras" for the arguments of an export_to_daz call and the options that go only with a
-/// figure's changes, with clothing, and with cameras alone; ValueError for arguments that do not go together.
+/// "clothing", "figure", "cameras" or "props" for the arguments of an export_to_daz call and the options that go only
+/// with a figure's changes, with clothing, with cameras alone, and with props; ValueError for arguments that do not go
+/// together.
 #[pyfunction]
 fn export_kind(
     py: Python<'_>,
@@ -25,8 +26,10 @@ fn export_kind(
     figure: Vec<String>,
     clothing: Vec<String>,
     cameras: Vec<String>,
+    props: Vec<String>,
 ) -> PyResult<&'static str> {
-    ok(py, C::export_kind(&to_value(arguments)?, &C::ExportOptions { figure: &figure, clothing: &clothing, cameras: &cameras }))
+    let options = C::ExportOptions { figure: &figure, clothing: &clothing, cameras: &cameras, props: &props };
+    ok(py, C::export_kind(&to_value(arguments)?, &options))
 }
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {

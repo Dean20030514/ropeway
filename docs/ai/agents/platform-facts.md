@@ -130,6 +130,13 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   node (`addDataItem`) comes back from the saved scene, one on a modifier does not. So the loader notes the morphs it
   puts into another group than `/Morphs/DazBlenderBridge` on the node (`RopewaySculpts`). Reading `assetUri` of the 255
   morphs of a Genesis 9 takes 4 ms, their `getPath()` 2 ms.
+- What is hidden (root plan item 97, runs 20261225 `BxHidden`, `BxProbeGE`): `isVisible()`, `isVisibleInViewport()` and
+  `isVisibleInRender()` of a node include its hidden groups. A hidden figure hides neither its bones nor its followers,
+  a hidden bone hides no other bone. `DzFacetShape.setFacetsForNodeVisibility(node, mesh, isRender)` marks a hidden
+  bone's face group: "Visible" off with both values, "Visible in Render" off with true only, "Visible in Viewport" off
+  never. On the shape's own mesh the marks would stay: give it `mesh.makeCopy()`. Hidden faces of the Geometry Editor
+  are left out of the viewport and of Iray; hidden by a script they are only inside `mesh.beginEdit()` and
+  `finishEdit()`, else the mesh has the marks and is drawn whole. A light hidden in any way gives no light in Iray.
 - A pose preset sets raw values: what ERC adds comes on top (Genesis 9's eyes: the preset's 1 degree showed as
   1 - 3), and locked channels ignore `setValue()`; `lock(false)`, `setValue()`, `lock(true)` works. Setting
   raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked

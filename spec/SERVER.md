@@ -829,7 +829,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
   animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the
   objects that came in as dForce left them without an animation (`simulated`, only when there are some), the scene
-  settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
+  settings the import changed (before and after), up to 20 warnings (what stays hidden as in Daz Studio is named there,
+  FORMAT.md "Hidden things") and their total, the package's size in MB, seconds
   and the undo step's name (none in background mode, which has no undo history); for a package of updates also
   `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it
   (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.

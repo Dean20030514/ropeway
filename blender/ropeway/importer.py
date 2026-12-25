@@ -1852,6 +1852,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     # strands are bound to their surface now, while it is at rest (no pose applied yet, no pose-driven shape keys)
     t = time.monotonic()
     hair.setup_strands(objects, made, strand_objects, report)
+    from . import hidden  # it imports this module
+    hidden.parts(ordered, objects, made, grafts, strand_surfaces, report)
     report.timings["strands"] = round(time.monotonic() - t, 3)
     # cutout surfaces stack up (hair cards, lashes): Cycles shows black where a ray passes more of them than its
     # transparent bounce limit allows (Blender's default is 8)
@@ -1991,6 +1993,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.timings["animation"] = round(time.monotonic() - t, 3)
     if collision:
         collide.add_all(ordered, objects, made, attached, grafts, report)
+    hidden.things(context, ordered, made, new_rigs, light_recs, made_lights, report)
     if attached and not collection.objects and not collection.children:
         # everything went to figures already in the scene: no empty collection
         bpy.data.collections.remove(collection)

@@ -59,6 +59,7 @@ def add(obj, target):
 def add_all(ordered, objects, made, attached, grafts, report):
     """Gives each object of a package that Daz Studio keeps out of another one a modifier that does, but for one that
     plays a vertex cache: its simulation had its own collision."""
+    from . import hidden  # it imports importer.py, which imports this module
     for rec in ordered:
         s = rec.get("smoothing")
         obj = made.get(rec["id"])
@@ -68,6 +69,9 @@ def add_all(ordered, objects, made, attached, grafts, report):
         target = _target(rec, objects, made, attached, grafts)
         if target is None or target == obj:
             continue  # not sent (Daz Studio's report says so), or the clothing came in without its figure
+        if hidden.has_parts(target):  # a surface with holes would pull the clothing out of shape
+            report.warn(f"{rec['label']}: not kept out of {target.name}, parts of which are hidden")
+            continue
         if _reaches(target, obj):
             report.warn(f"{rec['label']}: not kept out of {target.name}, which is kept out of it")
             continue

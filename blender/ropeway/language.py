@@ -392,6 +392,13 @@ MESSAGES = {
     "the package has none of its corrective morphs: send it with them": "包里没有它的矫正形变：请带上它们发送",
     "{} is not in this view layer": "{0} 不在当前视图层里",
     "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的身材滑块保持原值：{1}",
+    "{#} hidden, as in Daz Studio: {}": "{0} 个和 DAZ 里一样隐藏着：{1}",
+    "{#} hidden in the viewport, as in Daz Studio: {}": "{0} 个和 DAZ 里一样只在视口里隐藏：{1}",
+    "{#} hidden in renders, as in Daz Studio: {}": "{0} 个和 DAZ 里一样只在渲染时隐藏：{1}",
+    "{}: {#} faces hidden, as in Daz Studio": "{0}：{1} 个面和 DAZ 里一样隐藏着",
+    "{}: the parts hidden in Daz Studio are shown, strands grow on it":
+        "{0}：上面长着发丝，DAZ 里隐藏的部位在这里照样显示",
+    "{}: not kept out of {}, parts of which are hidden": "{0}：没有加碰撞，{1} 有隐藏的部位",
     "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
     "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or from an older version of "
     "Ropeway): {}": "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过，或者来自旧版本的 Ropeway）：{1}",

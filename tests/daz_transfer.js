@@ -127,17 +127,31 @@ function morph(name, lift, options) {
 // A quad in the scene. o: { cls, type (its dForce modifier's, none without), frozen, drape (cm it falls once simulated),
 // draped (now), cached (vertices of the cached mesh), modifiers, texture, follow, graft, bones }
 function node(label, options) {
-    const o = Object.assign({ cls: "DzNode", drape: 6, draped: false, cached: 4, modifiers: [], bones: [] }, options);
+    const o = Object.assign({ cls: "DzNode", drape: 6, draped: false, cached: 4, modifiers: [], bones: [], hidden: [],
+        faces: 1, hiddenFaces: [], skin: [] }, options);
     const base = [[0, 100, 0], [10, 100, 0], [10, 100, 10], [0, 100, 10]];
     const mesh = { getName: () => label, assetUri: "/data/" + label, getNumVertices: () => 4,
         getVertex: (i) => ({ x: base[i][0], y: base[i][1], z: base[i][2] }), getNumMaterialGroups: () => 1,
         getMaterialGroup: () => ({ getName: () => "Cloth" }), getNumFaceGroups: () => 0, getUVs: () => null, getNumFacets: () => 1,
-        getFacet: () => ({ vertIdx1: 0, vertIdx2: 1, vertIdx3: 2, vertIdx4: 3, faceGroupIndex: 0, materialIndex: 0 }) };
+        getFacet: () => ({ vertIdx1: 0, vertIdx2: 1, vertIdx3: 2, vertIdx4: 3, faceGroupIndex: 0, materialIndex: 0 }),
+        hasHiddenFacets: () => o.hiddenFaces.length > 0, isFacetHidden: (i) => o.hiddenFaces.includes(i),
+        makeCopy() {
+            const hidden = new Set(o.hiddenFaces);
+            return Object.assign({}, this, { getNumFacets: () => o.faces, isFacetHidden: (i) => hidden.has(i),
+                hide: (i) => hidden.add(i) });
+        } };
     const image = kind("DzImageProperty", { getLabel: () => "Base Color", getName: () => "Base Color",
         getValue: () => o.texture ? { getFilename: () => o.texture } : null });
     const material = { getName: () => "Cloth", getMaterialName: () => "Iray Uber", getNumProperties: () => 1,
         getProperty: () => image };
-    const shape = { getGeometry: () => mesh, getNumMaterials: () => 1, getMaterial: () => material };
+    // Daz's own marking, on the mesh it is given: a bone's own faces (its option `skin`)
+    const shape = { getGeometry: () => mesh, getNumMaterials: () => 1, getMaterial: () => material,
+        setFacetsForNodeVisibility: (figure, target, isRender) => {
+            assert.notEqual(target, mesh); // else the marks stay on the user's figure
+            figure.getAllBones().forEach((b) => {
+                if (!b.isVisible() || (isRender && !b.isVisibleInRender())) { b.o.skin.forEach((i) => target.hide(i)); }
+            });
+        } };
     if (o.type !== undefined) {
         o.modifiers.push(kind("DzDForceModifier", { getName: () => "dForce", getSimulationObjectType: () => o.type,
             getFreezeSimulation: () => !!o.frozen, setFreezeSimulation: (on) => { o.frozen = on; },
@@ -148,12 +162,25 @@ function node(label, options) {
         forceCacheUpdate: () => {}, getCachedGeom: () => ({ getNumVertices: () => o.cached,
             getVertex: (i) => ({ x: base[i][0], y: base[i][1] - (o.draped ? o.drape : 0), z: base[i][2] }) }) };
     const n = kind(o.cls, { o: o, elementID: ++nextId, assetUri: "", getName: () => label.replace(/ /g, "_"),
-        getLabel: () => label, getObject: () => o.cls === "DzBone" ? null : object, isVisible: () => true,
+        getLabel: () => label, getObject: () => o.cls === "DzBone" ? null : object, isVisible: () => !o.hidden.includes("all"),
+        isVisibleInViewport: () => !o.hidden.includes("viewport"), isVisibleInRender: () => !o.hidden.includes("render"),
         getNodeChildren: () => [], getNodeParent: () => null, getWSTransform: () => IDENTITY,
         getOrigin: () => ({ x: 0, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
         getNumProperties: () => 0, findProperty: () => null, select: () => {},
         addDataItem: (item) => { o.items = (o.items || []).concat([item]); },
         findDataItem: (name) => (o.items || []).filter((i) => i.name === name)[0] || null });
+    if (o.cls === "DzBone") {
+        n.getEndPoint = () => ({ x: 0, y: 10, z: 0 });
+        n.inheritsScale = () => true;
+        const channel = (name, value) => Object.assign(property("DzFloatProperty", name, value), { getNumControllers: () => 0,
+            isClamped: () => false, getRawValue: () => value, elementID: ++nextId, getNumKeys: () => 0 });
+        ["X", "Y", "Z"].forEach((axis) => [["Pos", 0], ["Rot", 0], ["Scale", 1]].forEach(([what, value]) => {
+            const c = channel(axis + what, value);
+            n["get" + axis + what + "Control"] = () => c;
+        }));
+        const general = channel("Scale", 1);
+        n.getScaleControl = () => general;
+    }
     if (o.cls === "DzFigure") {
         Object.assign(n, { getFollowTarget: () => o.follow || null, getAllBones: () => o.bones, getSkinBinding: () => null,
             isGraftFollowing: () => !!o.graft, getNumWeldPoints: () => 1, getFollowerWeldIndex: () => 0,
@@ -444,6 +471,25 @@ const cases = {
         // nothing from Blender: nothing said
         assert.equal(objectOf(send([node("Plain", { cls: "DzFigure", modifiers: [morph("Fat", 2, { value: 1 })] })], {})).sculpts,
             undefined);
+    },
+    "what Daz Studio hides is said, whole things and faces"() {
+        const bones = [["all"], ["render"], ["viewport"], []].map((hidden, i) => node("Bone " + i, { cls: "DzBone", hidden: hidden,
+            skin: [2 * i, 2 * i + 1] }));
+        const figure = node("Genesis 9", { cls: "DzFigure", bones: bones, faces: 12, hiddenFaces: [9] }); // 9: Geometry Editor
+        const shirt = node("Shirt", { cls: "DzFigure", follow: figure, hidden: ["all"] });
+        const things = [["viewport"], ["render"], ["viewport", "render"], []].map((hidden, i) => node("Box " + i, { hidden: hidden }));
+        const said = (r, i) => {
+            const o = objectOf(r, i);
+            return [o.hidden_viewport, o.hidden_render, o.hidden_faces, o.hidden_faces_render];
+        };
+        const none = [undefined, undefined, undefined, undefined];
+        const whole = send([figure, shirt].concat(things), {});
+        assert.deepEqual(whole.objects.map((o, i) => said(whole, i)), [[undefined, undefined, [0, 1, 9], [2, 3]],
+            [true, true, undefined, undefined], [true, undefined, undefined, undefined], [undefined, true, undefined, undefined],
+            [true, true, undefined, undefined], none]);
+        // an update leaves what Blender shows alone
+        const pose = send([figure, shirt], { poseOnly: true });
+        assert.deepEqual(pose.objects.map((o, i) => said(pose, i)), [none, none]);
     },
     "a refused export: the reason comes first"() {
         const figure = node("Genesis 9", { cls: "DzFigure" });

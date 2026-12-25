@@ -177,6 +177,27 @@ fn rule_35_sculpts() {
 }
 
 #[test]
+fn rule_36_hidden() {
+    let faces = |rows: &[i64]| Value::List(rows.iter().map(|i| Value::Int(*i)).collect());
+    let mut root = d2b();
+    let count = get(&root, &format!("{FIG}/mesh/faces")).items().len() as i64;
+    let (always, render) = (format!("{FIG}/hidden_faces"), format!("{FIG}/hidden_faces_render"));
+    set(&mut root, &format!("{FIG}/hidden_render"), Value::Bool(true));
+    set(&mut root, &always, faces(&[0, count - 1]));
+    set(&mut root, &render, faces(&[1]));
+    assert_valid(&root, "hidden in renders, with hidden faces");
+    set(&mut root, &render, faces(&[1, 0]));
+    assert_reported(&root, "objects/CubeFigure.hidden_faces_render[1]: face 0 is listed already");
+    set(&mut root, &render, faces(&[count]));
+    assert_reported(&root, &format!("objects/CubeFigure.hidden_faces_render[0]: no face {count}"));
+    for key in ["hidden_viewport", "hidden_faces"] {
+        let mut wrong = update_sample();
+        set(&mut wrong, &format!("{FIG}/{key}"), if key == "hidden_faces" { faces(&[]) } else { Value::Bool(false) });
+        assert_reported(&wrong, &format!("objects/CubeFigure.{key}: an update has none"));
+    }
+}
+
+#[test]
 fn rule_18_strands() {
     let box_mesh = get(&fx("box_prop"), "mesh").clone();
     let figure = fx("cube_figure");

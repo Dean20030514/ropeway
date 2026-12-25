@@ -2238,6 +2238,50 @@ function exportGraft(node) {
     return { vertex_pairs: pairs, hidden_faces: hidden };
 }
 
+// ---------------------------------------------------------------- hidden things
+
+function noteHidden(node, record) {
+    // What Daz Studio does not show, and why does not matter (spec/FORMAT.md "Hidden things"): isVisible() knows the
+    // hidden groups around a node, the other two switches are its own and its groups'.
+    const off = !node.isVisible();
+    if (off || !node.isVisibleInViewport()) {
+        record.hidden_viewport = true;
+    }
+    if (off || !node.isVisibleInRender()) {
+        record.hidden_render = true;
+    }
+}
+
+function noteHiddenFaces(node, geo, record) {
+    // The faces of the base mesh Daz Studio leaves out: those of hidden bones and those hidden in the Geometry Editor.
+    // Daz marks them on a copy: on the figure's own mesh the marks would stay.
+    const bones = node.getAllBones ? node.getAllBones() : [];
+    if (!geo.mesh.hasHiddenFacets() && bones.every(function (b) { return b.isVisible() && b.isVisibleInRender(); })) {
+        return;
+    }
+    function marked(isRender) {
+        const copy = geo.mesh.makeCopy();
+        geo.shape.setFacetsForNodeVisibility(node, copy, isRender);
+        const faces = [];
+        for (let i = 0; i < copy.getNumFacets(); i++) {
+            if (copy.isFacetHidden(i)) {
+                faces.push(i);
+            }
+        }
+        return faces;
+    }
+    const always = marked(false);
+    const known = {};
+    always.forEach(function (i) { known[i] = true; });
+    const rendered = marked(true).filter(function (i) { return !known[i]; });
+    if (always.length) {
+        record.hidden_faces = always;
+    }
+    if (rendered.length) {
+        record.hidden_faces_render = rendered;
+    }
+}
+
 // ---------------------------------------------------------------- shells
 
 function exportShell(node, materials, idOf, warnings) {
@@ -3000,6 +3044,7 @@ function lightRecord(node, kind, id, parentIdOf, missing, warnings) {
     if (pid && bone) {
         rec.parent_bone = bone;
     }
+    noteHidden(node, rec);
     return rec;
 }
 
@@ -3806,6 +3851,10 @@ function exportPackageNow(opts, made) {
             }
             if (!update) {
                 warnUnsupportedModifiers(node, warnings);
+                noteHidden(node, record);
+                if (!e.strands && !node.inherits("DzGeometryShellNode")) {
+                    noteHiddenFaces(node, f.geo, record);
+                }
             }
             if (node.inherits("DzGeometryShellNode")) {
                 record.shell = exportShell(node, record.materials, idOf, warnings);

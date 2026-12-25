@@ -1,0 +1,172 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 97 acceptance, Daz side: what is hidden in Daz Studio (spec/FORMAT.md "Hidden things"). Genesis 9 in
+// its base shirt (read only), boxes made here and spot lights, each hidden in one of the ways Daz Studio has: "Visible"
+// off, "Visible in Viewport" off, "Visible in Render" off, in a hidden group, in a group within one; and bones hidden in
+// the first three ways, with the shirt's faces of one hidden as in the Geometry Editor. Written into the run folder:
+//   pkg-hidden       all of it, whole; pkg-hidden-pose the figure and shirt as a pose update;
+//   pkg-figure       the figure hidden in a posed scene, its shirt shown;
+//   truth.json       per label what Daz Studio's own three switches say, and per bone the faces of its face group;
+//   geometry-<shown|hidden>.png  a small Iray render of a box without and with its faces hidden as the Geometry Editor
+//                    does: that they are left out of renders too.
+// Run: cargo xtask daz-run transfer --script tests\daz\hidden_g9.dsa --instance Hidden --timeout 600
+// then: cargo xtask blender-run --version all tests/blender/check_hidden_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { things: {}, bones: {}, shirt: null };
+    const step = h.stepper(out);
+    const HOW = {
+        shown: function () {},
+        all: function (n) { n.setVisible(false); },
+        viewport: function (n) { n.setVisibleInViewport(false); },
+        render: function (n) { n.setVisibleInRender(false); },
+        group: function (n) { groups.hidden.addNodeChild(n, true); },
+        nested: function (n) { groups.inner.addNodeChild(n, true); },
+    };
+    const groups = {};
+    let fig = null, shirt = null;
+
+    function select(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function group(name, into) {
+        const g = new DzGroupNode();
+        g.setName(name);
+        g.setLabel(name);
+        Scene.addNode(g);
+        if (into) { into.addNodeChild(g, true); }
+        return g;
+    }
+    function pack(name, nodes, options) {
+        step("export_" + name, function () {
+            const r = dbb.exportPackage(Object.assign({ folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false,
+                sliders: [], allLights: true }, options));
+            out.exports[name] = { ok: r.ok, ms: r.timings.total, warnings: r.warnings.slice(0, 12) };
+            if (!r.ok) { throw new Error("not exported: " + r.warnings[0]); }
+        });
+    }
+    // as the Geometry Editor does it: without the edit the mesh has the marks, but Daz Studio draws the faces still
+    function hideFaces(mesh, group) {
+        mesh.beginEdit();
+        if (group) { mesh.hideFacets(group); } else { mesh.hideAllFacets(); }
+        mesh.finishEdit();
+        processEvents();
+    }
+    function marks(mesh) {
+        let n = 0;
+        for (let i = 0; i < mesh.getNumFacets(); i++) { if (mesh.isFacetHidden(i)) { n++; } }
+        return n;
+    }
+
+    const things = [];
+    step("scene", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9.duf", false);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        select(fig);
+        App.getContentMgr().openFile(PEOPLE + "Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf", true);
+        processEvents();
+        shirt = g9.followersOf(fig).filter(function (n) { return /Shirt/.test(String(n.getName())); })[0];
+        groups.hidden = group("HiddenGroup", null);
+        groups.inner = group("InnerGroup", groups.hidden);
+        groups.hidden.setVisible(false);
+        Object.keys(HOW).forEach(function (how, i) {
+            const b = g9.box(dir, "Box_" + how, "Box " + how);
+            b.getXPosControl().setValue(60 + 20 * i);
+            const l = new DzSpotLight();
+            l.setName("Spot_" + how);
+            l.setLabel("Spot " + how);
+            Scene.addNode(l);
+            l.getZPosControl().setValue(200);
+            [b, l].forEach(function (n) { HOW[how](n); things.push(n); });
+        });
+        processEvents();
+        things.forEach(function (n) {
+            truth.things[String(n.getLabel())] = [!!n.isVisible(), !!n.isVisibleInViewport(), !!n.isVisibleInRender()];
+        });
+    });
+    step("bones", function () {
+        const mesh = fig.getObject().getCurrentShape().getGeometry();
+        [["r_forearm", "all"], ["l_hand", "render"], ["l_foot", "viewport"]].forEach(function (b) {
+            HOW[b[1]](fig.findBone(b[0]));
+            const g = mesh.findFaceGroup(b[0]);
+            truth.bones[b[0]] = [b[1], g.count(), (function () {
+                const all = [];
+                for (let i = 0; i < g.count(); i++) { all.push(g.getIndex(i)); }
+                return all;
+            })()];
+        });
+        const own = shirt.getObject().getCurrentShape().getGeometry();
+        let first = null;  // the first group with faces: some are empty
+        for (let i = 0; !first && i < own.getNumFaceGroups(); i++) {
+            if (own.getFaceGroup(i).count()) { first = own.getFaceGroup(i); }
+        }
+        hideFaces(own, first);
+        truth.shirt = [String(first.getName()), first.count()];
+    });
+    const boxes = things.filter(function (n) { return !n.inherits("DzLight"); });
+    pack("pkg-hidden", [fig].concat(boxes));
+    step("the_figure_is_not_marked", function () {
+        out.info.marks = [marks(fig.getObject().getCurrentShape().getGeometry()), marks(shirt.getObject().getCurrentShape().getGeometry())];
+        if (out.info.marks[0] !== 0 || out.info.marks[1] !== truth.shirt[1]) { throw new Error("marks left: " + out.info.marks); }
+    });
+    pack("pkg-hidden-pose", [fig], { poseOnly: true, allLights: false });
+    step("hide_the_figure", function () {
+        ["r_forearm", "l_hand", "l_foot"].forEach(function (b) {
+            const n = fig.findBone(b);
+            n.setVisible(true);
+            n.setVisibleInRender(true);
+            n.setVisibleInViewport(true);
+        });
+        shirt.getObject().getCurrentShape().getGeometry().showAllFacets();
+        fig.findBone("l_upperarm").getZRotControl().setValue(-35);
+        fig.findBone("spine2").getXRotControl().setValue(15);
+        fig.setVisible(false);
+        processEvents();
+        out.info.shirt_of_a_hidden_figure = [!!shirt.isVisible(), !!shirt.isVisibleInViewport(), !!shirt.isVisibleInRender()];
+    });
+    pack("pkg-figure", [fig], { allLights: false });
+    step("truth_figure", function () {
+        const rec = g9.recorder(fig, { family: "current", followerBones: true, atBase: "set", asciiJson: dbb.asciiJson });
+        dbb.writeText(dir + "/pkg-figure.truth.json", rec.record("figure", []));
+    });
+    step("renders", function () {
+        const log = out.info.settings = {};
+        const rm = App.getRenderMgr();
+        rm.setActiveRenderer(rm.findRenderer("DzIrayRenderer"));
+        const env = new DzEnvironmentNode(), tm = new DzTonemapperNode();
+        Scene.addNode(env);
+        Scene.addNode(tm);
+        const hs = iray.renderHolders().concat([env, tm]);
+        [["Auto Headlamp", 0], ["Rendering Quality Enable", false], ["Max Samples", 25], ["Max Time", 20],
+            ["Post Denoiser Enable", false], ["Environment Mode", 3], ["Tone Mapping Enable", true], ["Film ISO", 0],
+            ["cm2 Factor", 0.002], ["Draw Dome", false], ["Draw Ground", false]].forEach(function (w) { iray.setProp(hs, w[0], w[1], log); });
+        const box = Scene.findNode("Box_shown");
+        const cam = new DzBasicCamera();
+        Scene.addNode(cam);
+        [cam, Scene.findNode("Spot_shown")].forEach(function (n) {
+            n.getXPosControl().setValue(box.getXPosControl().getValue());
+            n.getYPosControl().setValue(5);
+            n.getZPosControl().setValue(80);
+            [n.getXRotControl(), n.getYRotControl(), n.getZRotControl()].forEach(function (p) { p.setValue(0); });
+        });
+        processEvents();
+        iray.render(cam, dir + "/geometry-shown.png", {}, [120, 120]);
+        hideFaces(box.getObject().getCurrentShape().getGeometry(), null);
+        iray.render(cam, dir + "/geometry-hidden.png", {}, [120, 120]);
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

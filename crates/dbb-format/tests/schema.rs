@@ -75,6 +75,10 @@ fn roots() -> Vec<Root> {
     // what Blender sent and Daz Studio sends back (rule 35): not in the generated figure, which was never in Blender
     let figure = record_at(&mut whole.root, &[Key::K("objects".into()), Key::K("CubeFigure".into())]);
     figure.insert("sculpts", j(r#"[{"name": "Belly", "value": 0.5}]"#));
+    for (key, value) in [("hidden_viewport", "true"), ("hidden_render", "false"), ("hidden_faces", "[0, 2]"),
+        ("hidden_faces_render", "[1]")] {
+        figure.insert(key, j(value)); // rule 36
+    }
     vec![
         whole,
         package("daz_to_blender pose update", "pose_update"),

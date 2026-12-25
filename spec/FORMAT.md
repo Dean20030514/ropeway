@@ -93,7 +93,9 @@ A package is a folder:
   (rule 32; see "Sliders" and "DSON assets written by Blender to Daz"). Added as an optional field after 0.12 was
   released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"),
   (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
-  Sculpt record, rule 35; see "Sculpts"); a 0.12 reader that does not know them ignores them.
+  Sculpt record, rule 35; see "Sculpts"), and (root plan item 97) `hidden_viewport` and `hidden_render` of an Object or
+  a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"); a 0.12 reader that
+  does not know them ignores them.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -195,6 +197,26 @@ measure a rest shape with the sculpt in it, and the reader would not find its fi
   says so. A shape update leaves the deltas of a shape key the reader sent as they are and adds no second one; a shape
   key the user deleted or renamed since does not come back.
 - A sculpt that came in as a shape key can be edited and sent again under its name; other Daz morphs cannot.
+
+## Hidden things
+
+Root plan item 97: what Daz Studio does not show is sent like everything else and stays hidden in Blender, where a click
+on the eye shows it.
+
+- Whole objects and lights: `hidden_viewport` when the node's `isVisible()` or `isVisibleInViewport()` is false,
+  `hidden_render` when `isVisible()` or `isVisibleInRender()` is. Hidden groups around the node are in these three
+  already (measured). A hidden figure says nothing of its clothing: Daz Studio shows that still. A hidden light gives no
+  light in Iray in any of the three ways, and none in Blender.
+- Parts of the body: the base mesh's faces Daz Studio leaves out, because their bone is hidden or they are hidden in the
+  Geometry Editor, as `DzFacetShape.setFacetsForNodeVisibility` marks them on a copy of the mesh: `hidden_faces` those
+  left out everywhere, `hidden_faces_render` those left out in renders only ("Visible in Render" off). A bone hidden in
+  the viewport only marks none there.
+- Reader: hidden objects get Blender's eye (`hide_set`) and `hide_render`; a hidden figure's armature goes with it. Hidden
+  faces go into two face attributes (`dbb_hidden_faces`, `dbb_hidden_faces_render`) that a modifier "Daz Hidden Parts",
+  the last one, reads: the mesh keeps every face, so the way back is as before. A geograft is part of its figure's
+  mesh; a hidden one has all its faces in the attributes. Clothing gets no collision (see "Mesh smoothing") with a body
+  that has hidden parts, and a body strands grow on shows all of it: both need the whole surface, and the reader says so.
+- Updates ("Pose updates", "Slider updates", "Shape updates") leave what Blender shows as it is.
 
 ## Geografts
 
@@ -1046,6 +1068,10 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `cache` | VertexCache\|null | no | | The shape Daz shows at every frame of `Manifest.timeline` (see "Vertex caches"); absent or null when not exported. |
 | `smoothing` | Smoothing\|null | no | | The mesh smoothing Daz Studio gives it when rendering (see "Mesh smoothing"); absent or null for none. |
 | `sculpts` | array<Sculpt> | no | | The morphs Blender sent to it before, at 0 in `Mesh.vertices` (see "Sculpts"); none when absent. |
+| `hidden_viewport` | boolean | no | | Daz Studio does not show it in the viewport (see "Hidden things"); false when absent. |
+| `hidden_render` | boolean | no | | Daz Studio does not render it; false when absent. |
+| `hidden_faces` | array<integer> | no | | Faces of `mesh` Daz Studio leaves out (see "Hidden things"); none when absent. |
+| `hidden_faces_render` | array<integer> | no | | More faces it leaves out in renders only; none when absent. |
 
 ### Sculpt
 
@@ -1121,6 +1147,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `spread_angle` | number | no | | A spot light's Spread Angle, degrees (full angle); only spot lights have it. |
 | `beam_exponent` | number | no | | A spot light's Beam Exponent; only spot lights have it. |
 | `ies` | string\|null | no | | Daz's Light Profile, an IES file (a path as `MaterialValue.image`); absent or null: none. |
+| `hidden_viewport` | boolean | no | | Daz Studio does not show it in the viewport (see "Hidden things"); false when absent. |
+| `hidden_render` | boolean | no | | It gives no light in renders; false when absent. |
 
 ### Environment
 
@@ -1542,6 +1570,8 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
 34. An Object's `parent_bone` goes with a `parent` that is a figure and names one of its bones.
 35. An Object's `sculpts` have different names, and a Morph of the Object with the name of one is a `shape` with its
     value.
+36. An Object's `hidden_faces` and `hidden_faces_render` name faces of its mesh, each at most once in the two together.
+    An update has none of the two, nor `hidden_viewport` or `hidden_render`.
 
 ## DSON assets written by "Blender to Daz"
 

@@ -150,6 +150,10 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("cache", "VertexCache|null"),
         no("smoothing", "Smoothing|null"),
         no("sculpts", "array<Sculpt>"),
+        no("hidden_viewport", "boolean"),
+        no("hidden_render", "boolean"),
+        no("hidden_faces", "array<integer>"),
+        no("hidden_faces_render", "array<integer>"),
     ]),
     ("Sculpt", &[y("name", "string"), y("value", "number")]),
     ("Node", &[y("center", "vec3"), y("orientation", "quat"), yv("rotation_order", "string", &ROTATION_ORDERS)]),
@@ -199,6 +203,8 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("spread_angle", "number"),
         no("beam_exponent", "number"),
         no("ies", "string|null"),
+        no("hidden_viewport", "boolean"),
+        no("hidden_render", "boolean"),
     ]),
     ("Environment", &[
         yv("mode", "string", &ENVIRONMENT_MODES),
@@ -1036,6 +1042,7 @@ fn object_rules(obj: &Value, path: &str, errors: &mut Vec<String>) -> Result<()>
     if obj.get_some("sculpts").is_some() {
         sculpt_rules(obj, path, errors);
     }
+    hidden_rules(obj, path, errors);
     Ok(())
 }
 
@@ -1051,6 +1058,28 @@ fn sculpt_rules(obj: &Value, path: &str, errors: &mut Vec<String>) {
         let morph = list(obj, "morphs").iter().find(|m| s(m, "name") == name);
         if morph.is_some_and(|m| s(m, "kind") != "shape" || f(m, "value").num().map(Num::f) != f(sculpt, "value").num().map(Num::f)) {
             errors.push(format!("{spath}: the morph {} is not a shape at that value", repr(sculpt, "name")));
+        }
+    }
+}
+
+/// Rule 36: what Daz Studio hides.
+fn hidden_rules(obj: &Value, path: &str, errors: &mut Vec<String>) {
+    const FACES: [&str; 2] = ["hidden_faces", "hidden_faces_render"];
+    if obj.get_some("update").is_some() {
+        if let Some(extra) = ["hidden_viewport", "hidden_render"].iter().chain(&FACES).find(|k| obj.get(k).is_some()) {
+            errors.push(format!("{path}.{extra}: an update has none"));
+        }
+        return;
+    }
+    let count = f(f(obj, "mesh"), "faces").len() as i64;
+    let mut seen = HashSet::new();
+    for key in FACES.into_iter().filter(|k| obj.get_some(k).is_some()) {
+        for (i, &n) in ints(f(obj, key)).iter().enumerate() {
+            if !(0..count).contains(&n) {
+                errors.push(format!("{path}.{key}[{i}]: no face {n}"));
+            } else if !seen.insert(n) {
+                errors.push(format!("{path}.{key}[{i}]: face {n} is listed already"));
+            }
         }
     }
 }

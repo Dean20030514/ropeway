@@ -1,0 +1,112 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 99 acceptance, Daz side: dForce clothing sent as it is draped now, without the animation, through the choice
+// in the dialog of Send to Blender (dbb_dialog.js). Genesis 9 and the LVA Shirt of "dForce Leather Viking Armor for
+// Genesis 9" (read only), posed and simulated once, as a user does:
+//   pkg-plain   the box not ticked (negative control: the shirt as the pose gives it);
+//   pkg-drape   ticked;
+//   pkg-turned  ticked, after an arm was turned with the drape still there: whatever Daz shows then.
+// What Daz shows is in truth/<name>.json ({ vertices: { id: [x, y, z, ...] } }: base resolution, world space, cm).
+// For tests/blender/check_drape_g9.py.
+// Run: cargo xtask daz-run transfer --script tests\daz\drape_g9.dsa --instance Drape --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dforce = require(job.dazScripts + "/dbb_simulate.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
+    const out = { ok: false, errors: {}, timings: {}, exports: {}, info: {} };
+    const step = h.stepper(out);
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    let fig = null;
+    let shirt = null;
+
+    function truth(name) { // both at base resolution, as the package has them
+        const nodes = [fig, shirt];
+        const lods = nodes.map(function (n) { return n.getObject().getCurrentShape().getLODControl(); });
+        const levels = lods.map(function (c) { return c ? c.getValue() : 0; });
+        lods.forEach(function (c) { if (c) { c.setValue(0); } });
+        processEvents();
+        try {
+            dbb.writeText(dir + "/truth/" + name + ".json", "{\"vertices\":{" + nodes.map(function (n) {
+                const o = n.getObject();
+                o.forceCacheUpdate(n, false);
+                const g = o.getCachedGeom();
+                const parts = [];
+                for (let i = 0; i < g.getNumVertices(); i++) {
+                    const v = g.getVertex(i);
+                    parts.push(v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5));
+                }
+                return JSON.stringify(String(n.getName())) + ":[" + parts.join(",") + "]";
+            }).join(",") + "}}");
+        } finally {
+            lods.forEach(function (c, i) { if (c) { c.setValue(levels[i]); } });
+            processEvents();
+        }
+    }
+
+    function sent(name, drape) {
+        step("export_" + name, function () {
+            const d = dialog.build(dbb, settings, undefined);
+            const w = d.widgets;
+            w.folder.text = dir + "/pkg-" + name;
+            w.animation.checked = false;
+            w.drape.checked = drape;
+            for (let i = 0; i < 5; i++) { processEvents(); }
+            d.dlg.grab().save(dir + "/dialog-" + name + ".png");
+            const opts = d.accept();
+            opts.nodes = [fig];
+            const r = dbb.exportPackage(opts);
+            out.exports[name] = { ok: r.ok, asked: [opts.simulation, opts.simulate, opts.animation], warnings: r.warnings,
+                simulation: r.simulation || null, animation: r.animation || null, timings: r.timings };
+        });
+    }
+
+    step("scene", function () {
+        new DzDir(dir).mkpath(dir + "/truth");
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n !== fig && dforce.moves(n)) { shirt = n; }
+        }
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        fig.findBone("l_upperarm").getZRotControl().setValue(-20);
+        fig.findBone("r_upperarm").getZRotControl().setValue(25);
+        fig.findBone("spine2").getXRotControl().setValue(12);
+        fig.findBone("l_thigh").getXRotControl().setValue(-30);
+        processEvents();
+        out.info.ids = { figure: String(fig.getName()), shirt: String(shirt.getName()), label: String(shirt.getLabel()) };
+    });
+    step("simulate", function () {
+        out.info.simulated = dforce.run([fig, shirt], { animation: false, change: function (p, v) { p.setValue(v); },
+            settle: function () { processEvents(); } });
+        processEvents();
+    });
+    step("truth_drape", function () { truth("drape"); });
+    sent("plain", false);
+    sent("drape", true);
+    step("turn", function () {
+        fig.findBone("l_upperarm").getZRotControl().setValue(-50);
+        processEvents();
+    });
+    step("truth_turned", function () { truth("turned"); });
+    sent("turned", true);
+
+    out.ok = h.noErrors(out) && ["plain", "drape", "turned"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
+    h.finish(dbb, dir, out, {});
+})();

@@ -15,7 +15,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import collide, exporter, sent
+from . import collide, exporter, sent, uber
 from .dbb_format import axes, dson, package, schema
 
 # (value, label, description) of AssetEntry.projection, in the order of Daz's Transfer Utility list
@@ -159,94 +159,15 @@ def changed_shape_keys(mesh):
     return out
 
 
-# ------------------------------------------------------------------ materials
-
-def _linked_image(socket, depth=0):
-    """The image texture node feeding a socket, directly or through a few nodes (Mix, Hue/Saturation...)."""
-    if not socket.is_linked or depth > 4:
-        return None
-    node = socket.links[0].from_node
-    if node.type == "TEX_IMAGE":
-        return node
-    for inp in node.inputs:
-        found = _linked_image(inp, depth + 1)
-        if found is not None:
-            return found
-    return None
-
-
-def _surface_bsdf(mat):
-    if not mat.use_nodes or mat.node_tree is None:
-        return None
-    nodes = mat.node_tree.nodes
-    outputs = [n for n in nodes if n.type == "OUTPUT_MATERIAL"]
-    out = next((n for n in outputs if n.is_active_output), outputs[0] if outputs else None)
-    if out is not None and out.inputs["Surface"].is_linked:
-        node = out.inputs["Surface"].links[0].from_node
-        if node.type == "BSDF_PRINCIPLED":
-            return node
-    return next((n for n in nodes if n.type == "BSDF_PRINCIPLED"), None)
-
-
-def _image_path(tex, what, warnings):
-    if tex is None:
-        return None
-    img = tex.image
-    if img is None:
-        return None
-    path = bpy.path.abspath(img.filepath, library=img.library) if img.filepath else ""
-    if img.packed_file is not None or img.source not in ("FILE", "MOVIE") or not os.path.isfile(path):
-        why = "packed into the .blend" if img.packed_file is not None else (
-            "generated or a UDIM set" if img.source != "FILE" else f"missing ({path})")
-        warnings.append(f"{what}: image {img.name} is {why}; save it as a file to send it to Daz")
-        return None
-    return os.path.abspath(path).replace("\\", "/")
-
-
-def uber_from_material(mat, warnings):
-    """Iray Uber channels (dson.uber_channels) of a Blender material's Principled BSDF; the viewport colour, metallic
-    and roughness when it has none."""
-    if mat is None:
-        return dson.uber_channels()
-    bsdf = _surface_bsdf(mat)
-    if bsdf is None:
-        warnings.append(f"{mat.name}: no Principled BSDF; Daz gets its viewport colour")
-        return dson.uber_channels(base_color=mat.diffuse_color[:3], metallic=mat.metallic, roughness=mat.roughness)
-    what = mat.name
-    ins = bsdf.inputs
-
-    def value_or_image(name):
-        image = _image_path(_linked_image(ins[name]), f"{what} {name}", warnings)
-        if image:  # Daz multiplies the value with the map: 1 keeps the map as it is
-            return (1.0, 1.0, 1.0) if ins[name].type == "RGBA" else 1.0, image
-        v = ins[name].default_value
-        return (tuple(v[:3]) if ins[name].type == "RGBA" else float(v)), None
-
-    base, base_image = value_or_image("Base Color")
-    metallic, metallic_image = value_or_image("Metallic")
-    rough, rough_image = value_or_image("Roughness")
-    alpha, alpha_image = value_or_image("Alpha")
-    spec = float(ins["Specular IOR Level"].default_value) if "Specular IOR Level" in ins else 0.5
-    normal_image, strength = None, 1.0
-    if ins["Normal"].is_linked and ins["Normal"].links[0].from_node.type == "NORMAL_MAP":
-        nm = ins["Normal"].links[0].from_node
-        normal_image = _image_path(_linked_image(nm.inputs["Color"]), f"{what} Normal", warnings)
-        strength = float(nm.inputs["Strength"].default_value)
-    return dson.uber_channels(base_color=base, base_image=base_image, metallic=metallic,
-                              metallic_image=metallic_image, roughness=rough, roughness_image=rough_image,
-                              specular=min(max(spec, 0.0), 1.0), normal_image=normal_image,
-                              normal_strength=min(max(strength, 0.0), 2.0), alpha=alpha, alpha_image=alpha_image)
-
-
 # ------------------------------------------------------------------ the mesh
 
-def clothing_mesh(context, obj, fig_mesh, warnings):
+def clothing_mesh(context, obj, fig_mesh, warnings, pictures):
     """(mesh dict for dson.prop_duf, materials [(name, channels)]): the evaluated mesh in the figure's rest space."""
     with collide.off(obj):
-        return _clothing_mesh(context, obj, fig_mesh, warnings)
+        return _clothing_mesh(context, obj, fig_mesh, warnings, pictures)
 
 
-def _clothing_mesh(context, obj, fig_mesh, warnings):
+def _clothing_mesh(context, obj, fig_mesh, warnings, pictures):
     depsgraph = context.evaluated_depsgraph_get()
     ev = obj.evaluated_get(depsgraph)
     to_fig = fig_mesh.evaluated_get(depsgraph).matrix_world.inverted() @ ev.matrix_world
@@ -303,7 +224,7 @@ def _clothing_mesh(context, obj, fig_mesh, warnings):
                 name += "_"
             by_material[key] = len(names)
             names.append(name)
-            channels.append(uber_from_material(mat, warnings))
+            channels.append(uber.uber_from_material(mat, warnings, pictures))
         slot_to.append(by_material[key])
     if not names:
         names, channels, slot_to = [DEFAULT_MATERIAL], [dson.uber_channels()], [0]
@@ -320,7 +241,7 @@ def _clothing_mesh(context, obj, fig_mesh, warnings):
 def plan_clothing(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True,
                   author=dson.DEFAULT_AUTHOR, smoothing=DEFAULT_SMOOTHING, face_groups="figure",
                   content_type="Follower/Wardrobe"):
-    """Check everything and build what would be written: ([(path, dson dict)], manifest, warnings). `smoothing`
+    """Check everything and build what would be written: ([(path, dson dict or bytes)], manifest, warnings). `smoothing`
     (a Smoothing record, or None for no smoothing modifier), `face_groups` and `content_type` go into the AssetEntry
     (spec/FORMAT.md "Clothing")."""
     if obj is None or obj.type != "MESH":
@@ -347,10 +268,13 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     if changed:
         warnings.append(f"{fig_mesh.name}: shape keys not at the values Daz had ({', '.join(changed[:5])}); Daz fits "
                         "the clothing to the figure as Daz shows it")
-    mesh, materials = clothing_mesh(context, obj, fig_mesh, warnings)
+    name = exporter.safe_name(obj.name)
+    # what the saved clothing uses has to stay: into the content directory, as Daz's own clothing has its textures
+    pictures = uber.Pictures(os.path.join(content_dir, "Runtime", "Textures", author, name) if save_asset else
+                             os.path.join(package_dir, "clothing", "textures"))
+    mesh, materials = clothing_mesh(context, obj, fig_mesh, warnings, pictures)
     if not all(math.isfinite(c) for v in mesh["vertices"] for c in v):
         raise ClothingError(f"{obj.name} has a vertex at an invalid position")
-    name = exporter.safe_name(obj.name)
     label = fig_mesh.get("dbb_label") or fig_mesh.get("dbb_name") or fig_mesh.name
     path = os.path.join(package_dir, "clothing", f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.duf")
     try:
@@ -373,7 +297,7 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     errors = schema.validate_manifest(manifest)
     if errors:  # options out of range (the dialog keeps them in range; scripts may not)
         raise ClothingError("; ".join(errors[:3]))
-    return [(path, data)], manifest, warnings
+    return [*pictures.files, (path, data)], manifest, warnings
 
 
 def export_clothing(context, obj, figure, content_dir, package_dir, **options):

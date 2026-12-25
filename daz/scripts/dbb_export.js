@@ -3964,6 +3964,9 @@ function exportPackageNow(opts, made) {
     // with opts.simulation or opts.simulate, the shape of every object a simulation moves too (spec/FORMAT.md "Vertex
     // caches"), one that is frozen and keeps its drape included: at every frame, or without the animation as it is now
     const cached = opts.simulation || opts.simulate ? movable : [];
+    if (opts.simulation && !opts.simulate && !opts.animation && !update && !movable.length) {
+        warnings.push("nothing goes as it is draped: no dForce clothing in it");
+    }
     const cacheKeys = {};
     cached.forEach(function (n) { cacheKeys[nodeKey(n)] = true; });
     let anim = null;

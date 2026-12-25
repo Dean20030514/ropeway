@@ -19,6 +19,7 @@ import re
 import time
 
 import bpy
+import numpy as np
 
 from . import bake, cameras as camera_export, hdshape, importer, sculpts, sent
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
@@ -145,6 +146,24 @@ def shape_key_deltas(obj, key_name):
 def daz_morph_names(obj):
     """Names of the morphs of `obj` that are Daz's own: a sculpt that came back from Daz Studio is the user's."""
     return {m["name"] for m in obj.get("dbb_morphs", [])} - set(sent.sculpts(obj))
+
+
+def sendable_keys(obj):
+    """Names of the shape keys of `obj` that plan_export takes: not Daz's own, and moving something."""
+    keys = obj.data.shape_keys
+    if keys is None or not keys.use_relative:
+        return []
+    daz = daz_morph_names(obj)
+
+    def moves(kb):  # as shape_key_deltas tells it, but fast: the dialog asks for every key
+        a, b = (np.empty(3 * len(k.points), dtype=np.float32) for k in (kb.relative_key, kb))
+        kb.relative_key.points.foreach_get("co", a)
+        kb.points.foreach_get("co", b)
+        far = np.linalg.norm((b.astype(np.float64) - a).reshape(-1, 3), axis=1).max(initial=0.0)
+        return far > 1e-5 * axes.DAZ_TO_BLENDER_SCALE  # cm: the threshold of dson.compute_deltas
+
+    return [kb.name for kb in keys.key_blocks if kb != keys.reference_key and kb.relative_key != kb
+            and safe_name(kb.name) not in daz and moves(kb)]
 
 
 # ------------------------------------------------------------------ geografts

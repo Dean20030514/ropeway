@@ -23,6 +23,7 @@ A package is a folder:
   hd/<id>.bin            optional: the subdivided shape of an Object with `hd` (binary, see "HD shapes")
   cache/<id>.pc2         optional: the shape at every frame of an Object with `cache` (PC2, see "Vertex caches")
   clothing/<name>-<time>.duf   optional (blender_to_daz): the prop of a `clothing` asset (see "Clothing")
+  clothing/textures/...  optional (blender_to_daz): images of clothing that is not saved as an asset
 ```
 
 - `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
@@ -1770,6 +1771,11 @@ What the Blender exporter writes:
   `Default`), with Iray Uber values from its Principled BSDF: Base Color (value or image texture) to `diffuse`,
   Metallic to `Metallic Weight`, Roughness to `Glossy Roughness`, Specular IOR Level to `Glossy Reflectivity` (with
   `Glossy Layered Weight` 1, the inverse of the importer's reading), Alpha to `Cutout Opacity`, a Normal Map node's
-  image and strength to `Normal Map`. Images packed into the .blend or generated are left out with a warning. A mesh
+  image and strength to `Normal Map`. An image without a file that shows it as it is (packed into the .blend, generated,
+  painted and not saved) goes along as a new file: a packed one as it was packed when Daz Studio reads its kind, any other
+  as a PNG of its pixels now, named `<image>_<the first 8 digits of its SHA-256>.<ext>`, in
+  `Runtime/Textures/<author>/<clothing>` of the content directory when the clothing is saved as an asset, else in
+  `clothing/textures` of the package (plan item 99). A film, an image sequence, a UDIM set or a missing file is left out
+  with a warning. A mesh
   imported from Daz, a figure without a geometry asset, or an armature posed so that it moves the figure's mesh is
   refused.

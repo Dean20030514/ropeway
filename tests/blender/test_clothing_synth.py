@@ -4,7 +4,8 @@
 
 """Blender-made clothing on the generated cube figure (spec/FORMAT.md "Clothing"): the mesh as the viewport shows it
 becomes a static prop .duf in the figure's rest space, with its UVs, materials and Principled values; posed figures,
-meshes from Daz and objects that are not figures are refused.
+meshes from Daz and objects that are not figures are refused. Pictures without a file of their own as they are now
+(packed, generated, painted and not saved; plan item 99) go along as new files.
 
 Run: cargo xtask blender-run --version all tests/blender/test_clothing_synth.py
 No Daz content involved (crates/dbb-synth).
@@ -148,6 +149,107 @@ def refused(clothing, obj, figure, content, pkg, **kw):
     except Exception as e:  # the extension's own exception classes
         return str(e), os.path.exists(pkg)
     return None, True
+
+
+def pictures(tmp, checks, info, clothing, arm):
+    """Each case is a quad with a material of its own, whose Base Color a picture gives."""
+    folder = os.path.join(tmp, "pictures")
+    os.makedirs(folder)
+    content = os.path.join(tmp, "content-pictures")
+    os.makedirs(content)
+
+    def on_disk(name, value):
+        path = os.path.join(folder, name)
+        img = bpy.data.images.new(name, 4, 4)
+        img.pixels = [value, value, value, 1.0] * 16
+        img.file_format = "JPEG" if name.endswith("jpg") else "PNG"
+        img.save(filepath=path)
+        bpy.data.images.remove(img)
+        return path
+
+    def fill(img, value):
+        img.pixels = [value, value, value, 1.0] * 16
+        return img
+
+    images = {
+        "own file": bpy.data.images.load(on_disk("own.png", 0.2)),
+        "packed": bpy.data.images.load(on_disk("packed.jpg", 0.4)),
+        "generated": fill(bpy.data.images.new("Image", 4, 4), 0.6),
+        "namesake": fill(bpy.data.images.new("Image", 4, 4), 0.8),
+        "painted": bpy.data.images.load(on_disk("painted.png", 0.2)),
+        "values": bpy.data.images.new("values", 4, 4),
+        "missing": bpy.data.images.load(on_disk("missing.png", 0.2)),
+        "tiles": bpy.data.images.new("tiles", 4, 4, tiled=True)}
+    images["packed"].pack()
+    with open(os.path.join(folder, "packed.jpg"), "rb") as f:
+        packed = f.read()
+    os.remove(os.path.join(folder, "packed.jpg"))
+    fill(images["painted"], 1.0)
+    images["values"].colorspace_settings.name = "Non-Color"
+    fill(images["values"], 0.5)
+    images["values"].file_format = "TARGA"
+    os.remove(os.path.join(folder, "missing.png"))
+    images["missing"].reload()
+    kept = {k: (i.source, i.filepath, i.is_dirty, i.file_format, len(i.packed_files)) for k, i in images.items()}
+
+    me = bpy.data.meshes.new("Quads")
+    me.from_pydata([(x * 0.01, y * 0.01, 0) for y in range(2) for x in range(len(images) + 1)], [],
+                   [(k, k + 1, k + len(images) + 2, k + len(images) + 1) for k in range(len(images))])
+    me.uv_layers.new(name="UV")
+    quads = bpy.data.objects.new("Quads", me)
+    bpy.context.scene.collection.objects.link(quads)
+    for k, (name, img) in enumerate(images.items()):
+        mat, bsdf = principled(name)
+        tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        me.materials.append(mat)
+        me.polygons[k].material_index = k
+
+    def sent(folder, save_asset):
+        r = clothing.export_clothing(bpy.context, quads, arm, content, os.path.join(tmp, folder), save_asset=save_asset)
+        lib = {m["id"]: m for m in dson.read_dson(r["assets"][0]["path"])["material_library"]}
+        return r, {k: lib[k]["diffuse"]["channel"].get("image_file") for k in images}
+
+    def value(url):
+        """The first pixel's red, 0 to 255, of the picture at `url` as it is in the file."""
+        img = bpy.data.images.load(path_of[url])
+        img.colorspace_settings.name = "Non-Color"
+        try:
+            return round(img.pixels[0] * 255)
+        finally:
+            bpy.data.images.remove(img)
+
+    r, urls = sent("pkg-pictures", True)
+    inside = os.path.join(content, "Runtime", "Textures", "DazBlenderBridge", "Quads")
+    path_of = {dson.file_url(os.path.join(d, f)): os.path.join(d, f) for d in (inside, folder) if os.path.isdir(d)
+               for f in os.listdir(d)}
+    info["pictures"] = {k: path_of.get(u, u) for k, u in urls.items()}, r["warnings"]
+    made = {k: path_of.get(u) for k, u in urls.items() if u and u != dson.file_url(os.path.join(folder, "own.png"))}
+    checks["pictures_go_along"] = set(made) == {"packed", "generated", "namesake", "painted", "values"} \
+        and all(p and os.path.dirname(p) == inside for p in made.values()) and len(set(made.values())) == 5
+    if not checks["pictures_go_along"]:
+        return
+    checks["a_file_of_its_own_stays_where_it_is"] = path_of.get(urls["own file"]) == os.path.join(folder, "own.png")
+    with open(made["packed"], "rb") as f:
+        checks["a_packed_one_as_it_was"] = f.read() == packed and made["packed"].endswith(".jpg")
+    got = {k: value(urls[k]) for k in ("generated", "namesake", "painted", "values")}
+    info["picture_values"] = got
+    checks["with_their_pixels_now"] = got == {"generated": 153, "namesake": 204, "painted": 255, "values": 128}
+    checks["what_cannot_go_is_named"] = len(r["warnings"]) == 2 and any("missing.png is missing" in w for w in r["warnings"]) \
+        and any("tiles is a film, an image sequence or a UDIM set" in w for w in r["warnings"])
+    checks["pictures_in_blender_unchanged"] = kept == {
+        k: (i.source, i.filepath, i.is_dirty, i.file_format, len(i.packed_files)) for k, i in images.items()}
+    before = sorted(os.listdir(inside))
+    files, _, _ = clothing.plan_clothing(bpy.context, quads, arm, content, os.path.join(tmp, "pkg-again"))
+    checks["sent_again_nothing_new"] = len(files) == 1 and sent("pkg-again", True)[1] == urls \
+        and sorted(os.listdir(inside)) == before
+    # not saved as a Daz asset: beside the package, not in the content library
+    for name in before:
+        os.remove(os.path.join(inside, name))
+    _, urls = sent("pkg-beside", False)
+    checks["unsaved_clothing_leaves_the_library_alone"] = not os.listdir(inside) and urls["generated"].startswith(
+        dson.file_url(os.path.join(tmp, "pkg-beside", "clothing", "textures", "Image_")))
 
 
 def main():
@@ -294,13 +396,17 @@ def main():
             trim["diffuse"]["channel"].get("image_file") == url and trim["diffuse"]["channel"]["value"] == [1, 1, 1]
             and tchans["Normal Map"]["image_file"] == url and abs(tchans["Normal Map"]["value"] - 0.5) < 1e-6
             and abs(tchans["Cutout Opacity"]["value"] - 0.9) < 1e-6
-            and "image_file" not in tchans["Metallic Weight"])  # the generated image is left out
+            and tchans["Metallic Weight"].get("image_file", "").startswith(
+                dson.file_url(os.path.join(content, "Runtime", "Textures", "DazBlenderBridge", "Skirt", "generated_"))))
         r2 = clothing.export_clothing(bpy.context, skirt, arm, content, os.path.join(tmp, "pkg-w"),
                                       projection="figure", save_asset=False)
         info["warnings"] = r2["warnings"]
-        checks["generated_image_warned"] = any("generated" in w for w in r2["warnings"])
+        checks["no_picture_left_out"] = not any("image" in w for w in r2["warnings"])
         checks["unsaved_has_null_path"] = r2["assets"][0]["saved_path"] is None
-        checks["nothing_in_content"] = not any(files for _, _, files in os.walk(content))
+        checks["only_the_picture_in_content"] = [f[:10] for _, _, files in os.walk(content) for f in files] == [
+            "generated_"]
+        pictures(tmp, checks, info, clothing, arm)
+        bpy.context.view_layer.objects.active = skirt
 
         # a mirroring transform turns the faces around: the winding is fixed
         skirt.scale = (-1.0, 1.0, 1.0)

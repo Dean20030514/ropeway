@@ -253,7 +253,7 @@ def main():
             collide.add(own, body)
         for m in shirt.modifiers[:] + own.modifiers[:]:
             m.show_viewport = True  # the user turned it on
-        mesh, _materials = clothing.clothing_mesh(bpy.context, own, body, [])
+        mesh, _materials = clothing.clothing_mesh(bpy.context, own, body, [], clothing.uber.Pictures(tempfile.gettempdir()))
         shown = [m.show_viewport for m in own.modifiers]
         ev = own.evaluated_get(bpy.context.evaluated_depsgraph_get())
         pushed = [tuple(v.co) for v in ev.data.vertices] != [tuple(v.co) for v in own.data.vertices]

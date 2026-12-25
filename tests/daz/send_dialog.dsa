@@ -71,7 +71,7 @@
             settle();
             looks[name] = { hd: w.hd.enabled, simulation: w.simulation.enabled, cameras: w.cameras.enabled,
                 animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
-                dforce: w.dforce.enabled, ticked: w.dforce.checked,
+                dforce: w.dforce.enabled, ticked: w.dforce.checked, drape: [w.drape.enabled, w.drape.checked],
                 shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
                 radio: [w.whole.checked, w.pose.checked, w.sliders.checked, w.shape.checked] };
         }
@@ -108,6 +108,9 @@
         // root plan item 84: for the whole figure only, not ticked at first; its result goes, whatever the other box says
         c.dforce_choice = looks.start.dforce && !looks.start.ticked && !looks.dforce.simulation && !looks.pose.dforce
             && !looks.sliders.dforce && !looks.shape.dforce && looks.whole.dforce;
+        // plan item 99: only where neither the animation nor dForce brings a drape of its own
+        c.drape_choice = same([looks.start, looks.whole].map(function (l) { return l.drape; }), [[true, false], [false, false]])
+            && ["animated", "dforce", "pose", "sliders", "shape"].every(function (k) { return !looks[k].drape[0]; });
         c.pose_choice = same(looks.pose.radio, [false, true, false, false]) && !looks.pose.hd && !looks.pose.simulation
             && !looks.pose.cameras && !looks.pose.look && looks.pose.animation && looks.pose.morphs && looks.pose.shape
             && / Pose$/.test(looks.pose.folder);
@@ -234,6 +237,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 23 && !out.failed.length;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 24 && !out.failed.length;
     h.finish(util, dir, out);
 })();

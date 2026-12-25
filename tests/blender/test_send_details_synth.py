@@ -13,6 +13,12 @@
 6. the window the import runs in is the one with the largest 3D view, also when it is not the first window;
 7. set_material gives a mesh several objects share one slot, not one for each.
 
+And plan item 99:
+
+8. the export dialog lists the shape keys that can go, the active one ticked, and sends every ticked one;
+9. the clothing dialog keeps what few people change folded away;
+10. a figure sent whole that is in the scene already: the result says that it is another one, and how to change the first.
+
 Run: cargo xtask blender-run --version all tests/blender/test_send_details_synth.py
 No Daz content involved (crates/dbb-synth).
 """
@@ -217,37 +223,166 @@ def not_remembered(tmp, checks, info):
     last = bpy.context.window_manager.operator_properties_last("export_scene.dbb_to_daz")
     info["last"] = {n: getattr(last, n) for n in ("group", "pose_name", "shape_key", "export_pose")}
 
+    _cls, op = dialog_of("DBB_OT_export_to_daz")
+    checks["dialog_starts_from_this_figure"] = op.shape_key == "Bulge" and op.pose_name.endswith(" pose") \
+        and op.export_pose is True and op.bake_detail is False
+    _cls, op = dialog_of("DBB_OT_export_to_daz", export_pose=False, bake_detail=True, pose_name="Given", shape_key="",
+                         frame_start=3, frame_end=9)
+    checks["dialog_keeps_what_the_caller_gave"] = [op.export_pose, op.bake_detail, op.pose_name, op.shape_key,
+                                                   op.frame_start, op.frame_end] == [False, True, "Given", "", 3, 9]
+
+
+def dialog_of(op, **values):
+    """An export operator as its dialog is open: filled in by its invoke(), with the caller's `values`."""
     daz = module("daz")
-    given = {}
+    cls = getattr(daz, op)
 
     class Dialog:
-        """The operator as Blender calls its invoke(): the values given, the rest at their defaults."""
-
-        def __init__(self, cls, **values):
+        def __init__(self):
             rna = getattr(bpy.ops.export_scene, cls.bl_idname.split(".")[1]).get_rna_type()
             for p in rna.properties:
                 if p.identifier != "rna_type":
                     setattr(self, p.identifier, values.get(p.identifier, getattr(p, "default", "")))
+            self.keys, self.reports = Items(), []
             self.properties = types.SimpleNamespace(is_property_set=lambda k: k in values)
-            self.report = lambda *_a: None
-            self.cls = cls
+
+        def report(self, kind, text):
+            self.reports.append([next(iter(kind)), text])
 
         def __getattr__(self, name):  # the operator's own methods
-            return types.MethodType(getattr(self.cls, name), self)
+            return types.MethodType(getattr(cls, name), self)
+
+    class Items(list):  # a collection property
+        def add(self):
+            self.append(types.SimpleNamespace(name="", send=False))
+            return self[-1]
+
+        def clear(self):
+            del self[:]
 
     context = types.SimpleNamespace(
-        active_object=mesh, scene=bpy.context.scene, preferences=bpy.context.preferences,
+        active_object=bpy.context.active_object, scene=bpy.context.scene, preferences=bpy.context.preferences,
         view_layer=bpy.context.view_layer, selected_objects=[],
-        window_manager=types.SimpleNamespace(invoke_props_dialog=lambda op, **_k: given.update(op=op) or {"RUNNING_MODAL"}))
-    op = Dialog(daz.DBB_OT_export_to_daz)
-    daz.DBB_OT_export_to_daz.invoke(op, context, None)
-    checks["dialog_starts_from_this_figure"] = op.shape_key == "Bulge" and op.pose_name.endswith(" pose") \
-        and op.export_pose is True and op.bake_detail is False
-    op = Dialog(daz.DBB_OT_export_to_daz, export_pose=False, bake_detail=True, pose_name="Given", shape_key="",
-                frame_start=3, frame_end=9)
-    daz.DBB_OT_export_to_daz.invoke(op, context, None)
-    checks["dialog_keeps_what_the_caller_gave"] = [op.export_pose, op.bake_detail, op.pose_name, op.shape_key,
-                                                   op.frame_start, op.frame_end] == [False, True, "Given", "", 3, 9]
+        window_manager=types.SimpleNamespace(invoke_props_dialog=lambda _op, **_k: {"RUNNING_MODAL"}))
+    dialog = Dialog()
+    cls.invoke(dialog, context, None)
+    return cls, dialog
+
+
+class Drawn(Layout):
+    """A dialog's drawing: the names of the properties it shows; a folded panel has no body."""
+
+    def __init__(self, open_=False, shown=None):
+        super().__init__()
+        self.open, self.shown = open_, [] if shown is None else shown
+
+    def prop(self, _data, name, **_k):
+        self.shown.append(name)
+
+    def prop_search(self, _data, name, *_a, **_k):
+        self.shown.append(name)
+
+    def template_list(self, _kind, _id, _data, name, *_a, **_k):
+        self.shown.append(name)
+
+    def row(self, **_k):
+        return Drawn(self.open, self.shown)
+
+    column = box = row
+
+    def panel(self, _idname, default_closed=False):
+        self.shown.append("closed at first" if default_closed else "open at first")
+        return Drawn(self.open, self.shown), Drawn(self.open, self.shown) if self.open else None
+
+
+def drawn(cls, dialog, open_=False):
+    dialog.layout = Drawn(open_)
+    cls.draw(dialog, bpy.context)
+    return dialog.layout.shown
+
+
+def several_keys(tmp, checks, info):
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "cube-keys"), synth.cube_figure_package())
+    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    daz_keys = [k.name for k in mesh.data.shape_keys.key_blocks]
+    for i, name in enumerate(("Bulge", "\u5fae\u7b11", "Dent")):
+        mesh.shape_key_add(name=name, from_mix=False).points[8].co.z += 0.01 * (i + 1)
+    mesh.shape_key_add(name="Still", from_mix=False)
+    bpy.context.view_layer.objects.active = mesh
+    mesh.active_shape_key_index = mesh.data.shape_keys.key_blocks.find("Dent")
+    content = os.path.join(tmp, "content-keys")
+    os.makedirs(content)
+    prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+    prefs.content_dir = content
+
+    def sent(folder, dialog=None, cls=None, **values):
+        out = os.path.join(tmp, folder)
+        if dialog is None:
+            bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, export_pose=False, send=False, **values)
+        else:
+            dialog.package_dir, dialog.export_pose, dialog.send = out, False, False
+            info[folder] = [sorted(cls.execute(dialog, bpy.context)), dialog.reports]
+        return [a["name"] for a in package.read_package(out).manifest["assets"] if a["type"] == "morph"]
+
+    cls, op = dialog_of("DBB_OT_export_to_daz")
+    listed = [(k.name, k.send) for k in op.keys]
+    info["listed"] = listed, daz_keys
+    checks["dialog_lists_what_can_go"] = op.keys_index == 2 and listed == [
+        ("Bulge", False), ("\u5fae\u7b11", False), ("Dent", True)]
+    checks["dialog_shows_the_list"] = "keys" in drawn(cls, op)
+    checks["the_active_one_goes"] = sent("keys-active", op, cls) == ["Dent"]
+    for k in op.keys:
+        k.send = k.name != "Dent"
+    names = sent("keys-two", op, cls)
+    checks["every_ticked_one_goes"] = len(names) == 2 and names[0] == "Bulge" and names[1].startswith("Morph_")
+    # one a script names is the ticked one, also in the dialog; none is active: none ticked
+    cls, op = dialog_of("DBB_OT_export_to_daz", shape_key="Bulge")
+    checks["the_callers_key_is_ticked"] = [k.name for k in op.keys if k.send] == ["Bulge"]
+    mesh.active_shape_key_index = 0
+    cls, op = dialog_of("DBB_OT_export_to_daz")
+    checks["none_active_none_ticked"] = len(op.keys) == 3 and not any(k.send for k in op.keys)
+    checks["a_script_names_several"] = sent("keys-script", keys=[
+        {"name": "Bulge", "send": True}, {"name": "Dent", "send": True}]) == ["Bulge", "Dent"]
+    checks["a_script_names_one"] = sent("keys-one", shape_key="Bulge") == ["Bulge"]
+
+
+def clothing_folded(tmp, checks, info):
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "cube-wear"), synth.cube_figure_package())
+    me = bpy.data.meshes.new("Scarf")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    scarf = bpy.data.objects.new("Scarf", me)
+    bpy.context.scene.collection.objects.link(scarf)
+    bpy.context.view_layer.objects.active = scarf
+    cls, op = dialog_of("DBB_OT_export_clothing")
+    folded = {"smoothing", "smoothing_type", "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups"}
+    closed, opened = drawn(cls, op), drawn(cls, op, True)
+    info["clothing_dialog"] = closed, opened
+    checks["clothing_advanced_is_folded"] = "closed at first" in closed and not folded & set(closed)
+    checks["clothing_advanced_has_it_all"] = folded <= set(opened) and len(closed) + len(folded) == len(opened) \
+        and {"figure", "projection", "content_type", "content_dir", "save_asset", "send"} <= set(closed)
+
+
+def second_figure(tmp, checks, info):
+    fresh()
+    link = module("link")
+    folder = os.path.join(tmp, "twice")
+    package.write_package(folder, *synth.person_package())
+    request = {"manifest": os.path.join(folder, "manifest.json"), "options": {}}
+    ok, _message, first = link.import_request(request)
+    checks["the_first_says_nothing"] = ok and not any("already" in w for w in first)
+    ok, _message, again = link.import_request(request)
+    told = [w for w in again if "was in this scene already" in w]
+    info["second_figure"] = again
+    rigs = [o.name for o in bpy.data.objects if o.type == "ARMATURE"]
+    checks["a_second_one_is_said"] = ok and len(told) == 1 and len(rigs) == 2 and all(r in told[0] for r in rigs) \
+        and "Pose and animation only" in told[0] and "Update the shape" in told[0]
+    # clothing sent alone, which joins the figure, makes no second one
+    alone = os.path.join(tmp, "alone")
+    package.write_package(alone, *synth.person_shirt_alone_package())
+    ok, _message, warnings = link.import_request({"manifest": os.path.join(alone, "manifest.json"), "options": {}})
+    checks["clothing_alone_is_no_second_figure"] = ok and not any("already" in w for w in warnings)
 
 
 def window_with_a_view(_tmp, checks, info):
@@ -337,7 +472,7 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for step in (warnings_shown, rigify_selected, daz_key_active, not_remembered, window_with_a_view,
-                     shared_mesh_material):
+                     shared_mesh_material, several_keys, clothing_folded, second_figure):
             try:
                 step(tmp, checks, info)
             except Exception:

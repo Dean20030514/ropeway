@@ -133,7 +133,7 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
     def draw(self, context):
         layout = self.layout
         _draw_problem(layout, context)
-        layout.label(text="Content directory and package folder for exports to Daz")
+        layout.label(text="Content directory for exports to Daz")
         layout.prop(self, "content_dir")
         layout.prop(self, "listen_for_daz")
         layout.prop(self, "listen_for_ai")
@@ -165,7 +165,7 @@ class ROPEWAY_PT_notice(bpy.types.Panel):
 # Simplified Chinese for the names and labels above (language.py has the messages); daz.py and ai/panel.py have theirs
 TRANSLATIONS = {
     "Daz Content Directory": "DAZ 内容目录",
-    "Content directory and package folder for exports to Daz": "导出到 DAZ 用的内容目录和交换包文件夹",
+    "Content directory for exports to Daz": "导出到 DAZ 用的内容目录",
     "Listen for Daz Studio": "接收 DAZ Studio 发来的内容",
     "Listen for AI Assistants": "接收 AI 助手的请求",
     "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)":

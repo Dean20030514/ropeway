@@ -623,9 +623,13 @@ MESSAGES = {
     "unknown projection {}": "未知的权重来源 {0}",
     "{} has a vertex at an invalid position": "{0} 有顶点的位置无效",
     "{} has no faces": "{0} 没有面",
-    "{}: image {} is {*}; save it as a file to send it to Daz": "{0}：图像 {1} {2}；存成文件才能发到 DAZ",
-    "packed into the .blend": "打包在 .blend 里",
-    "generated or a UDIM set": "是生成的图像或 UDIM 贴图组",
+    "{}: image {} is {*}; save it as a picture file to send it to Daz": "{0}：图像 {1} {2}；存成图片文件才能发到 DAZ",
+    "{} was in this scene already ({}): {} is another one. To change the one that was there instead, choose \"Pose and "
+    "animation only\" or \"Update the shape of the figure already in Blender\" in Daz Studio's Send to Blender":
+        "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。想改原来那个，下次在 DAZ Studio 的 Send to Blender 里选“只发送姿势和动画”"
+        "或“更新 Blender 里已有角色的体型”",
+    "a film, an image sequence or a UDIM set": "是影片、图像序列或 UDIM 贴图组",
+    "not readable ({})": "读不出来（{0}）",
     "missing ({})": "找不到文件（{0}）",
     "{}: no Principled BSDF; Daz gets its viewport colour": "{0}：没有原理化 BSDF；发到 DAZ 的是视图显示颜色",
     "{}: only the active UV map ({}) is sent": "{0}：只发送当前的 UV 贴图（{1}）",

@@ -1784,8 +1784,15 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
 
     t = time.monotonic()
     roots = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is r]
+    # plan item 99: a figure sent whole again comes in beside the one of before
+    twice = {r["id"]: named_figures(context, r["label"], r["name"], r["source"]["asset_url"])[0] for r in roots}
     for rec in roots:
-        rigs[rec["id"]] = build_armature(context, rec, collection)
+        rigs[rec["id"]] = rig = build_armature(context, rec, collection)
+        if twice[rec["id"]]:
+            report.warn(f"{rec['label']} was in this scene already ({some([r.name for _m, r in twice[rec['id']]])}): "
+                        f"{rig.name} is another one. To change the one that was there instead, choose \"Pose and "
+                        f"animation only\" or \"Update the shape of the figure already in Blender\" in Daz Studio's "
+                        f"Send to Blender")
     followers = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is not r]
     extra_bones = defaultdict(dict)  # root id -> bone name -> follower record
     for rec in followers:

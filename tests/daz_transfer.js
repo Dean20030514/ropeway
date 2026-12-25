@@ -363,6 +363,13 @@ const cases = {
         const plain = send([scene.nodes[0]], {}); // not asked for: as posed
         assert.equal(objectOf(plain).cache, undefined);
     },
+    "clothing as it is draped now, without the animation"() {
+        const r = send([node("Shirt", { type: 1, draped: true })], { simulation: true });
+        assert.equal(objectOf(r).cache.frame_count, 1);
+        assert.deepEqual([r.simulation, r.warnings], [{ ran: false, seconds: 0, objects: ["Shirt"] }, []]);
+        const none = send([node("Chair")], { simulation: true });
+        assert.deepEqual([none.simulation, none.warnings], [null, ["nothing goes as it is draped: no dForce clothing in it"]]);
+    },
     "dForce ran but no result could be read: it still ran"() {
         const shirt = node("Shirt", { type: 1, cached: 3 }); // a cached mesh of another size than the shirt's
         const r = send([shirt], { simulate: true });
@@ -767,6 +774,22 @@ const cases = {
             o.d.widgets.folder.text = text;
             assert.equal(o.d.accept().folder, chosen, JSON.stringify([parent, text]));
             assert.equal(o.settings.getStringValue("folderParent", ""), chosen.replace(/\/[^\/]*$/, ""));
+        }
+        // plan item 99: dForce clothing as it is draped now, without the animation; asked for each time
+        const o = open("D:/Out");
+        const w = o.d.widgets;
+        const drape = () => [w.drape.checked, w.drape.enabled, o.d.accept().simulation];
+        assert.deepEqual(drape(), [false, true, false]);
+        w.drape.checked = true;
+        assert.deepEqual(drape(), [true, true, true]);
+        assert.equal(dialog.saved(groups, o.settings, false).simulation, false); // the one-click send keeps to the pose
+        assert.equal(dialog.build(groups, o.settings).widgets.drape.checked, false);
+        for (const other of ["animation", "dforce", "pose"]) { // the animation brings every frame, dForce its own drape
+            w[other].checked = true;
+            o.d.follow();
+            assert.equal(w.drape.enabled, false, other);
+            assert.equal(o.d.accept().simulation, other !== "pose", other);
+            w[other].checked = false;
         }
         assert.deepEqual([dialog.hasSaved(open(".").settings), dialog.hasSaved(open("").settings),
             dialog.hasSaved(open("D:/Out").settings)], [false, false, true]);

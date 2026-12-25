@@ -79,6 +79,10 @@ TRANSLATIONS = {
     "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json":
         "写出文件清单的位置；在 DAZ 里运行 Load from Blender 并选它的 manifest.json",
     "Shape Key": "形态键",
+    "Shape Keys": "形态键",
+    "Send": "送出",
+    "Write this shape key as a Daz morph": "把这个形态键写成 DAZ 形变",
+    "Shape keys to write as Daz morphs, instead of the one named": "要写成 DAZ 形变的形态键，有它就不看上面指定的那一个",
     "Sculpt on the Basis": "Basis 上的雕刻",
     "Also send what is sculpted on the Basis: it becomes a shape key in Blender (Undo takes that back) and a morph in "
     "Daz Studio": "把直接雕在 Basis 上的改动也送过去：它在 Blender 里变成一个形态键（可撤销），在 DAZ 里是一个形变",
@@ -177,6 +181,7 @@ TRANSLATIONS = {
     "Long Gloves": "长手套",
     "Daz's long gloves template": "DAZ 的长手套模板",
     "Save as Daz Asset": "存成 DAZ 资产",
+    "Advanced": "高级",  # as Blender has it
     "Daz Mesh Smoothing": "DAZ 网格平滑",
     ("Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
      "poses and pushes it out of the figure (Iray renders it)"):
@@ -511,6 +516,19 @@ class DBB_OT_update_anyway(bpy.types.Operator):
         return _import_request(self, link.unsure(), lose_sculpts=True)
 
 
+class DBB_KeyToSend(bpy.types.PropertyGroup):
+    """A shape key in the list of Export to Daz: its name, and whether it goes"""
+
+    send: BoolProperty(name="Send", description="Write this shape key as a Daz morph")
+
+
+class DBB_UL_keys_to_send(bpy.types.UIList):
+    bl_idname = "DBB_UL_keys_to_send"
+
+    def draw_item(self, _context, layout, _data, item, _icon, _active_data, _active_name):
+        layout.prop(item, "send", text=item.name, translate=False)
+
+
 class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     """Write a shape key as a Daz morph and the pose as a Daz pose preset"""
 
@@ -526,6 +544,9 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
     shape_key: StringProperty(name="Shape Key", description="Shape key to write as a Daz morph (empty: none)",
                               options={"SKIP_SAVE"})
+    keys: CollectionProperty(name="Shape Keys", type=DBB_KeyToSend, options={"SKIP_SAVE"},
+                             description="Shape keys to write as Daz morphs, instead of the one named")
+    keys_index: IntProperty(options={"SKIP_SAVE", "HIDDEN"})
     basis: BoolProperty(
         name="Sculpt on the Basis", default=False, options={"SKIP_SAVE"},
         description="Also send what is sculpted on the Basis: it becomes a shape key in Blender (Undo takes that back) "
@@ -579,6 +600,12 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         self.start_dir(defaults["content_dir"])
         self.export_pose = self.export_pose and defaults["export_pose"]
         self._left_out = defaults["left_out"]
+        if not self.keys:
+            for name in exporter.sendable_keys(exporter.figure_parts(context.active_object)[0]):
+                item = self.keys.add()
+                item.name, item.send = name, name == self.shape_key
+                if item.send:  # the list then marks the ticked one, not its first
+                    self.keys_index = len(self.keys) - 1
         self.start_range(context)
         return context.window_manager.invoke_props_dialog(self, width=520)
 
@@ -587,10 +614,12 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         mesh, arm = exporter.figure_parts(context.active_object)
         layout.prop(self, "content_dir")
         layout.prop(self, "package_dir")
-        if mesh.data.shape_keys:
-            layout.prop_search(self, "shape_key", mesh.data.shape_keys, "key_blocks")
-            if self._left_out and not self.shape_key:
-                layout.label(text=ui(self._left_out), icon="INFO", translate=False)
+        if self.keys:
+            layout.label(text="Shape Keys")
+            layout.template_list(DBB_UL_keys_to_send.bl_idname, "", self, "keys", self, "keys_index",
+                                 rows=min(max(len(self.keys), 2), 8))
+        if self._left_out:
+            layout.label(text=ui(self._left_out), icon="INFO", translate=False)
         if self._sculpted:
             row = layout.row()
             row.prop(self, "basis")
@@ -634,7 +663,8 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             result = exporter.export_to_daz(
                 context, context.active_object, content_dir, package_dir,
                 basis_name=self.basis_name.strip() if self.basis else "",
-                shape_keys=[self.shape_key] if self.shape_key else [], group=self.group,
+                shape_keys=[k.name for k in self.keys if k.send] if self.keys else [self.shape_key] if self.shape_key
+                else [], group=self.group,
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
                 map_size=int(self.map_size), animation=self.animation and self.export_pose,
                 frame_start=None if self.scene_range else self.frame_start,
@@ -754,9 +784,16 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         layout.prop_search(self, "figure", context.scene, "objects")
         layout.prop(self, "projection")
         layout.prop(self, "content_type")
-        box = layout.box()
-        box.prop(self, "smoothing")
-        col = box.column()
+        layout.prop(self, "content_dir")
+        layout.prop(self, "package_dir")
+        layout.prop(self, "save_asset")
+        layout.prop(self, "send")
+        header, more = layout.panel("dbb_clothing_advanced", default_closed=True)
+        header.label(text="Advanced")
+        if more is None:
+            return
+        more.prop(self, "smoothing")
+        col = more.column()
         col.enabled = self.smoothing
         col.prop(self, "smoothing_type")
         col.prop(self, "smoothing_iterations")
@@ -764,13 +801,9 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         row = col.row()
         row.enabled = self.collide
         row.prop(self, "collision_iterations")
-        layout.prop(self, "keep_face_groups")
+        more.prop(self, "keep_face_groups")
         if self.keep_face_groups and self.projection != "figure":
-            layout.label(text="With a projection template Daz then deforms it differently", icon="ERROR")
-        layout.prop(self, "content_dir")
-        layout.prop(self, "package_dir")
-        layout.prop(self, "save_asset")
-        layout.prop(self, "send")
+            more.label(text="With a projection template Daz then deforms it differently", icon="ERROR")
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
@@ -1534,7 +1567,8 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
 
 
-CLASSES = (DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
+           DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,

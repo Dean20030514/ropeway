@@ -137,6 +137,10 @@ function build(dbb, settings, startPoseOnly) {
     const dforceBox = checkBox(dlg, "Run dForce first and send the clothing as it drapes (replaces its earlier simulation; "
         + "seconds for a pose, often minutes for an animation)", false);
     dlg.addWidget(dforceBox);
+    // plan item 99; not remembered: what it is asked for is this drape, and the clothing stops following the pose
+    const drapeBox = checkBox(dlg, "Send dForce clothing as it is draped now (in Blender it keeps that shape and does not "
+        + "follow the pose)", false);
+    dlg.addWidget(drapeBox);
     // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
     // environment and tone mapper always go
     const camBox = checkBox(dlg, "Export every camera in the scene, not only the selected ones",
@@ -247,6 +251,7 @@ function build(dbb, settings, startPoseOnly) {
         [activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
         shapeGroups.forEach(function (g) { g.box.enabled = kind !== "sliders"; });
         simBox.enabled = whole && animBox.checked && !dforceBox.checked; // after dForce its result always goes
+        drapeBox.enabled = whole && !animBox.checked && !dforceBox.checked;
         // the suggested folder follows; one the user typed stays
         if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
         folderKind = kind;
@@ -286,15 +291,15 @@ function build(dbb, settings, startPoseOnly) {
         }
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
-            animation: animBox.checked && (whole || kind === "pose"), simulation: animBox.checked && simBox.checked && whole,
+            animation: animBox.checked && (whole || kind === "pose"), simulation: (animBox.checked ? simBox : drapeBox).checked && whole,
             simulate: dforceBox.checked && whole,
             allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
             poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape",
             replaceLook: lookBox.checked && whole, send: sendBox.checked };
     }
 
-    return { dlg: dlg, accept: accept, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
-        shape: shapeButton, animation: animBox, dforce: dforceBox, cameras: camBox, lights: lightBox,
+    return { dlg: dlg, accept: accept, follow: follow, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
+        shape: shapeButton, animation: animBox, dforce: dforceBox, drape: drapeBox, cameras: camBox, lights: lightBox,
         poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
         simulation: simBox, look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }

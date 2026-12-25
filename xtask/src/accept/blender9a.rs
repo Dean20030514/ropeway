@@ -92,6 +92,15 @@ fn confirmed(t: &Tester, name: &str, mut arguments: Value, token: &Value) -> Val
     t.tool(name, arguments)
 }
 
+/// S24: the same call from a client that can show forms asks the user, in these words, and no model sees the preview.
+fn asks(t: &mut Tester, name: &str, arguments: &Value, words: &[&str]) -> Value {
+    let (asked, r) = t.client.asks(name, arguments);
+    let (message, state) = asked.unwrap_or_default();
+    t.check(&format!("{name} asks the user of a client that shows forms: what it would do, by name (rule S24)"),
+        words.iter().all(|w| message.contains(w)) && r.get("content").is_none(), json!([message, clip(&r.to_string(), 300)]));
+    state
+}
+
 fn stat_of(path: &Path) -> Option<(u64, i128)> {
     stat_or_none(path)
 }
@@ -338,6 +347,7 @@ fn overwrite_export(t: &mut Tester, fbx: &Path) {
     let r = confirmed(t, "export_file", other, &get(&d, "confirm"));
     t.check("a token for other arguments is refused and nothing is written (rule S16)",
         is_error(&r) && text_of(&r).contains("参数和预览时不同") && stat_of(fbx) == first, text300(&r));
+    asks(t, "export_file", &args, &["从 Blender 导出 1 个物体，覆盖 1 个文件", "“rock.fbx”", "“Rock”"]);
     let (_, d) = preview(t, "export_file", args.clone());
     std::thread::sleep(Duration::from_millis(50));
     // the target changes after the preview
@@ -395,6 +405,15 @@ fn deletes(t: &mut Tester) {
         && left == BTreeSet::from(["Rock".to_string(), "Rock.001".to_string()]);
     t.check("confirmed, delete_objects deletes the object and its child (rule B18)", ok, text300(&r));
     t.check("one undo step brings them back (rule B18, with B6)", py_eq(&back, &start), json!(diff(&start, &back, "")));
+    let args = json!({"objects": ["Rock"]});
+    let state = asks(t, "delete_objects", &args, &["删除 Blender 里的 2 个物体", "“Rock”、“Rock.001”", "“Plain Ball”"]);
+    let still = objects(t);
+    let r = t.client.agreed("delete_objects", &args, &state);
+    let v = t.py(&format!("{OBJECTS}\n_a = _objects()\nbpy.ops.ed.undo()\n[_a, None, _objects()]"));
+    t.check("the user's consent deletes them, once, as one undo step (rules S24 and B18)",
+        !is_error(&r) && py_eq(&still, &start) && !contains(nth(&v, 0), &json!("Rock")) && py_eq(nth(&v, 2), &start)
+            && is_error(&t.client.agreed("delete_objects", &args, &state)) && py_eq(&objects(t), &start),
+        json!(clip(&r.to_string(), 300)));
     let (r, d) = preview(t, "delete_objects", json!({"objects": ["Boss"], "include_children": false}));
     t.check("without include_children the preview names the child that stays (rule B18)",
         py_eq(&get(&get(&d, "preview"), "children_kept"), &json!(["Child"])), text300(&r));
@@ -445,6 +464,7 @@ fn saves(t: &mut Tester, truth: &Value) {
         && stat_of(&target) == saved;
     t.check("saving over the open file only previews: the file, unsaved changes, the backup (rules B17 and S16)", ok,
         json!(clip(&text_of(&r), 400)));
+    asks(t, "save_file", &json!({}), &["覆盖 1 个文件", "“saved.blend”", "它就是 Blender 现在打开的文件", "“saved.blend1”"]);
     std::thread::sleep(Duration::from_millis(50));
     t.py("bpy.ops.wm.save_mainfile()\nNone"); // the file changes after the preview
     let saved = stat_of(&target);

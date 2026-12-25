@@ -282,7 +282,8 @@ def export_file(call):
                           + ", ".join(clip(f, tools.MAX_PATH) for f in existing[:10]))
         names = [o.name for o in objects]
         preview = {"tool": "export_file", "file": clip(path, tools.MAX_PATH), "objects": names[:MAX_LISTED],
-                   "object_count": len(names), "will_overwrite": [file_row(f) for f in existing[:20]]}
+                   "object_count": len(names), "will_overwrite": [file_row(f) for f in existing[:20]],
+                   "overwrite_count": len(existing)}
         now = {"files": {f: stat_of(f) for f in files}, "objects": [object_id(o) for o in objects],
                "options": a.get("options", {}), "file": path}
         gated = confirm_gate(call, bool(existing), now, preview)

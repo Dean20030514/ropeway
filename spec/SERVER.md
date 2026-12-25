@@ -51,7 +51,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `io.modelcontextprotocol/clientCapabilities`, gets -32602. A protocol version other than 2026-07-28 gets -32022 with
   `data` `{supported, requested}`.
 - **S6 resultType.** Every 2026-07-28 result has `resultType` `complete`, but for the answer that makes a call a task
-  (S22: `task`); results of older-revision requests have none.
+  (S22: `task`) and the one that asks the user (S24: `input_required`); results of older-revision requests have none.
 - **S7 ping.** Answered with `{}` for older-revision requests; a 2026-07-28 `ping` gets -32601 (removed there).
 - **S8 Malformed input.** A JSON array (batch) gets -32600, a line that is not JSON -32700, a message that is not
   JSON-RPC 2.0 -32600, an unknown method -32601, all with `id` null where the request's id cannot be used. Responses
@@ -138,7 +138,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   again and refuses with `failed` when it differs, so a scene or file that changed after the preview is not touched.
   A call that needs no confirmation (a new file) runs at once, without a token. Tokens live in the server's memory
   only (at most 100), so they end with the server; a client that shares one server process between chats (Codex) can
-  confirm only with the token, which is not guessable.
+  confirm only with the token, which is not guessable. A client that can show the user a form gets that instead (S24).
 - **S17 Long calls.** dsh and Cursor's CLI give a call 60 s; Codex gives it the `tool_timeout_sec` of its entry,
   120 s as we register it (300 s without one, 0.180.0). A call that goes through the mailbox (app tools,
   `search_content`) and still runs 50 s after it came is answered, not as an error, with one text block: a
@@ -232,6 +232,27 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   for all four. A guide's front matter is `name` and `description` alone, the description at most 300 characters, as
   clients put it into every chat; every tool, parameter and value it
   names in backquotes exists, and `export_to_daz` takes the arguments of each row of its table.
+- **S24 Asking the user.** A preview (S16) is read by the model, which may confirm it without telling anyone. A client
+  that shows forms puts the question to the user itself: a 2026-07-28 `tools/call` whose own `clientCapabilities` has an
+  `elicitation` object that is empty or holds `form` gets, in place of the preview and the token, `resultType`
+  `input_required` with a `requestState` (random, 128 bits, the server keeps what it stands for) and one
+  `elicitation/create` in `inputRequests`, `ok`, in `form` mode. Its message is made from the preview, in Chinese: the
+  first three lines give what would be done to how many things in which program and whether it can be undone, up to 5
+  names (those that hang from nothing else named come first), and what else is touched, since a terminal shows no more; then up to
+  20 names with their kind, or files with size and time, and how many more there are; at most 4,000 characters. Names
+  stand in quotation marks, with control, line-breaking, direction and invisible characters written as codes, the marks
+  themselves replaced and the middle of a long name left out, so that none can pass for part of the question. The schema
+  has one boolean, `run`, false by default and not required, and nothing at its top but `type` and `properties` (Codex
+  refuses more). The client calls again with the same arguments, `requestState` and `inputResponses`; what S16 checks is
+  checked again. An answer counts once and within 30 minutes; one the server does not hold, a late one and one for other
+  arguments or another lease (S19) are `isError` results. The answers: accepted with `run` true, the call goes to the
+  app as a confirmed one and a note after the result says that the user agreed; accepted without it, declined, or
+  cancelled, nothing runs, and the result (`executed` false, `asked` the first three lines, `answer` `not_ticked`,
+  `declined` or `closed`, and `next`) has no token. Declined, cancelled or no answer within 1.5 s of the question means
+  that the client answered by itself and nobody saw it (measured: 1 to 30 ms, reported up to 1.1 s; people from 1.8 s):
+  the result is S16's preview and token, saying why. A preview the server cannot put into words in full, one of a call that
+  became a job or a task (S17, S22), and every client without forms get S16's token too. `requiresUserInteraction` (S9)
+  stays: without it nobody might have been asked in Claude Code's automatic mode.
 
 ## DAZ Studio side
 
@@ -241,7 +262,7 @@ Its tools are DAZ Script (`..\daz\plugin\scripts\dbmcp_tools.dsa`, built into th
 per request with the request as its argument and reads the result from a file the script writes (DAZ Script in 6.26
 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`cargo xtask accept daz 2`), D6 to D10 too (`cargo xtask accept daz 4a`), D11 with B13
-(`cargo xtask accept daz 5a`), D12 with B14 (`cargo xtask accept daz 5b`), D13 to D16 with S16
+(`cargo xtask accept daz 5a`), D12 with B14 (`cargo xtask accept daz 5b`), D13 to D16 with S16 and S24
 (`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`cargo xtask accept daz 19`), D18 and D19 with D8's and
 D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
@@ -623,7 +644,7 @@ replaced (`dbb_bridge`, `dazblender_mcp`) is enabled, or after an update until B
 preferences and a notice only and does not listen (`tests/blender/test_update_synth.py`). Its tools (`ai/`) are
 Python on Blender's main thread. B1 to B23 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
-`cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender
+`cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16 and S24, `cargo xtask accept blender
 13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22, `cargo xtask accept blender
 102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); B20 to B22 also by
 `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by

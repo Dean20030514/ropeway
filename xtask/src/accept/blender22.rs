@@ -749,6 +749,10 @@ fn applies(t: &mut T22) {
     let fp_code = format!("{}\n_fp('Applied')", fp());
     let fp0 = t.py(&fp_code);
     let (r, d) = t.preview("set_modifiers", &args);
+    let question = t.t.client.asks("set_modifiers", &args).0.unwrap_or_default().0;
+    t.check("a client that shows forms asks the user before it applies: the modifier, the object and its mesh (rule S24)",
+        ["“Applied”", "应用：“Subdivision”", "“Applied Mesh”（8 个顶点、6 个面）"].iter().all(|w| question.contains(w)),
+        json!(question));
     std::thread::sleep(Duration::from_millis(1500)); // the window redraws meanwhile, as while the user reads the preview
     let fp1 = t.py(&fp_code);
     let s1 = t.state(0);

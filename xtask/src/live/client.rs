@@ -145,6 +145,28 @@ impl Client {
         (r["result"].clone(), round(t.elapsed().as_secs_f64(), 2))
     }
 
+    /// tools/call as a client of the 2026-07-28 revision that can show forms (S24): the question the user would be asked
+    /// and what answers it, or None and the result of a call that asks nothing.
+    pub fn asks(&self, name: &str, arguments: &Value) -> (Option<(String, Value)>, Value) {
+        let r = self.with_forms(name, arguments, json!({}));
+        let message = r["inputRequests"]["ok"]["params"]["message"].as_str().map(str::to_string);
+        (message.map(|m| (m, r["requestState"].clone())), r)
+    }
+
+    /// The same call again with the user's consent: the box ticked and the form accepted.
+    pub fn agreed(&self, name: &str, arguments: &Value, state: &Value) -> Value {
+        let answer = json!({"ok": {"action": "accept", "content": {"run": true}}});
+        self.with_forms(name, arguments, json!({"requestState": state, "inputResponses": answer}))
+    }
+
+    fn with_forms(&self, name: &str, arguments: &Value, mut params: Value) -> Value {
+        params["name"] = json!(name);
+        params["arguments"] = arguments.clone();
+        params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}});
+        self.call("tools/call", params, 90.0)["result"].clone()
+    }
+
     /// The server answered the request with this `id`.
     pub fn answered(&self, id: &Value) -> bool {
         self.shared.0.lock().unwrap().responses.contains_key(&id.to_string())

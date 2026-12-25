@@ -11,6 +11,7 @@
 
 mod catalog;
 mod content;
+mod question;
 mod server;
 
 use dazblender_mailbox::{mailbox, text};

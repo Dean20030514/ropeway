@@ -119,7 +119,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `delete_objects` | 删除物体（默认连同子物体）。 |
 | `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
 
-会改场景的工具每次调用都可以一步撤销；覆盖文件、删除和应用修改器分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)第 6 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
+会改场景的工具每次调用都可以一步撤销；覆盖文件、删除和应用修改器分两步，先预览、再带一次性令牌确认；Claude Code 这类能显示表单的客户端直接弹表单问你。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)第 6 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
 
 ## 数据和隐私
 

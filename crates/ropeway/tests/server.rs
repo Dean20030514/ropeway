@@ -1207,6 +1207,215 @@ fn confirmation() {
     assert_eq!(done(), ["a", "new"]);
 }
 
+/// A confirmable Daz tool as the plugin's delete_nodes answers it (D16), and what it saw.
+fn deleter() -> (Handler, Arc<Mutex<Zapped>>) {
+    let seen = Arc::new(Mutex::new(Zapped { fingerprint: "fp-1".into(), calls: Vec::new(), done: Vec::new() }));
+    let s = Arc::clone(&seen);
+    let delete = handler(move |call| {
+        let mut seen = s.lock().unwrap();
+        seen.calls.push(call.arguments.clone());
+        let given = call.arguments.get(CONFIRMED);
+        if given.is_some_and(|g| g != seen.fingerprint.as_str()) {
+            return Outcome::Error("failed".into(), "changed since the preview".into());
+        }
+        let name = call.arguments["nodes"][0].as_str().unwrap().to_string();
+        if name == "slow" {
+            std::thread::sleep(Duration::from_millis(900));
+        }
+        if given.is_none() {
+            let row = json!({"id": 7, "path": name, "label": name, "kind": "prop"});
+            return text(json!({"tool": "delete_nodes", "will_delete": [row], "count": 1, "bones": 0, "affected": [],
+                "viewport_camera": false, "note": "", "needs_confirmation": true, "fingerprint": seen.fingerprint}).to_string());
+        }
+        seen.done.push(name.clone());
+        text(json!({"deleted": [name]}).to_string())
+    });
+    (delete, seen)
+}
+
+/// A delete_nodes call of a 2026-07-28 client with these `elicitation` capabilities (null: none); `more` goes into the
+/// call's params, `lease` into its `_meta`.
+fn deletes(h: &mut Harness, node: &str, can: &Value, more: Value, id: &str, lease: Option<&str>) -> Value {
+    let mut meta = modern();
+    if !can.is_null() {
+        meta["io.modelcontextprotocol/clientCapabilities"]["elicitation"] = can.clone();
+    }
+    if let Some(l) = lease {
+        meta["codex/connectionLease"] = json!(l);
+    }
+    let mut params = json!({"name": "delete_nodes", "arguments": {"nodes": [node]}, "_meta": meta});
+    for (k, v) in more.as_object().unwrap() {
+        params[k] = v.clone();
+    }
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}));
+    h.response(&json!(id), WAIT)
+}
+
+/// The `requestState` of a result that asks the user, checked to be one.
+fn asked(r: &Value) -> Value {
+    let result = &r["result"];
+    assert_eq!(result["resultType"], json!("input_required"), "{r}");
+    assert!(result.get("content").is_none() && !r.to_string().contains("fp-1"), "{r}"); // no preview for the model
+    result["requestState"].clone()
+}
+
+fn answers(state: &Value, answer: Value) -> Value {
+    json!({"requestState": state, "inputResponses": {"ok": answer}})
+}
+
+#[test]
+fn forms() {
+    // rule S24: a client that shows forms asks the user itself; every answer has one outcome, and only an accepted form
+    // with the box ticked runs the call
+    let (delete, seen) = deleter();
+    let mut h = Harness::new();
+    let first = h.app(with_tools(4242, vec![("delete_nodes", delete.clone()), ("zap", zapper().0)]));
+    let form = json!({"form": {}, "url": {}});
+    let done = || seen.lock().unwrap().done.clone();
+    let calls = || seen.lock().unwrap().calls.len();
+    let yes = json!({"action": "accept", "content": {"run": true}});
+    let no = |words: &str, r: &Value| {
+        assert!(ok(r), "{r}");
+        let data = parsed(&text_of(r));
+        assert!(data["executed"] == json!(false) && data.get("confirm").is_none(), "{data}"); // no token
+        assert!(data["next"].as_str().unwrap().contains(words), "{words}: {data}");
+        assert!(data["asked"].as_str().unwrap().contains("Lamp"), "{data}"); // what the user was asked
+    };
+
+    // the form: what goes, one box that is not required and not ticked, nothing else at the schema's top (Codex)
+    let r = deletes(&mut h, "Lamp", &form, json!({}), "f1", None);
+    let state = asked(&r);
+    assert_eq!(r["result"]["inputRequests"].as_object().unwrap().len(), 1);
+    let ask = &r["result"]["inputRequests"]["ok"];
+    assert_eq!((&ask["method"], &ask["params"]["mode"]), (&json!("elicitation/create"), &json!("form")));
+    assert!(ask["params"]["message"].as_str().unwrap().contains("“Lamp”"), "{ask}");
+    let schema = ask["params"]["requestedSchema"].as_object().unwrap();
+    assert_eq!(schema.keys().collect::<Vec<_>>(), ["type", "properties"]);
+    let field = &schema["properties"]["run"];
+    assert_eq!((&field["type"], &field["default"]), (&json!("boolean"), &json!(false)));
+    assert!(field["title"].as_str().unwrap().chars().count() < 45);
+    assert_eq!(done(), Vec::<String>::new());
+
+    // ticked and accepted: it runs, told by the fingerprint that nothing changed; the answer counts once
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "f2", None);
+    assert_eq!(parsed(&common::harness::blocks(&r)[0]), json!({"deleted": ["Lamp"]}));
+    assert!(common::harness::blocks(&r)[1].contains("用户同意"), "{r}");
+    assert_eq!(seen.lock().unwrap().calls.last().unwrap(), &json!({"nodes": ["Lamp"], CONFIRMED: "fp-1"}));
+    let n = calls();
+    let again = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "f3", None);
+    assert!(is_error(&again) && text_of(&again).contains("已经失效"), "{again}");
+    let unknown = deletes(&mut h, "Lamp", &form, answers(&json!("made-up"), yes.clone()), "f4", None);
+    assert!(is_error(&unknown) && text_of(&unknown).contains("已经失效"), "{unknown}"); // as after a restart
+    let state_as_token = json!({"name": "delete_nodes", "arguments": {"nodes": ["Lamp"], "confirm": state}});
+    assert!(text_of(&h.call("tools/call", state_as_token, "f5")).contains("无效"));
+    assert_eq!((done().len(), calls()), (1, n));
+
+    // accepted without the box, whatever stands in its place: not run
+    let blank = [json!({"run": false}), json!({}), json!({"run": "true"}), Value::Null];
+    for (i, content) in blank.into_iter().enumerate() {
+        let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), &format!("u{i}"), None));
+        let r = deletes(&mut h, "Lamp", &form, answers(&state, json!({"action": "accept", "content": content})), &format!("v{i}"), None);
+        no("没有勾选", &r);
+    }
+    // seen and declined, seen and closed: not run, and no token to go on with
+    for (i, (action, words)) in [("decline", "拒绝"), ("cancel", "关掉")].into_iter().enumerate() {
+        let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), &format!("d{i}"), None));
+        h.server.set_clock_offset(1.6);
+        let r = deletes(&mut h, "Lamp", &form, answers(&state, json!({"action": action})), &format!("e{i}"), None);
+        no(words, &r);
+        h.server.set_clock_offset(0.0);
+        // that answer used the form up
+        let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), &format!("g{i}"), None);
+        assert!(is_error(&r), "{r}");
+    }
+    assert_eq!(done().len(), 1);
+
+    // answered faster than anyone reads: nobody saw it, so the preview and the token, which then works once
+    for (i, answer) in [json!({"action": "decline"}), json!({"action": "cancel"}), json!({})].into_iter().enumerate() {
+        let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), &format!("n{i}"), None));
+        let before = calls();
+        let r = deletes(&mut h, "Lamp", &form, answers(&state, answer), &format!("o{i}"), None);
+        let data = parsed(&text_of(&r));
+        assert_eq!((&data["executed"], &data["preview"]["will_delete"][0]["label"]), (&json!(false), &json!("Lamp")));
+        assert!(data["next"].as_str().unwrap().contains("没有显示"), "{data}");
+        assert_eq!((data["preview"].get("fingerprint"), calls()), (None, before));
+        let confirm = json!({"nodes": ["Lamp"], "confirm": data["confirm"]});
+        let r = h.tool("delete_nodes", confirm.clone(), format!("p{i}"));
+        assert_eq!(parsed(&text_of(&r)), json!({"deleted": ["Lamp"]}));
+        assert!(is_error(&h.tool("delete_nodes", confirm, format!("q{i}"))));
+    }
+    assert_eq!(done().len(), 4);
+
+    // a form holds for 30 minutes
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "x1", None));
+    h.server.set_clock_offset(1790.0);
+    let late = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "x2", None);
+    assert!(ok(&late), "{late}");
+    h.server.set_clock_offset(0.0);
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "x3", None));
+    h.server.set_clock_offset(1810.0);
+    let n = calls();
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "x4", None);
+    assert!(is_error(&r) && text_of(&r).contains("30 分钟"), "{r}");
+    h.server.set_clock_offset(0.0);
+    // it holds for these arguments, this chat (S19) and this instance only
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "y1", None));
+    let r = deletes(&mut h, "Chair", &form, answers(&state, yes.clone()), "y2", None);
+    assert!(is_error(&r) && text_of(&r).contains("参数"), "{r}");
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "y3", Some("chat-a")));
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "y4", Some("chat-b"));
+    assert!(is_error(&r) && text_of(&r).contains("已经失效"), "{r}");
+    assert_eq!(calls(), n + 2); // the two previews
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "y5", None));
+    seen.lock().unwrap().fingerprint = "fp-2".into(); // the scene changed while the form was open
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "y6", None);
+    assert!(is_error(&r) && text_of(&r).contains("changed"), "{r}");
+    seen.lock().unwrap().fingerprint = "fp-1".into();
+    let ran = done().len();
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "y7", None));
+    h.apps[first].stop();
+    h.app(with_tools(5151, vec![("delete_nodes", delete), ("zap", zapper().0)]));
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes.clone()), "y8", None);
+    assert!(is_error(&r) && text_of(&r).contains("5151"), "{r}");
+    assert_eq!(done().len(), ran);
+}
+
+#[test]
+fn forms_only_where_they_can_be_shown() {
+    // rule S24: a form needs a 2026-07-28 call whose own capabilities name forms, a preview that came in time (S17)
+    // and that the server can put into words; everyone else gets S16's preview and token
+    let (delete, seen) = deleter();
+    let mut h = Harness::new();
+    let first = h.app(with_tools(4242, vec![("delete_nodes", delete.clone()), ("zap", zapper().0)]));
+    let token = |r: &Value| assert!(parsed(&text_of(r))["confirm"].is_string(), "{r}");
+    asked(&deletes(&mut h, "Lamp", &json!({}), json!({}), "a1", None)); // an empty object means forms
+    asked(&deletes(&mut h, "Lamp", &json!({"form": {}}), json!({}), "a2", None));
+    token(&deletes(&mut h, "Lamp", &Value::Null, json!({}), "a3", None));
+    token(&deletes(&mut h, "Lamp", &json!({"url": {}}), json!({}), "a4", None));
+    token(&deletes(&mut h, "Lamp", &json!(true), json!({}), "a5", None));
+    token(&h.tool("delete_nodes", json!({"nodes": ["Lamp"]}), "a6")); // an older revision
+    let mut meta = modern();
+    meta["io.modelcontextprotocol/clientCapabilities"]["elicitation"] = json!({});
+    let zap = json!({"name": "zap", "arguments": {"target": "a"}, "_meta": meta});
+    token(&h.call("tools/call", zap, "a7")); // a preview without a wording of its own
+    // a preview that became a job is read later, by wait_for_job: a token
+    h.server.set_detach_s(0.3);
+    let r = deletes(&mut h, "slow", &json!({}), json!({}), "b1", None);
+    let job = parsed(&text_of(&r))["job"].clone();
+    let r = h.tool("wait_for_job", json!({"job": job}), "b2");
+    let data = parsed(&text_of(&r));
+    assert!(data["confirm"].is_string() && !data["next"].as_str().unwrap().contains("没有显示"), "{data}");
+    h.server.set_detach_s(50.0);
+    // what S21 has to say goes with the answer: the result that asks has no room for it
+    h.apps[first].stop();
+    h.app(with_tools(5151, vec![("delete_nodes", delete)]));
+    let state = asked(&deletes(&mut h, "Lamp", &json!({}), json!({}), "c1", None));
+    let yes = json!({"action": "accept", "content": {"run": true}});
+    let r = deletes(&mut h, "Lamp", &json!({}), answers(&state, yes), "c2", None);
+    assert!(common::harness::blocks(&r)[1].contains("4242"), "{r}");
+    assert_eq!(seen.lock().unwrap().done, ["Lamp"]);
+}
+
 #[test]
 fn language() {
     // rule S14

@@ -12,6 +12,7 @@
 use crate::catalog::{self, SKILL_TYPE, Skill};
 use crate::content;
 use crate::mailbox::{self, Fate, MailboxError};
+use crate::question::{self, Answer};
 use crate::text::{cut, lean, len, plain, quote, sorted_compact, truthy};
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
@@ -38,6 +39,9 @@ const SWEEP_EVERY_S: f64 = 60.0;
 const CLOSE_WAIT_S: f64 = 0.2; // Claude Code on Windows ends the process tree 300 ms after closing stdin
 const CONFIRM_TTL_S: f64 = 300.0; // rule S16: a confirmation token is valid for 5 minutes
 const MAX_TOKENS: usize = 100;
+const FORM_TTL_S: f64 = 1800.0; // rule S24: a form can be answered for 30 minutes
+const MAX_FORMS: usize = 100;
+const UNSEEN_S: f64 = 1.5; // S24: a refusal faster than this came from the client: 1.1 s was the slowest seen, 1.8 s the fastest person
 pub const CONFIRMED: &str = "_confirmed"; // the argument that carries a preview's fingerprint to the app (S16)
 pub const DETACH_S: f64 = 50.0; // rule S17: a call still running after this long is answered with a job
 const LEASE_CAPABILITY: &str = "codex/connection-lease"; // rule S19
@@ -164,6 +168,8 @@ struct Call {
     modern: bool,
     lease: Option<String>, // the Codex chat's connection lease (S19)
     task: bool,            // its client takes a task instead of a job (S22)
+    forms: bool,           // its client can show the user a form (S24)
+    answer: Option<(String, Value)>, // the user's answer to a form: which one, and what (S24)
     cancel: Arc<Event>,
     token: Option<Value>, // the client's progressToken
     started: f64,
@@ -175,13 +181,27 @@ struct Call {
     said: Mutex<(i64, String)>, // M21: how far a task's answer last said the render was, and the step it said it in
 }
 
-struct Token {
+/// What an app answered instead of overwriting or deleting (S16), and the call it is good for.
+struct Previewed {
     tool: String,
     key: String,
     pid: i64,
     fingerprint: String,
-    expires: f64,
     lease: Option<String>,
+    preview: Map<String, Value>,
+}
+
+struct Token {
+    of: Previewed,
+    expires: f64,
+}
+
+/// A form sent to the user (S24).
+struct Form {
+    of: Previewed,
+    sent: f64,
+    asked: String,      // the first lines of its message
+    notes: Vec<String>, // what S21 had to say: the result that asks has no room for it
 }
 
 /// Insertion-ordered maps, as Python's dicts: an assignment to a present key keeps its place.
@@ -189,6 +209,7 @@ struct Token {
 struct State {
     inflight: Vec<(String, Arc<Event>)>,
     tokens: Vec<(String, Token)>,
+    forms: Vec<(String, Form)>, // by requestState (S24)
     jobs: Vec<(String, Arc<Call>)>,
     leases: Vec<(String, Option<i64>)>,
     seen: Vec<(Option<String>, i64, String)>, // S21: per lease (None: none), the pid and `started` its last call used
@@ -248,6 +269,13 @@ fn is_id(v: &Value) -> bool {
 fn takes_tasks(params: &Map<String, Value>) -> bool {
     let capabilities = params.get("_meta").and_then(|m| m.get(META_CAPABILITIES));
     capabilities.and_then(|c| c.get("extensions")).and_then(|e| e.get(TASKS)).is_some_and(Value::is_object)
+}
+
+/// Rule S24: the request's own capabilities name forms; an empty `elicitation` means them.
+fn takes_forms(params: &Map<String, Value>) -> bool {
+    let capabilities = params.get("_meta").and_then(|m| m.get(META_CAPABILITIES));
+    let asks = capabilities.and_then(|c| c.get("elicitation")).and_then(Value::as_object);
+    asks.is_some_and(|e| e.is_empty() || e.get("form").is_some_and(Value::is_object))
 }
 
 /// Where to look next when nothing is listening: the installer's read-only self-check (plan item 26).
@@ -722,7 +750,7 @@ impl Server {
         Ok(())
     }
 
-    /// The chat ended: forget its choice of instance, its jobs and its confirmation tokens.
+    /// The chat ended: forget its choice of instance, its jobs, its confirmation tokens and its forms.
     fn lease_release(&self, request_id: &Value, params: &Map<String, Value>, modern: bool) -> Result<(), RpcError> {
         let lease = Self::lease_id(params.get("leaseId"), "leaseId")?;
         {
@@ -730,7 +758,8 @@ impl Server {
             st.leases.retain(|(k, _)| *k != lease);
             st.seen.retain(|(l, _, _)| l.as_deref() != Some(lease.as_str()));
             st.jobs.retain(|(_, c)| c.lease.as_deref() != Some(lease.as_str()));
-            st.tokens.retain(|(_, t)| t.lease.as_deref() != Some(lease.as_str()));
+            st.tokens.retain(|(_, t)| t.of.lease.as_deref() != Some(lease.as_str()));
+            st.forms.retain(|(_, f)| f.of.lease.as_deref() != Some(lease.as_str()));
         }
         self.result(request_id, json!({}), modern, None);
         Ok(())
@@ -798,6 +827,10 @@ impl Server {
             return Ok(());
         }
         let token = meta.and_then(|m| m.get("progressToken")).filter(|t| is_id(t)).cloned();
+        let state = params.get("requestState").filter(|s| modern && !s.is_null());
+        let answer = state.map(|s| {
+            (s.as_str().unwrap_or_default().to_string(), params.get("inputResponses").cloned().unwrap_or_default())
+        });
         let call = Arc::new(Call {
             request_id: request_id.clone(),
             key: key_of(request_id),
@@ -805,6 +838,8 @@ impl Server {
             modern,
             lease,
             task: modern && takes_tasks(params),
+            forms: modern && takes_forms(params),
+            answer,
             cancel: Arc::new(Event::new()),
             token,
             started: self.clock(),
@@ -953,18 +988,27 @@ impl Server {
                 failure(format!("服务器内部错误：{kind}: {text}"))
             }
         };
-        let notes = std::mem::take(&mut *lock(&call.notes));
-        if !notes.is_empty()
-            && let Some(content) = result["content"].as_array_mut()
-        {
-            content.push(json!({"type": "text", "text": notes.join("\n")})); // last: readers of block 0 keep working
-        }
+        let mut notes = std::mem::take(&mut *lock(&call.notes));
         let detached = {
             let mut st = lock(&self.state);
             if let Some(i) = st.inflight.iter().position(|(k, e)| *k == call.key && Arc::ptr_eq(e, &call.cancel)) {
                 st.inflight.remove(i); // a job's id may name a newer call
             }
             let mut cs = lock(&call.st);
+            if let Some(i) = result["requestState"].as_str().and_then(|s| st.forms.iter().position(|(k, _)| k == s)) {
+                if cs.detached {
+                    // S24: this is read later, by wait_for_job or tasks/get, where no form can be asked for: a token
+                    let form = st.forms.remove(i).1;
+                    result = self.token_for(&mut st, form.of, "");
+                } else {
+                    st.forms[i].1.notes = std::mem::take(&mut notes);
+                }
+            }
+            if !notes.is_empty()
+                && let Some(content) = result["content"].as_array_mut()
+            {
+                content.push(json!({"type": "text", "text": notes.join("\n")})); // last: readers of block 0 keep working
+            }
             cs.result = Some(result.clone());
             cs.finished = true;
             cs.finished_at = self.clock();
@@ -1242,80 +1286,139 @@ impl Server {
     }
 
     /// Rule S16: a tool that overwrites or deletes. Without `confirm` the app runs it, or answers a preview that
-    /// becomes a one-time token here; with `confirm` the token must match this tool, these arguments and the same
-    /// instance, and the app gets the preview's fingerprint to check that nothing changed since.
+    /// becomes a form for the user (S24) or a one-time token here; with `confirm`, or the form's answer, the call must
+    /// be the one previewed and go to the same instance, and the app gets the preview's fingerprint to check that
+    /// nothing changed since.
     fn call_confirmed(&self, call: &Call, definition: &Value, arguments: &Value) -> Result<Value, Fail> {
-        let lease = &call.lease;
         let mut plain = arguments.as_object().cloned().unwrap_or_default();
         plain.shift_remove("confirm");
         let plain = Value::Object(plain);
         let key = sorted_compact(&plain);
-        let Some(token) = arguments.get("confirm").filter(|t| !t.is_null()) else {
+        if let Some(token) = arguments.get("confirm").filter(|t| !t.is_null()) {
+            let token = token.as_str().unwrap_or_default();
+            let entry = {
+                let mut st = lock(&self.state);
+                st.tokens.iter().position(|(t, _)| t == token).map(|i| st.tokens.remove(i).1) // used up by any attempt
+            };
+            let entry = entry.filter(|e| e.of.lease == call.lease); // another chat's token (S19)
+            let Some(entry) = entry else {
+                return Err(tool_fail("确认令牌无效或已经用过，没有执行。请先不带 confirm 调用一次，看过预览再确认。"));
+            };
+            if self.clock() > entry.expires {
+                return Err(tool_fail(format!(
+                    "确认令牌已过期（{} 分钟内有效），没有执行。请重新预览。",
+                    CONFIRM_TTL_S / 60.0
+                )));
+            }
+            if entry.of.tool != call.name || entry.of.key != key {
+                return Err(tool_fail("参数和预览时不同，没有执行。请用这次的参数重新预览。"));
+            }
+            return self.call_previewed(call, definition, plain, &entry.of);
+        }
+        let Some((state, answers)) = &call.answer else {
             return self.call_app(call, definition, &plain, None, Some(&key), None);
         };
-        let token = token.as_str().unwrap_or_default().to_string();
-        let entry = {
+        // rule S24: the same call again, with the user's answer to the form
+        let form = {
             let mut st = lock(&self.state);
-            st.tokens.iter().position(|(t, _)| *t == token).map(|i| st.tokens.remove(i).1) // used up by any attempt
+            st.forms.iter().position(|(s, _)| s == state).map(|i| st.forms.remove(i).1) // used up by any answer
         };
-        let entry = entry.filter(|e| e.lease == *lease); // another chat's token (S19)
-        let Some(entry) = entry else {
-            return Err(tool_fail("确认令牌无效或已经用过，没有执行。请先不带 confirm 调用一次，看过预览再确认。"));
+        let Some(form) = form.filter(|f| f.of.lease == call.lease) else {
+            return Err(tool_fail(
+                "给用户的那张表单已经失效（答过一次，或者服务器重启过），没有执行。还要做就再调用一次，重新问用户。",
+            ));
         };
-        if self.clock() > entry.expires {
+        let took = call.started - form.sent;
+        if took > FORM_TTL_S {
             return Err(tool_fail(format!(
-                "确认令牌已过期（{} 分钟内有效），没有执行。请重新预览。",
-                CONFIRM_TTL_S / 60.0
+                "表单超过 {} 分钟才有回答，没有执行。还要做就再调用一次，重新问用户。",
+                FORM_TTL_S / 60.0
             )));
         }
-        if entry.tool != definition["name"].as_str().unwrap_or_default() || entry.key != key {
-            return Err(tool_fail("参数和预览时不同，没有执行。请用这次的参数重新预览。"));
+        if form.of.tool != call.name || form.of.key != key {
+            return Err(tool_fail("参数和表单里问用户的不同，没有执行。请用这次的参数再调用一次，重新问用户。"));
         }
-        let mut confirmed = plain.as_object().cloned().unwrap_or_default();
-        confirmed.insert(CONFIRMED.into(), json!(entry.fingerprint));
-        self.call_app(call, definition, &Value::Object(confirmed), Some(entry.pid), None, None)
+        lock(&call.notes).extend(form.notes);
+        let (answer, next) = match question::answer(answers) {
+            Answer::Yes => {
+                lock(&call.notes).push("执行之前用表单问过用户，用户同意了。".into());
+                return self.call_previewed(call, definition, plain, &form.of);
+            }
+            Answer::Unticked => (
+                "not_ticked",
+                "已经用表单问过用户：用户提交了，但没有勾选执行，所以没有执行。把这件事告诉用户；用户说还要做，再调用一次。",
+            ),
+            Answer::Declined | Answer::Closed if took < UNSEEN_S => {
+                let why = format!(
+                    "本来要用表单直接问用户，但表单没有显示出来（客户端 {} 毫秒就自己回了话），改用令牌。",
+                    (took * 1000.0).round()
+                );
+                return Ok(self.token_for(&mut lock(&self.state), form.of, &why));
+            }
+            Answer::Declined => (
+                "declined",
+                "已经用表单问过用户：用户选了拒绝，没有执行。不要再问，也不要换别的办法做同一件事；告诉用户没有执行，等用户说接下来怎么做。",
+            ),
+            Answer::Closed => (
+                "closed",
+                "已经用表单问过用户：用户没有回答，把表单关掉了，没有执行。先在对话里问用户还要不要做；要做，再调用一次。",
+            ),
+        };
+        Ok(json_result(&json!({"executed": false, "asked": form.asked, "answer": answer, "next": next})))
+    }
+
+    /// The call an app previewed, confirmed: to the same instance, with the preview's fingerprint.
+    fn call_previewed(&self, call: &Call, definition: &Value, plain: Value, of: &Previewed) -> Result<Value, Fail> {
+        let mut confirmed = plain;
+        confirmed[CONFIRMED] = json!(of.fingerprint);
+        self.call_app(call, definition, &confirmed, Some(of.pid), None, None)
     }
 
     /// S16: an app's preview is one text block, a JSON object with `needs_confirmation` true and a `fingerprint`; it
-    /// is answered with a token instead. None for any other reply.
-    fn preview(&self, name: &str, key: &str, pid: i64, blocks: &[Value], lease: &Option<String>) -> Option<Value> {
+    /// is answered with a form (S24) or a token instead. None for any other reply.
+    fn preview(&self, call: &Call, arguments: &Value, key: &str, pid: i64, blocks: &[Value]) -> Option<Value> {
         if blocks.len() != 1 || blocks[0]["type"] != "text" {
             return None;
         }
         let data: Value = serde_json::from_str(blocks[0]["text"].as_str()?).ok()?;
-        let map = data.as_object()?;
-        if map.get("needs_confirmation") != Some(&json!(true)) {
+        let mut preview = data.as_object()?.clone();
+        if preview.shift_remove("needs_confirmation") != Some(json!(true)) {
             return None;
         }
-        let fingerprint = map.get("fingerprint")?.as_str()?.to_string();
+        let fingerprint = preview.shift_remove("fingerprint")?.as_str()?.to_string();
+        let form = if call.forms { question::form(self.app_name, arguments, &preview) } else { None };
+        let (tool, key, lease) = (call.name.clone(), key.to_string(), call.lease.clone());
+        let of = Previewed { tool, key, pid, fingerprint, lease, preview };
+        let mut st = lock(&self.state);
+        let Some(form) = form else {
+            return Some(self.token_for(&mut st, of, ""));
+        };
+        let now = self.clock();
+        // keep expired forms a while longer, so that answering one says so
+        st.forms.retain(|(_, f)| f.sent + 2.0 * FORM_TTL_S > now);
+        while st.forms.len() >= MAX_FORMS {
+            st.forms.remove(0);
+        }
+        let state = format!("ask-{}", mailbox::random_hex(16)); // it comes back through the client: not guessable
+        st.forms.push((state.clone(), Form { of, sent: now, asked: question::gist(&form), notes: Vec::new() }));
+        Some(json!({"resultType": "input_required", "requestState": state,
+                    "inputRequests": {question::NAME: {"method": "elicitation/create", "params": form}}}))
+    }
+
+    /// Under the state lock: the preview with a token to confirm it with (S16); `why` comes before what to do next.
+    fn token_for(&self, st: &mut State, of: Previewed, why: &str) -> Value {
         let token = mailbox::random_hex(8);
         let now = self.clock();
-        {
-            let mut st = lock(&self.state);
-            // keep expired tokens a while longer, so that using one says "expired" rather than "unknown"
-            st.tokens.retain(|(_, e)| e.expires + CONFIRM_TTL_S > now);
-            while st.tokens.len() >= MAX_TOKENS {
-                st.tokens.remove(0);
-            }
-            st.tokens.push((
-                token.clone(),
-                Token {
-                    tool: name.to_string(),
-                    key: key.to_string(),
-                    pid,
-                    fingerprint,
-                    expires: now + CONFIRM_TTL_S,
-                    lease: lease.clone(),
-                },
-            ));
-        }
-        let mut preview = map.clone();
-        preview.shift_remove("needs_confirmation");
-        preview.shift_remove("fingerprint");
         let ttl = CONFIRM_TTL_S / 60.0;
-        let out = json!({"executed": false, "preview": preview, "confirm": token, "expires_in_s": CONFIRM_TTL_S as i64,
-            "next": format!("还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 confirm（{token}）再调用一次。令牌 {ttl} 分钟内有效，只能用一次。")});
-        Some(json_result(&out))
+        let out = json!({"executed": false, "preview": of.preview, "confirm": token, "expires_in_s": CONFIRM_TTL_S as i64,
+            "next": format!("{why}还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 confirm（{token}）再调用一次。令牌 {ttl} 分钟内有效，只能用一次。")});
+        // keep expired tokens a while longer, so that using one says "expired" rather than "unknown"
+        st.tokens.retain(|(_, e)| e.expires + CONFIRM_TTL_S > now);
+        while st.tokens.len() >= MAX_TOKENS {
+            st.tokens.remove(0);
+        }
+        st.tokens.push((token, Token { of, expires: now + CONFIRM_TTL_S }));
+        json_result(&out)
     }
 
     /// The instance an app tool goes to: the other app's (S18), else this app's, which must still be instance `pid`
@@ -1359,7 +1462,7 @@ impl Server {
         preview_key: Option<&str>,
         app: Option<&str>,
     ) -> Result<Value, Fail> {
-        let (cancel, lease) = (&call.cancel, &call.lease);
+        let cancel = &call.cancel;
         let name = definition["name"].as_str().unwrap_or_default();
         let app = app.unwrap_or(&self.app);
         let app_name = mailbox::app_name(app);
@@ -1434,7 +1537,7 @@ impl Server {
             }
             let blocks = reply["content"].as_array().cloned().unwrap_or_default();
             if let Some(key) = preview_key
-                && let Some(previewed) = self.preview(name, key, pid, &blocks, lease)
+                && let Some(previewed) = self.preview(call, arguments, key, pid, &blocks)
             {
                 return Ok(previewed);
             }

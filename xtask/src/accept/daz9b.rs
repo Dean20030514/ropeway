@@ -174,6 +174,15 @@ fn preview(c: &mut DazCheck, name: &str, args: Value) -> (Value, Value) {
     }
 }
 
+/// S24: the same call from a client that can show forms asks the user, in these words, and no model sees the preview.
+fn asks(c: &mut DazCheck, name: &str, args: &Value, words: &[&str]) -> Value {
+    let (asked, r) = c.client().asks(name, args);
+    let (message, state) = asked.unwrap_or_default();
+    c.check(&format!("{name} asks the user of a client that shows forms: what it would do, by name (rule S24)"),
+        words.iter().all(|w| message.contains(w)) && r.get("content").is_none(), json!([message, r.to_string()]));
+    state
+}
+
 fn start(c: &mut DazCheck, s: &mut S9b) -> Step {
     let p = wait_until(|| c.idle(), 120.0, 0.1);
     let tools = p.as_ref().map_or(Value::Null, |p| get(p, "tools"));
@@ -370,6 +379,7 @@ fn export(c: &mut DazCheck, s: &mut S9b) -> Step {
         truthy(&token) && files(&p, "will_overwrite") == strings(&paths) && py_eq(&get(&p, "nodes"), &json!(["Genesis9"]))
             && stats(&paths) == start,
         p);
+    asks(c, "export_file", &args, &["从 DAZ Studio 导出 1 个物体，覆盖 ", "“Genesis9”"]);
     let r = c.called("export_file", with(&args, "confirm", json!(MADE_UP)), 120.0);
     c.check("a made-up token exports nothing (rule S16)", is_error(&r.r) && stats(&paths) == start, json!(r.text));
     let r = c.called("export_file", with(&with(&args, "nodes", json!([s.shirt])), "confirm", token), 120.0);
@@ -423,6 +433,7 @@ fn save(c: &mut DazCheck, s: &mut S9b) -> Step {
             && files(&p, "will_overwrite") == strings(&pictures) && stats(&pictures) == start
             && at(&st, "needs_save") == true,
         p);
+    asks(c, "save_scene", &json!({}), &["保存 DAZ Studio 的场景，覆盖 3 个文件", "它就是 DAZ Studio 现在打开的场景"]);
     let call = c.called("save_scene", json!({"confirm": token}), 120.0);
     let st = state(c, &[])?;
     c.check("confirmed, save_scene overwrites the open file and the scene counts as saved (rule D15)",
@@ -468,6 +479,15 @@ fn delete(c: &mut DazCheck, s: &mut S9b) -> Step {
         py_eq(at(&st, "node_count"), at(&before, "node_count")) && py_eq(at(&st, "roots"), at(&before, "roots"))
             && py_eq(at(&st, "fitted"), at(&before, "fitted")) && get(at(&st, "fitted"), &s.shirt) == "Genesis9",
         json!({"undo": undone, "before": at(&before, "fitted"), "after": at(&st, "fitted")}));
+    let args = json!({"nodes": ["Genesis9"]});
+    let form = asks(c, "delete_nodes", &args, &["删除 DAZ Studio 场景里的", "“Genesis 9”", "根骨头"]);
+    let agreed = c.client().agreed("delete_nodes", &args, &form);
+    let left = count(&state(c, &[])?);
+    let undone = c.daz("undo", json!({}))?;
+    let back = count(&state(c, &[])?);
+    c.check("the user's consent deletes the figure, and one undo brings it back (rules S24 and D16)",
+        !is_error(&agreed) && left == count(&before) - gone && back == count(&before),
+        json!([agreed.to_string(), undone]));
     // the scene changed between the preview and the confirmation (saved under another name): nothing is deleted
     let (_, token) = preview(c, "delete_nodes", json!({"nodes": ["Genesis9"]}));
     c.called("save_scene", json!({"file": format!("{}/scene two.duf", s.scenes)}), 120.0);

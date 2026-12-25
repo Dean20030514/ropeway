@@ -2,7 +2,7 @@
 
 How the MCP server (`ropeway.exe`, `crates/ropeway/src/`) talks to MCP clients over stdio, and what the listeners in
 Daz Studio and Blender do with the tool calls it sends them. The messages between them go through a local mailbox
-folder, whose format and rules (`M1` to `M19`) are in `MAILBOX.md`: one mailbox for tool calls and for the packages of
+folder, whose format and rules (`M1` to `M21`) are in `MAILBOX.md`: one mailbox for tool calls and for the packages of
 the transfer (Send to Blender, Send to Daz) since root plan item 69. The Blender extension's compiled module
 `dbb_format` (`crates/dbb-format-py`), through which the extension and the tests' fake apps listen, is built with the
 same crate as the server (`crates/mailbox`).
@@ -215,6 +215,16 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   -32602, a request that does not name the extension -32021 with `data.requiredCapabilities`, and an older-revision
   request -32601. `wait_for_job` takes a task's id too and leaves the result in place. The server sends no
   `notifications/tasks`.
+- **S23 Guides.** The MCP extension `io.modelcontextprotocol/skills` (modelcontextprotocol/ext-skills,
+  `specification/beta/skills.mdx`, read 2026-12-24): instructions for a whole task that a client loads when the task
+  comes up; Claude Code shows them as `<server>:<name>` from 2.1.331. The Daz server has three, `..\spec\skills\<name>\SKILL.md`,
+  built into it: `blender-round-trip`, `light-and-render` and `dress-and-pose`; the Blender server has none and declares
+  nothing. `server/discover` declares the extension (an empty object) and `resources`; `skills/list` and `skills/get`
+  give each guide's `uri` (`skill://<name>/SKILL.md`), front matter and one file with its SHA-256 and size,
+  `resources/list` and `resources/read` the same files as `text/markdown`, all with `ttlMs` and `cacheScope` as in S4 and
+  without pagination (a cursor gets -32602). An unknown `uri` gets -32602; older revisions, and the Blender server, -32601
+  for all four. A guide's front matter is `name` and `description` alone, the description at most 300 characters, as
+  clients put it into every chat; every tool it names exists.
 
 ## DAZ Studio side
 

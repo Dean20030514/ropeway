@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–92 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–93 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1224,6 +1224,26 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 验收：隔离的 DAZ 里一次 20 秒左右的渲染，进度文字里先有阶段、后有迭代数；负向对照：去掉信号连接就没有。要换 DLL。
 
 **还原点不做**（用户 2026-12-24 确认搁着）：实测 DAZ 的静默另存会把当前场景的文件名改成副本的，还会清掉“未保存”标记，没有接口改回来。竞品的办法是存之前给用户的场景文件改名、存完再改回来，中途崩溃时用户的文件就不在原来的名字上。“场景子集”不动文件名，但两次都漏了人物，也不带渲染设置。没有找到直接的用户需求。
+
+### 93. MCP 服务器带流程说明（AI2）（2026-12-24 完成）
+
+做法：`daz` 服务器按 MCP 的 Skills 扩展（协议 2026-07-28）带三份 `SKILL.md`（`spec/skills/`，编进 `ropeway.exe`；规则 S23）：`blender-round-trip`（发到 Blender 再传回来）、`light-and-render`（打灯和渲染检查）、`dress-and-pose`（用内容库里的东西穿衣摆姿势）。`blender` 服务器和旧协议的客户端不变。
+
+验收：
+
+- 协议测试过：列表、读取、摘要和内容一致、不认识的地址报错；每份说明不超过 300 个字符，提到的工具名都在工具定义里。
+- Claude Code 2.1.358 的交互式终端里，用临时配置列出 3 份并载入 `light-and-render`，按它回答对了第 4 节的标题。`claude -p` 不支持 Skills（官方文档写明），设了自定义 `ANTHROPIC_BASE_URL` 时也不会去问。
+- 隔离的 DAZ 里照说明给头骨取景，画面是合适的头像。
+
+顺手修的：骨骼路径的例子写成了 `Genesis 9/l_upperarm`，节点名其实是 `Genesis9`，照着写会报“no node”；服务器的总说明、`set_properties` 的说明和两份流程说明一起改对。服务器测试里几条按 0.1–0.3 秒计时的，机器忙时约八次坏一次；余量放宽到 1 秒以上后连跑 30 次全过（每次 14 秒，原来 8 秒）。
+
+原来的范围和验收（从规划挪来）：
+
+`daz` 服务器带三份：发到 Blender 再传回来，打灯和渲染检查，用内容库里的东西给人物穿衣摆姿势。现在只有 Claude Code 用得上（VS Code 也支持），Codex 不支持；每份的名字和说明每轮都占一点上下文，所以每份说明不超过 300 个字符。
+
+验收：协议测试（列表、读取、摘要和内容一致、不认识的地址报错）；每份提到的工具名都在工具定义里，有测试守着；Claude Code 里能列出并载入一份。不用换 DLL。
+
+88–92 做完后，要不要把新的 DLL、脚本、扩展和服务器装进真实环境，到时候一次问用户。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

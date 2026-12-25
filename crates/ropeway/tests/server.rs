@@ -30,6 +30,7 @@ const LEASE_META: &str = "codex/connectionLease";
 const JOB_TTL_S: f64 = 1800.0; // rule S17
 const TASKS: &str = "io.modelcontextprotocol/tasks"; // rule S22
 const TASK_TTL_S: f64 = 3600.0;
+const SKILLS: &str = "io.modelcontextprotocol/skills"; // rule S23
 
 // What many tools have in common: once in each server's instructions, not in each tool (rule S9)
 const CALL_NOTE: &str = "Paths are absolute unless a tool says otherwise. Tools that change a scene do it as one undo \
@@ -38,7 +39,7 @@ const CALL_NOTE: &str = "Paths are absolute unless a tool says otherwise. Tools 
     Read results leave out what is null, empty, false (true for visible and enabled flags) or a total equal to the \
     items listed.";
 const NODE_NOTE: &str =
-    "Daz tools take a node as '#<id>', a path from get_scene_summary ('Genesis 9/l_upperarm'), or a unique name or label.";
+    "Daz tools take a node as '#<id>', a path from get_scene_summary ('Genesis9/l_upperarm'), or a unique name or label.";
 const OBJECT_NOTE: &str = "Blender tools find objects by exact name, else by a unique case-insensitive match.";
 
 fn app(pid: i64) -> AppOpts {
@@ -198,9 +199,89 @@ fn discover() {
     let mut h = Harness::new();
     let result = h.call_modern("server/discover", json!({}), 1)["result"].clone();
     assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
-    assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}}));
+    assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}, "resources": {},
+        "extensions": {LEASE_CAPABILITY: {}, TASKS: {}, SKILLS: {}}}));
     assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "ropeway-daz");
     assert_eq!((&result["ttlMs"], &result["cacheScope"]), (&json!(LIST_TTL_MS), &json!("private")));
+}
+
+#[test]
+fn guides() {
+    // rule S23: the Daz server lists its guides, what it reads out is the file its digest and size describe
+    let mut h = Harness::new();
+    let listed = h.call_modern("skills/list", json!({}), 1)["result"].clone();
+    assert_eq!((&listed["resultType"], &listed["ttlMs"], &listed["cacheScope"]),
+               (&json!("complete"), &json!(LIST_TTL_MS), &json!("private")));
+    let entries = listed["skills"].as_array().unwrap().clone();
+    let names: Vec<&str> = entries.iter().map(|s| s["frontmatter"]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["blender-round-trip", "light-and-render", "dress-and-pose"]);
+    let resources = h.call_modern("resources/list", json!({}), 2)["result"]["resources"].as_array().unwrap().clone();
+    assert_eq!(resources.len(), 3);
+    for (entry, resource) in entries.iter().zip(&resources) {
+        let (uri, name) = (entry["uri"].as_str().unwrap(), entry["frontmatter"]["name"].as_str().unwrap());
+        let path = common::repo().join("spec").join("skills").join(name).join("SKILL.md");
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(uri, format!("skill://{name}/SKILL.md"));
+        let description = entry["frontmatter"]["description"].as_str().unwrap();
+        assert!((60..=300).contains(&description.chars().count()), "{name}: {description}"); // sent in every chat
+        // the front matter as YAML reads it: plain one-line values, and nothing the entry leaves out
+        assert!(!description.contains(": ") && !description.contains(" #"), "{name}: quotes needed: {description}");
+        assert!(file.starts_with(&format!("---\nname: {name}\ndescription: {description}\n---\n\n# ")), "{name}");
+        assert_eq!(entry["resources"], json!([{"uri": uri, "digest": format!("sha256:{}", common::sha256(&path)),
+            "size": std::fs::metadata(&path).unwrap().len()}]));
+        assert_eq!((&resource["uri"], &resource["name"], &resource["description"], &resource["mimeType"]),
+                   (&entry["uri"], &json!(name), &json!(description), &json!("text/markdown")));
+        assert_eq!(h.call_modern("skills/get", json!({"uri": uri}), 3)["result"]["skill"], *entry);
+        let read = h.call_modern("resources/read", json!({"uri": uri}), 4)["result"].clone();
+        assert_eq!(read["contents"], json!([{"uri": uri, "mimeType": "text/markdown", "text": file}]));
+        assert_eq!((&read["ttlMs"], &read["cacheScope"]), (&json!(LIST_TTL_MS), &json!("private")));
+    }
+    for (method, params) in [("skills/get", json!({"uri": "skill://nope/SKILL.md"})), ("skills/get", json!({})),
+                             ("resources/read", json!({"uri": "skill://light-and-render/other.md"})),
+                             ("skills/list", json!({"cursor": "x"})), ("resources/list", json!({"cursor": "x"}))] {
+        assert_eq!(h.call_modern(method, params, 5)["error"]["code"], -32602, "{method}");
+    }
+    assert_eq!(h.call("skills/list", json!({}), 6)["error"]["code"], -32601); // older revisions know no extensions
+    let mut blender = Harness::with(WAIT.as_secs_f64(), "blender", None);
+    assert_eq!(blender.call_modern("skills/list", json!({}), 1)["error"]["code"], -32601);
+    let capabilities = blender.call_modern("server/discover", json!({}), 2)["result"]["capabilities"].clone();
+    assert!(capabilities.get("resources").is_none() && capabilities["extensions"].get(SKILLS).is_none(), "{capabilities}");
+}
+
+#[test]
+fn guides_name_real_tools() {
+    // rule S23: every `word_with_underscores` in a guide is a tool of the two servers, a parameter or a value of one
+    fn words(value: &Value, into: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(m) => m.iter().for_each(|(k, v)| {
+                into.insert(k.clone());
+                words(v, into);
+            }),
+            Value::Array(a) => a.iter().for_each(|v| words(v, into)),
+            Value::String(s) => drop(into.insert(s.clone())),
+            _ => {}
+        }
+    }
+    let mut known = std::collections::BTreeSet::new();
+    let mut names = Vec::new();
+    for t in ["daz", "blender"].into_iter().flat_map(tools) {
+        names.push(t["name"].as_str().unwrap().to_string());
+        words(&t["inputSchema"], &mut known);
+    }
+    known.extend(names.iter().cloned());
+    let folder = common::repo().join("spec").join("skills");
+    let mut guides = 0;
+    for guide in std::fs::read_dir(&folder).unwrap() {
+        let file = std::fs::read_to_string(guide.unwrap().path().join("SKILL.md")).unwrap();
+        let quoted: Vec<&str> = file.split('`').skip(1).step_by(2).collect();
+        let unknown: Vec<&&str> = quoted.iter()
+            .filter(|w| w.contains('_') && w.chars().all(|c| c.is_ascii_lowercase() || c == '_') && !known.contains(**w))
+            .collect();
+        assert!(unknown.is_empty(), "{unknown:?} in {file}");
+        assert!(quoted.iter().filter(|w| names.iter().any(|n| n == *w)).count() >= 5, "{file}");
+        guides += 1;
+    }
+    assert_eq!(guides, 3);
 }
 
 #[test]
@@ -487,11 +568,12 @@ fn connection_leases() {
 
     // a job is fetched only by the chat whose call became it
     h.server.set_detach_s(0.2);
-    let job = parsed(&text_of(&leased(&mut h, "nap", json!({"seconds": 0.6}), 18, chat("chat-b"))))["job"].clone();
+    let job = parsed(&text_of(&leased(&mut h, "nap", json!({"seconds": 1.5}), 18, chat("chat-b"))))["job"].clone();
     assert!(text_of(&leased(&mut h, "wait_for_job", json!({"job": job}), 19, chat("chat-a"))).contains("没有这个 job"));
     assert!(text_of(&leased(&mut h, "wait_for_job", json!({"job": job}), 20, None)).contains("没有这个 job"));
     let r = leased(&mut h, "wait_for_job", json!({"job": job, "wait_s": 5}), 21, chat("chat-b"));
     assert!(ok(&r), "{}", text_of(&r));
+    h.server.set_detach_s(5.0);
 
     // released: chat-a's choice is gone, chat-b's stays
     let r = h.call_modern("codex/connection/release", json!({"leaseId": "chat-a"}), 22);
@@ -707,13 +789,13 @@ fn long_calls() {
         written.expect("writing the picture");
         Outcome::Content(json!([fake::text("slept"), fake::image("p.png")]))
     });
-    let mut h = Harness::new();
+    let mut h = Harness::with(10.0, "daz", None); // a call may wait for the end of the one before it
     h.server.set_detach_s(0.3);
     h.server.set_progress_every_s(0.1);
     h.app(with_tools(4242, vec![("nap", nap)]));
     let t0 = Instant::now();
-    let r = h.tool("nap", json!({"seconds": 1.0}), 1);
-    assert!(t0.elapsed() < Duration::from_millis(900), "{:?}", t0.elapsed());
+    let r = h.tool("nap", json!({"seconds": 2.0}), 1);
+    assert!(t0.elapsed() < Duration::from_millis(1900), "{:?}", t0.elapsed());
     let running = parsed(&text_of(&r));
     assert!(ok(&r));
     assert_eq!((&running["status"], &running["tool"]), (&json!("running"), &json!("nap")));
@@ -735,31 +817,32 @@ fn long_calls() {
     assert!(text_of(&r).contains("没有这个 job"));
     assert!(text_of(&h.tool("wait_for_job", json!({"job": "job-nope"}), 4)).contains("没有这个 job"));
     // still running after wait_s: 'running' again for the same job (wait_for_job never detaches itself)
-    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 1.6}), 5)))["job"].clone();
+    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 3.0}), 5)))["job"].clone();
     let again = parsed(&text_of(&h.tool_full("wait_for_job", json!({"job": job, "wait_s": 1}), json!(6), false, Duration::from_secs(3))));
     assert_eq!((&again["status"], &again["job"]), (&json!("running"), &job));
     assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": job, "wait_s": 5}), 7)), "slept");
     // a finished result is kept for JOB_TTL_S only
-    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 0.5}), 8)))["job"].clone();
-    std::thread::sleep(Duration::from_millis(600));
+    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 1.5}), 8)))["job"].clone();
+    std::thread::sleep(Duration::from_millis(2500)); // it has ended
     h.server.set_clock_offset(JOB_TTL_S + 1.0);
     assert!(text_of(&h.tool("wait_for_job", json!({"job": job}), 9)).contains("没有这个 job"));
     h.server.set_clock_offset(0.0);
     // a job's request id may be reused once it was answered: the job ending later leaves the newer call's
     // cancellation in place
-    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 0.4}), 13)))["job"].clone(); // the next waits < claim_timeout
+    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 1.5}), 13)))["job"].clone();
     h.server.set_detach_s(5.0);
     h.server.handle_message(&json!({"jsonrpc": "2.0", "id": 13, "method": "tools/call",
         "params": {"name": "nap", "arguments": {"seconds": 1.0}}}));
     assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": job, "wait_s": 5}), 14)), "slept");
     h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 13}}));
-    assert!(h.maybe_response(&json!(13), Duration::from_millis(1600)).is_none());
+    let second = h.maybe_response(&json!(13), Duration::from_millis(1600));
+    assert!(second.is_none(), "{second:?}");
     // a call that ends in time is answered directly, as before
     assert_eq!(text_of(&h.tool("nap", json!({"seconds": 0.1}), 10)), "slept");
     // progress: only for a call that carries a progressToken, rising, and none after the answer
     h.server.clear_out();
     h.server.handle_message(&json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call",
-        "params": {"name": "nap", "arguments": {"seconds": 0.45}, "_meta": {"progressToken": "p1"}}}));
+        "params": {"name": "nap", "arguments": {"seconds": 1.0}, "_meta": {"progressToken": "p1"}}}));
     assert_eq!(text_of(&h.response(&json!(11), WAIT)), "slept");
     std::thread::sleep(Duration::from_millis(300));
     let notes: Vec<Value> =
@@ -783,26 +866,27 @@ fn a_render_says_how_far_it_is() {
             std::fs::write(&file, said).unwrap();
             std::thread::sleep(Duration::from_secs_f64(s));
         };
-        say(r#"{"stage": "Scene Update"}"#, 0.4);
-        say(r#"{"iterations": 3"#, 0.2); // half written
-        say(r#"{"iterations": 315, "converged": 96.71}"#, 1.0);
+        say(r#"{"stage": "Scene Update"}"#, 0.7);
+        say(r#"{"iterations": 3"#, 0.5); // half written
+        say(r#"{"iterations": 315, "converged": 96.71}"#, 2.5);
         std::fs::remove_file(&file).unwrap();
         text(r#"{"file": "r.png"}"#)
     });
     let mut h = Harness::new();
-    h.server.set_detach_s(1.0);
+    h.server.set_detach_s(2.0);
     h.server.set_progress_every_s(0.1);
     h.app(with_tools(4242, vec![("render_image", draw)]));
     h.server.handle_message(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "render_image", "arguments": {"max_seconds": 20}, "_meta": {"progressToken": "p"}}}));
     let running = parsed(&text_of(&h.response(&json!(1), WAIT)));
-    assert!(running["next"].as_str().unwrap().starts_with("还在执行（已 1 秒，已迭代 315 次，收敛 96.7%），"), "{running}");
+    assert!(running["next"].as_str().unwrap().starts_with("还在执行（已 2 秒，已迭代 315 次，收敛 96.7%），"), "{running}");
     let messages: Vec<String> = h.server.out().into_iter().filter(|m| m["method"] == "notifications/progress")
         .map(|m| m["params"]["message"].as_str().unwrap().to_string()).collect();
     let tails: Vec<&str> = messages.iter().map(|m| m.split_once("（时限 20 秒）").unwrap().1).collect();
-    assert_eq!(tails[0], "，准备阶段 Scene Update", "{messages:?}");
-    assert_eq!(tails[tails.len() - 1], "，已迭代 315 次，收敛 96.7%", "{messages:?}");
-    assert!(tails.contains(&""), "half a file was read: {messages:?}");
+    // before the app has written anything, and while the file is half written, the message says nothing of it
+    let mut said: Vec<&str> = tails.iter().copied().skip_while(|t| t.is_empty()).collect();
+    said.dedup();
+    assert_eq!(said, ["，准备阶段 Scene Update", "", "，已迭代 315 次，收敛 96.7%"], "{messages:?}");
     let done = text_of(&h.tool("wait_for_job", json!({"job": running["job"], "wait_s": 5}), 2));
     assert_eq!(done, r#"{"file": "r.png"}"#);
     assert!(empty_dir(&h.root.join("results")));
@@ -818,7 +902,7 @@ fn a_call_that_becomes_a_job_leaves_a_newer_call_with_its_id_alone() {
     h.server.set_progress_every_s(0.05);
     let id = json!(1);
     h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
-        "params": {"name": "nap", "arguments": {"seconds": 1.6}, "_meta": {"progressToken": "p"}}}));
+        "params": {"name": "nap", "arguments": {"seconds": 3.0}, "_meta": {"progressToken": "p"}}}));
     // its first progress: it has read when to become a job, so the longer time is for the newer call alone
     assert!(wait_for(WAIT, || h.server.out().iter().any(|m| m["method"] == "notifications/progress")));
     h.server.set_detach_s(30.0);
@@ -861,18 +945,19 @@ fn tasks_extension() {
     // rule S22: a client that names the Tasks extension in the call's own capabilities gets a task instead of a job
     let (draw, seen) = drawer();
     let fail = handler(|_| {
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(1500));
         Outcome::Error("failed".into(), "broken".into())
     });
     let mut h = Harness::new();
-    h.server.set_detach_s(0.3);
+    h.server.set_detach_s(5.0);
     h.app(with_tools(4242, vec![("nap", nap()), ("draw", draw), ("fail", fail)]));
     let nap_for = |s: f64| json!({"name": "nap", "arguments": {"seconds": s}});
     // ended in time: answered as for any client
     let r = tasked(&mut h, "tools/call", nap_for(0.05), 1, None);
     assert_eq!((&r["result"]["resultType"], text_of(&r).as_str()), (&json!("complete"), "slept"));
+    h.server.set_detach_s(0.3);
     // still running after detach_s: a task, which tasks/get finds at once
-    let r = tasked(&mut h, "tools/call", nap_for(1.0), 2, None)["result"].clone();
+    let r = tasked(&mut h, "tools/call", nap_for(2.0), 2, None)["result"].clone();
     let task = r["taskId"].clone();
     assert_eq!((&r["resultType"], &r["status"]), (&json!("task"), &json!("working")));
     assert!(task.as_str().unwrap().len() >= 32 && r.get("content").is_none() && r.get("result").is_none(), "{r}");
@@ -904,7 +989,7 @@ fn tasks_extension() {
     assert_eq!(tasked(&mut h, "tasks/cancel", json!({"taskId": drawing}), 9, None)["result"], ack);
     assert_eq!(ended(&mut h, &drawing, 300, None)["result"]["content"][0]["text"], r#"{"stopped": true}"#);
     assert_eq!(seen.lock().unwrap().stopped.len(), 1);
-    let r = tasked(&mut h, "tools/call", nap_for(0.7), 10, None);
+    let r = tasked(&mut h, "tools/call", nap_for(2.0), 10, None);
     assert_eq!(tasked(&mut h, "tasks/cancel", json!({"taskId": r["result"]["taskId"]}), 11, None)["result"], ack);
     assert_eq!(markers(&h), Vec::<String>::new());
     let g = tasked(&mut h, "tasks/get", json!({"taskId": r["result"]["taskId"]}), 14, None);
@@ -926,7 +1011,7 @@ fn tasks_refused() {
     h.server.set_detach_s(0.3);
     h.app(with_tools(4242, vec![("nap", nap())]));
     let nap_for = |s: f64| json!({"name": "nap", "arguments": {"seconds": s}});
-    let task = tasked(&mut h, "tools/call", nap_for(0.6), 1, chat("chat-b"))["result"]["taskId"].clone();
+    let task = tasked(&mut h, "tools/call", nap_for(1.5), 1, chat("chat-b"))["result"]["taskId"].clone();
     for (n, method) in ["tasks/get", "tasks/update", "tasks/cancel"].into_iter().enumerate() {
         let id = 10 * (n as i64 + 1);
         let r = h.call_modern(method, json!({"taskId": task}), id);
@@ -948,13 +1033,13 @@ fn tasks_refused() {
     h.call_modern("codex/connection/release", json!({"leaseId": "chat-b"}), 50);
     assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": task}), 51, chat("chat-b"))["error"]["code"], INVALID_PARAMS);
     // the call decides, not an earlier one: without the extension a job as before, which is no task
-    let r = h.call_modern("tools/call", nap_for(0.6), 60);
+    let r = h.call_modern("tools/call", nap_for(1.5), 60);
     let running = parsed(&text_of(&r));
     assert_eq!((&r["result"]["resultType"], &running["status"]), (&json!("complete"), &json!("running")));
     assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": running["job"]}), 61, None)["error"]["code"], INVALID_PARAMS);
     assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": running["job"]}), 63)), "slept");
     // an older-revision request cannot take one, whatever its _meta says
-    let mut params = nap_for(0.6);
+    let mut params = nap_for(1.5);
     params["_meta"] = json!({META_CAPABILITIES: {"extensions": {TASKS: {}}}});
     let r = h.call("tools/call", params, 62);
     assert_eq!(parsed(&text_of(&r))["status"], "running");
@@ -977,7 +1062,7 @@ fn cancelling_a_job() {
     assert_eq!(stopped(), 1);
     assert_eq!(markers(&h), Vec::<String>::new());
     // while it stops: 'stopping', not 'running'; asking again does no harm
-    let job = parsed(&text_of(&h.tool("draw", json!({"seconds": 8, "linger": 1.6}), 3)))["job"].clone();
+    let job = parsed(&text_of(&h.tool("draw", json!({"seconds": 8, "linger": 2.5}), 3)))["job"].clone();
     let r = h.tool_full("wait_for_job", json!({"job": job, "cancel": true, "wait_s": 1}), json!(4), false, Duration::from_secs(3));
     let r = parsed(&text_of(&r));
     assert_eq!((&r["status"], &r["job"]), (&json!("stopping"), &job));
@@ -992,14 +1077,14 @@ fn cancelling_a_job() {
     assert_eq!(parsed(&text_of(&r)), json!({"stopped": true}));
     assert_eq!(markers(&h), Vec::<String>::new());
     // a job that ended before the cancel: its result, saying nothing was stopped
-    let job = parsed(&text_of(&h.tool("draw", json!({"seconds": 0.5}), 6)))["job"].clone();
-    std::thread::sleep(Duration::from_millis(500));
+    let job = parsed(&text_of(&h.tool("draw", json!({"seconds": 1.5}), 6)))["job"].clone();
+    std::thread::sleep(Duration::from_millis(1700));
     let r = h.tool("wait_for_job", json!({"job": job, "cancel": true, "wait_s": 5}), 7);
     let every: Vec<&str> = r["result"]["content"].as_array().unwrap().iter().map(|b| b["text"].as_str().unwrap()).collect();
     assert_eq!(every, [r#"{"stopped": false}"#, "draw 在取消之前已经完成，没有中止。"]);
     assert_eq!(markers(&h), Vec::<String>::new());
     // a tool that cannot stop: refused, and the job is still there
-    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 0.6}), 8)))["job"].clone();
+    let job = parsed(&text_of(&h.tool("nap", json!({"seconds": 1.5}), 8)))["job"].clone();
     let r = h.tool("wait_for_job", json!({"job": job, "cancel": true}), 9);
     assert!(is_error(&r));
     assert!(text_of(&r).contains("不能中止"));

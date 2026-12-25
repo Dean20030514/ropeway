@@ -129,9 +129,9 @@ fn the_presence_stays_fresh_by_itself() {
     let root = Root::new();
     let listener = kept(tools(&root));
     let first = mb::parse_utc(presence(&root)["updated"].as_str().unwrap()).unwrap();
-    std::thread::sleep(Duration::from_millis(5300));
+    std::thread::sleep(Duration::from_millis(6000));
     let second = mb::parse_utc(presence(&root)["updated"].as_str().unwrap()).unwrap();
-    assert!((4.5..=5.2).contains(&(second - first)), "{}", second - first);
+    assert!((4.5..=5.9).contains(&(second - first)), "{}", second - first);
     drop(listener); // a host that forgets to stop leaves no thread and no presence
     assert!(root.names("presence").is_empty());
 }

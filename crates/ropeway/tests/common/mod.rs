@@ -43,6 +43,13 @@ pub fn tools(app: &str) -> Vec<Value> {
     data["tools"].as_array().expect("tools").clone()
 }
 
+/// A file's SHA-256 as Windows says it, apart from the code under test.
+pub fn sha256(path: &std::path::Path) -> String {
+    let said = std::process::Command::new("certutil").arg("-hashfile").arg(path).arg("SHA256").output().expect("certutil");
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    said.lines().find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit())).expect("a digest").to_string()
+}
+
 /// The repository.
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("crates/ropeway is in the repository")

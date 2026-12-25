@@ -12,13 +12,58 @@
 //! (rule M17: a cancelled call, or wait_for_job with `cancel`).
 
 use crate::text::{len, quote};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 pub const JOB_WAIT_S: i64 = 45; // S17: wait_for_job waits at most this long
 pub const MAX_ERRORS: usize = 20;
 
 const DAZ: &str = include_str!("../../../spec/tools-daz.json");
 const BLENDER: &str = include_str!("../../../spec/tools-blender.json");
+
+/// The Daz server's guides (rule S23), in the order they are listed.
+const DAZ_SKILLS: [&str; 3] = [
+    include_str!("../../../spec/skills/blender-round-trip/SKILL.md"),
+    include_str!("../../../spec/skills/light-and-render/SKILL.md"),
+    include_str!("../../../spec/skills/dress-and-pose/SKILL.md"),
+];
+
+/// One guide: a SKILL.md without other files, its front matter `name` and `description` alone.
+pub struct Skill {
+    pub uri: String,
+    name: &'static str,
+    description: &'static str,
+    pub text: &'static str,
+}
+
+impl Skill {
+    fn new(text: &'static str) -> Skill {
+        let field = |key: &str| {
+            let line = text.lines().skip(1).take_while(|l| *l != "---").find_map(|l| l.strip_prefix(key)?.strip_prefix(": "));
+            line.expect("spec/skills/<name>/SKILL.md starts with its name and description")
+        };
+        let name = field("name");
+        Skill { uri: format!("skill://{name}/SKILL.md"), name, description: field("description"), text }
+    }
+
+    /// Its entry in skills/list and skills/get.
+    pub fn entry(&self) -> Value {
+        json!({"uri": self.uri, "frontmatter": {"name": self.name, "description": self.description},
+               "resources": [{"uri": self.uri, "digest": format!("sha256:{}", sha256::hex(self.text.as_bytes())),
+                              "size": self.text.len()}]})
+    }
+
+    /// Its file in resources/list.
+    pub fn resource(&self) -> Value {
+        json!({"uri": self.uri, "name": self.name, "description": self.description, "mimeType": SKILL_TYPE,
+               "size": self.text.len()})
+    }
+}
+
+pub const SKILL_TYPE: &str = "text/markdown";
+
+pub fn skills(app: &str) -> Vec<Skill> {
+    if app == "daz" { DAZ_SKILLS.into_iter().map(Skill::new).collect() } else { Vec::new() }
+}
 
 fn file(app: &str) -> Value {
     let text = if app == "daz" { DAZ } else { BLENDER };

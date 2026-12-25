@@ -9,7 +9,7 @@
 //! Tools that run in Daz Studio or Blender go through the mailbox on a worker thread, so cancellations and other
 //! requests are still read. JSON goes out compact, as serde_json writes it (plan item 40).
 
-use crate::catalog;
+use crate::catalog::{self, SKILL_TYPE, Skill};
 use crate::content;
 use crate::mailbox::{self, Fate, MailboxError};
 use crate::text::{cut, lean, len, plain, quote, sorted_compact, truthy};
@@ -43,6 +43,7 @@ pub const DETACH_S: f64 = 50.0; // rule S17: a call still running after this lon
 const LEASE_CAPABILITY: &str = "codex/connection-lease"; // rule S19
 const LEASE_META: &str = "codex/connectionLease";
 pub const TASKS: &str = "io.modelcontextprotocol/tasks"; // rule S22
+const SKILLS: &str = "io.modelcontextprotocol/skills"; // rule S23
 const TASK_TTL_S: f64 = 3600.0; // S22: a finished task's result is kept this long
 const TASK_POLL_MS: i64 = 2000;
 const TASK_STEP_S: i64 = 10; // S22: the seconds in a task's message go up by this: Codex prints every new message
@@ -210,6 +211,7 @@ pub struct Server {
     app_name: &'static str,
     root: PathBuf,
     tools: Vec<Value>,
+    skills: Vec<Skill>, // rule S23
     claim_timeout: f64,
     poll: f64,
     test_hooks: bool,
@@ -398,6 +400,7 @@ impl Server {
             app_name,
             root: options.root.unwrap_or_else(mailbox::default_root),
             tools: options.tools,
+            skills: catalog::skills(&options.app),
             claim_timeout: options.claim_timeout,
             poll: options.poll,
             test_hooks: options.test_hooks,
@@ -543,6 +546,9 @@ impl Server {
             "server/discover" => self.discover(request_id),
             "tools/list" => self.tools_list(request_id, params, modern)?,
             "tools/call" => self.tools_call(request_id, params, modern)?,
+            "skills/list" | "skills/get" | "resources/list" | "resources/read" if modern && !self.skills.is_empty() => {
+                self.skills(method, request_id, params)?
+            }
             "codex/connection/open" => self.lease_open(request_id, params, modern)?,
             "codex/connection/release" => self.lease_release(request_id, params, modern)?,
             "tasks/get" | "tasks/update" | "tasks/cancel" if modern => self.task(method, request_id, params)?,
@@ -632,14 +638,48 @@ impl Server {
     }
 
     fn discover(&self, request_id: &Value) {
+        let mut capabilities =
+            json!({"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}});
+        if !self.skills.is_empty() {
+            capabilities["resources"] = json!({});
+            capabilities["extensions"][SKILLS] = json!({});
+        }
         let result = json!({
             "supportedVersions": MODERN,
-            "capabilities": {"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}},
+            "capabilities": capabilities,
             "instructions": catalog::instructions(&self.app),
             "_meta": {META_SERVER_INFO: self.server_info()},
             "ttlMs": LIST_TTL_MS, "cacheScope": "private",
         });
         self.result(request_id, result, true, None);
+    }
+
+    /// Rule S23: the guides, listed and read.
+    fn skills(&self, method: &str, request_id: &Value, params: &Map<String, Value>) -> Result<(), RpcError> {
+        let mut result = if let "skills/list" | "resources/list" = method {
+            if params.get("cursor").is_some_and(|c| !c.is_null()) {
+                return Err(rpc(INVALID_PARAMS, "Invalid cursor"));
+            }
+            if method == "skills/list" {
+                json!({"skills": self.skills.iter().map(Skill::entry).collect::<Vec<_>>()})
+            } else {
+                json!({"resources": self.skills.iter().map(Skill::resource).collect::<Vec<_>>()})
+            }
+        } else {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
+            let Some(skill) = self.skills.iter().find(|s| s.uri == uri) else {
+                return Err(rpc(INVALID_PARAMS, format!("Nothing is served at {}", cut(uri, 200))));
+            };
+            if method == "skills/get" {
+                json!({"skill": skill.entry()})
+            } else {
+                json!({"contents": [{"uri": skill.uri, "mimeType": SKILL_TYPE, "text": skill.text}]})
+            }
+        };
+        result["ttlMs"] = json!(LIST_TTL_MS);
+        result["cacheScope"] = json!("private");
+        self.result(request_id, result, true, None);
+        Ok(())
     }
 
     // ------------------------------------------------------------ connection leases (rule S19)

@@ -715,9 +715,9 @@ mod tests {
 
     #[test]
     fn the_expectations_read_the_calls() {
-        let read = call("daz", "get_node_details", json!({"node": "Genesis 9/l_upperarm"}));
+        let read = call("daz", "get_node_details", json!({"node": "Genesis9/l_upperarm"}));
         let set = |prop: Value, value: Value| call("daz", "set_properties",
-            json!({"changes": [{"node": "Genesis 9/l_upperarm", "property": prop, "value": value}]}));
+            json!({"changes": [{"node": "Genesis9/l_upperarm", "property": prop, "value": value}]}));
         assert_eq!(raised_45(&[set(json!("XRotate"), json!(-45))]), Some(true));
         assert_eq!(raised_45(&[set(json!("XRotate"), json!(30))]), Some(false));
         assert_eq!(raised_45(&[read.clone(), set(json!("<from call 1: the rotation>"), json!(45))]), Some(true));

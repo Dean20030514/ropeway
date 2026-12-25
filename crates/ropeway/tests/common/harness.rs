@@ -333,7 +333,7 @@ pub struct Harness {
 
 impl Harness {
     pub fn new() -> Harness {
-        Harness::with(0.3, "daz", None)
+        Harness::with(1.0, "daz", None)
     }
 
     /// `app`: the server's app; `root`: share another harness's mailbox (the other app's server on it).

@@ -24,6 +24,8 @@ win = { package = "dazblender-win", path = "../win" }
 dazblender-mailbox = { path = "../mailbox" }
 # `ropeway install|uninstall|status` and the double-click menu (root plan item 72)
 installer = { package = "dazblender-installer", path = "../installer" }
+# the digests of the guides the server offers (rule S23)
+sha256 = { package = "dazblender-sha256", path = "../sha256" }
 
 # The black-box tests read the local clock from Windows themselves (tests/installer.rs), apart from the code they test.
 [dev-dependencies]

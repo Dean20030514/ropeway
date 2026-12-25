@@ -656,7 +656,8 @@ const bridgeModule = withVersion({
             const {bytes, ...row} = o;
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
-                simulation: r.simulation || null, cameras: r.cameras || [], lights: r.lights || []};
+                simulation: r.simulation || null, cameras: r.cameras || [], lights: r.lights || [],
+                groups: r.groups || [], instances: r.instances || []};
     },
 });
 

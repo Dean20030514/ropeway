@@ -74,6 +74,8 @@ class Report:
         self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
         self.cameras = {}  # Camera record id -> what cameras.build_cameras made (plan item 19.1)
         self.lights = {}  # Light record id -> what lighting.build_lights made (plan item 19.2)
+        self.groups = {}  # Group record id -> what groups.add_groups made (root plan item 98)
+        self.instances = {}  # Instance record id -> what groups.add_instances made
         self.changing = False  # an update has checked everything and changes figures of the scene now
 
     def warn(self, text):
@@ -94,6 +96,8 @@ class Report:
             "simulated": self.simulated,
             "cameras": self.cameras,
             "lights": self.lights,
+            "groups": self.groups,
+            "instances": self.instances,
         }
 
 
@@ -1667,10 +1671,18 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
 
 def what_imported(result):
     """'N objects and M cameras and K lights' for an import's result (the objects left out when only cameras or
-    lights came)."""
+    lights came), with its groups and instances: 'N objects with 1 groups, 3 instances of Chair'."""
     objects, cams, lights = (len(result.get(key) or {}) for key in ("objects", "cameras", "lights"))
     parts = [f"{objects} objects"] if objects or not (cams or lights) else []
-    return " and ".join(parts + ([f"{cams} cameras"] if cams else []) + ([f"{lights} lights"] if lights else []))
+    what = " and ".join(parts + ([f"{cams} cameras"] if cams else []) + ([f"{lights} lights"] if lights else []))
+    counts = defaultdict(int)
+    for x in (result.get("instances") or {}).values():
+        counts[x["of"]] += x["count"]
+    more = [f"{len(result['groups'])} groups"] if result.get("groups") else []
+    more += [f"{n} instances of {name}" for name, n in list(counts.items())[:3]]
+    if len(counts) > 3:
+        more.append(f"instances of {len(counts) - 3} others")
+    return f"{what} with {', '.join(more)}" if more else what
 
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
@@ -1759,7 +1771,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
     _object_mode(context)
-    firsts = ordered or camera_recs or light_recs
+    firsts = [g for g in pkg.manifest.get("groups") or [] if not g.get("instanced_only")] or \
+        ordered or camera_recs or light_recs
     collection = bpy.data.collections.new(firsts[0]["label"] if firsts else lighting.WORLD_NAME)
     context.scene.collection.children.link(collection)
     images = {}
@@ -1971,6 +1984,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     if set_camera:
         cameras.set_scene_camera(context, pkg.manifest, cams, report)
     made_lights = lighting.build_lights(context, pkg.manifest, collection, holder_of, report)
+    from . import groups  # it imports cameras.py, which imports this module
+    empties = groups.add_groups(context, pkg.manifest, objects, collection, holder_of,
+                                {**cams, **{rid: objs[0] for rid, objs in made_lights.items()}}, report)
     if posed and not apply_daz_pose:
         for rig in new_rigs.values():
             for pb in rig.pose.bones:
@@ -1993,7 +2009,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.timings["animation"] = round(time.monotonic() - t, 3)
     if collision:
         collide.add_all(ordered, objects, made, attached, grafts, report)
-    hidden.things(context, ordered, made, new_rigs, light_recs, made_lights, report)
+    t = time.monotonic()
+    drawn = groups.add_instances(context, pkg.manifest, {r["id"]: r for r in ordered}, made, new_rigs, empties, grafts,
+                                 collection, holder_of, report)
+    report.timings["instances"] = round(time.monotonic() - t, 3)
+    hidden.things(context, ordered, made, new_rigs, light_recs, made_lights, *drawn, report)
     if attached and not collection.objects and not collection.children:
         # everything went to figures already in the scene: no empty collection
         bpy.data.collections.remove(collection)

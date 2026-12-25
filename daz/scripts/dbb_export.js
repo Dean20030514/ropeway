@@ -304,8 +304,10 @@ function quatHamilton(q) {
 function restWorldMatrix(node) {
     // getWSTransform() maps points relative to the node's centre to world space; the package's matrices map
     // rest-space points (Mesh.vertices, Bone.center) to world space: M * T(-center).
-    const m = node.getWSTransform();
-    const c = node.getOrigin();
+    return offCentre(node.getWSTransform(), node.getOrigin());
+}
+
+function offCentre(m, c) {
     return [
         [m.m11, m.m12, m.m13, m.m14 - (m.m11 * c.x + m.m12 * c.y + m.m13 * c.z)],
         [m.m21, m.m22, m.m23, m.m24 - (m.m21 * c.x + m.m22 * c.y + m.m23 * c.z)],
@@ -345,6 +347,169 @@ function geometryOf(node) {
 }
 
 // ---------------------------------------------------------------- which nodes
+
+// Groups and instances (root plan item 98, spec/FORMAT.md "Groups and instances")
+
+function isInstance(node) {
+    return node.inherits("DzInstanceNode"); // an instance group is one too
+}
+
+function isGroup(node) {
+    // a group, or a null: a plain node without geometry (a prop is a plain node too)
+    return node.inherits("DzGroupNode") || (String(node.className()) === "DzNode" && !geometryOf(node));
+}
+
+function gather(nodes) {
+    // what the given nodes stand for: { nodes, groups: [{ node, members }], instances }, each node once; a group's
+    // members, what is directly in it, are gathered with it
+    const out = { nodes: [], groups: [], instances: [] };
+    const seen = {};
+    function visit(node) {
+        if (seen[nodeKey(node)]) {
+            return;
+        }
+        seen[nodeKey(node)] = true;
+        const inside = isInstance(node) || isGroup(node) ? node.getNodeChildren(false) : [];
+        if (isInstance(node)) {
+            out.instances.push(node);
+        } else if (isGroup(node)) {
+            out.groups.push({ node: node, members: inside });
+        } else {
+            out.nodes.push(node);
+        }
+        for (let i = 0; i < inside.length; i++) {
+            visit(inside[i]);
+        }
+    }
+    for (let i = 0; i < nodes.length; i++) {
+        visit(nodes[i]);
+    }
+    return out;
+}
+
+function withInstances(chosen, roots, warnings) {
+    // The entries of `roots` (gather()'s nodes without cameras and lights) and of what the instances among and below
+    // them draw: { entries, instances: [{ node, target }] }. What only an instance brings has `only`; the groups an
+    // instance draws join chosen.groups.
+    let said = [];
+    let entries = collectEntries(roots, said);
+    const have = {};
+    const listed = {};
+    entries.forEach(function (e) {
+        if (!e.reference) {
+            have[nodeKey(e.node)] = true;
+        }
+    });
+    chosen.groups.forEach(function (g) { have[nodeKey(g.node)] = true; });
+    const found = chosen.instances.slice();
+    found.forEach(function (n) { listed[nodeKey(n)] = true; });
+    entries.forEach(function (e) {
+        const below = e.reference ? [] : e.node.getNodeChildren(true);
+        for (let i = 0; i < below.length; i++) {
+            if (isInstance(below[i]) && !listed[nodeKey(below[i])]) {
+                listed[nodeKey(below[i])] = true;
+                found.push(below[i]);
+            }
+        }
+    });
+    const only = [];
+    const instances = [];
+    found.forEach(function (n) {
+        let t = n.getTarget();
+        for (let k = 0; t && isInstance(t) && k < 64; k++) {
+            t = t.getTarget();
+        }
+        if (!t || isInstance(t)) {
+            warnings.push(n.getLabel() + ": an instance of nothing, not sent");
+            return;
+        }
+        if (!have[nodeKey(t)]) {
+            const more = gather([t]);
+            const objects = more.nodes.filter(function (x) { return geometryOf(x) || isStrands(x); });
+            if (!objects.length) {
+                warnings.push(n.getLabel() + ": not sent, there is nothing to send in " + t.getLabel()
+                    + ", which it is an instance of");
+                return;
+            }
+            Array.prototype.push.apply(only, objects);
+            more.groups.forEach(function (g) {
+                if (!have[nodeKey(g.node)]) {
+                    have[nodeKey(g.node)] = true;
+                    g.only = true;
+                    chosen.groups.push(g);
+                }
+            });
+            have[nodeKey(t)] = true;
+        }
+        instances.push({ node: n, target: t });
+    });
+    if (only.length) {
+        const selected = {};
+        entries.forEach(function (e) { selected[nodeKey(e.node)] = !e.reference; });
+        said = [];
+        entries = collectEntries(roots.concat(only), said);
+        entries.forEach(function (e) { e.only = !e.reference && !selected[nodeKey(e.node)]; });
+    }
+    Array.prototype.push.apply(warnings, said);
+    return { entries: entries, instances: instances };
+}
+
+function sizeOf(m) {
+    // the determinant: 0 for something scaled to nothing
+    return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+}
+
+function instanceRecord(instance, id, targetId, parentIdOf, warnings) {
+    // an Instance record, or null (warned) when Daz Studio cannot draw it
+    const node = instance.node;
+    const parent = parentOf(node, parentIdOf, warnings);
+    const centre = instance.target.getOrigin();
+    function place(into, m, own) {
+        // Daz Studio takes the instance's own centre off the target's points, not the target's
+        into.world_matrix = offCentre(m, centre);
+        const shift = [centre.x - own.x, centre.y - own.y, centre.z - own.z];
+        if (shift.some(function (v) { return Math.abs(v) > 1e-6; })) {
+            into.shift = shift;
+        }
+        return into;
+    }
+    const rec = {
+        id: id,
+        name: String(node.getName()),
+        label: String(node.getLabel()),
+        parent: parent.id,
+        world_matrix: restWorldMatrix(node),
+        target: targetId,
+        single: node.getCopyModeControl().getValue() === 1,
+    };
+    if (Math.abs(sizeOf(restWorldMatrix(instance.target))) < 1e-12) {
+        warnings.push(rec.label + ": not sent, " + instance.target.getLabel() + " is scaled to nothing");
+        return null;
+    }
+    if (parent.id && parent.bone) {
+        rec.parent_bone = parent.bone;
+    }
+    if (node.inherits("DzInstanceGroupNode")) {
+        rec.items = [];
+        for (let i = 0; i < node.getNumberOfGroupItems(); i++) {
+            const item = node.getGroupItem(i);
+            rec.items.push(place({ label: String(item.getLabel()) || rec.label }, item.getWSTransform(), item.getOriginValues()));
+        }
+    } else {
+        place(rec, node.getWSTransform(), node.getOrigin());
+    }
+    noteHidden(node, rec);
+    return rec;
+}
+
+function hasMoves(node) {
+    // whether the node's place, turn or size has keys of its own
+    return ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot", "Scale", "XScale", "YScale", "ZScale"].some(function (k) {
+        const p = node["get" + k + "Control"] ? node["get" + k + "Control"]() : null;
+        return !!p && p.getNumKeys() > 1;
+    });
+}
 
 function collectEntries(roots, warnings) {
     // Returns [{ node, type, conform, parent }] where conform/parent are nodes in the list or null; parents first.
@@ -784,7 +949,7 @@ function sliderCandidates(figure) {
 function sliderGroups(nodes) {
     // the pose control groups of the figures that would be exported (not fitted to another one): [{ key, count }],
     // sorted; the shape groups are shapeGroups()'s
-    const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
+    const entries = collectEntries(gather(nodes && nodes.length ? nodes : Scene.getSelectedNodeList()).nodes, []);
     const counts = {};
     entries.forEach(function (e) {
         if (e.type === "figure" && !e.conform && !isStrands(e.node)) {
@@ -834,7 +999,7 @@ function shapeGroups(nodes) {
     // Blender adds for them (spec/FORMAT.md "Sliders"; the Blender importer's add_slider_helpers). A shape key or bone
     // that several groups drive counts in each. Fitted figures' projected morphs that Daz has not made yet are not
     // counted.
-    const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
+    const entries = collectEntries(gather(nodes && nodes.length ? nodes : Scene.getSelectedNodeList()).nodes, []);
     const byKey = {};
     entries.forEach(function (e) { byKey[nodeKey(e.node)] = e; });
     function rootOf(e) {
@@ -2876,8 +3041,12 @@ function boneHolding(node, figure) {
 
 function parentOf(node, parentIdOf, warnings) {
     // { id, bone } of a camera's or light's parent: parentIdOf(node) gives the id of an exported object, else null (the
-    // node then keeps its place in the world on its own); bone is the figure bone it hangs from, else null
+    // node then keeps its place in the world on its own); bone is the figure bone it hangs from, else null. A group is no
+    // parent (see "Groups and instances"): what holds the group is.
     let parent = node.getNodeParent();
+    while (parent && isGroup(parent)) {
+        parent = parent.getNodeParent();
+    }
     let bone = null;
     if (parent && parent.inherits("DzBone")) {
         bone = String(parent.getName());
@@ -3439,7 +3608,8 @@ function exportPackageNow(opts, made) {
     const what = poseOnly ? "pose only" : "sliders only";
     // the morphs a slider update measures: no shape keys of its own
     const morphOpts = slidersOnly ? { morphs: [], activeMorphs: false } : opts;
-    let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
+    const chosen = gather(opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList());
+    let roots = chosen.nodes;
     // cameras (plan item 19.1) and lights (19.2): the ones given or selected, and with opts.allCameras and
     // opts.allLights every one in the scene, in the manifest; a package with updates holds none (the all* options are
     // not for updates: no warning)
@@ -3495,7 +3665,13 @@ function exportPackageNow(opts, made) {
     if (update) {
         roots = poseRoots(roots, warnings, what);
     }
-    let entries = collectEntries(roots, warnings);
+    if (update) {
+        chosen.groups = [];
+        chosen.instances = [];
+    }
+    const drawn = update ? { entries: collectEntries(roots, warnings), instances: [] }
+        : withInstances(chosen, roots, warnings);
+    let entries = drawn.entries;
     if (update) {
         // figures and the figures fitted to them; what else hangs on them keeps its place in Blender
         const left = [];
@@ -3538,8 +3714,8 @@ function exportPackageNow(opts, made) {
             made.simulation = { ran: true, seconds: ran.seconds, objects: ran.objects };
         }
     }
-    // objects first: their ids do not change with cameras and lights
-    assignIds(entries.concat(cameraEntries).concat(lightEntries));
+    // objects first: their ids do not change with cameras and lights, nor these with groups and instances
+    assignIds(entries.concat(cameraEntries, lightEntries, chosen.groups, drawn.instances));
     // a camera's or light's parent: the id of an exported object (not a reference to one), else null
     function exportedId(node) {
         const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
@@ -3561,6 +3737,55 @@ function exportPackageNow(opts, made) {
     if (Object.keys(missingLightProps).length) {
         warnings.push("lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");
     }
+    const targetIds = {};
+    entries.concat(chosen.groups).forEach(function (e) {
+        if (!e.reference) {
+            targetIds[nodeKey(e.node)] = e.id;
+        }
+    });
+    const instanceRecords = [];
+    drawn.instances.forEach(function (n) {
+        n.record = instanceRecord(n, n.id, targetIds[nodeKey(n.target)], exportedId, warnings);
+        if (n.record) {
+            instanceRecords.push(n.record);
+            if (opts.animation && hasMoves(n.node)) {
+                warnings.push(n.record.label + ": an instance is sent as it is now, without its own animation");
+            }
+        }
+    });
+    // a group's members by id; a group with nothing in it to send is left out, in its own group too
+    const inPackage = {};
+    entries.forEach(function (e) { inPackage[nodeKey(e.node)] = e.reference ? null : e.id; });
+    cameraEntries.concat(lightEntries, drawn.instances).forEach(function (e) {
+        inPackage[nodeKey(e.node)] = e.light || e.record ? e.id : null;
+    });
+    const groupOf = {};
+    chosen.groups.forEach(function (g) { groupOf[nodeKey(g.node)] = g; });
+    function membersOf(g) {
+        const ids = [];
+        for (let i = 0; i < g.members.length; i++) {
+            const key = nodeKey(g.members[i]);
+            const inner = groupOf[key];
+            if (inner ? membersOf(inner).length : inPackage[key]) {
+                ids.push(inner ? inner.id : inPackage[key]);
+            }
+        }
+        return ids;
+    }
+    const groupRecords = [];
+    chosen.groups.forEach(function (g) {
+        const members = membersOf(g);
+        if (!members.length) {
+            warnings.push(g.node.getLabel() + ": a group with nothing in it to send");
+            return;
+        }
+        const rec = { id: g.id, name: String(g.node.getName()), label: String(g.node.getLabel()),
+            world_matrix: restWorldMatrix(g.node), members: members };
+        if (g.only) {
+            rec.instanced_only = true;
+        }
+        groupRecords.push(rec);
+    });
     // Iray's environment and tone mapper (plan item 19.2): in every package but one of updates
     const scene = update ? { environment: null, mapTexture: null, tone_mapping: null } : environmentRecords(warnings);
     const idOf = {};
@@ -3849,6 +4074,9 @@ function exportPackageNow(opts, made) {
                     slidersOf[rootKeyOf(e)] || {});
                 timings.hd = (timings.hd || 0) + Date.now() - th;
             }
+            if (e.only) {
+                record.instanced_only = true;
+            }
             if (!update) {
                 warnUnsupportedModifiers(node, warnings);
                 noteHidden(node, record);
@@ -3950,6 +4178,12 @@ function exportPackageNow(opts, made) {
     if (lightRecords.length) {
         manifest.lights = lightRecords;
     }
+    if (groupRecords.length) {
+        manifest.groups = groupRecords;
+    }
+    if (instanceRecords.length) {
+        manifest.instances = instanceRecords;
+    }
     if (scene.environment) {
         manifest.environment = scene.environment;
     }
@@ -3962,6 +4196,11 @@ function exportPackageNow(opts, made) {
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
+        groups: groupRecords.map(function (r) { return { id: r.id, label: r.label }; }),
+        instances: drawn.instances.filter(function (n) { return !!n.record; }).map(function (n) {
+            return { id: n.id, label: n.record.label, of: String(n.target.getLabel()),
+                count: n.record.items ? n.record.items.length : 1 };
+        }),
         animation: anim && !anim.still ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
             objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null,
         simulation: simulated || asSimulated.length ? { ran: !!simulated, seconds: simulated ? simulated.seconds : 0,

@@ -428,19 +428,20 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn("out['cameras'] = ", code)
 
     def test_camera_and_light_rows(self):
-        """Rule B13: a camera or light the importer made (its report's "cameras" and "lights", by package
-        id; a light's "objects" are two for a two-sided one) carries its package id in its row of import_daz_package's
-        result, as objects do."""
+        """Rule B13: a camera, light, group or instance the importer made (its report's "cameras", "lights" and so on, by
+        package id; a light's "objects" are two for a two-sided one) carries its package id in its row of
+        import_daz_package's result, as objects do."""
         text = source("transfer.py")
         lines = text.splitlines()
         first = next(i for i, s in enumerate(lines) if s.strip().startswith("package_ids = "))
         code = textwrap.dedent("\n".join(lines[first:first + 3]))
         report = {"objects": {"fig": {"object": "Genesis 9 Mesh"}}, "cameras": {"Cam_1": {"object": "Cam 1"}},
+                  "groups": {"Set": {"object": "Set.001"}}, "instances": {"Row": {"object": "Row"}},
                   "lights": {"Panel": {"objects": ["Panel", "Panel (back)"], "parent": None, "parent_bone": None}}}
         namespace = {"report": report}
         exec(code, namespace)  # our own source
         self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig", "Cam 1": "Cam_1", "Panel": "Panel",
-                                                    "Panel (back)": "Panel"})
+                                                    "Panel (back)": "Panel", "Set.001": "Set", "Row": "Row"})
         namespace = {"report": {"objects": {"fig": {"object": "Genesis 9 Mesh"}}}}  # neither
         exec(code, namespace)
         self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig"})
@@ -494,21 +495,29 @@ class BlenderExtensionTest(unittest.TestCase):
 
     def test_attached_rows(self):
         """Rule B13: an object the importer attached to a figure already in the scene (its report's attached_to,
-        Ferry plan item 12.4) carries attached_to in its row of import_daz_package's result; other objects do not."""
+        Ferry plan item 12.4) carries attached_to in its row of import_daz_package's result, an instance (root plan item
+        98) instance_of; other objects do not."""
         text = source("transfer.py")
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "_row"]
         namespace: dict = {}
         exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
         row = namespace["_row"]
+
+        class Thing(dict):  # a Blender object: its custom properties are its items
+            def __init__(self, name, kind, data, **props):
+                super().__init__(props)
+                self.name, self.type, self.data, self.parent, self.modifiers = name, kind, data, None, []
         mesh = types.SimpleNamespace(vertices=[0] * 8, polygons=[0] * 6, shape_keys=None)
-        shirt = types.SimpleNamespace(name="Shirt", type="MESH", parent=None, data=mesh, modifiers=[])
-        rig = types.SimpleNamespace(name="Rig", type="ARMATURE", parent=None, data=types.SimpleNamespace(bones=[1]))
+        shirt = Thing("Shirt", "MESH", mesh)
+        rig = Thing("Rig", "ARMATURE", types.SimpleNamespace(bones=[1]))
         attached = {"Shirt": {"figure": "Genesis 9 Mesh", "armature": "Genesis 9"}}
         got = row(shirt, {"Shirt": "shirt"}, attached)
         self.assertEqual((got["package_id"], got["attached_to"], got["vertices"]),
                          ("shirt", {"figure": "Genesis 9 Mesh", "armature": "Genesis 9"}, 8))
         self.assertNotIn("attached_to", row(rig, {}, attached))
         self.assertNotIn("attached_to", row(shirt, {}, {}))
+        self.assertNotIn("instance_of", row(shirt, {}, {}))
+        self.assertEqual(row(Thing("Row", "EMPTY", None, dbb_instance_of="Chair"), {}, {})["instance_of"], "Chair")
 
     def test_custom_property_values(self):
         """Rule B3 (plan item 24): a custom property's value is text from the file: strings cut at 200 characters,

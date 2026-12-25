@@ -1807,6 +1807,31 @@ fn test_export_to_blender_all_lights() {
     same!(json!([got.k("bridge").last_item().k("nodes"), got.k("bridge").last_item().k("allLights")]), [["Genesis9"], true]);
 }
 
+#[test]
+fn test_export_to_blender_groups_and_instances() {
+    let Some(t) = dsa() else { return };
+    // rule D11: the result names the groups and instances in the package, and how many instances there are in all
+    let tmp = t.folder();
+    let (lib, out) = export_library(&tmp);
+    let groups = json!([{"id": "Set", "label": "Set"}]);
+    let instances = json!([{"id": "Row", "label": "Row", "of": "Chair", "count": 100},
+                           {"id": "One", "label": "One", "of": "Set", "count": 1}]);
+    let chair = json!({"id": "Chair", "type": "prop", "label": "Chair", "vertices": 8, "morphs": 0});
+    for (name, groups, instances) in [("some", groups, instances), ("none", json!([]), json!([]))] {
+        let bridge = json!({"result": {"ok": true, "objects": [chair], "groups": groups, "instances": instances}});
+        let base = json!({"content": {"dirs": [lib], "loads": {}}, "bridge": bridge});
+        let args = json!({"nodes": ["Genesis9"], "folder": format!("{out}/{name}")});
+        let r = parse(t.ok("export_to_blender", args, kw().with(&base)).k("out").k("content").i(0).k("text"));
+        if name == "some" {
+            same!(json!([r.k("groups"), r.k("instances"), r.k("instances_total")]), [groups, instances, 101]);
+        } else {
+            for key in ["groups", "instances", "instances_total"] {
+                not_in!(key, r);
+            }
+        }
+    }
+}
+
 /// json.dump(value, open(path, "w"))
 #[track_caller]
 fn write_json(path: &str, value: &Value) {

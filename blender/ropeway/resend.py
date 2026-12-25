@@ -812,7 +812,7 @@ def update_figures(context, pkg, report, lose_sculpts=False):
     importer.reselect(view_layer, selected, active)
     view_layer.update()
     rest = [r["label"] for r in pkg.object_list() if r not in ordered]
-    rest += [x["label"] for key in ("cameras", "lights") for x in pkg.manifest.get(key) or []]
+    rest += [x["label"] for key in ("cameras", "lights", "instances") for x in pkg.manifest.get(key) or []]
     if rest:
         report.warn(f"only the shape is updated; left out: {some(rest)}")
     report.timings["shape"] = round(time.monotonic() - t, 3)

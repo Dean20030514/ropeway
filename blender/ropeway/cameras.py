@@ -21,6 +21,7 @@ from .dbb_format import camera as C
 CLIP_START = 0.01  # m. Iray does not clip; Blender has to, as little as works for a scene of figures
 CLIP_END = 10000.0
 SAME = 1e-7
+SKEW = 1e-5  # of a matrix's largest entry: more than single precision leaves of a place without a skew
 # what C.daz_camera reads of a Blender camera (the keys C.blender_settings gives)
 SETTINGS = ("type", "lens", "sensor_fit", "sensor_width", "sensor_height", "shift_x", "shift_y", "ortho_scale",
             "dof.use_dof", "dof.focus_distance", "dof.aperture_fstop", "dof.aperture_blades", "dof.aperture_rotation")
@@ -71,7 +72,7 @@ def build_cameras(context, manifest, collection, parent_of, report):
 def place(obj, rec, parent_of, report, world=None):
     """Parent the camera, light or object `obj` as its record `rec` says (to the object `parent_of` gives for the
     parent's id; to its bone when that is an armature that has it, warned otherwise), then put it at the record's world
-    matrix, or at `world` (Blender's)."""
+    matrix, or at `world` (Blender's). Posed bones and the parent's place are as last evaluated or set."""
     target = parent_of(rec["parent"]) if rec.get("parent") else None
     bone = rec.get("parent_bone")
     if target is not None:
@@ -81,7 +82,24 @@ def place(obj, rec, parent_of, report, world=None):
             obj.parent_bone = bone
         elif bone:
             report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
-    obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"])) if world is None else world
+    if world is None:
+        world = Matrix(C.blender_matrix(rec["world_matrix"]))
+    obj.matrix_world = world
+    if target is not None:
+        holder = target.matrix_world
+        if obj.parent_type == "BONE":
+            pb = target.pose.bones[obj.parent_bone]
+            holder = holder @ pb.matrix @ Matrix.Translation((0.0, pb.bone.length, 0.0))
+        local = holder.inverted_safe() @ world
+        if skewed(local):
+            obj.matrix_parent_inverse, obj.matrix_basis = local, Matrix.Identity(4)
+
+
+def skewed(m):
+    """Whether location, rotation and scale cannot hold the matrix `m`: a turned thing below an unequally scaled one."""
+    plain = Matrix.LocRotScale(*m.decompose())
+    size = max(abs(v) for row in m.to_3x3() for v in row)
+    return any(abs(plain[i][j] - m[i][j]) > SKEW * size for i in range(3) for j in range(3))
 
 
 def parent_entry(obj):

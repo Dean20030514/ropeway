@@ -137,6 +137,20 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   never. On the shape's own mesh the marks would stay: give it `mesh.makeCopy()`. Hidden faces of the Geometry Editor
   are left out of the viewport and of Iray; hidden by a script they are only inside `mesh.beginEdit()` and
   `finishEdit()`, else the mesh has the marks and is drawn whole. A light hidden in any way gives no light in Iray.
+- Instances (root plan item 98, runs 20261225 `BxGroups`, `BxProbeInst*`): `DzInstanceNode` and `DzInstanceGroupNode`
+  draw a node of their target at `M_i * inverse(M_t) * M_n * T(c_t - c_i - c_n)`, with M = `getWSTransform()`, c =
+  `getOrigin()` (an item's: `getOriginValues()`), i the instance, t the target, n the node; fitted to 12 Iray pictures
+  of boxes with centres on and off the origin, turned, skewed, below one another and in a group. A new instance made by
+  a script has the centre 0, whatever its target's. `getWSBoundingBox()` of an instance is exact for one box, a loose
+  box around the parts otherwise, and wrong by the centres for a target with children.
+- What an instance draws: every node below the target that its own effective visibility shows (a hidden prop's shown
+  child too); with "Single Node" the target alone, nothing for a group. Instances below the target are not drawn
+  again, a light below it gives no light there, an instance of an instance draws the first target. An instance of a
+  figure has its pose, what it wears and what it holds. An instance group of 5,000 is made in 32 ms and read in 20 ms.
+  `new DzNode()` has the class name `DzNode` (a null), a group `DzGroupNode`.
+- Blender: setting `Object.parent` from Python resets `matrix_parent_inverse` to the identity. Location, rotation and
+  scale cannot hold a skewed matrix (a turned child of a prop with unequal scales): Blender drops the skew silently,
+  `matrix_parent_inverse` holds it.
 - A pose preset sets raw values: what ERC adds comes on top (Genesis 9's eyes: the preset's 1 degree showed as
   1 - 3), and locked channels ignore `setValue()`; `lock(false)`, `setValue()`, `lock(true)` works. Setting
   raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked

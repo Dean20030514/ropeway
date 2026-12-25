@@ -1829,6 +1829,18 @@
                 return {id: clip(l.id), label: clip(l.label)};
             });
         }
+        var groups = r.groups || [], instances = r.instances || [];
+        if (groups.length) {
+            out.groups = groups.slice(0, 50).map(function (g) {
+                return {id: clip(g.id), label: clip(g.label)};
+            });
+        }
+        if (instances.length) {  // an instance group is one with a count
+            out.instances = instances.slice(0, 50).map(function (n) {
+                return {id: clip(n.id), label: clip(n.label), of: clip(n.of), count: n.count};
+            });
+            out.instances_total = instances.reduce(function (sum, n) { return sum + n.count; }, 0);
+        }
         if (update !== undefined) {
             out.update = update;
             out.next = "Blender: import_daz_package with this manifest " + (update === "pose" ? "poses" :

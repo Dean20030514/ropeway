@@ -181,6 +181,10 @@ MESSAGES = {
     "{#} objects and {#} lights": " {0} 个物体、{1} 盏灯",
     "{#} cameras and {#} lights": " {0} 台相机、{1} 盏灯",
     "{#} objects and {#} cameras and {#} lights": " {0} 个物体、{1} 台相机、{2} 盏灯",
+    "{*} with {,}": "{0}（{1}）",
+    "{#} groups": "{0} 个群组",
+    "{#} instances of {}": "{1} 的实例 {0} 个",
+    "instances of {#} others": "另外 {0} 种实例",
     "process {#}": "进程 {0}",
     # what Python says when a file cannot be read or written
     "[Errno {#}] No such file or directory: {}": "找不到文件或文件夹 {1}",
@@ -392,6 +396,7 @@ MESSAGES = {
     "the package has none of its corrective morphs: send it with them": "包里没有它的矫正形变：请带上它们发送",
     "{} is not in this view layer": "{0} 不在当前视图层里",
     "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的身材滑块保持原值：{1}",
+    "{}: skewed in Daz Studio, not in Blender": "{0}：在 DAZ 里是斜切变形的，Blender 里没有斜切",
     "{#} hidden, as in Daz Studio: {}": "{0} 个和 DAZ 里一样隐藏着：{1}",
     "{#} hidden in the viewport, as in Daz Studio: {}": "{0} 个和 DAZ 里一样只在视口里隐藏：{1}",
     "{#} hidden in renders, as in Daz Studio: {}": "{0} 个和 DAZ 里一样只在渲染时隐藏：{1}",

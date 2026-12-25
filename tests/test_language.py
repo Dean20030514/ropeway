@@ -225,6 +225,8 @@ class SentencesTest(unittest.TestCase):
     def test_filled_in(self):
         for english, zh in (
                 ("Imported 3 objects and 1 cameras in 2.5 s", "已导入 3 个物体、1 台相机，用时 2.5 秒"),
+                ("Imported 3 objects with 1 groups, 3 instances of Chair in 2.5 s",
+                 "已导入 3 个物体（1 个群组、Chair 的实例 3 个），用时 2.5 秒"),
                 ("Genesis 9: controls not driven: unknown control 'a b'", "Genesis 9：控制项没有生效：控制项 'a b' 不存在"),
                 ("Blender imported 2 objects: Cube, Hat (warnings: 1)", "Blender 已导入 2 个物体：Cube, Hat（1 条警告）"),
                 ("Skirt: imported on its own, not attached (no Genesis 9 from Daz Studio in this scene)",

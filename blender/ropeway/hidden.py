@@ -80,29 +80,35 @@ def parts(ordered, objects, made, grafts, surfaces, report):
         _modifier(made[rid])
 
 
-def _hide(context, obj, viewport, render):
+def _flags(rec):
+    return bool(rec.get("hidden_viewport")), bool(rec.get("hidden_render"))
+
+
+def _hide(context, obj, viewport, render, shown):
     if render:
         obj.hide_render = True
-    if viewport and obj.name in context.view_layer.objects:
+    if viewport and obj not in shown and obj.name in context.view_layer.objects:
         obj.hide_set(True)
-    elif viewport:  # its collection is switched off in this view layer: no eye there
-        obj.hide_viewport = True
+    elif viewport:  # the eye does not hide it in the collection instances that show it (groups.py), nor is there one
+        obj.hide_viewport = True  # where its collection is switched off
 
 
-def things(context, ordered, made, rigs, lights, made_lights, report):
+def things(context, ordered, made, rigs, lights, made_lights, instances, copied, shown, report):
     """Hides the objects and lights Daz Studio does not show. `rigs`: root figure id -> armature made by this import,
-    hidden with its figure; `lights`: the Light records, `made_lights` their objects."""
+    hidden with its figure; `lights`: the Light records, `made_lights` their objects; the rest: what
+    groups.add_instances returned."""
     rows = [(rec, [made[rec["id"]]] + [r for r in [rigs.get(rec["id"])] if r is not None]) for rec in ordered
             if rec["id"] in made]
-    rows += [(rec, made_lights.get(rec["id"], [])) for rec in lights]
+    rows += [(rec, made_lights.get(rec["id"], [])) for rec in lights] + instances
     said = {(True, True): [], (True, False): [], (False, True): []}  # in the viewport, in renders
     for rec, objs in rows:
-        flags = bool(rec.get("hidden_viewport")), bool(rec.get("hidden_render"))
-        if flags not in said:
-            continue
-        said[flags].append(rec["label"])
-        for obj in objs:
-            _hide(context, obj, *flags)
+        flags = _flags(rec)
+        if flags in said:
+            said[flags].append(rec["label"])
+            for obj in objs:
+                _hide(context, obj, *flags, shown)
+    for rec, obj in copied:
+        _hide(context, obj, *_flags(rec), shown)
     both, viewport, render = said.values()
     if both:
         report.warn(f"{len(both)} hidden, as in Daz Studio: {some(both, 5)}")

@@ -198,6 +198,41 @@ fn rule_36_hidden() {
 }
 
 #[test]
+fn rule_37_groups_and_instances() {
+    const UNIT: &str = "[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]";
+    let mut root = d2b();
+    let groups = r#"[{"id": "Set", "name": "Set", "label": "Set", "world_matrix": UNIT, "members": ["CubeFigure", "Inner"]},
+        {"id": "Inner", "name": "Inner", "label": "Inner", "world_matrix": UNIT, "members": []}]"#;
+    let instances = r#"[{"id": "Copy", "name": "Copy", "label": "Copy", "parent": null, "world_matrix": UNIT,
+        "target": "Set", "single": false}, {"id": "Copy-2", "name": "Copy", "label": "Copy",
+        "parent": "CubeFigure", "parent_bone": "upper", "world_matrix": UNIT, "target": "CubeFigure",
+        "single": true, "items": []}]"#;
+    set(&mut root, "manifest/groups", j(&groups.replace("UNIT", UNIT)));
+    set(&mut root, "manifest/instances", j(&instances.replace("UNIT", UNIT)));
+    assert_valid(&root, "groups and instances");
+    for (path, value, want) in [
+        ("groups/0/id", r#""CubeFigure""#, "groups[0].id: duplicate id 'CubeFigure'"),
+        ("groups/0/id", r#""a b""#, "groups[0].id: 'a b' may use only"),
+        ("instances/0/id", r#""Inner""#, "instances[0].id: duplicate id 'Inner'"),
+        ("groups/0/members/0", r#""Nobody""#, "groups[0].members[0]: 'Nobody' is not in the package"),
+        ("groups/1/members", r#"["CubeFigure"]"#, "groups[1].members[0]: 'CubeFigure' is in a group already"),
+        ("groups/1/members", r#"["Set"]"#, "groups[0]: 'Set' is inside itself"),
+        ("instances/0/target", r#""Copy-2""#, "instances[0].target: 'Copy-2' is not an object or group in the package"),
+        ("instances/0/parent", r#""Set""#, "instances[0].parent: 'Set' is not an object in the package"),
+        ("instances/1/parent", "null", "instances[1].parent_bone: needs a parent"),
+        ("instances/1/parent_bone", r#""tail""#, "instances[1].parent_bone: 'tail' is not a bone of 'CubeFigure'"),
+        ("direction", r#""blender_to_daz""#, "groups, instances: only a daz_to_blender package carries them"),
+    ] {
+        let mut wrong = root.clone();
+        set(&mut wrong, &format!("manifest/{path}"), j(value));
+        assert_reported(&wrong, want);
+    }
+    let mut update = update_sample();
+    set(&mut update, "manifest/groups", get(&root, "manifest/groups").clone());
+    assert_reported(&update, "groups, instances: a package with an update holds none");
+}
+
+#[test]
 fn rule_18_strands() {
     let box_mesh = get(&fx("box_prop"), "mesh").clone();
     let figure = fx("cube_figure");

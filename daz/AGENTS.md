@@ -51,7 +51,7 @@ or changing its parameters or its result's structure, changes the tools in the s
   `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, with the reason first when `ok` is false;
   `timings.total`, `animation`, `simulation` with `ran`, `seconds`, `objects` (labels, none when no cache could be
   read), null when dForce did not run and nothing went as simulated; `cameras[]` with `id`, `label`, `animated`,
-  `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the tools leave out, returned false
+  `lights[]` with `id`, `label`, `groups[]` with `id`, `label`, `instances[]` with `id`, `label`, `of`, `count`; `cancelled` only when `progress(text, part)`, which the tools leave out, returned false
   before a file was written, then with `simulation` too); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.

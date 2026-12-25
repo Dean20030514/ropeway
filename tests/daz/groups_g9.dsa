@@ -1,0 +1,176 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 98 acceptance, Daz side: groups and instances (spec/FORMAT.md "Groups and instances"). Boxes made here
+// (their centre and axes off the origin) in a turned and unequally scaled group within another, with a camera and a light;
+// Genesis 9 in its base shirt (read only), posed, a box in its hand and a hidden one, in a turned group scaled as a whole;
+// instances of a box, of a group, of the figure, of its group, of an instance, of a box that is not selected, one within a
+// group and an instance group of 100. Written into the run folder:
+//   pkg-groups   what the two outer groups, the instances and a plain box selected send;
+//   pkg-one      the outer group of the boxes alone;
+//   truth.json   per box its vertices in Daz's world, per instance (and item) its matrix and the box Daz Studio says it
+//                fills;
+//   look.png     an Iray render of it all;
+//   pkg-groups.truth.json   the figure's and shirt's vertices.
+// Run: cargo xtask daz-run transfer --script tests\daz\groups_g9.dsa --instance Groups --timeout 600
+// then: cargo xtask blender-run --version all tests/blender/check_groups_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { boxes: {}, filled: {}, items: [], places: {} };
+    const step = h.stepper(out);
+    let fig = null, stage = null, cast = null, plain = null;
+
+    function select(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function add(node, name, into, places) {
+        node.setName(name);
+        node.setLabel(name);
+        Scene.addNode(node);
+        return put(node, into, places);
+    }
+    function put(node, into, places) {  // into its group first: places are the node's own channels
+        if (into) { into.addNodeChild(node, true); }
+        Object.keys(places || {}).forEach(function (k) { node["get" + k + "Control"]().setValue(places[k]); });
+        return node;
+    }
+    function instance(name, target, places, into) {
+        const n = add(new DzInstanceNode(), name, into, places);
+        n.getTargetControl().setValue(target);
+        return n;
+    }
+    function place(m, c) {  // Daz Studio's own transform and centre
+        return [[[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34]], [c.x, c.y, c.z]];
+    }
+    function filled(node) {
+        const b = node.getWSBoundingBox();
+        return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
+    }
+    function pack(name, nodes) {
+        step("export_" + name, function () {
+            const r = dbb.exportPackage({ folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false, sliders: [] });
+            out.exports[name] = { ok: r.ok, ms: r.timings.total, warnings: r.warnings.slice(0, 12), groups: r.groups, instances: r.instances };
+            if (!r.ok) { throw new Error("not exported: " + r.warnings[0]); }
+        });
+    }
+
+    const instances = [];
+    step("boxes", function () {
+        stage = add(new DzGroupNode(), "Stage", null, { XPos: 80, YRot: 25, XScale: 1.4, ZScale: 0.7 });
+        const inner = add(new DzGroupNode(), "Inner", stage, { YPos: 12, ZRot: 40, YScale: 0.5 });
+        const nothing = add(new DzGroupNode(), "Nothing", stage, {});
+        void nothing;
+        const box = function (name, into, places) { return put(g9.box(dir, name, name, [10, 20, 30]), into, places); };
+        const a = box("BoxA", stage, { XPos: -9, ZRot: 33 });
+        const b = box("BoxB", inner, { ZPos: 14, XRot: 21, ZScale: 1.3 });
+        put(box("BoxC", null, {}), b, { YPos: 30, YRot: 45 });
+        const d = box("BoxD", null, { ZPos: 3000, ZRot: 12, Scale: 1.7 });  // behind the camera: Blender shows its instance only
+        plain = box("BoxE", null, { XPos: 160, XRot: 5 });
+        add(new DzBasicCamera(), "Shot", stage, { ZPos: 90, YRot: 8 });
+        add(new DzSpotLight(), "Lamp", inner, { YPos: 60, XRot: -80 });
+        const centred = function (n, x, y, z, places) {  // with this centre: a new instance has none, whatever its target's
+            const c = n.getOrigin();
+            c.x = x;
+            c.y = y;
+            c.z = z;
+            n.setOrigin(c);
+            return put(n, null, places);
+        };
+        const ofA = instance("OfA", a, { XPos: 200, YRot: 70, YScale: 1.8 });
+        instances.push(ofA, instance("OfStage", stage, { XPos: -80, ZPos: 200, XRot: 35, Scale: 0.6 }),
+            instance("OfInner", inner, { ZPos: -200, ZRot: -50 }), centred(instance("OfOfA", ofA, {}), 6, -11, 0, { YPos: 150, XRot: 15, ZRot: 25 }),
+            instance("OfD", d, { YPos: 220 }), instance("OfB", b, { XPos: 25, ZPos: 5, YRot: 60 }, stage),
+            centred(instance("AsB", b, {}), 2, 7, -1, { XPos: -220, YPos: 40, ZRot: 70 }));  // its target's centre
+        const many = add(new DzInstanceGroupNode(), "Many", null, { ZPos: 300, YRot: 30, Scale: 0.8 });
+        many.getTargetControl().setValue(b);
+        many.beginItemEdit(100);
+        for (let i = 0; i < 100; i++) {
+            const item = many.createItem();
+            item.setPosition(25 * (i % 10), 7 * (i % 3), 30 * Math.floor(i / 10));
+            if (i % 2) { item.setOrigin(4, 9, 0); }
+            item.setRotation(3 * i, 7 * i, 0);
+            item.setScale(1 + 0.002 * i, 1, 1, 0.5);
+        }
+        many.finishItemEdit();
+        instances.push(many);
+        processEvents();
+    });
+    step("figure", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9.duf", true);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        select(fig);
+        App.getContentMgr().openFile(PEOPLE + "Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf", true);
+        processEvents();
+        cast = add(new DzGroupNode(), "Cast", null, { XPos: -20, ZPos: -60, YRot: 35, Scale: 1.1 });
+        cast.addNodeChild(fig, true);
+        put(fig, null, { XPos: 10, YRot: 20 });
+        fig.findBone("l_upperarm").getZRotControl().setValue(-35);
+        fig.findBone("r_thigh").getXRotControl().setValue(-40);
+        fig.findBone("spine2").getXRotControl().setValue(15);
+        put(g9.box(dir, "Held", "Held", [0, 0, 15]), fig.findBone("l_hand"), { XPos: 70, YPos: 120, Scale: 0.4 });
+        put(g9.box(dir, "Unseen", "Unseen"), fig.findBone("hip"), { YPos: 100 }).setVisible(false);
+        instances.push(instance("OfFigure", fig, { XPos: 350, YRot: -60, Scale: 1.2 }), instance("OfCast", cast, { XPos: -350, XRot: 10 }));
+        processEvents();
+    });
+    step("look", function () {
+        const look = add(new DzBasicCamera(), "Look", null, { XPos: 30, YPos: 120, ZPos: 1500 });
+        [look.getXRotControl(), look.getYRotControl(), look.getZRotControl()].forEach(function (p) { p.setValue(0); });
+        look.getFocalLengthControl().setValue(70);
+        iray.setImageSize(App.getRenderMgr().getRenderOptions(), 1000, 600, {});
+        instances.push(look);
+    });
+    pack("pkg-groups", [stage, cast, plain].concat(instances));
+    pack("pkg-one", [stage]);
+    step("truth", function () {
+        const rec = g9.recorder(fig, { family: "current", followerBones: true, atBase: "set", asciiJson: dbb.asciiJson });
+        dbb.writeText(dir + "/pkg-groups.truth.json", rec.record("figure", []));
+        ["BoxA", "BoxB", "BoxC", "BoxD", "BoxE", "Held", "Unseen"].forEach(function (name) {
+            const n = Scene.findNode(name), o = n.getObject();
+            o.forceCacheUpdate(n, false);
+            const g = o.getCachedGeom(), list = [];
+            for (let i = 0; i < g.getNumVertices(); i++) {
+                const v = g.getVertex(i);
+                list.push(v.x, v.y, v.z);
+            }
+            truth.boxes[name] = list;
+        });
+        instances.concat([fig, stage]).forEach(function (n) {
+            truth.filled[String(n.getName())] = filled(n);
+        });
+        instances.concat([stage, cast, fig]).concat(["Inner", "Lamp", "Shot", "BoxA", "BoxB", "BoxC", "BoxD"].map(function (n) {
+            return Scene.findNode(n);
+        })).forEach(function (n) { truth.places[String(n.getName())] = place(n.getWSTransform(), n.getOrigin()); });
+        const many = Scene.findNode("Many");
+        for (let i = 0; i < many.getNumberOfGroupItems(); i++) {
+            const item = many.getGroupItem(i);
+            truth.items.push(place(item.getWSTransform(), item.getOriginValues()));
+        }
+    });
+    step("render", function () {
+        const log = out.info.settings = {};
+        const rm = App.getRenderMgr();
+        rm.setActiveRenderer(rm.findRenderer("DzIrayRenderer"));
+        const env = new DzEnvironmentNode(), tm = new DzTonemapperNode();
+        Scene.addNode(env);
+        Scene.addNode(tm);
+        const hs = iray.renderHolders().concat([env, tm]);
+        [["Auto Headlamp", 0], ["Rendering Quality Enable", false], ["Max Samples", 60], ["Max Time", 60],
+            ["Post Denoiser Enable", false], ["Environment Mode", 1], ["Tone Mapping Enable", true], ["Film ISO", 0],
+            ["cm2 Factor", 1], ["Draw Dome", false], ["Draw Ground", false]].forEach(function (w) { iray.setProp(hs, w[0], w[1], log); });
+        iray.render(Scene.findNode("Look"), dir + "/look.png", log, [1000, 600]);
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

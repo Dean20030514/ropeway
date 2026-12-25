@@ -108,6 +108,8 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("content_dirs", "array<string>"),
         no("cameras", "array<Camera>"),
         no("lights", "array<Light>"),
+        no("groups", "array<Group>"),
+        no("instances", "array<Instance>"),
         no("environment", "Environment|null"),
         no("tone_mapping", "ToneMapping|null"),
     ]),
@@ -152,6 +154,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("sculpts", "array<Sculpt>"),
         no("hidden_viewport", "boolean"),
         no("hidden_render", "boolean"),
+        no("instanced_only", "boolean"),
         no("hidden_faces", "array<integer>"),
         no("hidden_faces_render", "array<integer>"),
     ]),
@@ -177,6 +180,23 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         y("active", "boolean"),
         no("animation", "CameraAnimation|null"),
     ]),
+    ("Group", &[y("id", "string"), y("name", "string"), y("label", "string"), y("world_matrix", "mat4"),
+        y("members", "array<string>"), no("instanced_only", "boolean")]),
+    ("Instance", &[
+        y("id", "string"),
+        y("name", "string"),
+        y("label", "string"),
+        y("parent", "string|null"),
+        no("parent_bone", "string|null"),
+        y("world_matrix", "mat4"),
+        y("target", "string"),
+        no("shift", "vec3"),
+        y("single", "boolean"),
+        no("items", "array<InstanceItem>"),
+        no("hidden_viewport", "boolean"),
+        no("hidden_render", "boolean"),
+    ]),
+    ("InstanceItem", &[y("label", "string"), y("world_matrix", "mat4"), no("shift", "vec3")]),
     ("CameraAnimation", &[y("world_matrices", "array<mat4>"), y("focal_length", "array<number>"),
         y("focal_distance", "array<number>"), y("f_stop", "array<number>")]),
     ("Light", &[
@@ -1868,6 +1888,7 @@ pub fn validate_manifest(manifest: &Value, strict: bool) -> Result<Vec<String>> 
     let ids: HashSet<&str> = ids.into_iter().collect();
     camera_rules(manifest, &ids, timeline, &mut errors);
     light_rules(manifest, &ids, &mut errors);
+    group_rules(manifest, &ids, &mut errors);
     Ok(errors)
 }
 
@@ -1932,6 +1953,71 @@ fn camera_rules(manifest: &Value, object_ids: &HashSet<&str>, timeline: Option<&
     }
     if cameras.iter().filter(|c| f(c, "active").truthy()).count() > 1 {
         errors.push("cameras: more than one is active".into());
+    }
+}
+
+/// Rule 37 but the parent's bones (validate_package_data).
+fn group_rules(manifest: &Value, object_ids: &HashSet<&str>, errors: &mut Vec<String>) {
+    let of = |key: &str| {
+        manifest.get(key).filter(|v| v.truthy()).and_then(Value::as_list).map_or(&[][..], Vec::as_slice)
+    };
+    let (groups, instances) = (of("groups"), of("instances"));
+    if groups.is_empty() && instances.is_empty() {
+        return;
+    }
+    if s(manifest, "direction") != "daz_to_blender" {
+        errors.push("groups, instances: only a daz_to_blender package carries them".into());
+    }
+    let mut ids = object_ids.clone();
+    ids.extend(["cameras", "lights"].iter().flat_map(|key| of(key)).map(|rec| s(rec, "id")));
+    for (key, rec, i) in groups.iter().enumerate().map(|(i, r)| ("groups", r, i))
+        .chain(instances.iter().enumerate().map(|(i, r)| ("instances", r, i)))
+    {
+        let id = s(rec, "id");
+        if bad_id(id) {
+            errors.push(format!("{key}[{i}].id: {} may use only letters, digits, '_', '-', '.'", text::repr_str(id)));
+        }
+        if !ids.insert(id) {
+            errors.push(format!("{key}[{i}].id: duplicate id {}", text::repr_str(id)));
+        }
+    }
+    let mut holder: HashMap<&str, &str> = HashMap::new(); // member -> its group
+    for (i, group) in groups.iter().enumerate() {
+        for (k, member) in list(group, "members").iter().enumerate() {
+            let path = format!("groups[{i}].members[{k}]");
+            let Some(m) = member.as_str() else { continue };
+            if !ids.contains(m) {
+                errors.push(format!("{path}: {} is not in the package", text::repr_str(m)));
+            } else if holder.insert(m, s(group, "id")).is_some() {
+                errors.push(format!("{path}: {} is in a group already", text::repr_str(m)));
+            }
+        }
+    }
+    for (i, group) in groups.iter().enumerate() {
+        let (mut at, mut steps) = (s(group, "id"), 0);
+        while let Some(up) = holder.get(at).filter(|_| steps <= groups.len()) {
+            (at, steps) = (up, steps + 1);
+        }
+        if steps > groups.len() {
+            errors.push(format!("groups[{i}]: {} is inside itself", text::repr_str(s(group, "id"))));
+        }
+    }
+    let group_ids: HashSet<&str> = groups.iter().map(|g| s(g, "id")).collect();
+    for (i, instance) in instances.iter().enumerate() {
+        let path = format!("instances[{i}]");
+        let parent = f(instance, "parent").as_str();
+        if let Some(p) = parent
+            && !object_ids.contains(p)
+        {
+            errors.push(format!("{path}.parent: {} is not an object in the package", text::repr_str(p)));
+        }
+        if instance.get_some("parent_bone").is_some() && parent.is_none() {
+            errors.push(format!("{path}.parent_bone: needs a parent"));
+        }
+        let target = s(instance, "target");
+        if !object_ids.contains(target) && !group_ids.contains(target) {
+            errors.push(format!("{path}.target: {} is not an object or group in the package", text::repr_str(target)));
+        }
     }
 }
 
@@ -2090,10 +2176,10 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
             }
         }
     }
-    // rules 30, 31 and 34, the parent's bones
+    // rules 30, 31, 34 and 37, the parent's bones
     let mut hung: Vec<(String, &Value)> = entries.iter().map(|e| s(e, "id")).filter(|oid| valid.contains(oid))
         .map(|oid| (format!("objects/{oid}"), objects.get(oid).expect("valid"))).collect();
-    for key in ["cameras", "lights"] {
+    for key in ["cameras", "lights", "instances"] {
         let recs = manifest.get(key).filter(|v| v.truthy()).and_then(Value::as_list).map_or(&[][..], Vec::as_slice);
         hung.extend(recs.iter().enumerate().map(|(i, rec)| (format!("{key}[{i}]"), rec)));
     }
@@ -2117,6 +2203,9 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
     }
     let obj_of = |oid: &str| objects.get(oid).expect("a valid object");
     let updates = valid.iter().filter(|oid| obj_of(oid).get_some("update").is_some()).count();
+    if updates > 0 && ["groups", "instances"].iter().any(|key| manifest.get(key).is_some_and(Value::truthy)) {
+        errors.push("groups, instances: a package with an update holds none".into()); // rule 37
+    }
     if 0 < updates && updates < valid.len() {
         // rule 26, all or none
         errors.push(format!(

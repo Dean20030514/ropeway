@@ -381,7 +381,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   before anything is written.
   `nodes` (default: the selected nodes; none is `invalid_arguments`) go out with what is fitted to them, as the
   transfer's Send to Blender does; a figure given without the figure it is fitted to goes alone (Ferry plan item 12.4:
-  Blender attaches it to that figure when it is already imported there, B13). Cameras among the nodes go into the
+  Blender attaches it to that figure when it is already imported there, B13). A group among them stands for everything
+  in it, and an instance brings what it is an instance of (root plan item 98). Cameras among the nodes go into the
   package as cameras (Ferry plan item 19.1; a package may hold cameras alone); updates leave them out with a warning.
   `all_cameras` (default false) adds every camera in the scene (the exporter's `allCameras`), also with no nodes given
   or selected (the default folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends
@@ -439,7 +440,10 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   objects, vertex caches; null without it), the labels of up to 50 objects that went as dForce left them (`simulation`,
   only when there are some or this call ran dForce, with whether it did, for how many seconds, and then a note that the
   result stays in the scene), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
-  to 50, only when there are some), the lights it wrote (`lights`: id, label; up to 50, only when there are some), up
+  to 50, only when there are some), the lights it wrote (`lights`: id, label; up to 50, only when there are some), the
+  groups and instances it wrote (root plan item 98: `groups`: id, label; `instances`: id, label, `of`, the label of what
+  it is an instance of, and `count`, more than 1 for an instance group; each up to 50, and `instances_total`, the sum of
+  all counts; only when there are some), up
   to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in the
   exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads an exchange package made in Blender (by `export_to_daz`,
@@ -825,9 +829,12 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   the manifest's generator, the new collections, up to 50 new objects (name, type, package id, parent; a camera's or
   light's package id is its camera or light record's, both objects of a two-sided light having its id; an object
   attached to a figure already in the scene, Ferry plan item 12.4, its `attached_to`: that figure's mesh and armature;
+  a group's empty its Group's id; an instance, root plan item 98, one row with its Instance's id and `instance_of`, the
+  label of what it is an instance of, the objects that draw it not listed;
   meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
-  animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the
+  animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), how many
+  instances came (`instances`, each one of an instance group's counted, only when there are some), the
   objects that came in as dForce left them without an animation (`simulated`, only when there are some), the scene
   settings the import changed (before and after), up to 20 warnings (what stays hidden as in Daz Studio is named there,
   FORMAT.md "Hidden things") and their total, the package's size in MB, seconds

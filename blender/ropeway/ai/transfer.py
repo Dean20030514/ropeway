@@ -134,6 +134,8 @@ def _row(obj, package_ids, attached):
            "parent": obj.parent.name if obj.parent else None}
     if obj.name in attached:  # sent without its figure and attached to the one already here (Bridge plan item 12.4)
         row["attached_to"] = attached[obj.name]
+    if obj.get("dbb_instance_of"):
+        row["instance_of"] = obj["dbb_instance_of"]
     if obj.type == "MESH":
         mesh = obj.data
         keys = mesh.shape_keys.key_blocks if mesh.shape_keys else []
@@ -169,12 +171,14 @@ def import_daz_package(call):
     made = snapshot.new_ids()
     generator = manifest.get("generator") if isinstance(manifest.get("generator"), dict) else {}
     objects = [b for b in made if isinstance(b, bpy.types.Object)]
-    package_ids = {name: pid for kind in ("objects", "cameras", "lights")
+    package_ids = {name: pid for kind in ("objects", "cameras", "lights", "groups", "instances")
                    for pid, info in report.get(kind, {}).items()
                    for name in (info["objects"] if kind == "lights" else [info["object"]])}  # two-sided: two lights
     attached = {info["object"]: {"figure": info["attached_to"].get("figure"),
                                  "armature": info["attached_to"].get("armature")}
                 for info in report.get("objects", {}).values() if isinstance(info.get("attached_to"), dict)}
+    # an instance is one row, without the copies that draw it
+    objects = [o for o in objects if "dbb_instance_of" not in o or o.name in package_ids]
     collections = [b.name for b in made if isinstance(b, bpy.types.Collection)
                    and b.name in context.scene.collection.children]
     rows = [_row(o, package_ids, attached) for o in objects[:MAX_ROWS]]
@@ -190,6 +194,8 @@ def import_daz_package(call):
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}
+    if report.get("instances"):
+        out["instances"] = sum(i["count"] for i in report["instances"].values())
     if report.get("simulated"):  # simulated clothing in a pose, without an animation
         out["simulated"] = [tools.clip(s["object"]) for s in report["simulated"][:MAX_ROWS]]
     out.update(updated(report))

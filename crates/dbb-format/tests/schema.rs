@@ -52,6 +52,14 @@ struct Root {
     top_record: &'static str,
 }
 
+/// the generated packages have no groups and instances: those of the rule 37 sample
+const UNIT: &str = "[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]";
+const GROUPS: &str = r#"[{"id": "Set", "name": "Set", "label": "Set", "world_matrix": UNIT, "members": ["CubeFigure"],
+    "instanced_only": false}]"#;
+const INSTANCES: &str = r#"[{"id": "Copy", "name": "Copy", "label": "Copy", "parent": "CubeFigure", "parent_bone": "upper",
+    "world_matrix": UNIT, "target": "Set", "single": false,
+    "items": [{"label": "One", "world_matrix": UNIT}], "hidden_viewport": false, "hidden_render": false}]"#;
+
 /// `_roots()`: (label, root, validate, key, record) for both package directions and a pose update. The pose update (plan item 14.2, rule 26) is the animated cube figure and the shirt that follows it, the
 /// slider update (plan item 14.3, rule 26) the Face sliders of the cube figure and the shirt's Grin, the shape sliders
 /// (plan item 21.1) the shape figure and its sleeve; blender_to_daz has the displacement map first (its fields get
@@ -78,6 +86,11 @@ fn roots() -> Vec<Root> {
     for (key, value) in [("hidden_viewport", "true"), ("hidden_render", "false"), ("hidden_faces", "[0, 2]"),
         ("hidden_faces_render", "[1]")] {
         figure.insert(key, j(value)); // rule 36
+    }
+    figure.insert("instanced_only", j("false"));
+    let manifest_of = record_at(&mut whole.root, &[Key::K("manifest".into())]);
+    for (key, value) in [("groups", GROUPS), ("instances", INSTANCES)] { // rule 37
+        manifest_of.insert(key, j(&value.replace("UNIT", UNIT)));
     }
     vec![
         whole,

@@ -94,8 +94,8 @@ A package is a folder:
   released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"),
   (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
   Sculpt record, rule 35; see "Sculpts"), and (root plan item 97) `hidden_viewport` and `hidden_render` of an Object or
-  a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"); a 0.12 reader that
-  does not know them ignores them.
+  a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"), and (root plan item 98) the Manifest's `groups` and `instances` and an Object's
+  `instanced_only` (rule 37; see "Groups and instances"); a 0.12 reader that does not know them ignores them.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -217,6 +217,35 @@ on the eye shows it.
   mesh; a hidden one has all its faces in the attributes. Clothing gets no collision (see "Mesh smoothing") with a body
   that has hidden parts, and a body strands grow on shows all of it: both need the whole surface, and the reader says so.
 - Updates ("Pose updates", "Slider updates", "Shape updates") leave what Blender shows as it is.
+
+## Groups and instances
+
+Root plan item 98. How Daz Studio draws was measured on 2026-12-25 in renders and the viewport (`platform-facts.md`).
+
+- Groups: a group node (`DzGroupNode`, or a plain `DzNode`, a null) that is selected is a Group, with everything below it
+  in the package: figures and props with what hangs on them, lights, cameras, instances and groups within. Reader: an
+  empty at its `world_matrix` that its `members` hang on, except those with a `parent` of their own. A group below a
+  selected object is no level of its own (what is in it hangs on that object), unless an instance draws it.
+- Instances: an instance node (`DzInstanceNode`), or each item of an instance group (`DzInstanceGroupNode`), shows its
+  target again: every object below the target, or with `single` the target alone, at
+  `instance's world_matrix * inverse(target's world_matrix) * object's world_matrix`, the object's points first moved by
+  the instance's `shift`. Daz Studio takes the instance's own centre (the node's origin) off the points where the
+  target's belongs: `world_matrix` is the instance node's with the target's centre taken off, and `shift`, the target's
+  centre less the instance's, is there when the two differ. The target's own place does not matter, its children's
+  places relative to it do; the writer leaves out (warned) an instance of something scaled to nothing. An object hidden
+  in Daz Studio (see "Hidden things") is hidden at the instances too, lights below the target give no light there, and
+  instances below the target are not drawn again. An instance of an instance has the first one's target: the writer names
+  the object itself.
+- `instanced_only`: a target that is not among the selected nodes comes with it, but Blender shows it at the instances only.
+- Reader: a target that is a prop or a group of props gets linked copies, one object per object drawn, with the same mesh:
+  ordinary objects, children of the instance's own copy of the target, or for an instance group of an empty. They carry
+  `dbb_instance_of` (the target's label) and none of the marks an import leaves on an object, so a later send never
+  takes one for the original. A target with a skeleton, strands or a shell in it is moved into a collection of its own,
+  which an empty shows ("collection instance"): its pose, sliders and clothing are the original's at any time; moving the
+  original in Blender moves its instances with it, which Daz Studio does not do.
+- Hidden objects in such a collection are switched off in the viewports (`hide_viewport`), not by the eye, which a
+  collection instance does not heed.
+- Updates carry neither, and "Update the shape" leaves both out.
 
 ## Geografts
 
@@ -1003,6 +1032,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
 | `cameras` | array<Camera> | no | | `daz_to_blender` only: cameras (see "Cameras"); absent: none. |
 | `lights` | array<Light> | no | | `daz_to_blender` only: lights (see "Lights and environment"); absent: none. |
+| `groups` | array<Group> | no | | `daz_to_blender` only: Daz's groups (see "Groups and instances"); absent: none. |
+| `instances` | array<Instance> | no | | `daz_to_blender` only: Daz's instances (see "Groups and instances"); absent: none. |
 | `environment` | Environment\|null | no | | `daz_to_blender` only: Iray's environment when the package was written; absent or null: not carried. |
 | `tone_mapping` | ToneMapping\|null | no | | `daz_to_blender` only: Iray's tone mapper; absent or null: not carried. |
 
@@ -1070,6 +1101,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `sculpts` | array<Sculpt> | no | | The morphs Blender sent to it before, at 0 in `Mesh.vertices` (see "Sculpts"); none when absent. |
 | `hidden_viewport` | boolean | no | | Daz Studio does not show it in the viewport (see "Hidden things"); false when absent. |
 | `hidden_render` | boolean | no | | Daz Studio does not render it; false when absent. |
+| `instanced_only` | boolean | no | | Not selected in Daz Studio: only the instances that draw it show it (see "Groups and instances"); false when absent. |
 | `hidden_faces` | array<integer> | no | | Faces of `mesh` Daz Studio leaves out (see "Hidden things"); none when absent. |
 | `hidden_faces_render` | array<integer> | no | | More faces it leaves out in renders only; none when absent. |
 
@@ -1110,6 +1142,46 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `render_size` | array<integer> | yes | | `[width, height]` in pixels the camera renders at: its own dimensions when it uses them ("Use Local Dimensions"), else the render settings'. |
 | `active` | boolean | yes | | The camera Daz's active viewport looks through. |
 | `animation` | CameraAnimation\|null | no | | What changes over `Manifest.timeline`; absent or null when not exported. |
+
+### Group
+
+A group of Daz Studio (see "Groups and instances").
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique among all ids of the package; the characters of an object's. |
+| `name` | string | yes | | Node name. |
+| `label` | string | yes | | Node label. |
+| `world_matrix` | mat4 | yes | | As an Object's. |
+| `members` | array<string> | yes | | Ids of the objects, cameras, lights, instances and groups directly in it. |
+| `instanced_only` | boolean | no | | As an Object's; false when absent. |
+
+### Instance
+
+One node of Daz Studio that draws another one again, or a node that does so many times (see "Groups and instances").
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique among all ids of the package; the characters of an object's. |
+| `name` | string | yes | | Node name. |
+| `label` | string | yes | | Node label. |
+| `parent` | string\|null | yes | | As a Camera's. |
+| `parent_bone` | string\|null | no | | As a Camera's. |
+| `world_matrix` | mat4 | yes | | The instance node's space to the world, for points about the target's centre (the node's own for an instance group): what `instance's world_matrix` is in "Groups and instances". |
+| `target` | string | yes | | Id of the Object or Group it draws. |
+| `shift` | vec3 | no | | How far the points of what it draws are moved first, in the space of their rest shape (cm): the target's centre less the instance's own; absent when they are the same. |
+| `single` | boolean | yes | | Only the target itself, not what is below it. |
+| `items` | array<InstanceItem> | no | | An instance group's entries, each of which draws the target; absent: the node itself does. |
+| `hidden_viewport` | boolean | no | | As a Light's. |
+| `hidden_render` | boolean | no | | Daz Studio does not render it; false when absent. |
+
+### InstanceItem
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `label` | string | yes | | The entry's label. |
+| `world_matrix` | mat4 | yes | | As an Instance's. |
+| `shift` | vec3 | no | | As an Instance's, for the entry's own centre. |
 
 ### CameraAnimation
 
@@ -1572,6 +1644,9 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     value.
 36. An Object's `hidden_faces` and `hidden_faces_render` name faces of its mesh, each at most once in the two together.
     An update has none of the two, nor `hidden_viewport` or `hidden_render`.
+37. `groups` and `instances` are only in a `daz_to_blender` package without updates. Their ids are unique among all ids of
+    the package. A Group's members are in the package, each in one group at most, and no group is inside itself. An
+    Instance's target is an Object or a Group, and its parent and parent bone are as a Camera's (rule 30).
 
 ## DSON assets written by "Blender to Daz"
 

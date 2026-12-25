@@ -89,7 +89,9 @@ DzDir.Files = 2;
 const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: [], DzImageProperty: ["DzProperty"],
     DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzMorph: ["DzModifier"],
     DzFloatProperty: ["DzNumericProperty"], DzBoolProperty: ["DzNumericProperty"],
-    DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [] };
+    DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [], DzPushNode: ["DzNode"], DzGroupNode: ["DzNode"],
+    DzInstanceNode: ["DzNode"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
+const EMPTY = ["DzBone", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
 const IDENTITY = { m11: 1, m12: 0, m13: 0, m14: 0, m21: 0, m22: 1, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0 };
@@ -125,10 +127,13 @@ function morph(name, lift, options) {
 }
 
 // A quad in the scene. o: { cls, type (its dForce modifier's, none without), frozen, drape (cm it falls once simulated),
-// draped (now), cached (vertices of the cached mesh), modifiers, texture, follow, graft, bones }
+// draped (now), cached (vertices of the cached mesh), modifiers, texture, follow, graft, bones, children, x (its place),
+// centre (the x of it and its items), size, target, single, items (the x of an instance group's) }
 function node(label, options) {
     const o = Object.assign({ cls: "DzNode", drape: 6, draped: false, cached: 4, modifiers: [], bones: [], hidden: [],
-        faces: 1, hiddenFaces: [], skin: [] }, options);
+        faces: 1, hiddenFaces: [], skin: [], children: [], x: 0, centre: 0, size: 1, items: [] },
+        options);
+    const at = (x, size) => Object.assign({}, IDENTITY, { m11: size, m22: size, m33: size, m14: x });
     const base = [[0, 100, 0], [10, 100, 0], [10, 100, 10], [0, 100, 10]];
     const mesh = { getName: () => label, assetUri: "/data/" + label, getNumVertices: () => 4,
         getVertex: (i) => ({ x: base[i][0], y: base[i][1], z: base[i][2] }), getNumMaterialGroups: () => 1,
@@ -162,13 +167,21 @@ function node(label, options) {
         forceCacheUpdate: () => {}, getCachedGeom: () => ({ getNumVertices: () => o.cached,
             getVertex: (i) => ({ x: base[i][0], y: base[i][1] - (o.draped ? o.drape : 0), z: base[i][2] }) }) };
     const n = kind(o.cls, { o: o, elementID: ++nextId, assetUri: "", getName: () => label.replace(/ /g, "_"),
-        getLabel: () => label, getObject: () => o.cls === "DzBone" ? null : object, isVisible: () => !o.hidden.includes("all"),
+        getLabel: () => label, getObject: () => EMPTY.includes(o.cls) ? null : object, isVisible: () => !o.hidden.includes("all"),
         isVisibleInViewport: () => !o.hidden.includes("viewport"), isVisibleInRender: () => !o.hidden.includes("render"),
-        getNodeChildren: () => [], getNodeParent: () => null, getWSTransform: () => IDENTITY,
-        getOrigin: () => ({ x: 0, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
+        getNodeChildren: (all) => o.children.concat(all ? [].concat(...o.children.map((k) => k.getNodeChildren(true))) : []),
+        getNodeParent: () => o.parent || null, getWSTransform: () => at(o.x, o.size),
+        getOrigin: () => ({ x: o.centre, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
         getNumProperties: () => 0, findProperty: () => null, select: () => {},
         addDataItem: (item) => { o.items = (o.items || []).concat([item]); },
         findDataItem: (name) => (o.items || []).filter((i) => i.name === name)[0] || null });
+    o.children.forEach((k) => { k.o.parent = n; });
+    if (/Instance/.test(o.cls)) {
+        Object.assign(n, { getTarget: () => o.target || null, getCopyModeControl: () => property("DzEnumProperty", "Instance Mode",
+            o.single ? 1 : 0), getNumberOfGroupItems: () => o.items.length, getGroupItem: (i) => ({
+            getLabel: () => i ? "Item " + i : "", getWSTransform: () => at(o.items[i], 1),
+            getOriginValues: () => ({ x: o.centre, y: 0, z: 0 }) }) });
+    }
     if (o.cls === "DzBone") {
         n.getEndPoint = () => ({ x: 0, y: 10, z: 0 });
         n.inheritsScale = () => true;
@@ -491,9 +504,63 @@ const cases = {
         const pose = send([figure, shirt], { poseOnly: true });
         assert.deepEqual(pose.objects.map((o, i) => said(pose, i)), [none, none]);
     },
+    "a group goes with what is in it, instances with what they draw"() {
+        const instance = (label, target, options) => node(label, Object.assign({ cls: "DzInstanceNode", target: target }, options));
+        const chair = node("Chair", { x: 5, size: 2, centre: 2 }), cup = node("Cup"), lamp = node("Lamp", { children: [cup] });
+        const second = instance("Chair again", chair, { x: 50, centre: 1, hidden: ["render"] });
+        const inner = node("Corner", { cls: "DzGroupNode", children: [lamp, second] });
+        const empty = node("Nothing", { cls: "DzGroupNode", children: [node("Nothing either", { cls: "DzGroupNode" })] });
+        const set = node("Set", { cls: "DzGroupNode", x: 3, children: [chair, inner, empty] });
+        const manifest = () => JSON.parse(fs.readFileSync(folderOf(whole) + "/manifest.json", "utf8"));
+        const folderOf = (r) => r.folder;
+        let whole = send([set], {});
+        let m = manifest();
+        assert.deepEqual(m.objects.map((o) => o.id), ["Chair", "Lamp", "Cup"]);
+        assert.deepEqual(m.groups.map((g) => [g.id, g.members, g.instanced_only]), [["Set", ["Chair", "Corner"], undefined],
+            ["Corner", ["Lamp", "Chair_again"], undefined]]);
+        assert.equal(m.groups[0].world_matrix[0][3], 3);
+        const [one] = m.instances;
+        assert.deepEqual([one.id, one.parent, one.target, one.single, one.items, one.world_matrix[0][3], one.shift,
+            one.hidden_render, one.hidden_viewport], ["Chair_again", null, "Chair", false, undefined, 50 - 2, [2 - 1, 0, 0], true, undefined]);
+        assert.deepEqual(whole.warnings, ["Nothing: a group with nothing in it to send",
+            "Nothing either: a group with nothing in it to send"]);
+        assert.deepEqual([whole.groups, whole.instances], [[{ id: "Set", label: "Set" }, { id: "Corner", label: "Corner" }],
+            [{ id: "Chair_again", label: "Chair again", of: "Chair", count: 1 }]]);
+
+        // what is not selected comes for its instances only; an instance of an instance draws the first one's target
+        const row = node("Row", { cls: "DzInstanceGroupNode", target: second, items: [1, 2], centre: 2, single: true });
+        whole = send([row, instance("Corner again", inner)], {});
+        m = manifest();
+        assert.deepEqual(m.objects.map((o, i) => [o.id, objectOf(whole, i).instanced_only]), [["Chair", true], ["Lamp", true],
+            ["Cup", true]]);
+        assert.deepEqual(m.groups.map((g) => [g.id, g.members, g.instanced_only]), [["Corner", ["Lamp"], true]]);
+        assert.deepEqual(m.instances.map((i) => [i.id, i.target, i.single,
+            (i.items || []).map((x) => [x.label, x.world_matrix[0][3]])]),
+            [["Row", "Chair", true, [["Row", 1 - 2], ["Item 1", 2 - 2]]], ["Corner_again", "Corner", false, []]]);
+        assert.deepEqual([whole.warnings, whole.instances.map((i) => i.count)], [[], [2, 1]]);
+
+        // below an object: found, held by it; its own group is no level
+        const table = node("Table", { children: [node("On the table", { cls: "DzGroupNode", children: [instance("Third", chair)] })] });
+        whole = send([table, chair], {});
+        m = manifest();
+        assert.deepEqual([m.groups, m.instances.map((i) => [i.id, i.parent]), objectOf(whole, 1).instanced_only],
+            [undefined, [["Third", "Table"]], undefined]);
+
+        // what cannot be drawn is said; an update carries none
+        const flat = node("Flat", { size: 0 });
+        whole = send([chair, instance("A", null), instance("B", empty), instance("C", flat)], {});
+        assert.deepEqual(whole.warnings, ["A: an instance of nothing, not sent",
+            "B: not sent, there is nothing to send in Nothing, which it is an instance of",
+            "C: not sent, Flat is scaled to nothing"]);
+        assert.equal(manifest().instances, undefined);
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        whole = send([node("Cast", { cls: "DzGroupNode", children: [figure] }), second], { poseOnly: true });
+        assert.deepEqual([whole.ok, manifest().groups, manifest().instances, whole.objects.map((o) => o.label)],
+            [true, undefined, undefined, ["Genesis 9"]]);
+    },
     "a refused export: the reason comes first"() {
         const figure = node("Genesis 9", { cls: "DzFigure" });
-        const camera = kind("DzNode", { elementID: ++nextId, getLabel: () => "Null", getObject: () => null,
+        const camera = kind("DzPushNode", { elementID: ++nextId, getLabel: () => "Push", getObject: () => null,
             getNodeParent: () => null });
         const none = send([camera], {});
         assert.deepEqual([none.ok, none.warnings.length, none.warnings[0]],

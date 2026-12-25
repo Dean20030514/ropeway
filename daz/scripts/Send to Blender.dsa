@@ -123,6 +123,16 @@
         (r.lights || []).forEach(function (l) {
             lines.push(l.label + " (light)");
         });
+        (r.groups || []).forEach(function (g) {
+            lines.push(g.label + " (group)");
+        });
+        const copies = {};
+        (r.instances || []).forEach(function (n) {
+            copies["of " + n.of] = (copies["of " + n.of] || 0) + n.count;
+        });
+        Object.keys(copies).forEach(function (k) {
+            lines.push(k.slice(3) + ": " + copies[k] + " instances");
+        });
         if (r.animation) {
             lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps"
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));

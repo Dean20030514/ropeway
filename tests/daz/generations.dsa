@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 105, Daz side: Genesis 8, 8.1 and 3 (female and male base figures with the Basic Wear that comes with
+// them, read only) through everything a user does with them.
+//   mode "send": per figure <key>-worn (the figure in its clothes, one slider group), <key>-topup (a slider update with
+//     the other groups), <key>-pose (a pose update with ten sliders and a pose), <key>-shaped (sent whole again with one
+//     of the figure's own shapes dialled in), <key>-anim (the pose keyed at 4 frames); after each what Daz shows in
+//     <name>.truth.json (<key>-anim@<frame>.truth.json for the animation), by g9_lib.js's record();
+//   mode "back": loads what tests/blender/check_generations.py wrote (job.combos: its files, one a Blender version) onto
+//     a fresh figure (rotation limits off, as in Blender) and compares every vertex of the figure with Blender's: the
+//     sculpt and pose, the figure's own keys, a motion file's; writes <tag>-<key>-garment.json (the garment made in
+//     Blender and the body, in that pose) for the check in Blender.
+// job.only: some of the keys g8f, g8m, g81f, g81m, g3f, g3m.
+// Run: cargo xtask daz-run transfer --script tests\daz\generations.dsa --instance GenSend --job <job.json> --timeout 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const FIGURES = {
+        g8f: ["Genesis 8 Female/Genesis 8 Basic Female.duf", "Genesis 8 Female/Clothing/Basic Wear/Basic Wear 01.duf"],
+        g8m: ["Genesis 8 Male/Genesis 8 Basic Male.duf", "Genesis 8 Male/Clothing/Basic Wear/Basic Wear !Outfit 1.duf"],
+        g81f: ["Genesis 8 Female/Genesis 8.1 Basic Female.duf", "Genesis 8 Female/Clothing/Basic Wear/Basic Wear 01.duf"],
+        g81m: ["Genesis 8 Male/Genesis 8.1 Basic Male.duf", "Genesis 8 Male/Clothing/Basic Wear/Basic Wear !Outfit 1.duf"],
+        g3f: ["Genesis 3 Female/Genesis 3 Female.duf", "Genesis 3 Female/Clothing/Basic Wear/Basic Wear.duf"],
+        g3m: ["Genesis 3 Male/Genesis 3 Male.duf", "Genesis 3 Male/Clothing/Basic Wear/Basic Wear 1.duf"],
+    };
+    const BONES = ["pelvis", "abdomenLower", "abdomenUpper", "chestLower", "chestUpper", "neckLower", "head", "lCollar",
+        "lShldrBend", "lShldrTwist", "lForearmBend", "lForearmTwist", "rShldrBend", "rForearmBend", "rHand", "lIndex1",
+        "lThighBend", "lThighTwist", "lShin", "rThighBend", "rShin", "rFoot", "lToe"];
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    const POS = ["getXPosControl", "getYPosControl", "getZPosControl"];
+    const FRAMES = [0, 4, 9, 14], TRUTH = [0, 2, 4, 7, 9, 12, 14];
+    const out = { ok: false, mode: job.mode, timings: {}, info: {}, exports: {}, loads: {}, off_cm: {}, errors: {} };
+    const step = h.stepper(out);
+    const T = function (f) { return f * Scene.getTimeStep(); };
+    let seed = 105;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+
+    function select(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function load(key, dressed) {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(PEOPLE + FIGURES[key][0], false);
+        processEvents();
+        let fig = null;
+        for (let i = 0; i < Scene.getNumSkeletons() && !fig; i++) {
+            const s = Scene.getSkeleton(i);
+            if (s.inherits("DzFigure") && !s.getFollowTarget()) { fig = s; }
+        }
+        if (!fig) { throw new Error("no figure"); }
+        fig.getAllBones().forEach(function (b) {
+            ROT.forEach(function (g) { if (b[g]().getValue() !== 0) { b[g]().setValue(0); } });
+        });
+        if (dressed) {
+            select(fig);
+            const before = g9.followersOf(fig).length;
+            App.getContentMgr().openFile(PEOPLE + FIGURES[key][1], true);
+            processEvents();
+            if (g9.followersOf(fig).length === before) { throw new Error("no clothing loaded"); }
+        }
+        return fig;
+    }
+    function recorderOf(fig) {
+        return g9.recorder(fig, { family: "fixed", followerBones: true, atBase: "set", asciiJson: dbb.asciiJson });
+    }
+    // the figure's pose control sliders by group key
+    function slidersOf(fig, groups) {
+        const list = [];
+        function add(c) {
+            const path = String(c.getPath());
+            if (c.isHidden() || c.isLocked() || path.indexOf("/Pose Controls") !== 0 || c.getMax() <= c.getMin()) { return; }
+            list.push(c);
+        }
+        for (let i = 0; i < fig.getObject().getNumModifiers(); i++) {
+            const m = fig.getObject().getModifier(i);
+            if (m.inherits("DzMorph")) { add(m.getValueControl()); }
+        }
+        for (let i = 0; i < fig.getNumProperties(); i++) {
+            if (fig.getProperty(i).inherits("DzFloatProperty")) { add(fig.getProperty(i)); }
+        }
+        return list;
+    }
+    // a shape that comes with the figure and moves it by 0.5 to 15 cm
+    function ownShape(fig, rec, info) {
+        const flat = function () { return JSON.parse(rec.baseCached(fig)); };
+        const rest = flat();
+        const obj = fig.getObject();
+        info.tried = 0;
+        for (let i = 0; i < obj.getNumModifiers() && info.tried < 60; i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph") || !/\/Morphs\/DAZ(%20| )3D\/Base/i.test(String(m.assetUri))) { continue; }
+            const c = m.getValueControl();
+            if (c.isHidden() || c.isLocked() || c.getValue() !== 0 || !/^\/(Actor|Shape|Morphs|Full Body|Head|Body)/.test(String(c.getPath()))) { continue; }
+            info.tried++;
+            c.setValue(1);
+            processEvents();
+            const at = flat();
+            let most = 0;
+            for (let k = 0; k < rest.length; k++) { most = Math.max(most, Math.abs(at[k] - rest[k])); }
+            c.setValue(0);
+            if (most > 0.5 && most < 15) { info.shape = [String(m.getName()), String(c.getPath()), most]; return c; }
+        }
+        return null;
+    }
+
+    function send(key) {
+        const info = out.info[key] = {};
+        const fig = step("load_" + key, function () { return load(key, true); });
+        if (!fig) { return; }
+        const rec = recorderOf(fig);
+        info.family = rec.family.map(function (n) { return String(n.getName()); });
+        const groups = dbb.sliderGroups([fig]).map(function (g) { return g.key; });
+        info.groups = groups.length;
+        function truth(name) { dbb.writeText(dir + "/" + name + ".truth.json", rec.record(name, [])); }
+        function pack(name, options, noTruth) {
+            step("export_" + name, function () {
+                const r = dbb.exportPackage(Object.assign({ folder: dir + "/" + name, nodes: [fig], morphs: [],
+                    activeMorphs: false, sliders: groups }, options));
+                out.exports[name] = { ok: r.ok, ms: r.timings.total, warnings: r.warnings.slice(0, 20), objects: r.objects.map(
+                    function (o) { return [o.id, o.vertices, o.morphs]; }), animation: r.animation };
+                if (!r.ok) { throw new Error("not exported: " + r.warnings[0]); }
+                if (!noTruth) { truth(name); }
+            });
+        }
+        pack(key + "-worn", { sliders: groups.slice(0, 1) });
+        pack(key + "-topup", { sliders: groups.slice(1), slidersOnly: true }, true);
+        const shape = step("shape_" + key, function () { return ownShape(fig, rec, info); });
+        if (shape) {
+            shape.setValue(0.8);
+            pack(key + "-shaped", { sliders: groups.slice(0, 1) });
+            shape.setValue(0);
+        }
+        const channels = [];
+        step("plan_" + key, function () {
+            const at = {};
+            fig.getAllBones().forEach(function (b) { at[String(b.getName())] = b; });
+            BONES.forEach(function (n) {
+                if (!at[n]) { throw new Error("no bone " + n); }
+                ROT.forEach(function (g) {
+                    const c = at[n][g]();
+                    if (!c.isLocked()) { channels.push([c, Math.max(c.getMin(), -40), Math.min(c.getMax(), n === "lShin" || n === "rShin" ? 120 : 40)]); }
+                });
+            });
+            POS.forEach(function (g) { channels.push([at.hip[g](), -6, 6]); });
+            const all = slidersOf(fig, groups);
+            info.sliders = all.length;
+            for (let i = 0; i < 10; i++) {
+                const c = all[Math.floor(rnd() * all.length)];
+                channels.push([c, Math.max(c.getMin(), -1), Math.min(c.getMax(), 1)]);
+            }
+        });
+        channels.forEach(function (c) { c[0].setValue(c[1] + (c[2] - c[1]) * rnd()); });
+        pack(key + "-pose", { poseOnly: true });
+        channels.forEach(function (c) { c[0].setValue(0); });
+        step("keys_" + key, function () {
+            Scene.setAnimRange(new DzTimeRange(T(0), T(FRAMES[3])));
+            Scene.setPlayRange(new DzTimeRange(T(0), T(FRAMES[3])));
+            channels.concat([[fig.getXPosControl(), -20, 20], [fig.getYRotControl(), -60, 60]]).forEach(function (c) {
+                FRAMES.forEach(function (f) { c[0].setValue(T(f), f === 0 ? 0 : c[1] + (c[2] - c[1]) * rnd()); });
+            });
+            Scene.setTime(0);
+        });
+        pack(key + "-anim", { animation: true }, true);
+        step("truth_" + key + "-anim", function () {
+            TRUTH.forEach(function (f) { Scene.setTime(T(f)); truth(key + "-anim@" + f); });
+            Scene.setTime(0);
+        });
+    }
+
+    function back(tag, key, want) {
+        const name = tag + "-" + key;
+        const got = out.loads[name] = {}, off = out.off_cm[name] = { tongue: 0 };
+        const tongue = {};
+        want.tongue.forEach(function (i) { tongue[i] = true; });
+        let fig = null, rec = null;
+        function fresh() {
+            fig = load(key, false);
+            rec = recorderOf(fig);
+            fig.getAllBones().concat([fig]).forEach(function (b) {
+                ROT.concat(POS).forEach(function (g) {
+                    const p = b[g]();
+                    if (p.isClamped()) { p.setIsClamped(false); }
+                });
+            });
+            select(fig);
+        }
+        // the largest distance along an axis between Daz's vertices and Blender's; the tongue's (visemes scale its
+        // bones, a known limit of Blender's skinning) goes to off.tongue
+        function apart(expected) {
+            const at = JSON.parse(rec.baseCached(fig));
+            if (at.length !== expected.length) { throw new Error(at.length + " numbers, not " + expected.length); }
+            let most = 0;
+            for (let i = 0; i < at.length; i++) {
+                const d = Math.abs(at[i] - expected[i]);
+                if (tongue[Math.floor(i / 3)]) { off.tongue = Math.max(off.tongue, d); } else { most = Math.max(most, d); }
+            }
+            return most;
+        }
+        function take(label, more) {
+            const r = dbbIn.loadPackage(Object.assign({ manifest: want[label].manifest }, more));
+            got[label] = { ok: r.ok, warnings: r.warnings.slice(0, 12), poses: r.poses, morphs: r.morphs.length,
+                clothing: r.clothing };
+            if (!r.ok) { throw new Error("not loaded: " + r.warnings[0]); }
+        }
+        step(name + "_sculpt", function () {
+            fresh();
+            const expected = g9.readJson(want.sculpt.expected).vertices;
+            off.sculpt_before = apart(expected); // the negative control
+            off.tongue = 0;
+            take("sculpt");
+            off.sculpt = apart(expected);
+        });
+        step(name + "_garment", function () {
+            // onto the figure posed with bones and sliders, as a user would: the loader fits it at rest
+            fresh();
+            take("sculpt", { morphs: false });
+            take("garment");
+            off.garment = got.garment.clothing[0].fit_error;
+            const g = g9.followersOf(fig).filter(function (n) { return String(n.getName()) === want.garment.name; })[0];
+            if (!g) { throw new Error("no " + want.garment.name); }
+            dbb.writeText(dir + "/" + name + "-garment.json", "{\"body\":" + rec.baseCached(fig) + ",\"garment\":"
+                + rec.baseCached(g) + "}");
+        });
+        ["keys", "motion"].forEach(function (label) {
+            step(name + "_" + label, function () {
+                fresh();
+                take(label);
+                const file = g9.readJson(want[label].expected);
+                off[label] = [];
+                Object.keys(file.frames).forEach(function (f) {
+                    Scene.setTime(T(Number(f)));
+                    processEvents();
+                    off[label].push(apart(file.frames[f]));
+                });
+                Scene.setTime(0);
+            });
+        });
+    }
+
+    const keys = Object.keys(FIGURES).filter(function (k) { return !job.only || job.only.indexOf(k) >= 0; });
+    if (job.mode === "send") {
+        keys.forEach(send);
+    } else {
+        job.combos.forEach(function (path) {
+            const c = g9.readJson(path);
+            keys.forEach(function (k) { if (c.figures[k]) { back(c.tag, k, c.figures[k]); } });
+        });
+        out.info.worst_cm = 0;
+        Object.keys(out.off_cm).forEach(function (n) {
+            const o = out.off_cm[n];
+            out.info.worst_cm = Math.max.apply(null, [out.info.worst_cm, o.sculpt].concat(o.keys || [], o.motion || []));
+            if (!(o.sculpt_before > 1)) { out.errors[n + "_control"] = "the figure was where it should be already"; }
+            if (!(o.tongue <= 0.2)) { out.errors[n + "_tongue"] = o.tongue + " cm off"; }
+            // Genesis 3 comes with a navel morph on (PBMNavel), which the fit carries along: 0.49 cm, without it 0.00005
+            if (!(o.garment <= (n.indexOf("-g3") > 0 ? 0.6 : 0.1))) { out.errors[n + "_garment"] = o.garment + " cm from where it was made"; }
+        });
+        if (!(out.info.worst_cm <= 0.02)) { out.errors.off = "a vertex is " + out.info.worst_cm + " cm off"; }
+    }
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

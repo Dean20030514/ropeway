@@ -655,6 +655,7 @@ impl Session {
                 Some(s) => interp(s),
                 None => Err(missing("interpolation")),
             },
+            part: None,
         }
     }
 
@@ -1319,11 +1320,50 @@ fn product_node() {
 }
 
 #[test]
-fn single_input_too_long_fails() {
+fn a_spline_too_long_is_shared_out() {
+    // plan item 105: Genesis 3's pJCMShinBend_90 (4 keys) took 257 characters at 7 digits, so the knee had no corrective
     let s = Session::default();
-    let k: Vec<[f64; 2]> = (0..41).map(|k| [k as f64 * 3.0 - 60.0, (k % 7) as f64 / 7.0 + k as f64 / 1000.0]).collect();
-    let g = Graph::of(vec![("y", control(0.0, vec![spl(bone("forearm", "y"), &k, "tcb")]).irange(0, 2))]);
-    let mut nodes = s.nodes(&s.fold(&g, &["y"], &[]).unwrap());
+    let shin = vec![[0.0, 0.0], [70.0, 1.0], [110.0, 1.0], [155.5, 0.0]];
+    let many: Vec<[f64; 2]> = (0..41).map(|k| [k as f64 * 3.0 - 60.0, (k % 7) as f64 / 7.0 + k as f64 / 1000.0]).collect();
+    let mut rng = Rng::new(105);
+    // 7 digits are the fewest written: the steep pieces of `many`, 3 degrees each, lose most by that
+    for (keys, off) in [(&shin, 1e-5), (&many, 1e-4)] {
+        for interp in ["tcb", "linear", "constant"] {
+            // forearm y turns the other way in Blender (scale below 0: the pieces in reverse), upperarm x does not
+            for b in [("forearm", "y"), ("upperarm", "x")] {
+                let own = vec![spl(bone(b.0, b.1), keys, interp), op("multiply", ctl("switch"), 1.0, 0.0)];
+                let g = Graph::of(vec![("switch", control(0.0, vec![])), ("y", control(0.125, own).irange(0, 2))]);
+                let mut nodes = s.nodes(&s.fold(&g, &["y"], &["switch"]).unwrap());
+                let p = s.plan(&mut nodes, &["y"]).unwrap();
+                fits(&p);
+                cut_in_order(&p);
+                // the 4 keys only just do not fit, and only as "tcb" of the longer variable
+                let shared = keys.len() > 4 || (interp == "tcb" && b.0 == "forearm");
+                assert_eq!(p.cut.iter().any(|c| c.starts_with("y#")), shared, "{interp} {b:?}: {:?}", p.cut);
+                for _ in 0..300 {
+                    let x = rng.uniform(keys[0][0] - 20.0, keys[keys.len() - 1][0] + 20.0);
+                    let on = rng.uniform(0.0, 1.0);
+                    let want = s.evaluate(&g, &|_, _| Float(x), &[("switch".into(), on)]).unwrap()["y"].f();
+                    let got = run_drivers(&p, &["y"], &[("switch".into(), on)], &[(b, x)])["y"];
+                    within(got, want, off, &format!("{interp} {b:?} at {x}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_product_too_long_fails() {
+    // only what is added can be shared out
+    let s = Session::default();
+    let names: Vec<String> = (0..90).map(|k| format!("x{k}")).collect();
+    let mut g = Graph::default();
+    for n in &names {
+        g.set(n, control(0.0, vec![]).irange(-1, 1));
+    }
+    g.set("y", control(1.0, names.iter().map(|n| op("multiply", ctl(n), 1.0, 0.0)).collect()));
+    let sliders: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut nodes = s.nodes(&s.fold(&g, &["y"], &sliders).unwrap());
     formula_error(s.plan(&mut nodes, &["y"]));
 }
 

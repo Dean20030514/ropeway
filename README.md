@@ -24,9 +24,21 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 
 ## 互传
 
+支持哪些人物（男女都是；Genesis 2 和更早的没有试过）：
+
+| 功能 | Genesis 9 | Genesis 8.1、8 | Genesis 3 |
+|---|---|---|---|
+| 人物、衣服、姿势、表情和姿势滑块、材质送到 Blender | 支持 | 支持 | 支持 |
+| 动画、只发姿势、补发滑块、更新体形 | 支持 | 支持 | 支持 |
+| 雕刻、姿势、动画回到 DAZ | 支持 | 支持 | 支持 |
+| 套用 Mixamo、BVH 动作 | 支持 | 支持 | 支持 |
+| Blender 里做的衣服回到 DAZ | 支持 | 支持，投影模板少 | 支持，投影模板少 |
+| Rigify 控制骨架 | 支持 | 不支持 | 不支持 |
+| ARKit 52 个名字、面捕、烘 52 个形态键 | 支持 | 不支持 | 不支持 |
+
 **DAZ → Blender**（DAZ 里 `File > Send To > Send to Blender...`）
 
-- Genesis 9 人物（也试过 Genesis 8、Genesis 3）连同贴合的衣服、眼睛、睫毛、口腔、眉毛：网格、骨骼、姿势、材质（Iray Uber / PBRSkin 换成 Cycles、EEVEE 都能用的节点）。
+- Genesis 9、8.1、8、3 人物（见下面的表）连同贴合的衣服、眼睛、睫毛、口腔、眉毛：网格、骨骼、姿势、材质（Iray Uber / PBRSkin 换成 Cycles、EEVEE 都能用的节点）。
 - 形变变成形态键；随姿势变化的修正形变（JCM）由驱动自动拨动，Blender 里摆姿势时和 DAZ 算出的一致。
 - 表情和身体的姿势控制（如 Smile、Blink）在 Blender 里做成能拨的滑块；Genesis 9 另有 ARKit 52 个面捕名字。
 - Geograft 和隐藏面、外壳头发和描边、dForce 生成头发和 Strand-Based Hair、HD 形变（多级精度修改器）。

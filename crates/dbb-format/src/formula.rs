@@ -133,6 +133,9 @@ pub struct Input {
     /// the keys (an empty list for no keys or a value that is not true)
     pub keys: F<Vec<Key>>,
     pub interpolation: F<Interp>,
+    /// `split`'s only: these pieces of the spline (indices of `segments`), held at both ends and starting at 0 unless
+    /// they are the first ones, so that a spline is the sum of its parts
+    pub part: Option<(usize, usize)>,
 }
 
 impl Input {
@@ -144,6 +147,7 @@ impl Input {
             addend: Ok(Float(0.0)),
             keys: Err(Error::Key("keys".into())),
             interpolation: Err(Error::Key("interpolation".into())),
+            part: None,
         }
     }
 }
@@ -592,12 +596,25 @@ fn horner(p: &[f64; 4], var: &str, digits: Option<i64>) -> Result<String> {
 /// The spline of a source whose Daz value is `scale * var`, as an expression in `var` (exact: the knots and slopes
 /// are rescaled, the pieces stay the same cubics; `digits` rounds the numbers written).
 pub fn spline_expression(keys: &F<Vec<Key>>, interpolation: &F<Interp>, var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
+    pieces_expression(&segments(keys, interpolation)?, key_at(keys, false, 1)?, key_at(keys, true, 1)?, var, scale, digits)
+}
+
+/// `Input::part` of a spline, as an expression like `spline_expression`'s.
+fn part_expression(inp: &Input, (from, to): (usize, usize), var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
+    let mut pieces = segments(&inp.keys, &inp.interpolation)?[from..to].to_vec();
+    let value = |i: usize| inp.keys.as_ref().map_err(Clone::clone)?[i][1].clone();
+    let start = if from == 0 { 0.0 } else { value(from)? };
+    for (_, _, c) in &mut pieces {
+        c[0] -= start;
+    }
+    pieces_expression(&pieces, value(from)? - start, value(to)? - start, var, scale, digits)
+}
+
+/// `pieces` in `var`, the value `first` before them and `last` after them.
+fn pieces_expression(pieces: &[Piece], first: f64, last: f64, var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
     if scale == 0.0 {
         return Err(Error::Formula("scale must not be 0".into()));
     }
-    let pieces = segments(keys, interpolation)?;
-    let first = key_at(keys, false, 1)?;
-    let last = key_at(keys, true, 1)?;
     let n = |x: f64| num_expr(x, digits);
     if pieces.is_empty() {
         return n(first);
@@ -630,7 +647,10 @@ pub fn spline_expression(keys: &F<Vec<Key>>, interpolation: &F<Interp>, var: &st
 
 fn input_expression(inp: &Input, var: &str, scale: Num, digits: Option<i64>) -> Result<String> {
     match op_of(inp)? {
-        Op::Spline => spline_expression(&inp.keys, &inp.interpolation, var, scale, digits),
+        Op::Spline => match inp.part {
+            Some(part) => part_expression(inp, part, var, scale, digits),
+            None => spline_expression(&inp.keys, &inp.interpolation, var, scale, digits),
+        },
         Op::Add | Op::Multiply | Op::Divide => {
             let k = field(&inp.scalar)? * scale;
             let term = if k == 1.0 { var.to_string() } else { format!("{}*{var}", num_expr(k.f(), digits)?) };
@@ -846,9 +866,9 @@ fn named(
     Ok((expr, found.into_iter().map(|(k, v)| (v, k)).collect()))
 }
 
-/// Share the added inputs of node `cid` out to 2 new nodes "<cid>#1", "<cid>#2" (partial sums) and make `cid` read
-/// those instead; its own value, constant, factor, multiply inputs and clamp stay. Returns the new ids, [] when there
-/// is nothing to share out. Changes `local` (plan_drivers' own copy).
+/// Share the added inputs of node `cid` out to 2 new nodes "<cid>#1", "<cid>#2" (partial sums; of a single spline its
+/// pieces) and make `cid` read those instead; its own value, constant, factor, multiply inputs and clamp stay. Returns
+/// the new ids, [] when there is nothing to share out. Changes `local` (plan_drivers' own copy).
 fn split(
     folded: &mut dyn Folded,
     local: &mut HashMap<Id, Rc<FNode>>,
@@ -867,6 +887,18 @@ fn split(
             inputs.push(inp.clone());
         } else {
             adds.push(inp.clone());
+        }
+    }
+    if let [inp] = &adds[..]
+        && *op_of(inp)? == Op::Spline
+    {
+        let (from, to) = match inp.part {
+            Some(part) => part,
+            None => (0, segments(&inp.keys, &inp.interpolation)?.len()),
+        };
+        let half = (from + to).div_ceil(2);
+        if to - from > 1 {
+            adds = [(from, half), (half, to)].map(|part| Input { part: Some(part), ..inp.clone() }).to_vec();
         }
     }
     if adds.len() < 2 {
@@ -890,13 +922,13 @@ fn split(
 /// each at most `limit` characters. The controls a target reads are inlined, with 10, 8 or 7 significant digits; when
 /// even 7 are too long, or a spline reads a control, that control is "cut": computed by a driver of its own and read
 /// as a variable (the longest one first, until the expression fits). A node that is still too long with every control
-/// it reads cut (Genesis 9's lip centres read some 25 sliders) gets its added inputs shared out to partial sums
-/// "<id>#1", "<id>#2", ..., cut controls like the others (`split`, again as long as needed).
+/// it reads cut (Genesis 9's lip centres read some 25 sliders; a spline of 4 keys is enough, Genesis 3's
+/// pJCMShinBend_90) gets its added inputs, or its one spline's pieces, shared out to partial sums "<id>#1", "<id>#2",
+/// ..., cut controls like the others (`split`, again as long as needed).
 ///
 /// Returns (drivers, cut): `drivers` maps every target and every cut control to (expression, {variable: key}), the
 /// key of a cut control being ("control", id); `cut` lists the cut controls, each after the cut controls it reads.
-/// FormulaError when an expression cannot be made short enough (a single input longer than `limit`, such as a spline
-/// with many keys).
+/// FormulaError when an expression cannot be made short enough (a product of many controls).
 pub fn plan_drivers(
     folded: &mut dyn Folded,
     targets: &[Id],
@@ -1157,6 +1189,7 @@ impl Records {
             addend: rec_field(o, "addend").and_then(rec_num),
             keys,
             interpolation: rec_field(o, "interpolation").map(parse_interp),
+            part: None,
         }
     }
 
@@ -1231,6 +1264,7 @@ mod tests {
             addend: Ok(Int(0)),
             keys: Err(Error::Key("keys".into())),
             interpolation: Err(Error::Key("interpolation".into())),
+            part: None,
         }
     }
 

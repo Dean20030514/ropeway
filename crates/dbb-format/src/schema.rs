@@ -1415,6 +1415,7 @@ fn order_controls(records: &[(&str, &Value)]) -> std::result::Result<Vec<String>
                 addend: Ok(I0),
                 keys: Ok(Vec::new()),
                 interpolation: Ok(Interp::Linear),
+                part: None,
             });
         }
         let control = Control {

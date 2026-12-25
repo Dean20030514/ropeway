@@ -1516,6 +1516,13 @@ function setRestPose(figure, saved) {
     figure.getAllBones().forEach(function (b) { setRestChannels(b, saved); });
 }
 
+function setRestSliders(figure, saved) {
+    // The figure's pose sliders at 0, which turn its bones through ERC; shape sliders stay. For restorePose().
+    const sliders = {};
+    sliderCandidates(figure).forEach(function (c) { sliders[c.id] = c; });
+    zeroPoseSliders(sliders, saved);
+}
+
 function settle() {
     // Daz adds auto-follow (projected) morphs to fitted figures from its event loop, not when a value changes
     // (measured in 6.26: after load, Genesis 9's eye-look morphs reach the eyelashes only then)
@@ -3833,6 +3840,7 @@ module.exports = {
     settle: settle,
     setRestChannels: setRestChannels,
     setRestPose: setRestPose,
+    setRestSliders: setRestSliders,
     restorePose: restorePose,
     keepKeys: keepKeys,
 };

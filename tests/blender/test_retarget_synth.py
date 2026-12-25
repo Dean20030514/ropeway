@@ -15,7 +15,8 @@ the calibration turning the upper arms and thighs (and what hangs from them) fro
 next joint) onto the file's. Checks, per frame and bone: orientation within 0.01 degrees (Genesis 8's Bend bones: their
 direction, their Twist bones the whole turn), the hip's move scaled by the hip heights within 1e-4 cm ("in place": its up
 and down only), the arms' and legs' directions those of the file, the twist only on the Twist bones (their X and Z at 0,
-the Bend's Y at 0). Also: Mixamo's prefixes, Genesis 9 and 8 through Blender's BVH exporter and back onto themselves
+the Bend's Y at 0). Also: a pose slider that is on (root plan item 105: it turns the waist, an upper arm and a thigh)
+changes nothing of that, whatever hangs from those bones; Mixamo's prefixes, Genesis 9 and 8 through Blender's BVH exporter and back onto themselves
 (every bone within 0.01 degrees, the hip within 1e-3 cm), a Blender-made FBX of the motion read with wm.fbx_import (as
 the BVH within 0.01 degrees; its "no skinned mesh" warning), the operators, and the time of 30 s at 30 fps.
 Negative controls: no calibration, no scaling, no twist split and the next frame's reference must each fail.
@@ -74,11 +75,34 @@ def rot(m):
     return m.to_3x3().normalized().to_quaternion()
 
 
+# a pose slider's degrees per unit about the axes of these bones (retarget.TARGETS' names)
+REACH = {"spine1": (35.0, 0.0, -10.0), "l_upperarm": (0.0, -50.0, 30.0), "r_thigh": (-60.0, 0.0, 15.0)}
+
+
+def add_reach_slider(record, kind):
+    """The pose slider Person:Reach on the generated person `record`: REACH added to the bones' rotations."""
+    record["controls"] = [{"id": "Person:Reach", "label": "Reach", "group": "/Pose Controls/Tests", "value": 0.0,
+                           "min": -1.0, "max": 1.0, "clamped": True, "slider": True, "inputs": []}]
+    record["offset_channels"] = []
+    for canonical, turns in REACH.items():
+        for axis, degrees in zip("xyz", turns):
+            bone = names_of(kind)[canonical]
+            cid = f"{bone}:{axis.upper()}Rotate"
+            record["controls"].append({
+                "id": cid, "label": cid, "group": "/General/Transforms/Rotation", "value": 0.0, "min": -180.0,
+                "max": 180.0, "clamped": False, "slider": False, "inputs": [
+                    {"op": "add", "source": {"control": "Person:Reach"}, "scalar": degrees, "addend": 0.0}]})
+            record["offset_channels"].append({"bone": bone, "channel": "rotation", "axis": axis, "control": cid})
+
+
 class Fixture:
     """A generated Genesis person imported by Ropeway, and what the reference needs of its package."""
 
-    def __init__(self, importer, tmp, kind, tag):
+    def __init__(self, importer, tmp, kind, tag, slider=False):
         manifest, objects = synth.genesis_person_package(kind)
+        if slider:
+            for record in objects.values():
+                add_reach_slider(record, kind)
         self.record = next(iter(objects.values()))
         src = os.path.join(tmp, f"{kind}-{tag}")
         package.write_package(src, manifest, objects)
@@ -304,6 +328,23 @@ def main():
                 info[f"{kind}_negative_no_twist_bend_y_deg"] = bend_y
                 checks[f"{kind}_negative_no_twist"] = bend_y > 1.0
             mo.apply_motion(bpy.context, source, fx.arm)  # back to the full retargeting
+        # a pose slider that is on turns bones the others hang from
+        for kind in ("genesis9", "genesis38"):
+            fx = Fixture(importer, tmp, kind, "slider", slider=True)
+            for sl in fx.arm["dbb_sliders"]:
+                fx.arm[sl["prop"]] = 0.8
+            fx.arm.update_tag()
+            mo.match_bones(source, fx.arm)
+            mapping = mo.mapping_of(source, fx.arm)
+            ref, _meta = reference(fx, skeleton, motion, mapping)
+            r = mo.apply_motion(bpy.context, source, fx.arm)
+            w = measure(fx, ref, first, retarget.twist_pairs(kind, mapping))
+            info[f"{kind}_slider_on"] = {"worst": w, "settled": r["settled"], "warnings": r["warnings"]}
+            checks[f"{kind}_slider_on"] = w["orientation_deg"] <= TOL_DEG and w["hip_cm"] <= 1e-3 and not r["warnings"]
+            mo.apply_motion(bpy.context, source, fx.arm, settle=False)
+            w = measure(fx, ref, first, retarget.twist_pairs(kind, mapping))
+            info[f"{kind}_negative_slider_unsettled"] = w["orientation_deg"]
+            checks[f"{kind}_negative_slider_unsettled"] = w["orientation_deg"] > 1.0
         # a 24 fps scene: the file's 30 fps kept as a rate, the scene's frame rate left as it was
         scene.render.fps = 24
         try:

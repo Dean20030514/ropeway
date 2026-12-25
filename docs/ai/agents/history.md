@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–94 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–86、88–94、105 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1448,6 +1448,32 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 打包时的构建路径检查也看 `.so`。
 
 验收：`check` 从约 164 秒降到 100 秒以内，测试个数不变，连跑 5 遍都通过；故意弄坏一处参数定义、一个 Python 测试，都要变红；合成测试一条命令跑完。
+
+### 105. Genesis 8、8.1、3：主要功能逐项测，修掉缺陷（2026-12-25 完成）
+
+做法和结果：
+
+- **Genesis 3 的膝盖**：`dbb_format::formula` 把放不下的样条曲线拆到两个自定义属性里，点数更多的曲线再对半拆。原来差 0.54 cm，现在 0.0002 cm。
+- **其余功能**：新写 `tests/daz/generations.dsa` 和 `tests/blender/check_generations.py`，六个男女基础角色穿着 Basic Wear 走一遍：补发滑块、只发姿势、更新体形、动画；再把雕刻加姿势、关键帧动画、套好的动作和 Blender 里做的上衣送回 DAZ。Blender 5.2.6 和 5.3.1 结果一样：
+  - 到 Blender：身体和衣服每个顶点差 0.0007 cm 以内；另跑的随机滑块和姿势对照差 0.003 cm 以内（开工时的那组，5.2 和 5.3 都重跑过）。舌头最多 0.07 cm（口型滑块缩放舌头的骨骼，已知限制）。
+  - 回到 DAZ：每个顶点差 0.0004 cm 以内。
+  - 做的上衣适配后和做的时候差 0.00005 cm；Genesis 3 因默认开着肚脐形变差 0.49 cm（已知限制，和 Genesis 9 的 0.16 cm 同因）。
+  - 材质：六个角色在 Cycles 里各渲染一张，看着没有缺贴图、颜色不对的地方；没有和 Iray 逐像素比。
+- 实测时又发现并修了两处缺陷，和哪一代无关，Genesis 9 也有：
+  - 开着姿势滑块时套动作，挂在被滑块转动的骨骼下面的手指算不收敛，最多转错 180°。`motion._settle` 现在按“上级骨骼到位之后”算每根骨骼还差多少，差 0.0001°，每帧从 12 次计算降到 2 次。先有变红的测试（`test_retarget_synth.py` 的 `*_slider_on`）。
+  - 在 DAZ 里载入 Blender 做的衣服时，人物的姿势滑块没有归零，衣服按抬着的手臂适配，差到 31 cm。`dbb_import.js` 适配前把姿势滑块归零、完了放回去（`tests/daz_transfer.js` 先对旧代码变红，再在隔离的 DAZ 里量到 0）。
+- 支持表写进 `README.md` 和《安装与使用》7.3 节；可以读的角色和衣服写进 `AGENTS.md`。
+
+原来的范围和验收（从规划挪来）：
+
+现状（2026-12-25 用六个男女基础角色实测，随机滑块 2 组、随机姿势 3 组，逐顶点和 DAZ 比）：Genesis 8 和 8.1 从 DAZ 到 Blender 已经准，最差 0.002 cm；Genesis 3 膝盖弯起来差到 0.54 cm。
+
+- 修 Genesis 3 的膝盖：修正形变的公式写出来 257 个字符，Blender 只收 255 个，所以没建成。改成放不下时自动拆开，点数更多的曲线也放得下。
+- 其余功能在六个角色上各测一遍：姿势回 DAZ、雕刻回 DAZ、滑块更新、更新体形、动画两个方向、动作重定向、衣服双向、材质，发现缺陷就修；修不了的写进已知限制。
+- 《安装与使用》和 README 里“也试过 Genesis 8、Genesis 3”改成一张表：哪个功能支持哪一代。
+- 实测时只读用户库里的 Genesis 8、8.1、3 基础角色和它们自带的 Basic Wear 衣服，记进 `AGENTS.md`。
+
+验收：六个角色重跑这次的对照，每个顶点误差 0.01 cm 以内（用滑块缩放舌头的除外，这是写明的已知限制）；姿势和雕刻一来一回 0.02 cm 以内；膝盖那条先有变红的测试。
 
 ## 已答复（2026-12-24，第 87 项）
 

@@ -38,7 +38,7 @@ import os
 import time
 
 import bpy
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import capture, importer, rigify_rig
 from .dbb_format import retarget as RT
@@ -573,39 +573,54 @@ def _settle(context, figure, values, free, euler, affected, want, bend_of, bends
             hip_loc, hip_want, jac):
     """Correct `values` (the frame's channels, in place) until the pose Blender evaluates with them, Daz's formulas
     acting, turns each `affected` bone as `want` (world rotations) asks: a Twist bone as its Bend's whole turn
-    carries it, a Bend bone without its turn about Y. An Euler bone's free channels take Newton steps on what the
-    evaluated bone lacks (its Euler angles), with Broyden's estimate of how that changes with them (`jac`, kept over
-    the frames; it starts at minus the identity: a formula adding a constant; a toe its metatarsal follows turns
-    about twice as fast, in the toe's own axes not quite about one; started again when a step more than doubled what
-    is left, not fitted to steps the 32-bit pose cannot tell apart). A bone within SETTLE_RAD stays. `hip_want`: the
-    hip's world position, its location corrected the same way. Stops at SETTLE_RAD, or within SETTLE_WARN when the
-    last evaluation did not halve what is left (a motion file's rounding against a driver). Returns (evaluations, the
-    largest residual in radians, the hip's location)."""
+    carries it, a Bend bone without its turn about Y. What a bone lacks is taken against where the bones it hangs from
+    will be once they are settled too (`lack`: the turn each bone's children can still expect), else a finger answers
+    for an arm that is not there yet and never settles (root plan item 105). An Euler bone's free channels take Newton
+    steps on what the evaluated bone lacks (its Euler angles), with Broyden's estimate of how that changes with them
+    (`jac`, kept over the frames; it starts at minus the identity: a formula adding a constant; a toe its metatarsal
+    follows turns about twice as fast, in the toe's own axes not quite about one; started again when a step more than
+    doubled what is left, not fitted to steps the 32-bit pose cannot tell apart). A bone within SETTLE_RAD stays.
+    `hip_want`: the hip's world position, its location corrected the same way. Stops at SETTLE_RAD, or within
+    SETTLE_WARN when the last evaluation did not halve what is left (a motion file's rounding against a driver).
+    Returns (evaluations, the largest residual in radians, the hip's location)."""
     pbs = figure.pose.bones
     minus_identity = Matrix.Identity(3) * -1.0
     last = {}
+    over = {}  # affected bone -> the nearest affected bone it hangs from
+    for n in affected:
+        b = pbs[n].parent
+        while b is not None and b.name not in over:
+            b = b.parent
+        over[n] = b.name if b is not None else None
     residual, before, done = math.inf, math.inf, 0
     for done in range(1, SETTLE_STEPS + 1):
         _set_pose(figure, values, free, euler, hip, hip_loc)
         context.view_layer.update()
         residual = 0.0
         new = {}
+        lack = {None: Quaternion()}
         for n in affected:
             pb = pbs[n]
             above = _rot(pb.parent.matrix @ rel[n]) if pb.parent is not None else _rot(rel[n])
+            at = _rot(pb.matrix)
+            settled = lack[over[n]] @ above
             target = want[bend_of[n]] @ tw_rest[n] if n in bend_of else want[n]
-            asked = (above.inverted() @ f_rot_inv @ target).normalized()
-            got = (above.inverted() @ _rot(pb.matrix)).normalized()
+            asked = (settled.inverted() @ f_rot_inv @ target).normalized()
+            got = (above.inverted() @ at).normalized()
             cur = values[n]
             if n in bends:
                 asked = _swing(pb, asked, cur if euler[n] else None)[0]
             if not euler[n]:
+                lack[n] = (settled @ asked @ at.inverted()).normalized()
                 residual = max(residual, math.radians(angle_deg(got.rotation_difference(asked))))
                 new[n] = _channels(pb, (cur @ got.inverted() @ asked).normalized(), cur)
                 continue
             active = [i for i in free[n] if not (i == 1 and n in bends and _y_first(pb))]  # a Bend's Y stays 0
-            ea, eg = asked.to_euler(pb.rotation_mode, cur), got.to_euler(pb.rotation_mode, cur)
+            ea = asked.to_euler(pb.rotation_mode, cur)
+            eg = got.to_euler(pb.rotation_mode, ea)
             r = Vector([_wrap(ea[i] - eg[i]) if i in active else 0.0 for i in range(3)])
+            reached = Euler([ea[i] if i in active else eg[i] for i in range(3)], pb.rotation_mode).to_quaternion()
+            lack[n] = (settled @ reached @ at.inverted()).normalized()
             v = Vector(tuple(cur))
             j = jac.get(n, minus_identity)
             if n in last:  # Broyden: the estimate made to fit the last change

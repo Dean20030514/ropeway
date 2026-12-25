@@ -462,9 +462,9 @@ An AssetEntry of `type` `clothing` lists it.
   vertex of the figure's mesh more than 0.01 cm (Armature modifier blend of the posed deform bones). Daz's own rest
   pose keeps what controllers add to the bones (Genesis 9's eyes stay turned 3 degrees; no body vertex is weighted to
   them), so a figure imported at rest has such bones posed.
-- The Daz loader opens the `.duf` (a new prop at the origin), puts the figure's bones and its node's own channels at
-  rest (morphs keep their values), runs Daz's Transfer Utility from the figure to the prop, and puts the channels
-  back. Settings, all set explicitly because the script object's defaults differ from Daz's dialog (DS 6.26: binding,
+- The Daz loader opens the `.duf` (a new prop at the origin), puts the figure's bones, its pose controls ("Sliders") and
+  its node's own channels at rest (morphs and shape controls keep their values), runs Daz's Transfer Utility from the
+  figure to the prop, and puts all of them back. Settings, all set explicitly because the script object's defaults differ from Daz's dialog (DS 6.26: binding,
   fitting and face groups off): bone weights (binding), face groups, region groups and the selection map on; morph
   transfer and template morphs off (auto-follow projects the figure's morphs when they are dialled); fit to and parent
   to the figure; "Reverse Source Shape From Target" on, so morphs that are on while fitting are taken out of the

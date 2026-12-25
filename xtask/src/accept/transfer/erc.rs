@@ -69,7 +69,7 @@ fn keys(link: &Value) -> Vec<Key> {
 fn add(source: Id) -> Input {
     let none = || Error::Key("keys".into());
     Input { op: Ok(Op::Add), source: Ok(Source::Control(source)), scalar: Ok(Float(1.0)),
-        addend: Ok(Float(0.0)), keys: Err(none()), interpolation: Err(none()) }
+        addend: Ok(Float(0.0)), keys: Err(none()), interpolation: Err(none()), part: None }
 }
 
 impl Graph {

@@ -1441,6 +1441,19 @@ the fastest of three imports into an empty scene:
   lists while reading), so the step does not raise the peak. Nothing in the add-on lowers it short of making the
   import not undoable.
 
+## Genesis 8, 8.1 and 3 beside Genesis 9 (root plan item 105, runs 20261225-093718-GenSend, 20261225-100341-GenBack)
+
+- The base figures, female and male, in their Basic Wear go both ways as Genesis 9 does (`tests/daz/generations.dsa`,
+  `tests/blender/check_generations.py`): to Blender within 0.0007 cm in a random pose with sliders, another shape and
+  an animation, back in Daz within 0.0004 cm. Only the tongue is further off (0.07 cm): Genesis 8 and 3 scale its bones
+  with the visemes (`eCTRLv*`).
+- Genesis 3's knee corrective is a spline of 257 characters as a driver expression; Blender takes 255
+  (`dbb_format::formula` shares a long spline out to two properties).
+- Genesis 3 comes with two morphs at 1, `PHMMouthRealismHD` and `PBMNavel`: the Transfer Utility carries the second into
+  fitted clothing (0.49 cm near the navel; 0.00005 cm with it at 0), as `body_bs_Navel_HD3` on Genesis 9 (0.16 cm).
+- Daz's Transfer Utility fits to the figure as it stands. A pose made with pose controls (`/Pose Controls`, through ERC)
+  stays when only the bones' own channels go to 0: a shirt fitted to raised arms was 31 cm off.
+
 ## Blender: a figure changed in place (Blender 5.2.6 and 5.3.1, root plan item 83, `tests/blender/test_resend*_synth.py`)
 
 - A bytes custom property that is there already is cut at its first zero byte when it is assigned again (`me["x"] =

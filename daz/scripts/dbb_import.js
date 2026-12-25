@@ -930,6 +930,7 @@ function fitClothing(fig, asset, warnings) {
     let fitError = null;
     try {
         dbb.setRestChannels(fig, saved); // the clothing is in the figure's rest space, at the origin
+        dbb.setRestSliders(fig, saved);
         dbb.setRestPose(fig, saved);
         dbb.settle();
         const modelled = worldPoints(prop);

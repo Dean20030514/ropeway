@@ -480,6 +480,12 @@ const cases = {
             direction: "blender_to_daz", assets: [{ type: "clothing", name: "Skirt", target_label: "Genesis 9", path: file,
                 projection: "figure", face_groups: "figure", content_dir: lib, saved_path: lib + "/People/Skirt.duf" }], cameras: [] }));
         const figure = node("Genesis 9", { cls: "DzFigure" });
+        // fitted with the pose sliders at 0, else a slider that raises an arm spoils the fit (root plan item 105)
+        const slider = (name, path) => Object.assign(property("DzNumericProperty", name, 0.5), { getPath: () => path });
+        const sliders = [slider("ArmsUp", "/Pose Controls/Arms"), slider("Heavy", "/Actor/Full Body")];
+        const values = () => sliders.map((p) => p.getValue()).join(" ");
+        Object.assign(figure, { getNumProperties: () => 2, getProperty: (i) => sliders[i] });
+        let fitted = null;
         scene.selected = [figure];
         const app = globalThis.App;
         const wrote = { data: true };
@@ -488,7 +494,7 @@ const cases = {
             openFile: () => { node("Skirt"); return true; } }) });
         globalThis.DzTransferUtility = class {
             constructor() { // its settings: any setter
-                return new Proxy(this, { get: (t, k) => k === "doTransfer" ? () => fits : k === "getTargetOutputFigure"
+                return new Proxy(this, { get: (t, k) => k === "doTransfer" ? () => { fitted = values(); return fits; } : k === "getTargetOutputFigure"
                     ? () => Object.assign(node("Skirt", { cls: "DzFigure", follow: figure }), { getPresentation: () => null })
                     : () => {} });
             }
@@ -505,6 +511,7 @@ const cases = {
             const load = () => dbbIn.failureText(dbbIn.loadOrPutBack({ manifest: manifest }));
             assert.equal(load(), "Daz Studio could not load the package: Skirt: Daz could not save " + lib + "/People/Skirt.duf "
                 + "(error 7). The scene was put back. The clothing files it saved stay: " + lib + "/data/Me/Clothing/Skirt.");
+            assert.deepEqual([fitted, values()], ["0 0.5", "0.5 0.5"]);
             wrote.data = false; // it wrote nothing: what is there is from before
             assert.equal(load(), "Daz Studio could not load the package: Skirt: Daz could not save " + lib + "/People/Skirt.duf "
                 + "(error 7). The scene was put back.");

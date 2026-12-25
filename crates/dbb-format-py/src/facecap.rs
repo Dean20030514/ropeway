@@ -60,6 +60,21 @@ fn split_rotation<'py>(py: Python<'py>, m: &Bound<'py, PyAny>, fractions: &Bound
     matrices(py, &ok(py, F::split_rotation(&m, &fs))?)
 }
 
+/// The neck and head bones that turn with a recorded head, lowest first, of a figure with bones of these names; None
+/// when it has neither Genesis 9's nor those of Genesis 8.1, 8 and 3.
+#[pyfunction]
+fn head_bones(names: Vec<String>) -> Option<(&'static str, &'static str, &'static str)> {
+    F::head_bones(&|b| names.iter().any(|n| n == b)).map(|[a, b, c]| (a, b, c))
+}
+
+/// The share of a turn each bone takes: `shares`, but what a bone's limits do not let it turn goes to the others.
+/// `turns`: the whole turn as a rotation vector in each bone's own axes; `limits`: per bone and axis (lowest, highest)
+/// in the same unit, or None.
+#[pyfunction]
+fn head_shares(turns: Vec<[f64; 3]>, limits: Vec<[Option<(f64, f64)>; 3]>, shares: Vec<f64>) -> Vec<f64> {
+    F::head_shares(&turns, &limits, &shares)
+}
+
 fn capture_py<'py>(py: Python<'py>, cap: &F::Capture) -> PyResult<Bound<'py, PyDict>> {
     let names = PyDict::new(py);
     for (n, v) in &cap.names {
@@ -143,7 +158,9 @@ fn frames<'py>(py: Python<'py>, times: &Bound<'py, PyAny>, fps: &Bound<'py, PyAn
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "facecap")?;
     m.add("__doc__", "Face capture recordings read as ARKit name curves (plan item 9.3b; spec/FORMAT.md \"ARKit names\").")?;
-    m.add("HEAD_SPLIT", PyTuple::new(py, F::HEAD_SPLIT.iter().map(|&(b, f)| (b, f)))?)?;
+    m.add("HEAD_SHARES", PyTuple::new(py, F::HEAD_SHARES)?)?;
+    m.add_function(wrap_pyfunction!(head_bones, &m)?)?;
+    m.add_function(wrap_pyfunction!(head_shares, &m)?)?;
     m.add_function(wrap_pyfunction!(llf_rotation, &m)?)?;
     m.add_function(wrap_pyfunction!(facecap_rotation, &m)?)?;
     m.add_function(wrap_pyfunction!(split_rotation, &m)?)?;

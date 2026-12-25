@@ -7,7 +7,7 @@
 
 Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)
 No Daz content involved, no phone: the cube figure (crates/dbb-synth, `sliders=True`) gets all 52 ARKit names (on
-its Smile and Happy sliders, by replacing the extension's arkit.GENESIS9), and the fake phone, bound to 127.0.0.1 in
+its Smile and Happy sliders, by replacing the extension's arkit.TABLES), and the fake phone, bound to 127.0.0.1 in
 a process of its own, answers the receiver's start message with one minute of frames at 60 fps, silent for 3 s
 after 40 s. Everything binds 127.0.0.1. The test calls the receiver's timer callback itself (timers do not run in
 background mode) every 4 ms, as Blender's timer would, and stalls for 50 ms every 2 s (a burst of 3 frames to read):
@@ -41,7 +41,7 @@ import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
 from dbb_format import arkit, package  # noqa: E402
 
-TABLE = {n: ("Smile" if i % 2 else "Happy", 1.0) for i, n in enumerate(arkit.NAMES)}
+TABLE = {n: (("Smile" if i % 2 else "Happy", 1.0),) for i, n in enumerate(arkit.NAMES)}
 FPS = 24
 SECONDS = 60.0  # -- --seconds S shortens the stream, and the times below with it
 PAUSE_AT, PAUSE_FOR = 40 / 60, 3.0  # a fraction of the stream; seconds
@@ -119,7 +119,7 @@ def main():
     args = _ext.script_args()
     importer = _ext.install()
     live = importlib.import_module(_ext.MODULE + ".live")
-    importer.arkit.GENESIS9 = TABLE
+    importer.arkit.TABLES["Genesis9"] = TABLE
     seconds = float(args.get("seconds", SECONDS))
     mutate = args.get("mutate")
     fmt = live.ifacialmocap

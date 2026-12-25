@@ -37,8 +37,10 @@ pub const LLF_EYES: [&str; 6] = ["LeftEyeYaw", "LeftEyePitch", "LeftEyeRoll", "R
 /// k, time, head position (3), head rotation (3), left eye (2), right eye (2)
 const FACECAP_FIXED: usize = 12;
 const RATES: [i64; 10] = [24, 25, 30, 48, 50, 60, 72, 90, 100, 120];
-/// Genesis 9's neck and head under the chest (spine4), and the share of the head rotation each one turns
-pub const HEAD_SPLIT: [(&str, f64); 3] = [("neck1", 0.4), ("neck2", 0.4), ("head", 0.2)];
+/// The neck and head above the chest: Genesis 9's, then Genesis 8.1's, 8's and 3's
+pub const HEAD_BONES: [[&str; 3]; 2] = [["neck1", "neck2", "head"], ["neckLower", "neckUpper", "head"]];
+/// The share of the head rotation each of them turns ([`head_shares`])
+pub const HEAD_SHARES: [f64; 3] = [0.4, 0.4, 0.2];
 
 /// A 3x3 matrix as row lists (numbers as Python keeps them: ints stay ints through `matmul`)
 pub type M = [[Num; 3]; 3];
@@ -174,6 +176,43 @@ pub fn rotation(axis: [f64; 3], angle: f64) -> Result<M> {
 pub fn split_rotation(m: &M, fractions: &[Num]) -> Result<Vec<M>> {
     let (axis, angle) = axis_angle(m)?;
     fractions.iter().map(|&f| rotation(axis, (f * angle).f())).collect()
+}
+
+/// The [`HEAD_BONES`] of a figure that `has` these bones
+pub fn head_bones(has: &dyn Fn(&str) -> bool) -> Option<[&'static str; 3]> {
+    HEAD_BONES.into_iter().find(|bones| bones.iter().all(|b| has(b)))
+}
+
+/// The share of a turn each bone takes: `shares` (adding up to 1), but what a bone's limits do not let it turn goes to
+/// the others in the same proportion, and what none can turn to all. `turns`: the whole turn as a rotation vector in
+/// each bone's own axes; `limits`: per bone and axis (lowest, highest) in the same unit, or none. A share of a rotation
+/// vector stands for the bone's angles, which holds for one axis and closely for the small shares of a head's turn.
+pub fn head_shares(turns: &[[f64; 3]], limits: &[[Option<(f64, f64)>; 3]], shares: &[f64]) -> Vec<f64> {
+    let most = |turn: &[f64; 3], limit: &[Option<(f64, f64)>; 3]| {
+        let axis = |(&t, l): (&f64, &Option<(f64, f64)>)| match *l {
+            Some((_, hi)) if t > 0.0 => (hi / t).max(0.0),
+            Some((lo, _)) if t < 0.0 => (lo / t).max(0.0),
+            _ => f64::INFINITY,
+        };
+        turn.iter().zip(limit).map(axis).fold(f64::INFINITY, f64::min)
+    };
+    let most: Vec<f64> = turns.iter().zip(limits).map(|(t, l)| most(t, l)).collect();
+    let mut out: Vec<Option<f64>> = vec![None; shares.len()]; // those that stopped at a limit
+    loop {
+        let left = 1.0 - out.iter().flatten().sum::<f64>();
+        let open: f64 = shares.iter().zip(&out).filter(|(_, o)| o.is_none()).map(|(s, _)| s).sum();
+        if open <= 0.0 {
+            return out.iter().zip(shares).map(|(o, s)| o.unwrap_or(0.0) + left * s).collect();
+        }
+        let stopped: Vec<usize> =
+            (0..shares.len()).filter(|&i| out[i].is_none() && left * shares[i] / open > most[i]).collect();
+        if stopped.is_empty() {
+            return out.iter().zip(shares).map(|(o, s)| o.unwrap_or(left * s / open)).collect();
+        }
+        for i in stopped {
+            out[i] = Some(most[i]);
+        }
+    }
 }
 
 /// Angle (radians) of the rotation from a to b.

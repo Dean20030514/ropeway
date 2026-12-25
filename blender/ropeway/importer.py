@@ -1221,6 +1221,12 @@ def add_arkit(rig, rec, recs, report):
     if lay["missing"]:
         report.warn(f"{rec['label']}: {len(lay['missing'])} ARKit names have no slider (send their groups from Daz to "
                     f"use them): {some(lay['missing'])}")
+    if lay["none"]:
+        report.warn(f"{rec['label']}: {len(lay['none'])} ARKit names have no counterpart on this figure: "
+                    f"{some(lay['none'])}")
+    if lay["approximate"]:
+        report.warn(f"{rec['label']}: its {len(lay['names'])} ARKit names move the figure's own face controls, which "
+                    f"only come close to ARKit's shapes, and a control for both sides moves both")
     for name in lay["names"]:
         rig[name] = 0.0
         rig.id_properties_ui(name).update(default=0.0, min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,

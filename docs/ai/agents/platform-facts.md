@@ -1497,6 +1497,50 @@ the fastest of three imports into an empty scene:
 - Daz's Transfer Utility fits to the figure as it stands. A pose made with pose controls (`/Pose Controls`, through ERC)
   stays when only the bones' own channels go to 0: a shirt fitted to raised arms was 31 cm off.
 
+## ARKit names on Genesis 8 and 3 (root plan item 107, run 20261225-093718-GenSend)
+
+- Genesis 8.1 has a slider for every ARKit shape under other names than Genesis 9's; 8 and 3 have none, and their names
+  move pose controls (`crates/dbb-format/src/arkit.rs`). The table compares the moves of the vertices of Face and Lips
+  with Genesis 8.1's own shape of the same sex (`tests/blender/check_arkit_generations.py`; 8 by vertex number, 3 by the
+  nearest point): direction (1: all points move the same way) / size (1: as far). Right as Left. `mouthClose` with
+  `jawOpen` at 1; 8.1 and 9 are Daz's own shapes.
+
+| Name | 8 female | 8 male | 3 female | 3 male |
+|---|---|---|---|---|
+| `eyeBlinkLeft` | 0.89 / 0.67 | 0.88 / 0.69 | 0.90 / 0.73 | 0.89 / 0.75 |
+| `eyeSquintLeft` | 0.69 / 0.69 | 0.69 / 0.70 | 0.68 / 0.67 | 0.68 / 0.68 |
+| `eyeWideLeft` | 0.88 / 0.38 | 0.90 / 0.37 | 0.88 / 0.38 | 0.90 / 0.37 |
+| `jawForward` | 0.98 / 0.99 | 0.98 / 0.99 | 0.98 / 0.99 | 0.98 / 0.98 |
+| `jawLeft` | 0.92 / 0.94 | 0.93 / 0.93 | 0.99 / 0.98 | 0.99 / 0.97 |
+| `jawOpen` | 0.97 / 0.71 | 0.97 / 0.71 | 0.98 / 0.98 | 0.98 / 0.97 |
+| `mouthClose` | 0.90 / 0.71 | 0.90 / 0.71 | none | none |
+| `mouthFunnel` | 0.89 / 0.89 | 0.89 / 0.88 | 0.88 / 0.89 | 0.89 / 0.88 |
+| `mouthPucker` | 0.92 / 0.83 | 0.92 / 0.81 | 0.94 / 0.90 | 0.94 / 0.88 |
+| `mouthLeft` | 0.92 / 0.74 | 0.92 / 0.74 | 0.93 / 0.76 | 0.93 / 0.76 |
+| `mouthSmileLeft` | 0.86 / 0.74 | 0.86 / 0.72 | 0.83 / 0.72 | 0.83 / 0.70 |
+| `mouthFrownLeft` | 0.77 / 0.77 | 0.77 / 0.77 | 0.64 / 0.68 | 0.65 / 0.68 |
+| `mouthDimpleLeft` | 0.85 / 0.58 | 0.85 / 0.58 | 0.85 / 0.58 | 0.85 / 0.58 |
+| `mouthStretchLeft` | 0.95 / 0.95 | 0.95 / 0.95 | 0.72 / 0.61 | 0.71 / 0.61 |
+| `mouthRollLower` | 0.82 / 0.81 | 0.82 / 0.85 | 0.83 / 0.84 | 0.83 / 0.87 |
+| `mouthRollUpper` | 0.88 / 0.89 | 0.89 / 0.92 | 0.89 / 0.92 | 0.91 / 0.92 |
+| `mouthShrugLower` | 0.79 / 0.78 | 0.79 / 0.78 | 0.79 / 0.78 | 0.79 / 0.78 |
+| `mouthShrugUpper` | 0.73 / 0.74 | 0.74 / 0.74 | 0.73 / 0.74 | 0.74 / 0.74 |
+| `mouthPressLeft` | 0.84 / 0.78 | 0.83 / 0.78 | 0.71 / 0.70 | 0.70 / 0.70 |
+| `mouthLowerDownLeft` | 0.90 / 0.73 | 0.90 / 0.74 | 0.90 / 0.73 | 0.90 / 0.74 |
+| `mouthUpperUpLeft` | 0.86 / 0.73 | 0.86 / 0.73 | 0.84 / 0.72 | 0.85 / 0.72 |
+| `browDownLeft` | 0.90 / 0.90 | 0.90 / 0.90 | 0.82 / 0.84 | 0.82 / 0.84 |
+| `browInnerUp` | 0.93 / 0.95 | 0.93 / 0.95 | 0.93 / 0.95 | 0.93 / 0.95 |
+| `browOuterUpLeft` | 0.86 / 0.85 | 0.86 / 0.85 | 0.86 / 0.85 | 0.86 / 0.85 |
+| `cheekPuff` | 0.92 / 0.92 | 0.91 / 0.90 | 0.92 / 0.92 | 0.91 / 0.91 |
+| `cheekSquintLeft` | 0.83 / 0.81 | 0.82 / 0.83 | 0.83 / 0.81 | 0.82 / 0.82 |
+| `noseSneerLeft` | 0.83 / 0.84 | 0.83 / 0.85 | 0.81 / 0.83 | 0.81 / 0.85 |
+
+- `eCTRLTongueIn-Out` of Genesis 8 and 3 scales the tongue bones along z (up to 1.35) and x: a package has no slider for a
+  scale along one axis, so in Blender it moves nothing and `tongueOut` is left out. 8.1's `facs_bs_TongueOut` moves the
+  tongue's bones.
+- Eyes: `eCTRLEyesSideSide` turns both by 20 degrees, `eCTRLEyesCrossed` each by 25 the other way round, `eCTRLEyesUpDown`
+  both by 16; 8.1's own controls turn each eye by itself, 30 degrees sideways and 20 up and down.
+
 ## Blender: a figure changed in place (Blender 5.2.6 and 5.3.1, root plan item 83, `tests/blender/test_resend*_synth.py`)
 
 - A bytes custom property that is there already is cut at its first zero byte when it is assigned again (`me["x"] =

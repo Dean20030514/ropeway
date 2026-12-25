@@ -226,9 +226,9 @@ fn axes_through_files() {
 #[test]
 fn split() {
     let m = llf(0.5, -0.3, 0.2);
-    let fractions: Vec<Num> = F::HEAD_SPLIT.iter().map(|(_, s)| Float(*s)).collect();
+    let fractions = f(F::HEAD_SHARES);
     let parts = F::split_rotation(&m, &fractions).unwrap();
-    assert!((F::HEAD_SPLIT.iter().map(|(_, s)| s).sum::<f64>() - 1.0).abs() < 5e-8);
+    assert!((F::HEAD_SHARES.iter().sum::<f64>() - 1.0).abs() < 5e-8);
     let total = parts[1..].iter().fold(parts[0], |t, p| F::matmul(&t, p));
     assert!(F::angle_between(&total, &m).unwrap() < 1e-9);
     let reversed_total = F::matmul(&F::matmul(&parts[2], &parts[1]), &parts[0]); // the parts share the axis
@@ -241,6 +241,40 @@ fn split() {
     let (axis, angle) = F::axis_angle(&half).unwrap();
     assert!((angle - PI).abs() < 5e-8);
     assert!(close(&axis.map(f64::abs), &[0.0, 1.0, 0.0], 1e-6));
+}
+
+/// What a bone's limits do not let it turn goes to the others (root plan item 107): Genesis 8's upper neck nods 12
+/// degrees forward where Genesis 9's nods 24, its other limits are Genesis 9's.
+#[test]
+fn head_shares() {
+    let free = [None; 3];
+    let nod = |lo: f64, hi: f64| [Some((lo, hi)), None, None];
+    let limits = [nod(-25.0, 40.0), nod(-27.0, 12.0), nod(-30.0, 25.0)];
+    let shares = |x: f64, limits: &[[Option<(f64, f64)>; 3]; 3]| F::head_shares(&[[x, 0.0, 0.0]; 3], limits, &F::HEAD_SHARES);
+    let near = |got: Vec<f64>, want: [f64; 3]| assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?} {want:?}");
+    near(shares(30.0, &limits), [0.4, 0.4, 0.2]); // 12, 12 and 6 degrees: just inside
+    near(shares(45.0, &limits), [22.0 / 45.0, 12.0 / 45.0, 11.0 / 45.0]); // 6 left over, 2 to 1
+    near(shares(75.0, &limits), [40.0 / 75.0, 12.0 / 75.0, 23.0 / 75.0]); // the lower neck stops too
+    near(shares(-60.0, &limits), [24.0 / 60.0, 24.0 / 60.0, 12.0 / 60.0]); // backwards
+    near(shares(-75.0, &limits), [25.0 / 75.0, 27.0 / 75.0, 23.0 / 75.0]); // both parts of the neck stop
+    // further than all three go: the rest by the shares, so that nothing is lost while the limits are off
+    let far = shares(97.0, &limits);
+    near(far.clone(), [(40.0 + 8.0) / 97.0, (12.0 + 8.0) / 97.0, (25.0 + 4.0) / 97.0]);
+    assert!((far.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    near(shares(200.0, &[free; 3]), [0.4, 0.4, 0.2]);
+    // each bone sees the turn in its own axes, and the axis that stops first counts
+    let turns = [[0.0, 0.0, 45.0], [45.0, 30.0, 0.0], [0.0, -45.0, 0.0]];
+    let limits = [free, [Some((-27.0, 12.0)), Some((-9.0, 6.0)), None], [None, Some((-22.0, 22.0)), None]];
+    near(F::head_shares(&turns, &limits, &F::HEAD_SHARES), [(1.0 - 0.2) * 2.0 / 3.0, 0.2, (1.0 - 0.2) / 3.0]);
+    near(shares(0.0, &[nod(0.0, 0.0); 3]), [0.4, 0.4, 0.2]); // no turn: nothing stops it
+}
+
+#[test]
+fn head_bones() {
+    let bones = |names: &[&str]| F::head_bones(&|b| names.contains(&b));
+    assert_eq!(bones(&["neck1", "neck2", "head", "spine4"]), Some(["neck1", "neck2", "head"]));
+    assert_eq!(bones(&["head", "neckUpper", "neckLower"]), Some(["neckLower", "neckUpper", "head"]));
+    assert_eq!(bones(&["neckLower", "neck2", "head"]), None);
 }
 
 fn capture_40() -> Capture {

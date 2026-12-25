@@ -289,6 +289,10 @@ MESSAGES = {
     "{}: shell target {} not imported; shell not drawn": "{0}：外壳所在的物体 {1} 没有导入，外壳不显示",
     "{}: {#} ARKit names have no slider (send their groups from Daz to use them): {}":
         "{0}：{1} 个 ARKit 名字没有滑块（要用的话从 DAZ 发送它们所在的滑块组）：{2}",
+    "{}: {#} ARKit names have no counterpart on this figure: {}": "{0}：这代人物没有 {1} 个 ARKit 名字对应的控制项：{2}",
+    ("{}: its {#} ARKit names move the figure's own face controls, which only come close to ARKit's shapes, and a "
+     "control for both sides moves both"):
+        "{0}：{1} 个 ARKit 名字用的是人物自己的面部控制项，和 ARKit 的形状只是接近；分不出左右的控制项两边一起动",
     "{}: control {}: {*}": "{0}：控制项 {1}：{2}",
     "{}: controls not driven: {*}": "{0}：控制项没有生效：{1}",
     "{}: controls not evaluated: {*}": "{0}：控制项算不出来：{1}",
@@ -717,7 +721,9 @@ MESSAGES = {
     "{#} names have no slider on {}, left out: {}": "{0} 个名字在 {1} 上没有滑块，已略过：{2}",
     "Eye rotation columns are not used: the eyes follow the eyeLook names": "没有用眼球旋转那几列：眼睛跟着 eyeLook 名字动",
     "the file has no head rotation": "文件里没有头部旋转",
-    "no {} bones: head rotation needs Genesis 9's neck1, neck2 and head": "没有骨骼 {0}：头部旋转需要 Genesis 9 的 neck1、neck2 和 head",
+    ("head rotation needs the neck and head bones of Genesis 9 (neck1, neck2, head) or of Genesis 8 and 3 (neckLower, "
+     "neckUpper, head)"):
+        "头部旋转需要 Genesis 9 的颈和头骨骼（neck1、neck2、head），或 Genesis 8、3 的（neckLower、neckUpper、head）",
     "a Rigify rig poses the neck and head: head rotation is left out (key its neck and head controls)":
         "颈和头由 Rigify 控制骨架带动：没有写头部旋转（请给它的颈和头控制器打关键帧）",
     "{} rotates by axis and angle: head rotation needs Euler or quaternion bones":

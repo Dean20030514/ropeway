@@ -781,15 +781,24 @@ scene can turn one channel's off (plan item 17.3).
 Plan item 9.3: Apple's 52 face-capture names (ARKit `ARFaceAnchor.BlendShapeLocation`, e.g. `eyeBlinkLeft`, `jawOpen`;
 Left and Right are the face's own sides) as an extra layer on a figure's sliders. Nothing in the package changes:
 importers find the names' sliders among the figure's (and its followers') slider Controls by Daz modifier name
-(`sliders.modifier_name`), using the table `GENESIS9` in `crates/dbb-format/src/arkit.rs` (`dbb_format.arkit`). Each
-name adds `weight * value` (weight +1 or -1; two names of a direction pair, e.g. `jawLeft` and `jawRight`, reach one
-signed control) to the own value of its slider:
+(`sliders.modifier_name`), using the table in `crates/dbb-format/src/arkit.rs` (`dbb_format.arkit`, `TABLES`) whose key
+the figure's Daz name (`Object.name`) begins with, `Genesis9`'s for any other. Each name adds `weight * value` to the own
+value of one or more sliders (two names of a direction pair, e.g. `jawLeft` and `jawRight`, reach one signed control):
 
     own value = clamp(user's value + sum of weight * name, min, max)    (clamp if the slider is clamped)
 
 which is what Daz does with an own value it is given, so the formulas read that sum wherever they read the slider.
-Importers give each name that reaches a slider a property from 0 to 1 and keep the slider's own property for the user;
-a figure some of whose names reach no slider (their groups were not exported) gets the others and a warning.
+Importers give each name all of whose sliders are there a property from 0 to 1 and keep the slider's own property for
+the user; a figure some of whose names lack a slider (their groups were not exported) gets the others and a warning.
+
+The tables (root plan item 107):
+
+- `Genesis9`, `Genesis8_1`: Daz made a slider for each of the 52 shapes, weight 1 or -1.
+- `Genesis8`, `Genesis3`: no such shapes; the names move the figure's own pose controls, up to two each, with weights
+  that come closest to Genesis 8.1's shapes on the same face surface (measured per name in
+  `docs/ai/agents/platform-facts.md`, "ARKit names on Genesis 8 and 3"). A control for both sides moves both. Nothing
+  for `tongueOut` on either (its control scales the tongue's bones along one axis, see "Sliders") nor for `mouthClose` on
+  Genesis 3. Importers say that the names only come close, and which have nothing.
 "Blender to Daz" writes that sum as the slider's own value (see "Sliders"), so Daz shows the same face with no ARKit
 names of its own.
 
@@ -809,7 +818,10 @@ row at the start frame, keys linear. Head angles as Daz-axes rotations (+X the f
 Live Link Face `Ry(-yaw) Rx(-pitch) Rz(roll)` (yaw to the figure's right, pitch chin up, roll top to the right), Face
 Cap `Rx(x) Ry(y) Rz(z)` (x chin down, y to the figure's left, z top to the right); read as Diffeomorphic's importers
 read them, not yet checked against a real recording. On request the rotation, relative to the chest, is shared out
-over Genesis 9's neck1, neck2 and head (0.4, 0.4, 0.2) as turns about its own axis, each seen in the bone's rest frame.
+over the two neck bones and the head (0.4, 0.4, 0.2; `neck1`, `neck2`, `head` of Genesis 9, `neckLower`, `neckUpper`,
+`head` of Genesis 8.1, 8 and 3) as turns about its own axis, each seen in the bone's rest frame. What a bone's Daz limits
+("Limits"), while they are on, do not let it turn goes to the others in the same proportion, and to all once none can
+turn further: Genesis 8's upper neck nods 12 degrees forward, which a nod of 30 reaches, Genesis 9's 24.
 
 iFacialMocap live (plan item 9.3c; `crates/dbb-format/src/ifacialmocap.rs` (`dbb_format.ifacialmocap`), the Blender
 extension's `live.py`), from the app's developer page: the computer sends

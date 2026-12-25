@@ -46,7 +46,7 @@ TOL_VALUE = 1e-6
 SIGN_DEG = 20.0
 MOVE_CM = 0.5
 D = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)))  # Daz axes to Blender axes
-NECK = [b for b, _ in facecap.HEAD_SPLIT]
+NECK = ["neck1", "neck2", "head"]
 
 
 def rot(m):
@@ -219,13 +219,13 @@ def main():
 
         capture.import_capture(bpy.context, arm, short, 1, head=True)
         base = accuracy(short_secs, short_rotation)
-        saved_split, saved_axes = capture.facecap.HEAD_SPLIT, capture.DAZ_TO_BLENDER
+        saved_shares, saved_axes = capture.facecap.head_shares, capture.DAZ_TO_BLENDER
         try:
-            capture.facecap.HEAD_SPLIT = (("neck1", 0.4), ("neck2", 0.4), ("head", 0.1))
+            capture.facecap.head_shares = lambda *_a: [0.4, 0.4, 0.1]
             capture.import_capture(bpy.context, arm, short, 1, head=True)
             shares = accuracy(short_secs, short_rotation)
         finally:
-            capture.facecap.HEAD_SPLIT = saved_split
+            capture.facecap.head_shares = saved_shares
         try:
             setattr(capture, "DAZ_TO_BLENDER", Matrix.Identity(3))
             capture.import_capture(bpy.context, arm, short, 1, head=True)

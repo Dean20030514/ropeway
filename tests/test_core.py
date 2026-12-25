@@ -551,12 +551,17 @@ class ModulesTest(unittest.TestCase):
     def test_arkit(self):
         controls = [{"id": "Genesis9:facs_bs_JawOpen", "min": 0.0, "max": 1.0, "clamped": True, "slider": True}]
         self.assertEqual(arkit.layer(controls, "Genesis9")["names"], ["jawOpen"])
-        saved = arkit.GENESIS9
-        try:  # layer's default table is the module's GENESIS9 when it is called
-            arkit.GENESIS9 = {"jawOpen": ("facs_bs_Other", 1.0)}
-            self.assertEqual(arkit.layer(controls, "Genesis9")["names"], [])
+        saved = arkit.TABLES["Genesis9"]
+        try:  # layer's default table is the figure's in the module's TABLES when it is called
+            arkit.TABLES["Genesis9"] = {"jawOpen": (("facs_bs_Other", 1.0),)}
+            lay = arkit.layer(controls, "Genesis9")
+            self.assertEqual((lay["names"], lay["missing"], len(lay["none"])), ([], ["jawOpen"], 51))
+            self.assertIs(lay["approximate"], False)
+            self.assertIs(arkit.layer(controls, "Genesis8Male")["approximate"], True)
         finally:
-            arkit.GENESIS9 = saved
+            arkit.TABLES["Genesis9"] = saved
+        self.assertEqual({k: len(v) for k, v in arkit.TABLES.items()},
+                         {"Genesis9": 52, "Genesis8_1": 52, "Genesis8": 51, "Genesis3": 50})
         with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
             arkit.layer([["jawOpen"]], "Genesis9")
         jaw = {"id": "J", "min": 0, "max": 1, "clamped": True, "terms": [["jawOpen", 1.0]]}

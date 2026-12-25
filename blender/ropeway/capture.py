@@ -4,13 +4,14 @@
 
 """Face capture recordings on a figure's ARKit names (plan item 9.3b): a Live Link Face CSV or a Face Cap TXT
 (dbb_format.facecap) keyed on the armature's ARKit name properties (spec/FORMAT.md "ARKit names"), and on request the
-head rotation on Genesis 9's neck and head.
+head rotation on the figure's neck and head.
 
 Rows become keys at their own times in scene frames (the first row at the start frame, so a 60 fps recording in a
 24 fps scene keys between frames), linear between rows; keys already there in that span are replaced. The head
-rotation, relative to the chest, is shared out over neck1, neck2 and head (facecap.HEAD_SPLIT) as turns about one
-axis, which put together give the recorded rotation exactly: each bone's own rotation is that turn seen in its rest
-frame (B^-1 R B), whatever the bones above it do.
+rotation, relative to the chest, is shared out over the two neck bones and the head (facecap.HEAD_SHARES) as turns
+about one axis, which put together give the recorded rotation exactly: each bone's own rotation is that turn seen in its
+rest frame (B^-1 R B), whatever the bones above it do. What a bone's Daz limits do not let it turn goes to the others
+(facecap.head_shares, root plan item 107).
 """
 
 import math
@@ -53,21 +54,31 @@ def write_keys(obj, path, index, frames, values):
     return len(frames)
 
 
+def _limits(pb):
+    """[(lowest, highest) in radians or None] per Euler angle of the bone: its Daz limits while they are on."""
+    c = pb.constraints.get(importer.LIMITS_CONSTRAINT)
+    on = c is not None and not c.mute
+    return [(getattr(c, f"min_{a}"), getattr(c, f"max_{a}")) if on and getattr(c, f"use_limit_{a}") else None
+            for a in "xyz"]
+
+
 def head_channels(rig, rotations):
-    """{bone: (data path, [values per channel])} turning neck1, neck2 and head by the Daz-axes `rotations` relative
-    to the chest; or a reason why not."""
-    names = [b for b, _ in facecap.HEAD_SPLIT]
-    missing = [b for b in names if b not in rig.pose.bones]
-    if missing:
-        return f"no {some(missing)} bones: head rotation needs Genesis 9's neck1, neck2 and head"
+    """{bone: (data path, [values per channel])} turning the neck and head by the Daz-axes `rotations` relative to the
+    chest; or a reason why not."""
+    names = facecap.head_bones(rig.pose.bones.keys())
+    if names is None:
+        return "head rotation needs the neck and head bones of Genesis 9 (neck1, neck2, head) or of Genesis 8 and 3 " \
+               "(neckLower, neckUpper, head)"
     if any(rig.pose.bones[b].constraints.get(rigify_rig.CONSTRAINT) for b in names):
         return "a Rigify rig poses the neck and head: head rotation is left out (key its neck and head controls)"
-    fractions = [f for _, f in facecap.HEAD_SPLIT]
+    limits = [_limits(rig.pose.bones[b]) for b in names]
     rest = {b: rig.data.bones[b].matrix_local.to_quaternion() for b in names}
     out = {b: [] for b in names}
     for r in rotations:
         blender = DAZ_TO_BLENDER @ Matrix(r) @ DAZ_TO_BLENDER.transposed()
-        for b, part in zip(names, facecap.split_rotation([list(row) for row in blender], fractions)):
+        turn = blender.to_quaternion().to_exponential_map()
+        shares = facecap.head_shares([rest[b].inverted() @ turn for b in names], limits, facecap.HEAD_SHARES)
+        for b, part in zip(names, facecap.split_rotation([list(row) for row in blender], shares)):
             out[b].append(rest[b].inverted() @ Matrix(part).to_quaternion() @ rest[b])
     channels = {}
     for b in names:

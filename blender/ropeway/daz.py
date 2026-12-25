@@ -271,8 +271,9 @@ TRANSLATIONS = {
     "Row": "行",
     "Row of the file (1: the first) with the actor's neutral face": "文件里演员中性表情所在的行（1 为第一行）",
     "Head Rotation": "头部旋转",
-    "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)":
-        "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
+    ("Turn the neck and head as the recording's head turns: lower neck 40%, upper neck 40%, head 20%; the others take "
+     "over what a bone's Daz limits stop"):
+        "按录制里的头部转动转颈和头：下颈 40%、上颈 40%、头 20%；某一节转到 DAZ 的限位后，其余的由另外两节补上",
     "iFacialMocap": "iFacialMocap",
     "Phone": "手机",
     "IP address iFacialMocap shows on the phone": "iFacialMocap 在手机上显示的 IP 地址",
@@ -1198,7 +1199,8 @@ class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
                              default=1, min=1)
     head_rotation: BoolProperty(
         name="Head Rotation",
-        description="Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)")
+        description="Turn the neck and head as the recording's head turns: lower neck 40%, upper neck 40%, head 20%; "
+                    "the others take over what a bone's Daz limits stop")
 
     @classmethod
     def poll(cls, context):

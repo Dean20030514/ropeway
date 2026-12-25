@@ -31,7 +31,7 @@ import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices  # noqa: E402
 from dbb_format import package  # noqa: E402
 
-TABLE = {"jawLeft": ("Smile", 1.0), "jawRight": ("Smile", -1.0), "jawOpen": ("Happy", 1.0)}
+TABLE = {"jawLeft": (("Smile", 1.0),), "jawRight": (("Smile", -1.0),), "jawOpen": (("Happy", 1.0),)}
 SMILE, HAPPY = '["CubeFigure:Smile"]', '["CubeFigure:Happy"]'
 
 
@@ -39,7 +39,7 @@ def main():
     args = _ext.script_args()
     importer = _ext.install()
     addon_utils.enable("rigify", default_set=True)
-    importer.arkit.GENESIS9 = TABLE
+    importer.arkit.TABLES["Genesis9"] = TABLE
     ai = {n: importlib.import_module(f"{_ext.MODULE}.ai.{n}") for n in ("tools", "edit", "anim", "transfer")}
     refused = sys.modules[_ext.MODULE + ".ai"].ToolError
     checks, info = {}, {}

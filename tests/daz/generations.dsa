@@ -12,6 +12,8 @@
 //     a fresh figure (rotation limits off, as in Blender) and compares every vertex of the figure with Blender's: the
 //     sculpt and pose, the figure's own keys, a motion file's; writes <tag>-<key>-garment.json (the garment made in
 //     Blender and the body, in that pose) for the check in Blender.
+//   mode "faces" (root plan item 107): sets the slider values tests/blender/check_arkit_generations.py wrote (job.combos,
+//     one file) on each figure, one combination after the other, and writes what Daz shows (<key>@<label>.truth.json).
 // job.only: some of the keys g8f, g8m, g81f, g81m, g3f, g3m.
 // Run: cargo xtask daz-run transfer --script tests\daz\generations.dsa --instance GenSend --job <job.json> --timeout 1800
 (function () {
@@ -247,9 +249,30 @@
         });
     }
 
+    // each combination's sliders at its values, the others the file names at 0
+    function faces(key, combos) {
+        const got = out.info[key] = { combos: 0, missing: [] };
+        const fig = step("load_" + key, function () { return load(key, false); });
+        if (!fig) { return; }
+        const rec = recorderOf(fig), props = {};
+        combos.forEach(function (c) { Object.keys(c.sliders).forEach(function (id) { props[id] = rec.propOf(id); }); });
+        got.missing = Object.keys(props).filter(function (id) { return !props[id]; });
+        if (got.missing.length) { out.errors[key + "_missing"] = got.missing.join(", "); return; }
+        step("faces_" + key, function () {
+            combos.forEach(function (c) {
+                Object.keys(props).forEach(function (id) { props[id].setValue(id in c.sliders ? c.sliders[id] : 0); });
+                dbb.writeText(dir + "/" + key + "@" + c.label + ".truth.json", rec.record(c.label, []));
+                got.combos++;
+            });
+        });
+    }
+
     const keys = Object.keys(FIGURES).filter(function (k) { return !job.only || job.only.indexOf(k) >= 0; });
     if (job.mode === "send") {
         keys.forEach(send);
+    } else if (job.mode === "faces") {
+        const c = g9.readJson(job.combos[0]);
+        keys.forEach(function (k) { if (c.figures[k]) { faces(k, c.figures[k]); } });
     } else {
         job.combos.forEach(function (path) {
             const c = g9.readJson(path);

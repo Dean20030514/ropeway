@@ -5,14 +5,23 @@
 //! ARKit face-capture names on top of a figure's face sliders (spec/FORMAT.md "ARKit names", plan item 9.3; was
 //! src/dbb_format/arkit.py, plan item 29.3).
 //!
-//! The 52 names are Apple's (ARFaceAnchor.BlendShapeLocation); Left and Right are the face's own sides, as in Genesis 9.
-//! Each name adds `weight * value` to the own value of one Genesis 9 slider, named by its Daz modifier
-//! ([`sliders::modifier_name`]): a one-sided ARKit shape to the visible one-sided morph, a two-sided one to the control
-//! Daz itself uses to drive both sides, a direction to the signed control (positive = left, forward, up; the left eye's
-//! side-to-side control is positive inwards, the right eye's outwards). The table was made from Apple's names, the
-//! controls of a Genesis 9 exported from Daz Studio 6.26 and the signs in Genesis 9's own formulas, and compared with
-//! Diffeomorphic's `data/facs/genesis9.json` (GPL-2.0-or-later) and daz3d/DazToRoblox (Apache-2.0); see
-//! docs/调研.md part 3, 9.3.
+//! The 52 names are Apple's (ARFaceAnchor.BlendShapeLocation); Left and Right are the face's own sides, as in Daz's
+//! figures. Each name adds `weight * value` to the own value of one or more sliders, named by their Daz modifier
+//! ([`sliders::modifier_name`]); [`TABLES`] says which, by the figure (root plan item 107):
+//!
+//! - Genesis 9: a one-sided ARKit shape to the visible one-sided morph, a two-sided one to the control Daz itself uses
+//!   to drive both sides, a direction to the signed control (positive = left, forward, up; the left eye's side-to-side
+//!   control is positive inwards, the right eye's outwards). Made from Apple's names, the controls of a Genesis 9
+//!   exported from Daz Studio 6.26 and the signs in Genesis 9's own formulas, and compared with Diffeomorphic's
+//!   `data/facs/genesis9.json` (GPL-2.0-or-later) and daz3d/DazToRoblox (Apache-2.0); see docs/调研.md part 3, 9.3.
+//! - Genesis 8.1: the same shapes under other names. Its `facs_ctrl_EyeLookIn...` and `facs_jnt_EyeLookUp...` move the
+//!   lids only: the signed controls turn the eyes. `facs_bs_MouthClose_div2` acts while the jaw is open.
+//! - Genesis 8 and 3 have no such shapes: their pose controls put together, the weights fitted to what Genesis 8.1's
+//!   shapes do to the same face surface. A control for both sides moves both. Several controls mean the opposite on the
+//!   two (jaw sideways, lower lip up), hence two tables. The eye controls turn both eyes: "side to side" by 20 degrees
+//!   and "crossed" by 25, together one eye by the 30 degrees of Genesis 8.1. Genesis 3 has nothing for mouthClose. Both
+//!   have a control for tongueOut, but it scales the tongue's bones along one axis, which a package does not carry
+//!   (spec/FORMAT.md "Sliders"): in Blender the name would move nothing, so it is left out.
 
 use crate::num::{self, Float};
 use crate::record::{compared, field, float, get, items, num_value, number, unpack};
@@ -32,72 +41,199 @@ pub const NAMES: [&str; 52] = [
     "noseSneerRight", "tongueOut",
 ];
 
-/// ARKit name -> (Daz modifier name, weight)
-pub const GENESIS9: [(&str, &str, f64); 52] = [
-    ("eyeBlinkLeft", "facs_bs_EyeBlinkLeft", 1.0),
-    ("eyeLookDownLeft", "facs_ctrl_EyeLookUp-DownLeft", -1.0),
-    ("eyeLookInLeft", "facs_ctrl_EyeLookSide-SideLeft", 1.0),
-    ("eyeLookOutLeft", "facs_ctrl_EyeLookSide-SideLeft", -1.0),
-    ("eyeLookUpLeft", "facs_ctrl_EyeLookUp-DownLeft", 1.0),
-    ("eyeSquintLeft", "facs_bs_EyeSquintLeft", 1.0),
-    ("eyeWideLeft", "facs_ctrl_EyeWideLeft", 1.0),
-    ("eyeBlinkRight", "facs_bs_EyeBlinkRight", 1.0),
-    ("eyeLookDownRight", "facs_ctrl_EyeLookUp-DownRight", -1.0),
-    ("eyeLookInRight", "facs_ctrl_EyeLookSide-SideRight", -1.0),
-    ("eyeLookOutRight", "facs_ctrl_EyeLookSide-SideRight", 1.0),
-    ("eyeLookUpRight", "facs_ctrl_EyeLookUp-DownRight", 1.0),
-    ("eyeSquintRight", "facs_bs_EyeSquintRight", 1.0),
-    ("eyeWideRight", "facs_ctrl_EyeWideRight", 1.0),
-    ("jawForward", "facs_ctrl_JawForward-Recess", 1.0),
-    ("jawLeft", "facs_ctrl_JawLeft-Right", 1.0),
-    ("jawRight", "facs_ctrl_JawLeft-Right", -1.0),
-    ("jawOpen", "facs_bs_JawOpen", 1.0),
-    ("mouthClose", "facs_ctrl_MouthClose", 1.0),
-    ("mouthFunnel", "facs_ctrl_MouthFunnel", 1.0),
-    ("mouthPucker", "facs_ctrl_MouthPucker", 1.0),
-    ("mouthLeft", "facs_ctrl_MouthLeft-Right", 1.0),
-    ("mouthRight", "facs_ctrl_MouthLeft-Right", -1.0),
-    ("mouthSmileLeft", "facs_bs_MouthSmileLeft", 1.0),
-    ("mouthSmileRight", "facs_bs_MouthSmileRight", 1.0),
-    ("mouthFrownLeft", "facs_bs_MouthFrownLeft", 1.0),
-    ("mouthFrownRight", "facs_bs_MouthFrownRight", 1.0),
-    ("mouthDimpleLeft", "facs_bs_MouthDimpleLeft", 1.0),
-    ("mouthDimpleRight", "facs_bs_MouthDimpleRight", 1.0),
-    ("mouthStretchLeft", "facs_bs_MouthStretchLeft", 1.0),
-    ("mouthStretchRight", "facs_bs_MouthStretchRight", 1.0),
-    ("mouthRollLower", "facs_ctrl_MouthRollLower", 1.0),
-    ("mouthRollUpper", "facs_ctrl_MouthRollUpper", 1.0),
-    ("mouthShrugLower", "facs_ctrl_MouthShrugLower", 1.0),
-    ("mouthShrugUpper", "facs_ctrl_MouthShrugUpper", 1.0),
-    ("mouthPressLeft", "facs_ctrl_MouthPressLeft", 1.0),
-    ("mouthPressRight", "facs_ctrl_MouthPressRight", 1.0),
-    ("mouthLowerDownLeft", "facs_bs_MouthLowerDownLeft", 1.0),
-    ("mouthLowerDownRight", "facs_bs_MouthLowerDownRight", 1.0),
-    ("mouthUpperUpLeft", "facs_bs_MouthUpperUpLeft", 1.0),
-    ("mouthUpperUpRight", "facs_bs_MouthUpperUpRight", 1.0),
-    ("browDownLeft", "facs_bs_BrowDownLeft", 1.0),
-    ("browDownRight", "facs_bs_BrowDownRight", 1.0),
-    ("browInnerUp", "facs_ctrl_BrowInnerUp", 1.0),
-    ("browOuterUpLeft", "facs_bs_BrowOuterUpLeft", 1.0),
-    ("browOuterUpRight", "facs_bs_BrowOuterUpRight", 1.0),
-    ("cheekPuff", "facs_ctrl_CheekPuff", 1.0),
-    ("cheekSquintLeft", "facs_bs_CheekSquintLeft", 1.0),
-    ("cheekSquintRight", "facs_bs_CheekSquintRight", 1.0),
-    ("noseSneerLeft", "facs_bs_NoseSneerLeft", 1.0),
-    ("noseSneerRight", "facs_bs_NoseSneerRight", 1.0),
-    ("tongueOut", "facs_bs_TongueOut", 1.0),
+/// An ARKit name and the Daz controls it moves, with weights. `{side}` in the name stands for Left and Right, and in the
+/// controls for the same side, as `{s}` does for L and R.
+pub type Row = (&'static str, &'static [(&'static str, f64)]);
+
+pub struct Table {
+    /// What the Daz names of the figures it is for begin with
+    pub figure: &'static str,
+    /// Whether Daz made the sliders for these very shapes; else they only come close
+    pub exact: bool,
+    pub rows: &'static [Row],
+}
+
+/// By figure; the first serves the figures none is for. A longer beginning comes before a shorter one it starts with.
+pub static TABLES: [Table; 4] = [
+    Table { figure: "Genesis9", exact: true, rows: GENESIS9 },
+    Table { figure: "Genesis8_1", exact: true, rows: GENESIS81 },
+    Table { figure: "Genesis8", exact: false, rows: GENESIS8 },
+    Table { figure: "Genesis3", exact: false, rows: GENESIS3 },
 ];
 
-/// An entry of a name table, `modifier, weight = table.get(name, (None, 0.0))`: the Daz modifier (None or empty: no
-/// slider) and the weight (`float()` of it is read only for a name that reaches a slider)
-pub type Entry = (Value, Value);
+const GENESIS9: &[Row] = &[
+    ("eyeBlink{side}", &[("facs_bs_EyeBlink{side}", 1.0)]),
+    ("eyeLookDown{side}", &[("facs_ctrl_EyeLookUp-Down{side}", -1.0)]),
+    ("eyeLookInLeft", &[("facs_ctrl_EyeLookSide-SideLeft", 1.0)]),
+    ("eyeLookInRight", &[("facs_ctrl_EyeLookSide-SideRight", -1.0)]),
+    ("eyeLookOutLeft", &[("facs_ctrl_EyeLookSide-SideLeft", -1.0)]),
+    ("eyeLookOutRight", &[("facs_ctrl_EyeLookSide-SideRight", 1.0)]),
+    ("eyeLookUp{side}", &[("facs_ctrl_EyeLookUp-Down{side}", 1.0)]),
+    ("eyeSquint{side}", &[("facs_bs_EyeSquint{side}", 1.0)]),
+    ("eyeWide{side}", &[("facs_ctrl_EyeWide{side}", 1.0)]),
+    ("jawForward", &[("facs_ctrl_JawForward-Recess", 1.0)]),
+    ("jawLeft", &[("facs_ctrl_JawLeft-Right", 1.0)]),
+    ("jawRight", &[("facs_ctrl_JawLeft-Right", -1.0)]),
+    ("jawOpen", &[("facs_bs_JawOpen", 1.0)]),
+    ("mouthClose", &[("facs_ctrl_MouthClose", 1.0)]),
+    ("mouthFunnel", &[("facs_ctrl_MouthFunnel", 1.0)]),
+    ("mouthPucker", &[("facs_ctrl_MouthPucker", 1.0)]),
+    ("mouthLeft", &[("facs_ctrl_MouthLeft-Right", 1.0)]),
+    ("mouthRight", &[("facs_ctrl_MouthLeft-Right", -1.0)]),
+    ("mouthSmile{side}", &[("facs_bs_MouthSmile{side}", 1.0)]),
+    ("mouthFrown{side}", &[("facs_bs_MouthFrown{side}", 1.0)]),
+    ("mouthDimple{side}", &[("facs_bs_MouthDimple{side}", 1.0)]),
+    ("mouthStretch{side}", &[("facs_bs_MouthStretch{side}", 1.0)]),
+    ("mouthRollLower", &[("facs_ctrl_MouthRollLower", 1.0)]),
+    ("mouthRollUpper", &[("facs_ctrl_MouthRollUpper", 1.0)]),
+    ("mouthShrugLower", &[("facs_ctrl_MouthShrugLower", 1.0)]),
+    ("mouthShrugUpper", &[("facs_ctrl_MouthShrugUpper", 1.0)]),
+    ("mouthPress{side}", &[("facs_ctrl_MouthPress{side}", 1.0)]),
+    ("mouthLowerDown{side}", &[("facs_bs_MouthLowerDown{side}", 1.0)]),
+    ("mouthUpperUp{side}", &[("facs_bs_MouthUpperUp{side}", 1.0)]),
+    ("browDown{side}", &[("facs_bs_BrowDown{side}", 1.0)]),
+    ("browInnerUp", &[("facs_ctrl_BrowInnerUp", 1.0)]),
+    ("browOuterUp{side}", &[("facs_bs_BrowOuterUp{side}", 1.0)]),
+    ("cheekPuff", &[("facs_ctrl_CheekPuff", 1.0)]),
+    ("cheekSquint{side}", &[("facs_bs_CheekSquint{side}", 1.0)]),
+    ("noseSneer{side}", &[("facs_bs_NoseSneer{side}", 1.0)]),
+    ("tongueOut", &[("facs_bs_TongueOut", 1.0)]),
+];
 
-/// The Genesis 9 table as a lookup
-pub fn genesis9(name: &str) -> Result<Entry> {
-    Ok(match GENESIS9.iter().find(|(n, _, _)| *n == name) {
-        Some((_, m, w)) => (Value::str(*m), Value::Float(*w)),
-        None => (Value::Null, Value::Float(0.0)),
-    })
+const GENESIS81: &[Row] = &[
+    ("eyeBlink{side}", &[("facs_jnt_EyeBlink{side}", 1.0)]),
+    ("eyeLookDown{side}", &[("facs_ctrl_EyeLookUp-Down{side}", -1.0)]),
+    ("eyeLookInLeft", &[("facs_ctrl_EyeLookSide-SideLeft", 1.0)]),
+    ("eyeLookInRight", &[("facs_ctrl_EyeLookSide-SideRight", -1.0)]),
+    ("eyeLookOutLeft", &[("facs_ctrl_EyeLookSide-SideLeft", -1.0)]),
+    ("eyeLookOutRight", &[("facs_ctrl_EyeLookSide-SideRight", 1.0)]),
+    ("eyeLookUp{side}", &[("facs_ctrl_EyeLookUp-Down{side}", 1.0)]),
+    ("eyeSquint{side}", &[("facs_bs_EyeSquint{side}_div2", 1.0)]),
+    ("eyeWide{side}", &[("facs_jnt_EyeWide{side}", 1.0)]),
+    ("jawForward", &[("facs_jnt_JawForward", 1.0)]),
+    ("jawLeft", &[("facs_jnt_JawLeft", 1.0)]),
+    ("jawRight", &[("facs_jnt_JawRight", 1.0)]),
+    ("jawOpen", &[("facs_jnt_JawOpen", 1.0)]),
+    ("mouthClose", &[("facs_bs_MouthClose_div2", 1.0)]),
+    ("mouthFunnel", &[("facs_bs_MouthFunnel_div2", 1.0)]),
+    ("mouthPucker", &[("facs_bs_MouthPucker_div2", 1.0)]),
+    ("mouthLeft", &[("facs_bs_MouthLeft_div2", 1.0)]),
+    ("mouthRight", &[("facs_bs_MouthRight_div2", 1.0)]),
+    ("mouthSmile{side}", &[("facs_bs_MouthSmile{side}_div2", 1.0)]),
+    ("mouthFrown{side}", &[("facs_bs_MouthFrown{side}_div2", 1.0)]),
+    ("mouthDimple{side}", &[("facs_bs_MouthDimple{side}_div2", 1.0)]),
+    ("mouthStretch{side}", &[("facs_bs_MouthStretch{side}_div2", 1.0)]),
+    ("mouthRollLower", &[("facs_bs_MouthRollLower_div2", 1.0)]),
+    ("mouthRollUpper", &[("facs_bs_MouthRollUpper_div2", 1.0)]),
+    ("mouthShrugLower", &[("facs_bs_MouthShrugLower_div2", 1.0)]),
+    ("mouthShrugUpper", &[("facs_bs_MouthShrugUpper_div2", 1.0)]),
+    ("mouthPress{side}", &[("facs_bs_MouthPress{side}_div2", 1.0)]),
+    ("mouthLowerDown{side}", &[("facs_bs_MouthLowerDown{side}_div2", 1.0)]),
+    ("mouthUpperUp{side}", &[("facs_bs_MouthUpperUp{side}_div2", 1.0)]),
+    ("browDown{side}", &[("facs_bs_BrowDown{side}_div2", 1.0)]),
+    ("browInnerUp", &[("facs_ctrl_BrowInnerUp", 1.0)]),
+    ("browOuterUp{side}", &[("facs_bs_BrowOuterUp{side}_div2", 1.0)]),
+    ("cheekPuff", &[("facs_ctrl_CheekPuff", 1.0)]),
+    ("cheekSquint{side}", &[("facs_bs_CheekSquint{side}_div2", 1.0)]),
+    ("noseSneer{side}", &[("facs_bs_NoseSneer{side}_div2", 1.0)]),
+    ("tongueOut", &[("facs_bs_TongueOut", 1.0)]),
+];
+
+const GENESIS8: &[Row] = &[
+    ("eyeBlink{side}", &[("eCTRLEyesClosed{s}", 1.0)]),
+    ("eyeLookDown{side}", &[("eCTRLEyesUpDown", -0.625)]),
+    ("eyeLookInLeft", &[("eCTRLEyesSideSide", 0.75), ("eCTRLEyesCrossed", 0.6)]),
+    ("eyeLookInRight", &[("eCTRLEyesSideSide", -0.75), ("eCTRLEyesCrossed", 0.6)]),
+    ("eyeLookOutLeft", &[("eCTRLEyesSideSide", -0.75), ("eCTRLEyesCrossed", -0.6)]),
+    ("eyeLookOutRight", &[("eCTRLEyesSideSide", 0.75), ("eCTRLEyesCrossed", -0.6)]),
+    ("eyeLookUp{side}", &[("eCTRLEyesUpDown", 0.625)]),
+    ("eyeSquint{side}", &[("eCTRLEyesSquint-Widen{s}", 0.3), ("eCTRLEyelidsLowerUpDown{s}", 0.8)]),
+    ("eyeWide{side}", &[("eCTRLEyelidsUpperUp-Down{s}", 1.0)]),
+    ("jawForward", &[("eCTRLJawOut-In", 0.9)]),
+    ("jawLeft", &[("eCTRLJawSide-Side", -0.8)]),
+    ("jawRight", &[("eCTRLJawSide-Side", 0.8)]),
+    ("jawOpen", &[("eCTRLMouthOpen", 1.0)]),
+    ("mouthClose", &[("eCTRLLipsClosed-BareTeeth", 1.0)]),
+    ("mouthFunnel", &[("eCTRLLipsPuckerWide", 0.55)]),
+    ("mouthPucker", &[("eCTRLLipsPucker-Pressed", 1.0)]),
+    ("mouthLeft", &[("eCTRLMouthSide-Side", 1.0)]),
+    ("mouthRight", &[("eCTRLMouthSide-Side", -1.0)]),
+    ("mouthSmile{side}", &[("eCTRLMouthSmileSimple{s}", 0.8), ("eCTRLMouthCornerUp-Down{s}", 1.0)]),
+    ("mouthFrown{side}", &[("eCTRLMouthCornerUp-Down{s}", -0.6)]),
+    ("mouthDimple{side}", &[("eCTRLMouthSmileSimple{s}", 1.0)]),
+    ("mouthStretch{side}", &[("eCTRLMouthWide-Narrow{s}", 0.57), ("eCTRLMouthCornerUp-Down{s}", -0.78)]),
+    ("mouthRollLower", &[("eCTRLMouthClosed", 0.2), ("eCTRLLipBottomOut-In", -0.63)]),
+    ("mouthRollUpper", &[("eCTRLLipTopOut-In", -0.75), ("eCTRLLipTopUp-Down", -0.45)]),
+    ("mouthShrugLower", &[("eCTRLLipBottomUp-Down", 0.85)]),
+    ("mouthShrugUpper", &[("eCTRLLipTopUp-Down", 0.57)]),
+    ("mouthPress{side}", &[("eCTRLMouthCornerUp-Down{s}", 0.79), ("eCTRLLipsPucker-Pressed", -0.35)]),
+    ("mouthLowerDown{side}", &[("eCTRLLipBottomUp-Down{s}", -1.0)]),
+    ("mouthUpperUp{side}", &[("eCTRLLipTopUp-Down{s}", 1.0), ("eCTRLCheekFlex-Slack{s}", 0.6)]),
+    ("browDown{side}", &[("eCTRLBrowUp-Down{s}", -0.35), ("eCTRLBrowSqueeze{s}", 0.7)]),
+    ("browInnerUp", &[("eCTRLBrowInnerUp-Down", 0.7)]),
+    ("browOuterUp{side}", &[("eCTRLBrowOuterUp-Down{s}", 0.85)]),
+    ("cheekPuff", &[("eCTRLCheeksBalloonPucker", 0.77)]),
+    ("cheekSquint{side}", &[("eCTRLCheekFlex-Slack{s}", 1.0)]),
+    ("noseSneer{side}", &[("eCTRLCheekFlex-Slack{s}", 0.8), ("eCTRLNoseWrinkle", 0.35)]),
+];
+
+const GENESIS3: &[Row] = &[
+    ("eyeBlink{side}", &[("eCTRLEyesClosed{s}", 1.0)]),
+    ("eyeLookDown{side}", &[("eCTRLEyesUpDown", -0.625)]),
+    ("eyeLookInLeft", &[("eCTRLEyesSideSide", 0.75), ("eCTRLEyesCrossed", 0.6)]),
+    ("eyeLookInRight", &[("eCTRLEyesSideSide", -0.75), ("eCTRLEyesCrossed", 0.6)]),
+    ("eyeLookOutLeft", &[("eCTRLEyesSideSide", -0.75), ("eCTRLEyesCrossed", -0.6)]),
+    ("eyeLookOutRight", &[("eCTRLEyesSideSide", 0.75), ("eCTRLEyesCrossed", -0.6)]),
+    ("eyeLookUp{side}", &[("eCTRLEyesUpDown", 0.625)]),
+    ("eyeSquint{side}", &[("eCTRLEyesSquint{s}", 0.3), ("eCTRLEyelidsLowerUpDown{s}", 0.7)]),
+    ("eyeWide{side}", &[("eCTRLEyelidsUpperDownUp{s}", -0.2)]),
+    ("jawForward", &[("eCTRLJawOut-In", 0.9)]),
+    ("jawLeft", &[("eCTRLJawSide-Side", 0.95)]),
+    ("jawRight", &[("eCTRLJawSide-Side", -0.95)]),
+    ("jawOpen", &[("eCTRLMouthOpenWide", 0.9), ("eCTRLMouthOpen", 1.0)]),
+    ("mouthFunnel", &[("eCTRLLipsPuckerWide", 0.55)]),
+    ("mouthPucker", &[("eCTRLLipsPucker", 1.0)]),
+    ("mouthLeft", &[("eCTRLMouthSide-Side", 1.0)]),
+    ("mouthRight", &[("eCTRLMouthSide-Side", -1.0)]),
+    ("mouthSmile{side}", &[("eCTRLMouthSmileSimple{s}", 1.0), ("eCTRLMouthSmile", 0.4)]),
+    ("mouthFrown{side}", &[("eCTRLMouthFrown", 0.4)]),
+    ("mouthDimple{side}", &[("eCTRLMouthSmileSimple{s}", 1.0)]),
+    ("mouthStretch{side}", &[("eCTRLMouthNarrow{s}", -0.5), ("eCTRLMouthCornerUp-Down", -0.4)]),
+    ("mouthRollLower", &[("eCTRLMouthOpenWide", -0.15), ("eCTRLLipBottomIn-Out", 0.56)]),
+    ("mouthRollUpper", &[("eCTRLLipTopIn-Out", 0.67), ("eCTRLLipTopUp-Down", -0.5)]),
+    ("mouthShrugLower", &[("eCTRLLipBottomUp-Down", -0.85)]),
+    ("mouthShrugUpper", &[("eCTRLLipTopUp-Down", 0.57)]),
+    ("mouthPress{side}", &[("eCTRLLipBottomUp-Down{s}", -0.85), ("eCTRLMouthSmile", 0.23)]),
+    ("mouthLowerDown{side}", &[("eCTRLLipBottomUp-Down{s}", 1.0)]),
+    ("mouthUpperUp{side}", &[("eCTRLLipTopUp-Down{s}", 1.0), ("eCTRLCheekFlex{s}", 0.6)]),
+    ("browDown{side}", &[("eCTRLBrowUp-Down{s}", -0.4), ("eCTRLBrowSqueeze", 0.3)]),
+    ("browInnerUp", &[("eCTRLBrowInnerUp-Down", 0.7)]),
+    ("browOuterUp{side}", &[("eCTRLBrowOuterUp-Down{s}", 0.85)]),
+    ("cheekPuff", &[("eCTRLCheeksBalloonPucker", 0.77)]),
+    ("cheekSquint{side}", &[("eCTRLCheekFlex{s}", 1.0)]),
+    ("noseSneer{side}", &[("eCTRLCheekFlex{s}", 0.8), ("eCTRLNoseWrinkle", 0.35)]),
+];
+
+/// The table for a figure of that Daz name
+pub fn table_of(figure_name: &str) -> &'static Table {
+    TABLES.iter().find(|t| figure_name.starts_with(t.figure)).unwrap_or(&TABLES[0])
+}
+
+impl Table {
+    /// The controls (Daz modifier name, weight) the ARKit name moves; none when the figure has nothing for it
+    pub fn controls(&self, name: &str) -> Vec<(String, f64)> {
+        if let Some((_, terms)) = self.rows.iter().find(|(n, _)| *n == name) {
+            return terms.iter().map(|(m, w)| (m.to_string(), *w)).collect();
+        }
+        for side in ["Left", "Right"] {
+            let Some(base) = name.strip_suffix(side) else { continue };
+            if let Some((_, terms)) = self.rows.iter().find(|(n, _)| n.strip_suffix("{side}") == Some(base)) {
+                let named = |m: &str| m.replace("{side}", side).replace("{s}", &side[..1]);
+                return terms.iter().map(|(m, w)| (named(m), *w)).collect();
+            }
+        }
+        Vec::new()
+    }
 }
 
 /// A slider an ARKit name reaches: its control id (a Value: the caller's own id), range and terms
@@ -115,11 +251,17 @@ pub struct Target {
 pub struct Layer {
     pub names: Vec<String>,
     pub targets: Vec<Target>,
+    /// Names the figure has sliders for that are not all here
     pub missing: Vec<String>,
+    /// Names the figure has nothing for
+    pub none: Vec<String>,
+    /// Whether the figure's sliders only come close to the names' shapes ([`Table::exact`])
+    pub approximate: bool,
 }
 
 impl Layer {
-    /// As a record: {"names", "targets": [{"id", "min", "max", "clamped", "terms": [[name, weight]]}], "missing"}
+    /// As a record: {"names", "targets": [{"id", "min", "max", "clamped", "terms": [[name, weight]]}], "missing",
+    /// "none", "approximate"}
     pub fn to_value(&self) -> Value {
         let strs = |xs: &[String]| Value::List(xs.iter().map(|s| Value::str(s.as_str())).collect());
         let targets = self
@@ -140,6 +282,8 @@ impl Layer {
         out.insert("names", strs(&self.names));
         out.insert("targets", Value::List(targets));
         out.insert("missing", strs(&self.missing));
+        out.insert("none", strs(&self.none));
+        out.insert("approximate", Value::Bool(self.approximate));
         Value::Dict(out)
     }
 }
@@ -150,11 +294,15 @@ fn control_id(c: &Value) -> Result<&str> {
         .ok_or_else(|| Error::Attribute(format!("'{}' object has no attribute 'rpartition'", id.type_name())))
 }
 
-/// The ARKit layer of a figure whose slider Control records are `controls`: the ARKit names that reach a slider (in
-/// NAMES order), the targets (in the order of `controls`; terms in NAMES order) and the names whose slider is not
-/// among `controls`. `table` looks a name up (default [`genesis9`]). A modifier name that two sliders share goes to
-/// the first.
-pub fn layer(controls: &[Value], figure_name: &str, table: &dyn Fn(&str) -> Result<Entry>) -> Result<Layer> {
+/// The ARKit layer of a figure whose slider Control records are `controls`: the ARKit names all of whose sliders are
+/// there (in NAMES order), the targets (in the order of `controls`; terms in NAMES order), the names with a slider that
+/// is not among `controls` and those with none. `table` gives a name's sliders and weights ([`Table::controls`]). A
+/// modifier name that two sliders share goes to the first.
+pub fn layer(
+    controls: &[Value],
+    figure_name: &str,
+    table: &dyn Fn(&str) -> Result<Vec<(String, f64)>>,
+) -> Result<Layer> {
     let mut by_modifier: Vec<(String, usize)> = Vec::new();
     for (k, c) in controls.iter().enumerate() {
         if get(c, "slider")?.is_some_and(Value::truthy) {
@@ -167,24 +315,26 @@ pub fn layer(controls: &[Value], figure_name: &str, table: &dyn Fn(&str) -> Resu
     }
     // control id -> terms, keyed by the id's value as Python's dict keys it
     let mut terms: Vec<(Value, Vec<(String, f64)>)> = Vec::new();
-    let mut out = Layer::default();
+    let mut out = Layer { approximate: !table_of(figure_name).exact, ..Layer::default() };
     for name in NAMES {
-        let (modifier, weight) = table(name)?;
-        // `by_modifier.get(modifier) if modifier else None`: its keys are str
-        if matches!(modifier, Value::List(_) | Value::Dict(_) | Value::Arr(_)) {
-            return Err(Error::Type(format!("unhashable type: '{}'", modifier.type_name())));
+        let wanted = table(name)?;
+        if wanted.is_empty() {
+            out.none.push(name.to_string());
+            continue;
         }
-        let c = modifier.as_str().filter(|m| !m.is_empty()).and_then(|m| by_modifier.iter().find(|(n, _)| n == m));
-        let Some(&(_, k)) = c else {
+        let slider = |m: &str| by_modifier.iter().find(|(n, _)| n == m).map(|&(_, k)| k);
+        let found: Vec<(usize, f64)> = wanted.iter().filter_map(|(m, w)| Some((slider(m)?, *w))).collect();
+        if found.len() < wanted.len() {
             out.missing.push(name.to_string());
             continue;
-        };
+        }
         out.names.push(name.to_string());
-        let id = field(&controls[k], "id")?;
-        let weight = float(&weight)?;
-        match terms.iter_mut().find(|(i, _)| i.py_eq(id)) {
-            Some((_, t)) => t.push((name.to_string(), weight)),
-            None => terms.push((id.clone(), vec![(name.to_string(), weight)])),
+        for (k, weight) in found {
+            let id = field(&controls[k], "id")?;
+            match terms.iter_mut().find(|(i, _)| i.py_eq(id)) {
+                Some((_, t)) => t.push((name.to_string(), weight)),
+                None => terms.push((id.clone(), vec![(name.to_string(), weight)])),
+            }
         }
     }
     for c in controls {

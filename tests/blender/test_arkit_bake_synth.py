@@ -37,7 +37,7 @@ from test_sliders_synth import daz_model  # noqa: E402
 
 TOL_CM = 1e-4
 NEGATIVE_CM = 1e-2
-TABLE = {"jawLeft": ("Smile", 1.0), "jawRight": ("Smile", -1.0), "jawOpen": ("Happy", 1.0)}
+TABLE = {"jawLeft": (("Smile", 1.0),), "jawRight": (("Smile", -1.0),), "jawOpen": (("Happy", 1.0),)}
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"
 USER = {SMILE: -0.3, HAPPY: 0.2}
 
@@ -61,7 +61,7 @@ def main():
     args = _ext.script_args()
     importer = _ext.install()
     bake = importlib.import_module(_ext.MODULE + ".arkit_bake")
-    importer.arkit.GENESIS9 = TABLE
+    importer.arkit.TABLES["Genesis9"] = TABLE
     checks, info = {}, {}
     manifest, objects = synth.cube_figure_package(sliders=True)
     fig = objects["CubeFigure"]

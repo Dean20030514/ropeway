@@ -25,7 +25,8 @@ No figure yet: `search_content` with `kind` `character`, then `load_content`.
 ## 3. Pose
 
 1. `search_content` with `kind` `pose` and `load_content` with the figure as `target`. A pose for another generation
-   does not fit.
+   does not fit. Pose names say little: `previews` 6 to 12 shows the pictures of the first ones, to choose by look. So it
+   does for clothes and hair.
 2. Then correct it: `find_properties` finds pose controls by words of `query` ("arm raise", "head turn"), `set_properties`
    sets them. For one joint set the bone's rotation in degrees, such as `Genesis9/l_upperarm`.
 3. Expression: `find_properties` with "smile", "eyes closed" and so on. Values of 0.3 to 0.7 mostly look more natural

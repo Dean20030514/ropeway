@@ -1557,10 +1557,23 @@ impl Server {
         let mut found = self.content_index.search(&directories, query, kind, max_results);
         found.insert("directories".into(), json!(directories));
         found.shift_remove("opened"); // how many files it read: the model has no use for it (rule S20)
+        let count = arguments.get("previews").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let count = count.min(found["results"].as_array().map_or(0, Vec::len));
+        let pictures = content::previews(&directories, &found, count);
         if found["results"].as_array().is_some_and(Vec::is_empty) {
             found.insert("note".into(), json!("没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"));
+        } else if pictures.len() < count {
+            let left = count - pictures.len();
+            let why = "旁边没有图片，或者图片坏了、太大";
+            found.insert("note".into(), json!(format!("前 {count} 条里有 {left} 条没有附预览图：{why}。")));
         }
-        Ok(json_result(&lean(&Value::Object(found))))
+        let mut result = json_result(&lean(&Value::Object(found)));
+        let blocks = result["content"].as_array_mut().unwrap();
+        for (number, name, data) in pictures {
+            blocks.push(json!({"type": "text", "text": format!("{number}. {name}")}));
+            blocks.push(json!({"type": "image", "data": base64(&data), "mimeType": "image/png"}));
+        }
+        Ok(result)
     }
 
     fn content(&self, request_id: &str, blocks: &[Value]) -> Result<Vec<Value>, Fail> {

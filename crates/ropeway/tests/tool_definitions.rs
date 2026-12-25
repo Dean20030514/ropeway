@@ -39,11 +39,12 @@ use std::path::PathBuf;
 // Blender to 24,011 (20,427 read, +192). Item 51's apply_motion (motion files onto a figure) took Blender to 25,246
 // (21,527 read, +1,235). For root plan items 102 to 104 the user let them rise by what each item measures (2026-12-25):
 // item 102's sliders (get_object_details) and update_figure and update_materials (import_daz_package, send_to_blender)
-// took Daz to 20,648 (17,197 read, +105) and Blender to 25,751 (22,032 read, +506).
-const BUDGET: [(&str, usize); 2] = [("daz", 20650), ("blender", 25755)];
+// took Daz to 20,648 (17,197 read, +105) and Blender to 25,751 (22,032 read, +506); item 103's previews
+// (search_content) took Daz to 20,802 (17,351 read, +154).
+const BUDGET: [(&str, usize); 2] = [("daz", 20805), ("blender", 25755)];
 // what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after; 18,822 for Blender
 // with set_camera
-const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 17200), ("blender", 22035)];
+const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 17355), ("blender", 22035)];
 const CLAUDE_CODE_DESCRIPTION_LIMIT: usize = 4096; // Claude Code cuts longer descriptions and searches only this much
 // dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 // of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),
@@ -417,8 +418,9 @@ fn the_sizes_are_counted_as_before() {
     // Item 93: a node is named Genesis9, without the space, in set_properties' example: 1 fewer in both of daz's
     // Item 101: export_to_daz's props and save_props, 153 more in both of blender's after its other texts got shorter
     // Item 102: a figure's sliders and the updates of a figure, 105 more in daz's and 506 more in blender's
+    // Item 103: search_content's previews, 154 more in both of daz's
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20648, 17197, 25751, 22032]);
+    assert_eq!(sizes, [20802, 17351, 25751, 22032]);
 }
 
 #[test]

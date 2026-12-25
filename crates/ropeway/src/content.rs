@@ -20,6 +20,9 @@ use std::time::Instant;
 pub const INDEX_TTL_S: f64 = 600.0; // a library changes when the user installs something
 pub const MAX_HEADERS: usize = 400; // files opened per search to read their type, at most
 const HEAD_BYTES: usize = 16384;
+const PICTURE_BYTES: u64 = 400_000; // a preview picture is at most this large (the largest of 24,026 measured: 388 KB)
+const PICTURES_BYTES: usize = 1_000_000; // all of a search together
+const PICTURE_SIDE: u32 = 1024; // pixels
 const SKIP_TOP: [&str; 2] = ["data", "runtime"]; // Daz Studio's own data files and Poser's runtime
 
 /// The kinds the tool offers, by the DSON asset types they cover (measured on a 23,594-file library, 2026-12-05).
@@ -127,6 +130,59 @@ pub fn read_type(path: &Path) -> Option<String> {
     }
     head.truncate(8192);
     type_in(&head)
+}
+
+/// Whether `data` is a whole PNG of a preview's size: every chunk there with its checksum, IHDR first, IEND last. One
+/// damaged picture can make a client refuse the whole answer.
+fn is_preview(data: &[u8]) -> bool {
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+    let side = |at: usize| word(at).is_some_and(|n| (1..=PICTURE_SIDE).contains(&n));
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || data.get(12..16) != Some(b"IHDR") || !side(16) || !side(20) {
+        return false;
+    }
+    let mut at = 8;
+    while let Some(size) = word(at) {
+        let end = at + 8 + size as usize;
+        let mut crc = flate2::Crc::new();
+        crc.update(data.get(at + 4..end).unwrap_or_default());
+        if word(end) != Some(crc.sum()) {
+            return false;
+        }
+        if &data[at + 4..at + 8] == b"IEND" {
+            return true;
+        }
+        at = end + 4;
+    }
+    false
+}
+
+/// The preview picture beside a .duf: Daz Studio's larger one (X.tip.png, 256 pixels), else the icon (X.duf.png or
+/// X.png, 91 pixels); the first that is whole and at most `room` bytes.
+fn preview(duf: &Path, room: usize) -> Option<Vec<u8>> {
+    ["tip.png", "duf.png", "png"].iter().find_map(|end| {
+        let path = duf.with_extension(end);
+        let size = fs::metadata(&path).ok().filter(|m| m.is_file())?.len();
+        if size > PICTURE_BYTES || size as usize > room {
+            return None;
+        }
+        fs::read(&path).ok().filter(|data| data.len() <= room && is_preview(data))
+    })
+}
+
+/// The preview pictures of the first `count` files a [`Index::search`] of `directories` `found`: (the file's place in
+/// the list, from 1, its name, the PNG). A file without one that can be sent is left out.
+pub fn previews(directories: &[String], found: &Map<String, Value>, count: usize) -> Vec<(usize, String, Vec<u8>)> {
+    let mut room = PICTURES_BYTES;
+    let mut out = Vec::new();
+    for (i, row) in found["results"].as_array().into_iter().flatten().take(count).enumerate() {
+        let rel = row["path"].as_str().unwrap_or_default();
+        let dir = row.get("directory").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if let Some(data) = preview(&Path::new(&directories[dir]).join(rel.trim_start_matches('/')), room) {
+            room -= data.len();
+            out.push((i + 1, rel.rsplit('/').next().unwrap_or_default().to_string(), data));
+        }
+    }
+    out
 }
 
 fn sorted_names(dir: &Path) -> (Vec<String>, Vec<String>) {
@@ -396,6 +452,81 @@ mod tests {
         let kinds: Vec<Option<&str>> =
             [Some("preset_pose"), Some("prop"), Some("preset_puppeteer"), None].into_iter().map(kind_of).collect();
         assert_eq!(kinds, vec![Some("pose"), Some("prop"), Some("other"), None]);
+    }
+
+    /// A PNG chunk with its checksum.
+    fn chunk(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut crc = flate2::Crc::new();
+        crc.update(name);
+        crc.update(body);
+        [&(body.len() as u32).to_be_bytes()[..], name, body, &crc.sum().to_be_bytes()[..]].concat()
+    }
+
+    /// A PNG of `side` pixels, `size` bytes in all (at least 57; the picture itself is filler nothing here reads).
+    fn png(side: u32, size: usize) -> Vec<u8> {
+        let head = [&side.to_be_bytes()[..], &side.to_be_bytes()[..], &[8, 2, 0, 0, 0][..]].concat();
+        let body = vec![7; size - 57];
+        [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &head), &chunk(b"IDAT", &body), &chunk(b"IEND", b"")].concat()
+    }
+
+    #[test]
+    fn only_whole_pictures_are_previews() {
+        // rule S15: a picture that is cut, damaged, of another kind or too large is not sent
+        let good = png(91, 200);
+        assert_eq!(good.len(), 200);
+        assert!(is_preview(&good) && is_preview(&png(PICTURE_SIDE, 60)));
+        assert!(!is_preview(&png(PICTURE_SIDE + 1, 60)) && !is_preview(&png(0, 60)));
+        for n in 0..good.len() {
+            assert!(!is_preview(&good[..n]), "cut to {n} bytes");
+        }
+        for at in [0, 13, 17, 45, 100, 199] {
+            let mut bad = good.clone();
+            bad[at] ^= 1;
+            assert!(!is_preview(&bad), "byte {at} changed");
+        }
+        assert!(!is_preview(b"\xff\xd8\xff\xe0 a JPEG named .png"));
+    }
+
+    #[test]
+    fn previews_of_the_first_files() {
+        // rule S15: the larger picture before the icon, by the file's place in the list, about 1 MB in all
+        let (lib, other) = (Library::new(), Library::new());
+        for (n, pictures) in [
+            ("1", &[("tip.png", png(256, 300)), ("png", png(91, 100))][..]),
+            ("2", &[("duf.png", png(91, 101))]),
+            ("3", &[]),
+            ("4", &[("tip.png", png(256, 300)[..200].to_vec()), ("png", png(91, 102))]), // the larger one is cut
+            ("5", &[("png", png(91, PICTURE_BYTES as usize + 1))]),
+            ("6", &[("png", png(91, 103))]),
+        ] {
+            put(&lib.0, &format!("Poses/Sit {n}.duf"), &duf(Some("preset_pose"), 0), false);
+            for (end, data) in pictures {
+                put(&lib.0, &format!("Poses/Sit {n}.{end}"), data, false);
+            }
+        }
+        put(&other.0, "Longer path/Sit 7.duf", b"", false);
+        put(&other.0, "Longer path/Sit 7.png", &png(91, 104), false);
+        let both = [lib.dir(), other.dir()];
+        let found = Index::default().search(&both, "sit", None, 25);
+        let sent = |dirs: &[String], found: &Map<String, Value>, count: usize| -> Vec<(usize, String, usize)> {
+            previews(dirs, found, count).into_iter().map(|(n, name, data)| (n, name, data.len())).collect()
+        };
+        let named = |n: usize, size: usize| (n, format!("Sit {n}.duf"), size);
+        assert_eq!(sent(&both, &found, 12), [named(1, 300), named(2, 101), named(4, 102), named(6, 103), named(7, 104)]);
+        assert_eq!(sent(&both, &found, 2), [named(1, 300), named(2, 101)]);
+        assert_eq!(sent(&both, &found, 0), []);
+        let one = [other.dir()]; // a single directory has no index in the list
+        assert_eq!(sent(&one, &Index::default().search(&one, "sit", None, 25), 1), [(1, "Sit 7.duf".to_string(), 104)]);
+        // once a larger picture does not fit any more, the icon still may
+        let big = Library::new();
+        for n in 1..=4 {
+            put(&big.0, &format!("Poses/Sit {n}.duf"), b"", false);
+            put(&big.0, &format!("Poses/Sit {n}.tip.png"), &png(256, 300_000), false);
+        }
+        put(&big.0, "Poses/Sit 4.png", &png(91, 100), false);
+        let big = [big.dir(), big.dir()].into_iter().take(1).collect::<Vec<_>>();
+        let found = Index::default().search(&big, "sit", None, 25);
+        assert_eq!(sent(&big, &found, 12), [named(1, 300_000), named(2, 300_000), named(3, 300_000), named(4, 100)]);
     }
 
     #[test]

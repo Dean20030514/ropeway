@@ -75,7 +75,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `get_node_details` | 一个节点的父子、变换、对象和属性（默认只列改过的）。 |
 | `capture_viewport` | 截视口画面，按 `max_size` 缩小后返回图片。 |
 | `run_daz_script` | 执行一段 DAZ Script，整段一步撤销。默认关，要你在 DAZ 菜单 Connect > Ropeway 里自己打开，只管本次运行。 |
-| `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；在服务器里跑，不占 DAZ。 |
+| `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；加 `previews` 能附上前几条的预览图（最多 12 张，默认不带）；在服务器里跑，不占 DAZ。 |
 | `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
 | `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
 | `set_keyframes` | 给数字属性（形变、骨骼旋转、位移等）在指定帧打关键帧，或删掉一段帧里的关键帧；可一起设帧率、动画范围和当前帧，插值默认 TCB，可选线性、常量。 |

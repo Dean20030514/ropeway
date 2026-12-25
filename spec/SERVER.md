@@ -113,7 +113,13 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   opens at most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path`
   relative to its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
   (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
-  `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. The figure
+  `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. `previews`
+  (0 to 12, default 0) adds the preview pictures beside the first files of the list, after the text: for each a text
+  block with its place in the list, from 1, and its file name, then the PNG as it is, `X.tip.png` (256 pixels) before the
+  icon `X.duf.png` or `X.png` (91 pixels). A picture over 400,000 bytes, over 1024 pixels, cut or damaged (every chunk's
+  checksum is read) is not sent, nor one that would take them all over 1,000,000 bytes; the icon may still be. A note in
+  Chinese says how many of the files came without one. They are off unless asked for: the client sends them to the AI's
+  provider, as it does the pictures of `capture_viewport`. The figure
   a file is made for is in its path: Daz content puts it in the folder under a top-level `People` folder
   (`/People/Genesis 9/...`). The server only reads the content directories.
 - **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18, B20) has a `confirm` argument and runs

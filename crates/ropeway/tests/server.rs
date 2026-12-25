@@ -754,6 +754,8 @@ fn search_content() {
         gz.write_all(json!({"asset_info": {"id": rel, "type": kind}}).to_string().as_bytes()).unwrap();
         std::fs::write(&path, gz.finish().unwrap()).unwrap();
     }
+    let sit = fake::tiny_png(91, 91, [255, 0, 0]);
+    std::fs::write(lib.join("People/Genesis 9/Poses/Sit Pose.png"), &sit).unwrap();
     let (lib_text, missing) = (lib.to_string_lossy().into_owned(), lib.join("gone").to_string_lossy().into_owned());
     let mut h = Harness::new();
     let (l, m) = (lib_text.clone(), missing.clone());
@@ -768,7 +770,25 @@ fn search_content() {
     let found = parsed(&text_of(&h.tool("search_content", json!({"query": "genesis", "kind": "character"}), 2)));
     let paths: Vec<&Value> = found["results"].as_array().unwrap().iter().map(|r| &r["path"]).collect();
     assert_eq!(paths, [&json!("/People/Genesis 9/Genesis 9.duf")]);
-    let r = h.tool("search_content", json!({"query": "zebra"}), 3);
+    // rule S15: on request the preview pictures beside the first files, each after its number and name
+    let r = h.tool("search_content", json!({"query": "genesis 9 poses", "previews": 12}), 5);
+    let content = r["result"]["content"].as_array().unwrap();
+    let listed = |r: &Value| parsed(&common::harness::blocks(r)[0]);
+    let found = listed(&r);
+    let paths: Vec<&Value> = found["results"].as_array().unwrap().iter().map(|r| &r["path"]).collect();
+    assert_eq!(paths, [&json!("/People/Genesis 9/Poses/Stand.duf"), &json!("/People/Genesis 9/Poses/Sit Pose.duf")]);
+    assert_eq!(found["note"], "前 2 条里有 1 条没有附预览图：旁边没有图片，或者图片坏了、太大。");
+    assert_eq!(content.len(), 3);
+    assert_eq!(content[1], json!({"type": "text", "text": "2. Sit Pose.duf"}));
+    assert_eq!((&content[2]["type"], &content[2]["mimeType"]), (&json!("image"), &json!("image/png")));
+    assert_eq!(fake::b64decode(content[2]["data"].as_str().unwrap()), sit);
+    let r = h.tool("search_content", json!({"query": "genesis 9 poses"}), 6); // none unless asked for
+    assert_eq!((r["result"]["content"].as_array().unwrap().len(), listed(&r).get("note")), (1, None));
+    let r = h.tool("search_content", json!({"query": "sit pose", "previews": 1}), 7); // all there: no note
+    assert_eq!((r["result"]["content"].as_array().unwrap().len(), listed(&r).get("note")), (3, None));
+    let r = h.tool("search_content", json!({"query": "sit", "previews": 13}), 8);
+    assert!(text_of(&r).contains("\"previews\" must be at most 12"), "{r}");
+    let r = h.tool("search_content", json!({"query": "zebra", "previews": 3}), 3);
     assert!(ok(&r));
     assert!(parsed(&text_of(&r))["note"].as_str().unwrap().contains("没有找到"));
     let r = h.tool("search_content", json!({"query": "x", "kind": "y"}), 4);

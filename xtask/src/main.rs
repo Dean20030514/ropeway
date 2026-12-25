@@ -79,7 +79,7 @@ from any folder of the repository:
       the live acceptances in Blender, Daz Studio or of the installer (heavy; Windows; cargo xtask accept lists them)
 
 the AI assistants' tools (Windows):
-  claude-code-check [--app daz|blender]
+  claude-code-check [--app daz|blender | --previews]
       Claude Code calls the server through a temporary MCP config (one claude -p: uses Claude quota)
   codex-lease-check
       Codex shares the server through connection leases (one codex exec: uses Codex quota; record in work/)

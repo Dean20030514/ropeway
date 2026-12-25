@@ -302,6 +302,13 @@
             "minimum": 1,
             "maximum": 100,
             "default": 25
+          },
+          "previews": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 12,
+            "default": 0,
+            "description": "Attach the preview pictures of the first n results, to choose by look."
           }
         },
         "additionalProperties": false,

@@ -3,12 +3,13 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]
-//! [--render-seconds N]`:
+//! [--render-seconds N] [--content-dir <folder>]`:
 //! a stand-in for Daz Studio or Blender, for tests and manual tries only (plan item 42; it replaces
 //! tests/fakeapp.py). It listens on the mailbox through the mailbox crate's listener and answers with the fake tools
 //! of crates/ropeway/tests/common/fake.rs, every 20 ms, until the stop file appears, N seconds pass (default 60) or, with
 //! --stdin-stop, stdin closes. With --render-seconds it has a render_image too, which takes that long or until it is
-//! asked to stop (rule M17) and only says which.
+//! asked to stop (rule M17) and only says which. With --content-dir its get_app_info names that content directory, which
+//! the server's search_content then searches (rule S15).
 
 use crate::fake::{self, TOOLS, program};
 use crate::util::{self, take_flag, take_value};
@@ -60,12 +61,13 @@ pub fn main(args: &[String]) -> u8 {
             Some(s) => Some(s.parse::<f64>().ok().filter(|s| (0.0..=3600.0).contains(s)).ok_or("--render-seconds: 0 to 3600")?),
             None => None,
         };
+        let content_dir = take_value(&mut args, "--content-dir")?;
         if !args.is_empty() || !["daz", "blender"].contains(&app.as_str()) {
             return Err(String::new());
         }
-        Ok((app, PathBuf::from(root), stop_file, max_seconds, render_s))
+        Ok((app, PathBuf::from(root), stop_file, max_seconds, render_s, content_dir))
     })();
-    let (app, root, stop_file, max_seconds, render_s) = match parsed {
+    let (app, root, stop_file, max_seconds, render_s, content_dir) = match parsed {
         Ok(p) => p,
         Err(e) => {
             if !e.is_empty() {
@@ -73,7 +75,7 @@ pub fn main(args: &[String]) -> u8 {
             }
             println!(
                 "usage: cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] \
-                 [--stdin-stop] [--render-seconds N]"
+                 [--stdin-stop] [--render-seconds N] [--content-dir <folder>]"
             );
             return 2;
         }
@@ -110,6 +112,10 @@ pub fn main(args: &[String]) -> u8 {
         }
         if let Err(e) = listener.tick(mailbox::now(), &mut || Ok(Busy::Free), &mut |call| match render_s {
             Some(s) if call.tool == "render_image" => Ok(render(call, s)),
+            _ if call.tool == "get_app_info" && content_dir.is_some() => {
+                let info = json!({"app": program["app"], "pid": std::process::id(), "content_directories": [content_dir]});
+                Ok(Outcome::Content(json!([fake::text(&info.to_string())])))
+            }
             _ => run(&program, call),
         }) {
             println!("listener error: {e}");

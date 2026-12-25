@@ -20,7 +20,7 @@ import time
 
 import bpy
 
-from . import bake, cameras as camera_export, hdshape, importer
+from . import bake, cameras as camera_export, hdshape, importer, sculpts, sent
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.5.0"
@@ -52,10 +52,7 @@ def figure_parts(obj):
     return obj, arm
 
 
-def safe_name(text):
-    """A Daz modifier name from a shape key name: letters, digits and '_' only."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_")
-    return name or "Morph"
+safe_name = sculpts.safe_name
 
 
 def safe_folder(text):
@@ -146,7 +143,8 @@ def shape_key_deltas(obj, key_name):
 
 
 def daz_morph_names(obj):
-    return {m["name"] for m in obj.get("dbb_morphs", [])}
+    """Names of the morphs of `obj` that are Daz's own: a sculpt that came back from Daz Studio is the user's."""
+    return {m["name"] for m in obj.get("dbb_morphs", [])} - set(sent.sculpts(obj))
 
 
 # ------------------------------------------------------------------ geografts
@@ -315,6 +313,13 @@ def shape_sent(obj, report):
     _mesh, arm = figure_parts(obj)
     importer.set_daz_shape(arm, sent)
     return len(sent)
+
+
+def keys_sent(report):
+    """Note on the meshes the shape keys `plan_export` put in `report` ("sent_keys"), once its package is written: what
+    they are called in Daz Studio, and their values there (sculpts.py)."""
+    for obj_name, name, key_name, value in (report or {}).get("sent_keys", []):
+        sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value)
 
 
 def figure_formulas(arm):
@@ -634,6 +639,11 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             seen.add(name)
             if not shape_key_deltas(mesh, key_name):
                 raise ExportError_(f"shape key {key_name!r} does not move any vertex")
+            other = sent.sculpts(mesh).get(name, {}).get("key", key_name)
+            if other != key_name and other in mesh.data.shape_keys.key_blocks:
+                raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "
+                                   "rename one")
+            daz_label = {m["name"]: m["label"] for m in mesh.get("dbb_morphs", [])}.get(key_name, key_name)
             for obj, deltas, kb in welded_morphs(welded, key_name):
                 obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
                 if obj != mesh:
@@ -647,15 +657,17 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                                                                f"{name}_{safe_name(obj.get('dbb_name') or obj.name)}")
                 paths.add(os.path.normcase(path))
                 lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
-                data = dson.morph_dsf(asset_id, geometry_url, name, key_name, group, int(obj["dbb_vertex_count"]),
+                data = dson.morph_dsf(asset_id, geometry_url, name, daz_label, group, int(obj["dbb_vertex_count"]),
                                       deltas, lo, hi, author=author)
                 files.append((path, data))
                 assets.append({"type": "morph", "path": path.replace("\\", "/"),
                                "content_dir": content_dir.replace("\\", "/"), "name": name,
                                "target_geometry_url": geometry_url, "target_label": obj_label,
                                "value": float(kb.value)})
+                if report is not None and kb.id_data == obj.data.shape_keys:
+                    report.setdefault("sent_keys", []).append((obj.name, name, key_name, float(kb.value)))
     if arm is not None:  # plan item 21.2c: the shape goes back first, the pose is for it
-        by_name, sent, warnings = shape_values(arm)
+        by_name, given, warnings = shape_values(arm)
         if by_name:
             name = safe_name(f"{label} shape")
             path = os.path.join(content_dir, "People", safe_folder(label), "Shapes", author, name + ".duf")
@@ -664,7 +676,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                            "content_dir": content_dir.replace("\\", "/"), "name": name, "target_geometry_url": None,
                            "target_label": label, "value": None})
         if report is not None:
-            report["shape"] = {"sliders": len(by_name), "sent": sent, "warnings": warnings}
+            report["shape"] = {"sliders": len(by_name), "sent": given, "warnings": warnings}
     timeline = None
     frames_out = None  # the scene frames an animation covers (the cameras are keyed over them too)
     if animation and not export_pose:
@@ -734,13 +746,30 @@ def export_warnings(mesh, report, detail_how=None):
             *report.get("bake", {}).get("warnings", []), *report.get("camera_warnings", [])]
 
 
-def export_to_daz(context, obj, content_dir, package_dir, **options):
-    """Write the assets and the package. Returns a report dict."""
+def export_to_daz(context, obj, content_dir, package_dir, basis_name="", **options):
+    """Write the assets and the package. `basis_name`: what is sculpted on the Basis goes too, as the shape key of that
+    name it becomes in Blender (sculpts.BasisToKey; an export that fails leaves the Basis as it was). Returns a report
+    dict."""
     report = {}
-    files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
-    write_export(files, manifest, package_dir)  # the package is validated before any asset is written
-    shape_sent(obj, report)
     mesh, _ = figure_parts(obj)
+    group = welded_group(mesh) if basis_name else []
+    active = context.view_layer.objects.active
+    if group and active is not None and active.mode != "OBJECT":  # the mesh data has no edits before that
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for o in group:
+        if o.data.shape_keys and basis_name in o.data.shape_keys.key_blocks:
+            raise ExportError_(f"{o.name} has a shape key {basis_name!r} already; give the sculpt on the Basis another "
+                               "name")
+    with sculpts.BasisToKey(group, basis_name) as moved:
+        if moved.objects:
+            check_mesh(mesh, options.get("bake_detail", False))
+            options["shape_keys"] = [*options.get("shape_keys", ()), basis_name]
+        files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
+        write_export(files, manifest, package_dir)  # the package is validated before any asset is written
+    shape_sent(obj, report)
+    keys_sent(report)
     left_out = options.get("shape_keys") and not options.get("bake_detail")
     warnings = export_warnings(mesh, report, 'turn on "Bake sculpted detail"' if left_out else None)
+    warnings += [f"{o.name}: what was sculpted on the Basis is the shape key {basis_name!r} now" for o in moved.objects]
+    report["basis_moved"] = bool(moved.objects)
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings, **report}

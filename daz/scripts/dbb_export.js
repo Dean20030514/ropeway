@@ -541,6 +541,46 @@ function morphsOf(obj) {
     return list;
 }
 
+// ---------------------------------------------------------------- sculpts
+
+// What Blender sent here as a morph (spec/FORMAT.md "Sculpts", root plan item 96). Its file is in the folder of the
+// morphs the extension writes (dson.DEFAULT_AUTHOR); one whose deltas were replaced, or that came back with a saved
+// scene, has no such file (platform-facts.md "Daz: loading what Blender wrote") but is in their property group
+// (exporter.DEFAULT_GROUP); and one the user sent to a group of another name is noted on the figure by the loader.
+const SCULPT_FILES = "/morphs/dazblenderbridge/";
+const SCULPT_GROUP = "/Morphs/DazBlenderBridge";
+const SCULPT_NOTE = "RopewaySculpts"; // a data item of the node, saved with the scene: "names", one a line
+
+function notedSculpts(node) {
+    const names = {};
+    const item = node.findDataItem ? node.findDataItem(SCULPT_NOTE) : null;
+    (item ? String(item.getSettings().getStringValue("names", "")).split("\n") : []).forEach(function (n) {
+        if (n) { names[n] = true; }
+    });
+    return names;
+}
+
+function noteSculpt(node, name, group) {
+    // for the loader: `name` is a morph Blender made, in the property group `group`
+    const names = notedSculpts(node);
+    if (group === SCULPT_GROUP || names[name]) {
+        return;
+    }
+    names[name] = true;
+    let item = node.findDataItem(SCULPT_NOTE);
+    if (!item) {
+        item = new DzSimpleElementData(SCULPT_NOTE, true);
+        node.addDataItem(item);
+    }
+    item.getSettings().setStringValue("names", Object.keys(names).sort().join("\n"));
+}
+
+function isSculpt(m, noted) {
+    // noted: notedSculpts() of its node
+    return !!noted[String(m.getName())] || String(assetUrl(m) || "").toLowerCase().indexOf(SCULPT_FILES) >= 0
+        || String(m.getValueControl().getPath()) === SCULPT_GROUP;
+}
+
 function makePoseDrivenTest() {
     // A property is pose-driven when an ERC link (or a follow link) leads, directly or through other properties,
     // to a transform channel of a node: such morphs are joint correctives (exported with their formulas).
@@ -1641,7 +1681,8 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     // and the values are restored afterwards. Sets f.rest (rest shape) and f.records (Morph records). restOnly (a
     // pose update): the rest shape alone, the morphs a whole export would carry at 0 as there, and no records. zero
     // (a slider update): the pose controls set to 0 for the measuring instead of the sliders (every one that could be
-    // a slider).
+    // a slider). A sculpt of Blender's that is on is always switched, asked for or not, and f.sculpts gets every one of
+    // them with its value (spec/FORMAT.md "Sculpts").
     sliders = sliders || {};
     zero = zero || sliders;
     const isPoseDriven = makePoseDrivenTest();
@@ -1666,12 +1707,18 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     // which controls to switch: one per exported morph name, the root's own when it has one
     const toggles = [];
     const seenNames = {};
+    const sculpts = []; // { family, name, ctl }
     family.forEach(function (f, fi) {
+        const noted = notedSculpts(f.entry.node);
         f.morphs.forEach(function (m, mi) {
             const ctl = m.getValueControl();
             const name = String(m.getName());
+            const sculpt = isSculpt(m, noted) && !isPoseDriven(ctl) && !isSliderDriven(ctl);
+            if (sculpt) {
+                sculpts.push({ family: fi, name: name, ctl: ctl });
+            }
             const wanted = wantedNames[name] || wantedNames[String(ctl.getLabel())]
-                || (opts.activeMorphs && rawValue(ctl) !== 0);
+                || ((opts.activeMorphs || sculpt) && rawValue(ctl) !== 0);
             if (!wanted || seenNames[name]) {
                 return;
             }
@@ -1684,7 +1731,15 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
             }
             seenNames[name] = true;
             // raw value: a control that other properties also drive keeps their part in the rest shape
-            toggles.push({ name: name, family: fi, index: mi, ctl: ctl, saved: rawValue(ctl) });
+            toggles.push({ name: name, family: fi, index: mi, ctl: ctl, saved: rawValue(ctl),
+                locked: sculpt && !!ctl.isLocked && ctl.isLocked() });
+        });
+    });
+    const valueOf = {};
+    toggles.forEach(function (t) { valueOf[t.name] = t.saved; });
+    family.forEach(function (f, fi) {
+        f.sculpts = sculpts.filter(function (s) { return s.family === fi; }).map(function (s) {
+            return { name: s.name, value: valueOf[s.name] !== undefined ? valueOf[s.name] : rawValue(s.ctl) };
         });
     });
     const missing = Object.keys(wantedNames).filter(function (n) {
@@ -1701,7 +1756,12 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     try {
         setRestPose(family[0].entry.node, pose);
         zeroPoseSliders(zero, pose);
-        toggles.forEach(function (t) { change(t.ctl, 0); });
+        toggles.forEach(function (t) {
+            if (t.locked) {
+                t.ctl.lock(false);
+            }
+            change(t.ctl, 0);
+        });
         const v0 = readValues(family);
 
         // rest shape: base geometry plus every morph at its rest-pose value with the exported morphs at 0 (exported
@@ -1814,7 +1874,12 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
             });
         });
     } finally {
-        toggles.forEach(function (t) { t.ctl.setValue(t.saved); });
+        toggles.forEach(function (t) {
+            t.ctl.setValue(t.saved);
+            if (t.locked) {
+                t.ctl.lock(true);
+            }
+        });
         restorePose(pose);
     }
     // the controls whose own values the shape morph records hold (sampleAnimation)
@@ -3714,6 +3779,9 @@ function exportPackageNow(opts, made) {
                 materials: mats.materials,
                 morphs: morphs,
             };
+            if (f.sculpts.length) {
+                record.sculpts = f.sculpts;
+            }
             if (poseOnly) { // spec/FORMAT.md "Pose updates": the figure in Blender it updates, by its rest shape
                 record.update = "pose";
                 record.update_of = record.conform_target ? null : fittedToOf(f, slidersOf[rootKeyOf(e)] || {});
@@ -3861,6 +3929,7 @@ module.exports = {
     cameraRecord: cameraRecord, // dbb_import.js reads back the cameras it loads
     sceneLights: sceneLights,
     contentDirs: contentDirs,
+    noteSculpt: noteSculpt, // dbb_import.js notes the morphs it loads
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,

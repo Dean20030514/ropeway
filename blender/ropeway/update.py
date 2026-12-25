@@ -20,7 +20,7 @@ import time
 
 import bpy
 
-from . import importer, rigify_rig, sent
+from . import importer, rigify_rig, sculpts, sent
 from .dbb_format import arkit, formula, sliders
 from .dbb_format.sliders import merge_controls, merge_formulas
 from .language import some
@@ -194,6 +194,10 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report, figure_scale,
                                           poses[rec["id"]])
         _keep_pose(rig, mesh_obj, family)
+        for frec in family:
+            obj = mesh_obj if frec is rec else _member_mesh(rig, frec, by_count=False)
+            if obj is not None:
+                sculpts.warn_kept(obj, sculpts.follow(obj, frec), report)
         context.view_layer.update()
         if animated:
             from . import animation as anim
@@ -349,6 +353,7 @@ def apply_slider_updates(context, pkg, report):
         for frec, obj, _m in members:
             a, r = _put_morphs(obj, frec)
             added, rewritten = added + a, rewritten + r
+            sculpts.warn_kept(obj, sculpts.follow(obj, frec), report)
         new = _add_new_sliders(rig, merged)
         helpers = importer.add_slider_helpers(context, rig, merged)
         arkit_names = _remake_arkit(rig, merged[0], merged, report)

@@ -239,6 +239,7 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
                 + "this morph with the figure next time; add it in Edit > Preferences > Content > Content Directory Manager");
         }
     }
+    dbb.noteSculpt(fig, name, String(lib.group));
     // the value is set once every morph of the package is loaded (loadPackage): dialling a figure's morph first would
     // let Daz project it onto a geograft that is about to get its own morph of that name
     const ctl = m.getValueControl();

@@ -126,6 +126,10 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   other URI needs the group `/Morphs/DazBlenderBridge`. A user's own morph of the same name (another folder and
   group: as loaded, edited in the scene, and that saved and loaded again) is still refused and keeps its deltas; a
   negative control that takes every morph as Ferry's fails exactly those checks (run 20261218-044600-ResendMorphMut).
+- What is saved with a scene (root plan item 96, run 20261225 `BxNote`): a persistent `DzSimpleElementData` on a figure
+  node (`addDataItem`) comes back from the saved scene, one on a modifier does not. So the loader notes the morphs it
+  puts into another group than `/Morphs/DazBlenderBridge` on the node (`RopewaySculpts`). Reading `assetUri` of the 255
+  morphs of a Genesis 9 takes 4 ms, their `getPath()` 2 ms.
 - A pose preset sets raw values: what ERC adds comes on top (Genesis 9's eyes: the preset's 1 degree showed as
   1 - 3), and locked channels ignore `setValue()`; `lock(false)`, `setValue()`, `lock(true)` works. Setting
   raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked

@@ -87,7 +87,8 @@ DzDir.Files = 2;
 // ---------------------------------------------------------------- the scene
 
 const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: [], DzImageProperty: ["DzProperty"],
-    DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzBoolProperty: ["DzNumericProperty"],
+    DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzMorph: ["DzModifier"],
+    DzFloatProperty: ["DzNumericProperty"], DzBoolProperty: ["DzNumericProperty"],
     DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [] };
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
@@ -109,6 +110,18 @@ function smoothing(item) {
         property("DzBoolProperty", "Interactive Update", false)];
     return kind("DzMeshSmoothModifier", { findProperty: (n) => props.filter((p) => p.getName() === n)[0] || null,
         getCollisionItem: () => item, getName: () => "Mesh Smoothing" });
+}
+
+// a morph of a quad: lifts vertex 0 by `lift` cm at 1. o: { value, uri, group, locked }
+function morph(name, lift, options) {
+    const o = Object.assign({ value: 0, uri: "/data/DAZ%203D/Morphs/" + name + ".dsf#" + name, group: "/Morphs", locked: false },
+        options);
+    const control = Object.assign(property("DzFloatProperty", "Value", 0), { getLabel: () => name + " (label)",
+        getPath: () => o.group, getMin: () => 0, getMax: () => 1, isClamped: () => true, isLocked: () => o.locked,
+        lock: (on) => { o.locked = on; }, getValue: () => o.value, getRawValue: () => o.value,
+        setValue: (v) => { if (!o.locked) { o.value = v; } }, getNumKeys: () => 0, getNumControllers: () => 0, elementID: ++nextId });
+    return kind("DzMorph", { o: o, elementID: ++nextId, getName: () => name, assetUri: o.uri, getValueControl: () => control,
+        getDeltas: () => ({ getNumDeltas: () => 1, getDeltaIndex: () => 0, getDeltaVec: () => ({ x: 0, y: lift, z: 0 }) }) });
 }
 
 // A quad in the scene. o: { cls, type (its dForce modifier's, none without), frozen, drape (cm it falls once simulated),
@@ -138,7 +151,9 @@ function node(label, options) {
         getLabel: () => label, getObject: () => o.cls === "DzBone" ? null : object, isVisible: () => true,
         getNodeChildren: () => [], getNodeParent: () => null, getWSTransform: () => IDENTITY,
         getOrigin: () => ({ x: 0, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
-        getNumProperties: () => 0, findProperty: () => null, select: () => {} });
+        getNumProperties: () => 0, findProperty: () => null, select: () => {},
+        addDataItem: (item) => { o.items = (o.items || []).concat([item]); },
+        findDataItem: (name) => (o.items || []).filter((i) => i.name === name)[0] || null });
     if (o.cls === "DzFigure") {
         Object.assign(n, { getFollowTarget: () => o.follow || null, getAllBones: () => o.bones, getSkinBinding: () => null,
             isGraftFollowing: () => !!o.graft, getNumWeldPoints: () => 1, getFollowerWeldIndex: () => 0,
@@ -183,6 +198,15 @@ Object.assign(globalThis, {
         information: (text) => { scene.shown.push(text); }, warning: (text) => { scene.shown.push(text); } },
     UndoStack: { beginHold() {}, accept() {}, cancel() {}, lock() {}, unlock() {} },
     DzProcess: class { systemEnvironment() { return ["ROPEWAY_MAILBOX=" + scene.mailbox]; } },
+    DzSimpleElementData: class {
+        constructor(name, persistent) {
+            this.name = name;
+            assert.equal(persistent, true); // else it is not saved with the scene
+            const values = {};
+            this.getSettings = () => ({ getStringValue: (k, d) => k in values ? values[k] : d,
+                setStringValue: (k, v) => { values[k] = String(v); } });
+        }
+    },
     DzTimeRange: class { constructor(start, end) { this.start = start; this.end = end; } },
     Size: class { constructor(width, height) { this.width = width; this.height = height; } },
     DzAppSettings: class {
@@ -388,6 +412,38 @@ const cases = {
             assert.deepEqual([record.parent, record.parent_bone, r.warnings.filter((w) => /hangs from/.test(w))],
                 ["Hair", strands ? null : "Lock", strands ? [why] : []]);
         }
+    },
+    "a sculpt Blender sent is at 0 in the rest shape and goes along with its value"() {
+        const file = "/D%3A/Lib/data/Daz%203D/Genesis%209/Base/Morphs/DazBlenderBridge/";
+        const belly = morph("Belly", 5, { value: 0.5, uri: file + "Belly.dsf#Belly", locked: true });
+        const off = morph("Off", 7, { uri: file + "Off.dsf#Off" });
+        const again = morph("Again", 11, { value: 0.25, uri: "#Again", group: "/Morphs/DazBlenderBridge" }); // sent twice
+        const noted = morph("Mine", 13, { value: 0.75, uri: "/C%3A/Scenes/a.duf#Mine", group: "/Body/My Group" });
+        const fat = morph("Fat", 2, { value: 1 });
+        const own = morph("Own", 3, { value: 1, uri: "#Own", group: "/Body/My Group" }); // the user's, made in Daz Studio
+        const figure = node("Genesis 9", { cls: "DzFigure", modifiers: [belly, off, again, noted, fat, own] });
+        dbb.noteSculpt(figure, "Mine", "/Body/My Group");
+        dbb.noteSculpt(figure, "Again", "/Morphs/DazBlenderBridge"); // its group tells already
+        assert.equal(figure.findDataItem("RopewaySculpts").getSettings().getStringValue("names", ""), "Mine");
+
+        const sculpts = [{ name: "Belly", value: 0.5 }, { name: "Off", value: 0 }, { name: "Again", value: 0.25 },
+            { name: "Mine", value: 0.75 }];
+        const whole = objectOf(send([figure], {}));
+        assert.deepEqual(whole.sculpts, sculpts);
+        assert.deepEqual(whole.morphs.map((m) => [m.name, m.kind, m.value]), [["Belly", "shape", 0.5], ["Again", "shape", 0.25],
+            ["Mine", "shape", 0.75]]);
+        const pose = objectOf(send([figure], { poseOnly: true }));
+        assert.deepEqual([pose.sculpts, pose.morphs], [sculpts, []]);
+        assert.equal(pose.update_of.samples[0][2], 105); // the quad with Fat and Own, without the sculpts
+        assert.deepEqual([belly, off, again, noted, fat, own].map((m) => m.o.value), [0.5, 0, 0.25, 0.75, 1, 1]);
+        assert.equal(belly.o.locked, true);
+
+        // the clothing alone: its figure is measured the same way
+        const shirt = node("Shirt", { cls: "DzFigure", follow: figure });
+        assert.equal(objectOf(send([shirt], {})).fitted_to.samples[0][2], 105);
+        // nothing from Blender: nothing said
+        assert.equal(objectOf(send([node("Plain", { cls: "DzFigure", modifiers: [morph("Fat", 2, { value: 1 })] })], {})).sculpts,
+            undefined);
     },
     "a refused export: the reason comes first"() {
         const figure = node("Genesis 9", { cls: "DzFigure" });

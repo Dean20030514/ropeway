@@ -10,6 +10,7 @@ the figure since can be told from it:
   the user edited is told from one that is as Daz sent it;
 - on the armature, SCALES: the figure's scale and the scales of its bones, as Daz's shape gives them (a character's
   proportions; those that shape sliders drive are on helper bones and left out, importer.apply_user_channels);
+- on the mesh object, KEYS: the shape keys Daz Studio has as sculpts and their values there (sculpts.py);
 - on a mesh with an HD shape whose rest shape changed since, HD_REST: the one the HD shape came with (bake.py measures
   sculpted detail there).
 
@@ -28,6 +29,7 @@ from .dbb_format import arrays
 REST = "dbb_rest"  # on a mesh: float32 x, y, z of every vertex (Blender metres), as bytes
 HD_REST = "dbb_rest_hd"
 SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones": {name: [x, y, z]}}, 1 left out
+KEYS = "dbb_sent_keys"  # on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio}]
 SUMS = 32  # how many numbers `sums` gives
 
 
@@ -81,6 +83,17 @@ def same(a, b, count):
 def morph_sums(count, morph):
     """The sums of the deltas of a Morph record of a mesh with `count` vertices."""
     return sums(np.frombuffer(arrays.key_coordinates(np.zeros(3 * count), morph["deltas"]), dtype=np.float32))
+
+
+def sculpts(obj):
+    """Name of the Daz morph -> {"key", "value"} of the sculpts noted on `obj`."""
+    return {str(k["name"]): {"key": str(k["key"]), "value": float(k["value"])} for k in obj.get(KEYS, [])}
+
+
+def put_sculpt(obj, name, key, value):
+    """Note that Daz Studio has the shape key `key` of `obj` as the morph `name`, at `value`."""
+    notes = {**sculpts(obj), name: {"key": key, "value": float(value)}}
+    obj[KEYS] = [{"name": n, **v} for n, v in notes.items()]
 
 
 def put_scales(rig, figure, bones):

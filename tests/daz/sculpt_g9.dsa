@@ -1,0 +1,147 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 96 acceptance, Daz side: what is sculpted in Blender on Genesis 9 in its base shirt (read only) and
+// comes back from Daz Studio (spec/FORMAT.md "Sculpts").
+//   mode "send": pkg-worn, the figure and the shirt, for tests/blender/check_sculpt_g9.py's stage "sculpt";
+//   mode "back": per job.combos file of that stage (one a Blender version) a fresh figure takes the sculpts (two shape
+//     keys with Chinese names, one of them into a property group of another name, and what was sculpted on the Basis)
+//     and has every vertex where Blender has it; then, with one sculpt dialled to another value and a pose, what the
+//     stage "check" takes back: <tag>-pose and <tag>-topup (updates), <tag>-shirt (the shirt alone), <tag>-again and
+//     <tag>-reopened (a pose update after the sculpts were loaded once more, and after the scene was saved and opened),
+//     <tag>-other (a pose update with a body shape dialled in that Blender has not: to be refused), <tag>-shaped (that
+//     whole figure) and <tag>-shaped-pose. <name>.truth.json: what Daz showed.
+// Run: cargo xtask daz-run transfer --script tests\daz\sculpt_g9.dsa --instance Sculpt --job <job.json> --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const SHIRT = PEOPLE + "Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const POSE = { spine1: ["getXRotControl", 12], l_upperarm: ["getZRotControl", -35], r_thigh: ["getXRotControl", -30],
+        r_shin: ["getXRotControl", 45], head: ["getYRotControl", 20] };
+    const out = { ok: false, mode: job.mode, timings: {}, info: {}, exports: {}, off_cm: {}, errors: {} };
+    const step = h.stepper(out);
+    let fig = null, rec = null;
+
+    function figure() {
+        for (let i = 0; i < Scene.getNumSkeletons(); i++) {
+            const s = Scene.getSkeleton(i);
+            if (s.inherits("DzFigure") && !s.getFollowTarget()) { return s; }
+        }
+        throw new Error("no figure");
+    }
+    function select(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function use(node) {
+        fig = node;
+        rec = g9.recorder(fig, { family: "current", followerBones: true, atBase: "set", asciiJson: dbb.asciiJson });
+        select(fig);
+    }
+    function load() {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9.duf", false);
+        processEvents();
+        use(figure());
+    }
+    function dress() {
+        select(fig);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+    }
+    function shirt() { return g9.followersOf(fig).filter(function (n) { return /Shirt/.test(String(n.getName())); })[0]; }
+    function pack(name, options, truth) {
+        step("export_" + name, function () {
+            const r = dbb.exportPackage(Object.assign({ folder: dir + "/" + name, nodes: [fig], morphs: [], activeMorphs: false,
+                sliders: [] }, options));
+            out.exports[name] = { ok: r.ok, ms: r.timings.total, warnings: r.warnings.slice(0, 12) };
+            if (!r.ok) { throw new Error("not exported: " + r.warnings[0]); }
+            if (truth !== false) { dbb.writeText(dir + "/" + name + ".truth.json", rec.record(name, [])); }
+        });
+    }
+    function morphOf(name) { return fig.getObject().findModifier(name); }
+
+    function back(combo) {
+        const t = combo.tag;
+        const groups = dbb.sliderGroups([fig]).map(function (g) { return g.key; });
+        function apart() {
+            const at = JSON.parse(rec.baseCached(fig));
+            let most = 0;
+            for (let i = 0; i < at.length; i++) { most = Math.max(most, Math.abs(at[i] - combo.vertices[i])); }
+            return most;
+        }
+        function take() {
+            combo.manifests.forEach(function (m) {
+                select(fig);
+                const r = dbbIn.loadPackage({ manifest: m });
+                if (!r.ok) { throw new Error("not loaded: " + r.warnings[0]); }
+            });
+        }
+        step(t + "_take", function () {
+            out.info[t] = { before_cm: apart() };
+            take();
+            out.off_cm[t] = apart();
+            out.info[t].morphs = combo.morphs.map(function (m) {
+                const c = morphOf(m[0]).getValueControl();
+                return [m[0], String(c.getLabel()) === m[1], String(c.getPath()), c.getValue()];
+            });
+            if (!(out.info[t].before_cm > 0.5)) { throw new Error("the figure was where it should be already"); }
+            if (!(out.off_cm[t] <= 0.02)) { throw new Error("a vertex is " + out.off_cm[t] + " cm off"); }
+            if (!out.info[t].morphs.every(function (m) { return m[1]; })) { throw new Error("a label is wrong"); }
+        });
+        step(t + "_change", function () {
+            dress();
+            morphOf(combo.morphs[0][0]).getValueControl().setValue(0.4);
+            fig.getAllBones().forEach(function (b) {
+                const p = POSE[String(b.getName())];
+                if (p) { b[p[0]]().setValue(p[1]); }
+            });
+            processEvents();
+        });
+        pack(t + "-pose", { poseOnly: true });
+        pack(t + "-topup", { slidersOnly: true, sliders: groups.slice(1, 2) }, false);
+        pack(t + "-shirt", { nodes: [shirt()] }, false);
+        step(t + "_reopen", function () {
+            const file = dir + "/" + t + ".duf";
+            Scene.saveScene(file);
+            App.getContentMgr().openFile(file, false);
+            processEvents();
+            use(figure());
+        });
+        pack(t + "-reopened", { poseOnly: true });
+        step(t + "_again", function () {
+            take();
+            morphOf(combo.morphs[0][0]).getValueControl().setValue(0.4);
+            processEvents();
+        });
+        pack(t + "-again", { poseOnly: true });
+        step(t + "_shape", function () {
+            morphOf("BaseMasculine_body_bs_Body").getValueControl().setValue(0.5);
+            processEvents();
+        });
+        pack(t + "-other", { poseOnly: true }, false);
+        pack(t + "-shaped", { sliders: groups.slice(0, 1) });
+        pack(t + "-shaped-pose", { poseOnly: true });
+    }
+
+    if (job.mode === "send") {
+        step("load", function () { load(); dress(); });
+        pack("pkg-worn", { sliders: dbb.sliderGroups([fig]).slice(0, 1).map(function (g) { return g.key; }) });
+    } else {
+        job.combos.forEach(function (path) {
+            const combo = g9.readJson(path);
+            if (step(combo.tag + "_load", function () { load(); return true; })) { back(combo); }
+        });
+    }
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

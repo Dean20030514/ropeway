@@ -30,7 +30,7 @@ import time
 import bpy
 
 from . import ToolError, anim, edit, tools
-from .. import clothing, exporter, motion, rollback
+from .. import clothing, exporter, motion, rollback, sculpts
 from ..dbb_format import calls, dson, schema
 from ..rigify_rig import channelbag
 from ..rollback import Snapshot
@@ -395,6 +395,9 @@ def export_to_daz(call):
             files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
             left_out = options["shape_keys"] and not options["bake_detail"]
             warnings = exporter.export_warnings(mesh, report, "give bake_detail: true" if left_out else None)
+            if mesh is not None and sculpts.on_basis(mesh) is not None:
+                warnings.append(f"{mesh.name}: what is sculpted on its Basis is not sent (Send to Daz in Blender's "
+                                "sidebar sends it as a shape key)")
     except expected as e:
         raise invalid(f"Ropeway refused: {tools.clip(e, 1000)}; nothing was written") from None
     except ToolError:
@@ -426,6 +429,8 @@ def export_to_daz(call):
                                   (f" and in {content_dir})" if content_dir is not None else ")")) from None
     shape, more = shape_sent(obj, report) if kind == "figure" else (None, [])
     warnings += more
+    if kind == "figure":
+        exporter.keys_sent(report)
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]

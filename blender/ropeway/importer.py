@@ -223,6 +223,10 @@ def add_shape_keys(obj, rec, rest=None):
     basis = arrays.blender_points(rest if rest is not None else rec["mesh"]["vertices"], double=True)
     obj.shape_key_add(name="Basis", from_mix=False)
     obj["dbb_morphs"] = [put_shape_key(obj, mo, basis)[2] for mo in morphs]
+    values = {mo["name"]: mo["value"] for mo in morphs}
+    for s in rec.get("sculpts") or []:
+        if s["name"] in values:
+            sent.put_sculpt(obj, s["name"], s["name"], values[s["name"]])
 
 
 FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are made from (plan item 14.3), JSON
@@ -461,15 +465,18 @@ def _follower_rest(follower, root, report):
 
 def _drive_from(target_obj, obj, rec, only=None):
     """Shape keys of a fitted object follow the key of the same name on the figure it is fitted to (Daz's
-    auto-follow; spec/FORMAT.md rule 13), except correctives with a control of their own (add_correctives).
-    `only`: just these key names, their drivers made anew (a slider update)."""
+    auto-follow; spec/FORMAT.md rule 13), except correctives with a control of their own (add_correctives). A sculpt
+    of the user's may have another name there (sent.sculpts). `only`: just these key names, their drivers made anew (a
+    slider update)."""
     if not obj.data.shape_keys or not target_obj.data.shape_keys:
         return 0
     src = target_obj.data.shape_keys
     own = {m["name"] for m in rec["morphs"] if m["control"]}
+    theirs = {name: s["key"] for name, s in sent.sculpts(target_obj).items()}
     n = 0
     for kb in obj.data.shape_keys.key_blocks[1:]:
-        if kb.name not in src.key_blocks or kb.name in own or (only is not None and kb.name not in only):
+        source = kb.name if kb.name in src.key_blocks else theirs.get(kb.name)
+        if source is None or source not in src.key_blocks or kb.name in own or (only is not None and kb.name not in only):
             continue
         if only is not None:
             kb.driver_remove("value")
@@ -482,7 +489,7 @@ def _drive_from(target_obj, obj, rec, only=None):
         var.type = "SINGLE_PROP"
         var.targets[0].id_type = "KEY"
         var.targets[0].id = src
-        var.targets[0].data_path = f'key_blocks["{kb.name}"].value'
+        var.targets[0].data_path = src.key_blocks[source].path_from_id("value")
         n += 1
     return n
 
@@ -495,6 +502,20 @@ def rest_coords(me):
     flat = np.empty(3 * len(pts), dtype=np.float32)
     pts.foreach_get("co", flat)
     return flat
+
+
+def move_mesh(obj, shift):
+    """Add `shift` (flat, Blender metres) to the mesh of `obj` and to every shape key: each keeps its delta."""
+    me, keys = obj.data, obj.data.shape_keys
+    if keys is None:
+        me.vertices.foreach_set("co", (rest_coords(me) + shift).astype(np.float32))
+    else:
+        for kb in keys.key_blocks:
+            points = np.empty(3 * len(kb.points), dtype=np.float32)
+            kb.points.foreach_get("co", points)
+            kb.points.foreach_set("co", (points.astype(np.float64) + shift).astype(np.float32))
+        me.vertices.foreach_set("co", rest_coords(me))
+    me.update()
 
 
 def _figure_rig(mesh_obj):

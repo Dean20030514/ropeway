@@ -927,7 +927,7 @@ def main():
         return move
 
     shapes = resend.shapes
-    checks["negative_reference_only"] = negative("reference_only", shapes, "move_mesh", reference_only)["keys"] > RED
+    checks["negative_reference_only"] = negative("reference_only", resend.importer, "move_mesh", reference_only)["keys"] > RED
     checks["negative_bones_not_moved"] = negative("bones_not_moved", shapes, "_edit",
                                                   lambda real: lambda ebs, bones: None)["bones"] > RED
     checks["negative_scales_not_changed"] = negative("scales_not_changed", resend, "_rescale",

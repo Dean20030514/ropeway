@@ -71,8 +71,12 @@ fn roots() -> Vec<Root> {
         top: "manifest",
         top_record: "Manifest",
     };
+    let mut whole = package("daz_to_blender", "d2b");
+    // what Blender sent and Daz Studio sends back (rule 35): not in the generated figure, which was never in Blender
+    let figure = record_at(&mut whole.root, &[Key::K("objects".into()), Key::K("CubeFigure".into())]);
+    figure.insert("sculpts", j(r#"[{"name": "Belly", "value": 0.5}]"#));
     vec![
-        package("daz_to_blender", "d2b"),
+        whole,
         package("daz_to_blender pose update", "pose_update"),
         package("daz_to_blender slider update", "slider_update"),
         package("daz_to_blender shape sliders", "shape_sliders"),

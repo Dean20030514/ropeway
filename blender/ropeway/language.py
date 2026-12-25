@@ -541,6 +541,14 @@ MESSAGES = {
     "no camera to export: select one": "没有可导出的相机：请选中一台",
     "no camera could be exported": "没有相机能导出",
     "two shape keys become the Daz name {}; rename one": "两个形态键在 DAZ 里会同名（{0}）；请改掉一个的名字",
+    "shape key {} would replace {} in Daz, both become {}; rename one":
+        "形态键 {0} 会盖掉 DAZ 里的 {1}（两个在 DAZ 里都叫 {2}）；请改掉一个的名字",
+    "{} has a shape key {} already; give the sculpt on the Basis another name":
+        "{0} 已经有形态键 {1}；请给 Basis 上的雕刻换个名字",
+    "Give the sculpt on the Basis a name": "请给 Basis 上的雕刻起个名字",
+    "{}: what was sculpted on the Basis is the shape key {} now": "{0}：Basis 上的雕刻现在是形态键 {1}",
+    "{}: what is sculpted on its Basis is not sent (Send to Daz in Blender's sidebar sends it as a shape key)":
+        "{0}：直接雕在 Basis 上的改动没有发送（用 Blender 侧栏的“发送到 DAZ”会把它作为形态键送出）",
     "shape key {} does not move any vertex": "形态键 {0} 没有移动任何顶点",
     "{} is already a Daz morph of {}; rename the shape key": "{1} 已经有叫 {0} 的 DAZ 形变；请给形态键改名",
     "the animation is written as a pose preset: turn on the pose too": "动画是作为姿势预设写出的：请把姿势也勾上",

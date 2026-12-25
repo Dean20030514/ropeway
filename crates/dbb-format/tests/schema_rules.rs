@@ -153,6 +153,30 @@ fn rule_34_an_object_on_a_bone() {
 }
 
 #[test]
+fn rule_35_sculpts() {
+    let sculpts = |rows: &[(&str, f64)]| {
+        Value::List(rows.iter().map(|(name, value)| {
+            let mut d = Dict::new();
+            d.insert("name", st(name));
+            d.insert("value", Value::Float(*value));
+            Value::Dict(d)
+        }).collect())
+    };
+    let mut root = d2b();
+    let morphs = get(&root, &format!("{FIG}/morphs")).items();
+    let shape = morphs.iter().find(|m| get(m, "kind").as_str() == Some("shape")).expect("a shape");
+    let name = get(shape, "name").as_str().expect("a str").to_string();
+    let value = get(shape, "value").num().expect("a number").f();
+    let at = format!("{FIG}/sculpts");
+    set(&mut root, &at, sculpts(&[(&name, value), ("NotInThePackage", 0.5)]));
+    assert_valid(&root, "one with its morph, one without");
+    set(&mut root, &at, sculpts(&[("A", 0.0), ("A", 1.0)]));
+    assert_reported(&root, "objects/CubeFigure.sculpts[1]: duplicate sculpt 'A'");
+    set(&mut root, &at, sculpts(&[(&name, value + 0.25)]));
+    assert_reported(&root, &format!("objects/CubeFigure.sculpts[0]: the morph '{name}' is not a shape at that value"));
+}
+
+#[test]
 fn rule_18_strands() {
     let box_mesh = get(&fx("box_prop"), "mesh").clone();
     let figure = fx("cube_figure");

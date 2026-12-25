@@ -92,8 +92,8 @@ A package is a folder:
   scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
   (rule 32; see "Sliders" and "DSON assets written by Blender to Daz"). Added as an optional field after 0.12 was
   released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"),
-  and (root plan item 90) `Object.parent_bone` (rule 34; see "Animation"); a 0.12 reader that does not know them
-  ignores them.
+  (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
+  Sculpt record, rule 35; see "Sculpts"); a 0.12 reader that does not know them ignores them.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -177,6 +177,24 @@ Block before anything else, so the record tables, the rules and every program af
   skinning.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
+
+## Sculpts
+
+Root plan item 96: a shape key sent to Daz Studio is a morph there (see "DSON assets written by Blender to Daz"). It is
+the user's own sculpt, which Blender has already, not another body: without this section every later package would
+measure a rest shape with the sculpt in it, and the reader would not find its figure.
+
+- Writer: a morph is a sculpt when its file is in a folder `Morphs/DazBlenderBridge` or it is in the property group
+  `/Morphs/DazBlenderBridge`; one the loader put into another group is noted on its figure (data item `RopewaySculpts`,
+  setting `names`, saved with the scene). One the pose or a slider drives is an ordinary morph again. Every package,
+  updates and the figure `fitted_to` names included, is measured with the sculpts at 0, and `Object.sculpts` lists them
+  with their values, those at 0 too. A whole export carries each one that is on as a `shape` Morph, asked for or not.
+- Reader: it notes for each shape key it sends what the morph is called and the value it went with, and for each sculpt
+  that comes in as a shape key the same. When Daz Studio's value of a sculpt is not the noted one, the shape key takes
+  it (pose, slider and shape updates alike), unless it is driven or the user moved it too: then it stays, and the reader
+  says so. A shape update leaves the deltas of a shape key the reader sent as they are and adds no second one; a shape
+  key the user deleted or renamed since does not come back.
+- A sculpt that came in as a shape key can be edited and sent again under its name; other Daz morphs cannot.
 
 ## Geografts
 
@@ -1027,6 +1045,14 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `node` | Node\|null | no | | How the node's own translation, rotation and scale channels are measured (see "Animation"); absent or null in packages written before it. |
 | `cache` | VertexCache\|null | no | | The shape Daz shows at every frame of `Manifest.timeline` (see "Vertex caches"); absent or null when not exported. |
 | `smoothing` | Smoothing\|null | no | | The mesh smoothing Daz Studio gives it when rendering (see "Mesh smoothing"); absent or null for none. |
+| `sculpts` | array<Sculpt> | no | | The morphs Blender sent to it before, at 0 in `Mesh.vertices` (see "Sculpts"); none when absent. |
+
+### Sculpt
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | Daz modifier name. |
+| `value` | number | yes | | Its value in Daz (its own value, without what ERC adds). |
 
 ### Node
 
@@ -1514,6 +1540,8 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     vertices; an Object that is not fitted (neither `conform_target` nor `fitted_to`) and collides has it. The
     `smoothing` of a `clothing` asset has no `collision_item`.
 34. An Object's `parent_bone` goes with a `parent` that is a figure and names one of its bones.
+35. An Object's `sculpts` have different names, and a Morph of the Object with the name of one is a `shape` with its
+    value.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -1572,8 +1600,15 @@ What the Blender exporter writes:
 
 - Morphs: the deltas are a shape key minus its reference key (`relative_key`), converted to Daz space; the morph name
   is the shape key name with every character other than letters, digits and `_` replaced by `_`, the label is the
-  shape key name, `min`/`max` the key's slider range widened to include 0 to 1. A name that is already a Daz morph
-  of the figure (an imported shape key) is refused.
+  shape key name, `min`/`max` the key's slider range widened to include 0 to 1. When the name has letters of another
+  script than Latin (past U+024F), or nothing would be left of it, `_` and the first 8 hex digits of the SHA-256 of its
+  UTF-8 text follow (`Morph_460aab42`), so that two names never become one morph (root plan item 96). A name that is
+  already a Daz morph of the figure (an imported shape key) is refused, unless that morph is a sculpt ("Sculpts"),
+  which keeps its Daz label; so is a shape key whose morph name another sent shape key has.
+- What is sculpted on the Basis goes as a shape key too (root plan item 96): the exporter moves the difference between
+  the Basis and the rest shape the figure came with into a new shape key at 1, the other shape keys keeping their
+  deltas, for the figure and its grafts alike. "Send to Daz" does so by itself, the export dialog when "Sculpt on the
+  Basis" is ticked; when the export fails, the mesh is as it was. The AI tools leave the Basis alone and say so.
 - Geografts: a shape key of a geograft or of its target is written for every object of the welded group (the target
   and its grafts) that has a shape key of that name, each as its own morph asset with the same morph name. A graft
   without the key gets a morph that moves only its paired vertices, by the target's deltas: Blender leaves the rest

@@ -149,7 +149,9 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("node", "Node|null"),
         no("cache", "VertexCache|null"),
         no("smoothing", "Smoothing|null"),
+        no("sculpts", "array<Sculpt>"),
     ]),
+    ("Sculpt", &[y("name", "string"), y("value", "number")]),
     ("Node", &[y("center", "vec3"), y("orientation", "quat"), yv("rotation_order", "string", &ROTATION_ORDERS)]),
     ("Camera", &[
         y("id", "string"),
@@ -1031,7 +1033,26 @@ fn object_rules(obj: &Value, path: &str, errors: &mut Vec<String>) -> Result<()>
     if let Some(cache) = obj.get_some("cache") {
         cache_rules(obj, cache, path, errors);
     }
+    if obj.get_some("sculpts").is_some() {
+        sculpt_rules(obj, path, errors);
+    }
     Ok(())
+}
+
+/// Rule 35.
+fn sculpt_rules(obj: &Value, path: &str, errors: &mut Vec<String>) {
+    let mut seen = Vec::new();
+    for (i, sculpt) in list(obj, "sculpts").iter().enumerate() {
+        let (name, spath) = (s(sculpt, "name"), format!("{path}.sculpts[{i}]"));
+        if seen.contains(&name) {
+            errors.push(format!("{spath}: duplicate sculpt {}", repr(sculpt, "name")));
+        }
+        seen.push(name);
+        let morph = list(obj, "morphs").iter().find(|m| s(m, "name") == name);
+        if morph.is_some_and(|m| s(m, "kind") != "shape" || f(m, "value").num().map(Num::f) != f(sculpt, "value").num().map(Num::f)) {
+            errors.push(format!("{spath}: the morph {} is not a shape at that value", repr(sculpt, "name")));
+        }
+    }
 }
 
 /// Rule 25, the part that needs only the object (the direction: validate_package_data).

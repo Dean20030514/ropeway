@@ -15,7 +15,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import collide, exporter
+from . import collide, exporter, sent
 from .dbb_format import axes, dson, package, schema
 
 # (value, label, description) of AssetEntry.projection, in the order of Daz's Transfer Utility list
@@ -141,18 +141,20 @@ def check_rest(context, arm, mesh):
 
 
 def changed_shape_keys(mesh):
-    """Names of the figure's shape keys whose value differs from what Daz had at import (new keys count from 0).
+    """Names of the figure's shape keys whose value differs from what Daz had last (keys it never got count from 0).
     Correctives are left out: they follow the pose, in Daz too."""
     keys = mesh.data.shape_keys
     if keys is None:
         return []
     morphs = {m["name"]: m for m in mesh.get("dbb_morphs", [])}
+    had = {name: float(m.get("value", 0.0)) for name, m in morphs.items()}
+    had.update((s["key"], s["value"]) for s in sent.sculpts(mesh).values())
     out = []
     for kb in keys.key_blocks[1:]:
         m = morphs.get(kb.name)
         if kb.mute or (m is not None and m.get("kind", "shape") != "shape"):
             continue
-        if abs(kb.value - (float(m.get("value", 0.0)) if m is not None else 0.0)) > 1e-4:
+        if abs(kb.value - had.get(kb.name, 0.0)) > 1e-4:
             out.append(kb.name)
     return out
 

@@ -26,7 +26,7 @@ import time
 import bpy
 import numpy as np
 
-from . import hdshape, sent, shapes
+from . import hdshape, importer, sent
 from .dbb_format import bake as B
 from .dbb_format import hd, package, subd
 
@@ -163,7 +163,7 @@ def _mesh_as_sent(obj):
         return None
     own = obj.data
     obj.data = own.copy()
-    shapes.move_mesh(obj, was.astype(np.float64) - now)
+    importer.move_mesh(obj, was.astype(np.float64) - now)
     return own
 
 

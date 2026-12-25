@@ -184,23 +184,11 @@ def shift_rest(obj, bases):
         shift = (new - old) * delta if shift is None else shift + (new - old) * delta
     if shift is None or not shift.any():
         return 0.0
-    move_mesh(obj, shift)
+    importer.move_mesh(obj, shift)
     was = sent.rest(obj.data)
     if was is not None:  # what Daz would send at this shape
         sent.change_rest(obj, was + shift, was)
     return float(np.abs(shift).max()) / axes.DAZ_TO_BLENDER_SCALE
-
-
-def move_mesh(obj, shift):
-    """Add `shift` (flat, Blender metres) to the mesh of `obj` and to every shape key: each keeps its delta."""
-    me, keys = obj.data, obj.data.shape_keys
-    if keys is None:
-        me.vertices.foreach_set("co", (importer.rest_coords(me) + shift).astype(np.float32))
-    else:
-        for kb in keys.key_blocks:
-            kb.points.foreach_set("co", (_coords(kb) + shift).astype(np.float32))
-        me.vertices.foreach_set("co", importer.rest_coords(me))
-    me.update()
 
 
 def _bone_children(rig):

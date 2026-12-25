@@ -30,8 +30,9 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntPropert
 from bpy_extras.io_utils import ImportHelper
 
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, rigify_rig, \
-    rollback, shapes
-from .dbb_format import ifacialmocap, retarget
+    rollback, sculpts, shapes
+from .ai import tools
+from .dbb_format import dson, ifacialmocap, retarget
 from .language import draw_text, ui
 
 # Simplified Chinese for the names, descriptions and fixed texts below (language.py: the other messages)
@@ -78,6 +79,11 @@ TRANSLATIONS = {
     "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json":
         "写出文件清单的位置；在 DAZ 里运行 Load from Blender 并选它的 manifest.json",
     "Shape Key": "形态键",
+    "Sculpt on the Basis": "Basis 上的雕刻",
+    "Also send what is sculpted on the Basis: it becomes a shape key in Blender (Undo takes that back) and a morph in "
+    "Daz Studio": "把直接雕在 Basis 上的改动也送过去：它在 Blender 里变成一个形态键（可撤销），在 DAZ 里是一个形变",
+    "What that shape key and the morph are called": "这个形态键和形变的名字",
+    "Sculpt to Shape Key": "雕刻转成形态键",
     "Shape key to write as a Daz morph (empty: none)": "要写成 DAZ 形变的形态键（留空则不写）",
     "Morph Group": "形变分组",
     "Daz property group of the morph slider": "形变滑块在 DAZ 里的属性分组",
@@ -336,15 +342,21 @@ def content_target(prefs, mesh):
 def export_defaults(context, obj, prefs):
     """Content directory, package folder, shape key and pose name an export starts from. `left_out`: why the active
     shape key is not the one to send ("" when it is, or none is active): one of Daz's own, or one that moves nothing
-    (plan item 75; plan_export refuses them when they are named outright)."""
+    (plan item 75; plan_export refuses them when they are named outright). `basis_name`: a name for what is sculpted on
+    the Basis, "" when nothing is."""
     mesh, arm = exporter.figure_parts(obj)
+    if mesh.mode == "EDIT":  # its changes are not in the mesh data yet
+        mesh.update_from_editmode()
     # a Multires modifier of the user's own is there to sculpt on; the import's "Daz HD" may hold no sculpt (baking
     # it costs seconds), so that one waits for the box in the dialog
     sculpt = any(m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER for m in mesh.modifiers)
     content_dir, content_from = content_target(prefs, mesh)
     out = {"content_dir": content_dir, "content_from": content_from, "package_dir": "", "shape_key": "",
            "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None,
-           "bake_detail": sculpt, "left_out": ""}
+           "bake_detail": sculpt, "left_out": "", "basis_name": ""}
+    if sculpts.on_basis(mesh) is not None:
+        out["basis_name"] = sculpts.free_name(exporter.welded_group(mesh), bpy.path.abspath(content_dir or ""),
+                                              dson.DEFAULT_AUTHOR)
     if mesh.get("dbb_package"):
         out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
     else:
@@ -514,6 +526,12 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
     shape_key: StringProperty(name="Shape Key", description="Shape key to write as a Daz morph (empty: none)",
                               options={"SKIP_SAVE"})
+    basis: BoolProperty(
+        name="Sculpt on the Basis", default=False, options={"SKIP_SAVE"},
+        description="Also send what is sculpted on the Basis: it becomes a shape key in Blender (Undo takes that back) "
+                    "and a morph in Daz Studio")
+    basis_name: StringProperty(name="Name", options={"SKIP_SAVE"},
+                               description="What that shape key and the morph are called")
     group: StringProperty(name="Morph Group", description="Daz property group of the morph slider",
                           default=exporter.DEFAULT_GROUP)
     export_pose: BoolProperty(name="Pose",
@@ -555,7 +573,9 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         self.start_from({k: defaults[k] for k in ("package_dir", "shape_key", "pose_name", "export_pose",
-                                                  "bake_detail")})
+                                                  "bake_detail", "basis_name")})
+        self._sculpted = bool(defaults["basis_name"])
+        self.start_from({"basis": self._sculpted})
         self.start_dir(defaults["content_dir"])
         self.export_pose = self.export_pose and defaults["export_pose"]
         self._left_out = defaults["left_out"]
@@ -571,6 +591,12 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             layout.prop_search(self, "shape_key", mesh.data.shape_keys, "key_blocks")
             if self._left_out and not self.shape_key:
                 layout.label(text=ui(self._left_out), icon="INFO", translate=False)
+        if self._sculpted:
+            row = layout.row()
+            row.prop(self, "basis")
+            sub = row.row()
+            sub.enabled = self.basis
+            sub.prop(self, "basis_name")
         layout.prop(self, "group")
         row = layout.row()
         row.enabled = arm is not None
@@ -601,9 +627,13 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        if self.basis and not self.basis_name.strip():
+            _say(self, "ERROR", "Give the sculpt on the Basis a name")
+            return {"CANCELLED"}
         try:
             result = exporter.export_to_daz(
                 context, context.active_object, content_dir, package_dir,
+                basis_name=self.basis_name.strip() if self.basis else "",
                 shape_keys=[self.shape_key] if self.shape_key else [], group=self.group,
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
                 map_size=int(self.map_size), animation=self.animation and self.export_pose,
@@ -613,6 +643,8 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         except Exception as e:  # every refusal is a message, not a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
+        if result["basis_moved"]:
+            tools.push_undo("Sculpt to Shape Key")
         self.keep_dir(context, content_dir)
         _report_sent(self, result, self.send, content_dir)
         return {"FINISHED"}
@@ -862,7 +894,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
-            send=True)
+            basis=bool(d["basis_name"]), basis_name=d["basis_name"], send=True)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
 
 

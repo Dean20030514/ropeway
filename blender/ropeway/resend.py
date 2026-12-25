@@ -30,7 +30,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import exporter, importer, rigify_rig, sent, shapes, update
+from . import exporter, importer, rigify_rig, sculpts, sent, shapes, update
 from .dbb_format import arrays, axes, drivers, dson, formula, package, sliders
 from .dbb_format.pose import channel_map
 from .language import some
@@ -96,16 +96,18 @@ def _daz_morphs(obj):
 
 def _morph_problem(obj, rec, figure):
     """Why the shape keys of `obj` cannot take the morphs of the record `rec`, or None. Correctives the shape does not
-    use any more may be missing, and on what the figure wears (`figure` false) any morph."""
+    use any more may be missing, on what the figure wears (`figure` false) any morph, and always a sculpt of the
+    user's (sculpts.py)."""
     keys, ours = _keys(obj), _daz_morphs(obj)
     names = {m["name"] for m in rec["morphs"]}
-    clash = sorted(n for n in names if n in keys and n not in ours)
+    theirs = {s["name"] for s in rec.get("sculpts") or []} | set(sent.sculpts(obj))
+    clash = sorted(n for n in names if n in keys and n not in ours and n not in theirs)
     if clash:
         return f"{obj.name} has a shape key of your own named like a morph Daz Studio sends now: rename {some(clash)}"
     gone = [m for n, m in ours.items() if n in keys and n not in names]
     if not figure or not gone:
         return None
-    lost = [m["label"] for m in gone if m["kind"] != "corrective"]
+    lost = [m["label"] for m in gone if m["kind"] != "corrective" and str(m["name"]) not in theirs]
     if lost:
         return f"the package lacks its morphs {some(lost)}: send it with the morphs it was sent with before"
     if not any(m["kind"] == "corrective" for m in rec["morphs"]):
@@ -362,9 +364,12 @@ def _change(kb, basis, old, new):
 def _put_keys(obj, rec, sums):
     """The morphs of the record `rec` on the shape keys of `obj`, whose Basis has its new shape: a key Daz changed is
     written again unless the user edited it (`sums`: name -> the sums of the deltas it came with), a new one added, one
-    the user deleted left out, one the shape does not use any more at 0. Returns their names: {"rewritten", "kept",
-    "added", "unused", "yours" (keys whose value the user had set)}."""
+    the user deleted left out, one the shape does not use any more at 0. A sculpt of the user's (sculpts.py) stays as it
+    is, at the value Daz has it at. Returns their names: {"rewritten", "kept", "added", "unused", "yours" (keys whose
+    value the user had set)}."""
     out = {"rewritten": [], "kept": [], "added": [], "unused": [], "yours": []}
+    theirs = {s["name"] for s in rec.get("sculpts") or []}
+    noted = sent.sculpts(obj)
     if not rec["morphs"] and not _keys(obj):
         return out
     basis = importer.basis_coords(obj)
@@ -373,6 +378,8 @@ def _put_keys(obj, rec, sums):
     meta = _daz_morphs(obj)
     for mo in rec["morphs"]:
         name, was = mo["name"], meta.get(mo["name"])
+        if name in theirs and was is None and (name in noted or sculpts.shape_key(obj, name) is not None):
+            continue  # a shape key of the user's
         kb = _keys(obj).get(name)
         if was is not None and kb is None:
             continue
@@ -382,6 +389,8 @@ def _put_keys(obj, rec, sums):
             out[change].append(name)
         if change in ("added", "rewritten"):
             kb, _made, entry = importer.put_shape_key(obj, mo, basis)
+        if change == "added" and name in theirs:
+            sent.put_sculpt(obj, name, name, mo["value"])
         if was is not None and mo["kind"] == "shape" and kb.path_from_id("value") not in driven:
             if abs(kb.value - float(was.get("value") or 0.0)) <= SAME:
                 kb.value = float(mo["value"])
@@ -391,13 +400,14 @@ def _put_keys(obj, rec, sums):
     names = {m["name"] for m in rec["morphs"]}
     for name, m in meta.items():
         kb = _keys(obj).get(name)
-        if name not in names and kb is not None:
+        if name not in names and name not in theirs and name not in noted and kb is not None:
             kb.driver_remove("value")
             kb.value = 0.0
             m["value"] = 0.0
             out["unused"].append(name)
     if meta:
         obj["dbb_morphs"] = list(meta.values())
+    out["yours"] += [n for n in sculpts.follow(obj, rec) if n not in out["yours"]]
     return out
 
 
@@ -489,7 +499,7 @@ def _apply(context, p, report):
     for m in p["meshes"]:
         obj, shift = m["object"], m["new"].astype(np.float64) - m["old"]
         if shift.any():
-            shapes.move_mesh(obj, shift)
+            importer.move_mesh(obj, shift)
         sent.change_rest(obj, m["new"], m["old"])
         out["meshes"][obj.name] = float(np.abs(shift).max()) / axes.DAZ_TO_BLENDER_SCALE
         out["keys"][obj.name] = _put_keys(obj, m["record"], m["sums"])

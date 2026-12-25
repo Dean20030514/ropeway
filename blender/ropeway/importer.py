@@ -1850,21 +1850,23 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.scene["eevee_use_raytracing"] = [False, True]
         eevee.use_raytracing = True
 
-    # parents (props, and figures parented to another object without being fitted to it)
+    def holder_of(rid):  # the Blender object a package object is held by: its armature for a figure
+        if rid not in made or rid not in objects:
+            return None
+        root = _figure_root(objects[rid], objects) if objects[rid]["type"] == "figure" else objects[rid]
+        return rigs.get(root["id"]) or made[rid]
+
+    # parents (props, and figures parented to another object without being fitted to it); what hangs from a bone waits
+    # until the figures are posed
+    held = []
     for rec in ordered:
-        obj = made[rec["id"]]
-        holder = rigs.get(rec["id"])
-        child = holder or obj
-        if rec["type"] == "figure" and _figure_root(rec, objects) is not rec:
+        if rec["type"] == "figure" and _figure_root(rec, objects) is not rec or not rec["parent"]:
             continue
-        pid = rec["parent"]
-        if not pid or pid not in made:
-            continue
-        proot = _figure_root(objects[pid], objects) if objects[pid]["type"] == "figure" else objects[pid]
-        target = rigs.get(proot["id"]) or made[pid]
-        world = child.matrix_world.copy()
-        child.parent = target
-        child.matrix_world = world
+        child = rigs.get(rec["id"]) or made[rec["id"]]
+        if rec.get("parent_bone"):
+            held.append((child, rec))
+        else:
+            cameras.place(child, rec, holder_of, report, child.matrix_world.copy())
 
     # fitted objects follow the shape keys of the figure they are fitted to (a geograft on clothing follows the
     # clothing, which follows the body)
@@ -1914,18 +1916,6 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             pose_attached_bones(rig, objects[rid], root, names)
     report.timings["pose"] = round(time.monotonic() - t, 3)
 
-    def holder_of(rid):  # the Blender object a package object is held by: its armature for a figure
-        if rid not in made or rid not in objects:
-            return None
-        root = _figure_root(objects[rid], objects) if objects[rid]["type"] == "figure" else objects[rid]
-        return rigs.get(root["id"]) or made[rid]
-    cams = cameras.build_cameras(context, pkg.manifest, collection, holder_of, report)
-    if set_camera:
-        cameras.set_scene_camera(context, pkg.manifest, cams, report)
-    made_lights = lighting.build_lights(context, pkg.manifest, collection, holder_of, report)
-    if set_world:
-        lighting.set_world(context, pkg.manifest, made_lights, report)
-
     t = time.monotonic()
     for rec in roots + followers:
         # a fitted figure's own correctives read its bones, which are the figure's bones of the same name
@@ -1948,6 +1938,16 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     new_rigs = {r["id"]: rigs[r["id"]] for r in roots}  # a figure already in the scene keeps its sliders' values
     for rig in new_rigs.values():
         set_slider_values(rig)
+    context.view_layer.update()  # what hangs from a bone needs the pose, the sliders' part of it included
+    for child, rec in held:
+        cameras.place(child, rec, holder_of, report, child.matrix_world.copy())
+    cams = cameras.build_cameras(context, pkg.manifest, collection, holder_of, report)
+    if set_camera:
+        cameras.set_scene_camera(context, pkg.manifest, cams, report)
+    made_lights = lighting.build_lights(context, pkg.manifest, collection, holder_of, report)
+    if set_world:
+        lighting.set_world(context, pkg.manifest, made_lights, report)
+
     wearers = {rid: (rig, objects[ATTACHED_ROOT + rig.name]["skeleton"]) for rid, (_mesh, rig) in attached.items()}
     if still and apply_daz_pose:
         context.view_layer.update()
@@ -1959,7 +1959,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         t = time.monotonic()
         report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, new_rigs, made, family,
                                                  roots, report, set_timeline, folder=folder, grafts=grafts,
-                                                 cameras=cams, attached=wearers)
+                                                 made_cameras=cams, attached=wearers)
         report.timings["animation"] = round(time.monotonic() - t, 3)
     if collision:
         collide.add_all(ordered, objects, made, attached, grafts, report)

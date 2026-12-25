@@ -223,6 +223,8 @@ MESSAGES = {
         "{0}：{1} 根 DAZ 骨骼跟着它动；IK 拉伸默认关闭（拉长的四肢在 DAZ 里变形不同）",
     "{}: frames {#}-{#}, {#} controls keyed, {#} limbs left at FK, their IK controls aligned at the joints":
         "{0}：第 {1} 到 {2} 帧，{3} 个控制器已打关键帧，{4} 条肢体留在 FK，IK 控制器已在关节处对齐",
+    "{}: in the figure's pose, the limbs at FK": "{0}：已摆成人物当前的姿势，四肢在 FK",
+    "{}: not in the figure's pose ({*})": "{0}：没能摆成人物当前的姿势（{1}）",
     "not matched: {}; set them in the sidebar (Ropeway > Motion)": "没有对上：{0}；请在侧栏里设置（Ropeway > 运动）",
     "unknown names": "骨骼名字认不出来源",
     "DAZ-style BVH": "DAZ 式 BVH",

@@ -123,6 +123,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         y("name", "string"),
         y("label", "string"),
         y("parent", "string|null"),
+        no("parent_bone", "string|null"),
         y("conform_target", "string|null"),
         fig("graft", "Graft|null"),
         no("fitted_to", "FittedTo|null"),
@@ -2022,6 +2023,9 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
                 errors.push(format!("{path}.conform_target: {} is not a figure", text::repr_str(r)));
             }
         }
+        if obj.get_some("parent_bone").is_some() && obj.get_some("parent").is_none() {
+            errors.push(format!("{path}.parent_bone: needs a parent"));
+        }
         // rule 33, the object it collides with
         if let Some(r) = obj.get_some("smoothing").and_then(|v| v.get_some("collision_item")).and_then(Value::as_str) {
             let vertices = objects.get(r).and_then(|o| o.get("mesh")).and_then(|m| m.get("vertex_count"));
@@ -2035,26 +2039,29 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
             }
         }
     }
+    // rules 30, 31 and 34, the parent's bones
+    let mut hung: Vec<(String, &Value)> = entries.iter().map(|e| s(e, "id")).filter(|oid| valid.contains(oid))
+        .map(|oid| (format!("objects/{oid}"), objects.get(oid).expect("valid"))).collect();
     for key in ["cameras", "lights"] {
-        // rules 30 and 31, the parent's bones
         let recs = manifest.get(key).filter(|v| v.truthy()).and_then(Value::as_list).map_or(&[][..], Vec::as_slice);
-        for (i, rec) in recs.iter().enumerate() {
-            let (Some(bone), Some(parent)) = (rec.get("parent_bone").and_then(Value::as_str), f(rec, "parent").as_str())
-            else {
-                continue;
-            };
-            if !valid.contains(parent) {
-                continue;
-            }
-            if types[parent] != "figure" {
-                errors.push(format!("{key}[{i}].parent_bone: {} is not a figure", text::repr_str(parent)));
-            } else if !names_of(list(objects.get(parent).expect("valid"), "skeleton"), "name").contains(&bone) {
-                errors.push(format!(
-                    "{key}[{i}].parent_bone: {} is not a bone of {}",
-                    text::repr_str(bone),
-                    text::repr_str(parent)
-                ));
-            }
+        hung.extend(recs.iter().enumerate().map(|(i, rec)| (format!("{key}[{i}]"), rec)));
+    }
+    for (path, rec) in hung {
+        let (Some(bone), Some(parent)) = (rec.get("parent_bone").and_then(Value::as_str), f(rec, "parent").as_str())
+        else {
+            continue;
+        };
+        if !valid.contains(parent) {
+            continue;
+        }
+        if types[parent] != "figure" {
+            errors.push(format!("{path}.parent_bone: {} is not a figure", text::repr_str(parent)));
+        } else if !names_of(list(objects.get(parent).expect("valid"), "skeleton"), "name").contains(&bone) {
+            errors.push(format!(
+                "{path}.parent_bone: {} is not a bone of {}",
+                text::repr_str(bone),
+                text::repr_str(parent)
+            ));
         }
     }
     let obj_of = |oid: &str| objects.get(oid).expect("a valid object");

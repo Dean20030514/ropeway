@@ -91,8 +91,9 @@ A package is a folder:
   `Object.world_matrix` applies after the scale rule of "Space and units" (it was inside it, which dropped a figure's
   scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
   (rule 32; see "Sliders" and "DSON assets written by Blender to Daz"). Added as an optional field after 0.12 was
-  released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"); a
-  0.12 reader that does not know them ignores them.
+  released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"),
+  and (root plan item 90) `Object.parent_bone` (rule 34; see "Animation"); a 0.12 reader that does not know them
+  ignores them.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -743,6 +744,10 @@ one value per frame.
   a figure's `/Actor` shape controls that are not sliders, which stay baked) is reported in the writer's warnings.
 - `Object.node` (written by Daz Studio for every object: `getOrigin()`, `getOrientation()`, `getRotationOrder()`) is
   what the way back needs to turn an object transform into the node's own channels, as `Bone` is for a bone.
+- An Object with `parent_bone` hangs from that bone: the importer parents it to the bone of the armature once the figure
+  is posed, at the object's `world_matrix`, so it goes with the hand that holds it when the figure is posed in Blender.
+  Its world matrices per frame then key what it does beyond the bone; one that only goes with it gets no keys. The way
+  back takes a figure's channels relative to the bone that holds it.
 
 Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated pose presets.
 
@@ -994,6 +999,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `name` | string | yes | | Daz node name. |
 | `label` | string | yes | | Daz node label. |
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
+| `parent_bone` | string\|null | no | | The bone of the figure in `parent` it hangs from in Daz (a sword in the hand), also through nodes the package does not carry; absent or null when it hangs from the figure itself, and for what is fitted to a figure or grows on it. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `fitted_to` | FittedTo\|null | no | | For a figure fitted to a figure the package does not carry, which one (see "Fitted to a figure not in the package"); absent or null otherwise. |
@@ -1505,6 +1511,7 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     numbers of rule 21. Its `collision_item` is there only with `collide`: null, or the id of another Object with
     vertices; an Object that is not fitted (neither `conform_target` nor `fitted_to`) and collides has it. The
     `smoothing` of a `clothing` asset has no `collision_item`.
+34. An Object's `parent_bone` goes with a `parent` that is a figure and names one of its bones.
 
 ## DSON assets written by "Blender to Daz"
 

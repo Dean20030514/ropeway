@@ -53,6 +53,7 @@ FINGER_TWIST = "DBB finger twist"
 # the rigs add_rigify makes: 2 since plan item 17.4 (thumbs from the hand, the first segments' twist, `finger_twist`);
 # a rig without it was made before and is left as it is
 RIG_VERSION = 2
+POSED = 1e-5  # a bone's own channels further than this (metres, factors) from none are a pose
 
 
 class RigifyError(Exception):
@@ -849,6 +850,19 @@ def _points(rig, m, length):
     world."""
     w = rig.matrix_world @ m
     return w.translation * 100.0, (w @ Vector((0.0, length, 0.0))) * 100.0, (w @ Vector((length, 0.0, 0.0))) * 100.0
+
+
+def is_posed(daz_rig):
+    """Whether bones of `daz_rig` that its Rigify rig moves, or bones above them, have a pose of their own (a turn, a
+    move or a scale), which a new rig's controls do not have."""
+    bones = {}
+    for pb in followed_bones(daz_rig):
+        while pb is not None and pb.name not in bones:
+            bones[pb.name] = pb
+            pb = pb.parent
+    rest = Matrix.Identity(4)
+    return any(abs(pb.matrix_basis[i][j] - rest[i][j]) > POSED for pb in bones.values() for i in range(4)
+               for j in range(4))
 
 
 def has_animation(daz_rig):

@@ -69,10 +69,10 @@ def build_cameras(context, manifest, collection, parent_of, report):
     return out
 
 
-def place(obj, rec, parent_of, report):
-    """Parent the camera or light `obj` as its record `rec` says (to the object `parent_of` gives for the parent's
-    id; to its bone when that is an armature that has it, warned otherwise), then put it at the record's world
-    matrix."""
+def place(obj, rec, parent_of, report, world=None):
+    """Parent the camera, light or object `obj` as its record `rec` says (to the object `parent_of` gives for the
+    parent's id; to its bone when that is an armature that has it, warned otherwise), then put it at the record's world
+    matrix, or at `world` (Blender's)."""
     target = parent_of(rec["parent"]) if rec.get("parent") else None
     bone = rec.get("parent_bone")
     if target is not None:
@@ -82,7 +82,7 @@ def place(obj, rec, parent_of, report):
             obj.parent_bone = bone
         elif bone:
             report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
-    obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"]))
+    obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"])) if world is None else world
 
 
 def parent_entry(obj):
@@ -111,6 +111,24 @@ def set_scene_camera(context, manifest, made, report):
             report.scene[name] = [before.name if hasattr(before, "name") else before,
                                   after.name if hasattr(after, "name") else after]
     return made[rec["id"]]
+
+
+def basis_at(scene, obj, frames, targets):
+    """The own matrix (matrix_basis) that puts `obj` at the world matrix `targets[i]` at `frames[i]`, whatever holds it
+    (a bone, an animated figure) does there: evaluated, so that has its keys already."""
+    if obj.parent is None:
+        return targets
+    out = []
+    now = scene.frame_current, scene.frame_subframe
+    try:
+        for f, target in zip(frames, targets):
+            whole = math.floor(f)
+            scene.frame_set(int(whole), subframe=f - whole)
+            holder = obj.matrix_world @ obj.matrix_basis.inverted_safe()  # world = holder @ basis
+            out.append(holder.inverted_safe() @ target)
+    finally:
+        scene.frame_set(now[0], subframe=now[1])
+    return out
 
 
 def key_cameras(context, manifest, made, frames, report):
@@ -142,19 +160,7 @@ def key_cameras(context, manifest, made, frames, report):
         if len(worlds) == 1 and worlds[0] == rec["world_matrix"]:
             continue
         targets = [Matrix(C.blender_matrix(worlds[0 if len(worlds) == 1 else f])) for f in range(count)]
-        # what the parent (a bone, an animated figure) does at each frame, evaluated: world = P @ basis
-        parents = [Matrix.Identity(4)] * count
-        if obj.parent is not None:
-            parents = []
-            now = scene.frame_current, scene.frame_subframe
-            try:
-                for f in frames:
-                    whole = math.floor(f)
-                    scene.frame_set(int(whole), subframe=f - whole)
-                    parents.append(obj.matrix_world @ obj.matrix_basis.inverted_safe())
-            finally:
-                scene.frame_set(now[0], subframe=now[1])
-        basis = [parents[f].inverted_safe() @ targets[f] for f in range(count)]
+        basis = basis_at(scene, obj, frames, targets)
         mode = obj.rotation_mode
         parts, prev = [], None
         for m in basis:

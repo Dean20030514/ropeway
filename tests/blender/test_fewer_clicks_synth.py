@@ -11,8 +11,9 @@
    that cannot be imported stays;
 3. the sidebar has "Send with Options..." for figures and cameras, not for a mesh made in Blender (its button opens the
    dialog anyway), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
-4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to; when it fails
-   half-way nothing of it stays (plan item 88), and it can be tried again;
+4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to; a figure
+   without keys keeps its pose and the scales of its bones (plan item 90), and one at rest leaves the controls alone;
+   when it fails half-way nothing of it stays (plan item 88), and it can be tried again;
 5. the content directory goes into the preferences only when the user chose another one in the dialog;
 6. the AI Assistants panel starts closed;
 7. a figure sent again (root plan item 83) is updated by the request that says so and by File > Import when it is
@@ -396,7 +397,7 @@ def rigify_fails(tmp, checks, info):
 
 def rigify(tmp, checks, info):
     package_dir = os.path.dirname(write(tmp, "person", synth.person_package()))
-    for case in ("along", "left", "still"):
+    for case in ("along", "left", "still", "posed", "unmatched"):
         importer = fresh()
         addon_utils.enable("rigify", default_set=True)
         rr = module("rigify_rig")
@@ -404,7 +405,11 @@ def rigify(tmp, checks, info):
         arm = bpy.data.objects[r["armatures"]["StickPerson"]]
         body = bpy.data.objects[r["objects"]["StickPerson"]["object"]]
         bone = arm.pose.bones["l_upperarm"]
-        if case != "still":
+        if case in ("posed", "unmatched"):
+            thigh = arm.pose.bones["l_thigh"]
+            bone.rotation_euler[2], thigh.scale[1] = 0.6, 1.2
+            bpy.context.view_layer.update()
+        elif case != "still":
             bone.rotation_mode = "XYZ"
             for frame, angle in ((1, 0.0), (6, 0.6)):
                 bone.rotation_euler = (0.0, 0.0, angle)
@@ -413,17 +418,30 @@ def rigify(tmp, checks, info):
         for frame in (1, 6):
             bpy.context.scene.frame_set(frame)
             wanted[frame] = bone.matrix.copy()
+        foot = arm.pose.bones["l_foot"].matrix.translation.copy()
         activate(body)
         offered = panel().buttons.get("object.dbb_add_rigify")
-        done = bpy.ops.object.dbb_add_rigify(**({"take_animation": False} if case == "left" else {}))
+        real = rr.match_pose
+        if case == "unmatched":
+            def planted(context, daz_rig):
+                raise rr.RigifyError("planted failure")
+            rr.match_pose = planted
+        try:
+            done = bpy.ops.object.dbb_add_rigify(**({"take_animation": False} if case == "left" else {}))
+        finally:
+            rr.match_pose = real
         rig = rr.control_rig(arm)
+        bpy.context.view_layer.update()
+        foot_cm = (arm.pose.bones["l_foot"].matrix.translation - foot).length * 100.0
+        at_fk = {pb[rr.SWITCH] for pb in rig.pose.bones if rr.SWITCH in pb}
         moved = {}
         for frame in (1, 6):
             bpy.context.scene.frame_set(frame)
             moved[frame] = (bone.matrix.translation - wanted[frame].translation).length + max(
                 abs(a - b) for x, y in zip(bone.matrix, wanted[frame], strict=True) for a, b in zip(x, y, strict=True))
         keyed = bool(rig and rr.channelbag(rig) and rr.channelbag(rig).fcurves)
-        info[f"rigify_{case}"] = {"moved": moved, "keyed": keyed, "still_animated": rr.has_animation(arm)}
+        info[f"rigify_{case}"] = {"moved": moved, "keyed": keyed, "still_animated": rr.has_animation(arm),
+                                  "foot_cm": foot_cm, "at_fk": sorted(at_fk)}
         checks[f"{case}_from_the_mesh"] = offered == "Add Rigify Control Rig" and done == {"FINISHED"} and rig is not None
         for name, obj in (("mesh", body), ("rig", rig), ("armature", arm)):
             activate(obj)
@@ -435,8 +453,12 @@ def rigify(tmp, checks, info):
             activate(body)
             r = bpy.ops.object.dbb_rigify_transfer()
             checks["transfer_from_the_mesh"] = r == {"FINISHED"} and not rr.has_animation(arm)
-        else:
-            checks["nothing_to_take"] = not keyed
+        elif case == "still":
+            checks["nothing_to_take"] = not keyed and at_fk == {0.0} and max(moved.values()) < 1e-5 and foot_cm < 1e-3
+        elif case == "posed":
+            checks["pose_kept"] = not keyed and at_fk == {1.0} and max(moved.values()) < 1e-4 and foot_cm < 1e-3
+        else:  # the rig stays; the negative control: without the match the figure stands at rest
+            checks["unmatched_rig_stays"] = rig is not None and moved[1] > 0.1 and foot_cm > 1.0
 
 
 def preference(tmp, checks, info):

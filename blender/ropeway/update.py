@@ -191,7 +191,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
             chains = {r["id"]: importer._fitted_chain(r, objects) for r in family}
             keys = anim.key_figure(rig, family, chains, frames, {}, report) if any(
                 r.get("animation") for r in family) else 0
-            keys += anim.key_objects({rig: A.world_series(rec, len(frames))}, frames, report)
+            keys += anim.key_objects(context.scene, {rig: A.world_series(rec, len(frames))}, frames, report)
             timeline = pkg.manifest["timeline"]
             rig["dbb_timeline"] = {"fps": float(timeline["fps"]), "start_frame": timeline["start_frame"],
                                    "frame_count": timeline["frame_count"], "first": frames[0], "last": frames[-1]}

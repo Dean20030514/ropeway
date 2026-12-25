@@ -2712,6 +2712,23 @@ function viewportCamera() {
     }
 }
 
+function boneHolding(node, figure) {
+    // the bone of `figure` the node hangs from, also through nodes that are not exported (a group in the hand), or null
+    if (!figure.inherits("DzFigure")) {
+        return null;
+    }
+    for (let n = node.getNodeParent(); n; n = n.getNodeParent()) {
+        if (n.inherits("DzBone")) {
+            const skeleton = n.getSkeleton ? n.getSkeleton() : null;
+            return skeleton && nodeKey(skeleton) === nodeKey(figure) ? String(n.getName()) : null;
+        }
+        if (nodeKey(n) === nodeKey(figure)) {
+            return null;
+        }
+    }
+    return null;
+}
+
 function parentOf(node, parentIdOf) {
     // { id, bone } of a camera's or light's parent: parentIdOf(node) gives the id of an exported object, else null (the
     // node then keeps its place in the world on its own); bone is the figure bone it hangs from, else null
@@ -3646,6 +3663,8 @@ function exportPackageNow(opts, made) {
                 name: String(node.getName()),
                 label: String(node.getLabel()),
                 parent: e.parent && !update ? idOf[nodeKey(e.parent)] : null,
+                // what is fitted or grown on the figure goes with it, not with one bone
+                parent_bone: e.parent && !update && !e.conform && !e.strands ? boneHolding(node, e.parent) : null,
                 conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands && !toRef
                     ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: poseOnly ? 0 : nv },

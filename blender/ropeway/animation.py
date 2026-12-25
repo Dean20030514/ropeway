@@ -17,11 +17,12 @@ import bpy
 
 from mathutils import Matrix, Vector
 
-from . import capture, importer
+from . import cameras, capture, importer
 from .dbb_format import axes, pose, sliders
 from .dbb_format import animation as A
 
 SAME = 1e-7  # Blender values (metres, radians, factors) closer than this are the same
+HELD = 1e-5  # the same for what a bone holds: the bone's matrix is a product of single precision ones
 POSE_REACH = 0.1  # metres from a joint where two poses of a bone are compared (_other_pose) ...
 SAME_POSE = 0.001  # ... and how far apart they may be there (a turn of 0.6 degrees)
 
@@ -135,9 +136,11 @@ def _decompose(m, rotation_mode, previous):
     return loc, euler, scale
 
 
-def key_objects(holders, frames, report):
+def key_objects(scene, holders, frames, report):
     """Keys every object's transform so that it is at its package world matrices: `holders` object -> world matrices
-    per frame (Daz space; the armature for a figure). Objects follow their Blender parents. Returns keys written."""
+    per frame (Daz space; the armature for a figure). Objects follow their Blender parents; one on a bone (call after
+    the figures are keyed) that only goes with it, as a thing held in the hand does, gets no keys. Returns keys
+    written."""
     count = len(frames)
     worlds = {obj: [Matrix(axes.matrix_to_blender(m)) for m in series] for obj, series in holders.items()}
     memo = {}
@@ -151,13 +154,17 @@ def key_objects(holders, frames, report):
         return memo[(obj, f)]
 
     written = 0
-    for obj in holders:
-        basis = []
-        for f in range(count):
-            parent = world_at(obj.parent, f) @ obj.matrix_parent_inverse if obj.parent is not None else Matrix()
-            basis.append(parent.inverted_safe() @ worlds[obj][f])
+    on_bone = [obj for obj in holders if obj.parent is not None and obj.parent_type == "BONE"]
+    for obj in [o for o in holders if o not in on_bone] + on_bone:  # a bone's figure may move: it has its keys first
+        if obj in on_bone:
+            basis, same = cameras.basis_at(scene, obj, frames, worlds[obj]), HELD
+        else:
+            basis, same = [], SAME
+            for f in range(count):
+                parent = world_at(obj.parent, f) @ obj.matrix_parent_inverse if obj.parent is not None else Matrix()
+                basis.append(parent.inverted_safe() @ worlds[obj][f])
         now = obj.matrix_basis
-        if all(max(abs(basis[f][i][j] - now[i][j]) for i in range(4) for j in range(4)) <= SAME
+        if all(max(abs(basis[f][i][j] - now[i][j]) for i in range(4) for j in range(4)) <= same
                for f in range(count)):
             continue
         mode = obj.rotation_mode
@@ -252,10 +259,10 @@ def is_still(manifest, ordered):
 
 
 def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True,
-                     folder=None, grafts=(), cameras=None, attached=()):
+                     folder=None, grafts=(), made_cameras=None, attached=()):
     """Keys the package's animation and plays its vertex caches (from `folder`). `objects` record id -> record,
     `ordered` the records, `rigs` root figure id -> armature, `made` record id -> object, `family` root id -> the
-    figure and the figures fitted to it, `grafts` the ids of geografts, `cameras` Camera record id -> camera object,
+    figure and the figures fitted to it, `grafts` the ids of geografts, `made_cameras` Camera record id -> object,
     `attached` as play_caches takes it. Returns the report's "animation" entry."""
     timeline = manifest["timeline"]
     frames = scene_frames(context.scene, timeline, set_timeline, report)
@@ -284,10 +291,9 @@ def import_animation(context, manifest, objects, ordered, rigs, made, family, ro
         else:
             obj = made[rec["id"]]
         holders[obj] = A.world_series(rec, len(frames))
-    out["keys"] += key_objects(holders, frames, report)
-    if cameras:  # after the figures: a camera on a bone is keyed from the bone's keyed motion
-        from . import cameras as cams
-        out["cameras"] = cams.key_cameras(context, manifest, cameras, frames, report)
+    out["keys"] += key_objects(context.scene, holders, frames, report)
+    if made_cameras:  # after the figures: a camera on a bone is keyed from the bone's keyed motion
+        out["cameras"] = cameras.key_cameras(context, manifest, made_cameras, frames, report)
         out["keys"] += out["cameras"]
     context.scene.frame_set(now)
     return out

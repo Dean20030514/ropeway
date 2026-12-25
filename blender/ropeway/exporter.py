@@ -411,12 +411,18 @@ def frame_range(scene, frame_start=None, frame_end=None):
 
 
 def figure_matrix(context, arm):
-    """The armature object's transform relative to its parent object when that came from Daz (else to the world), in
-    Daz space: what the figure node's own channels hold (spec/FORMAT.md "Animation")."""
+    """The armature object's transform relative to its parent object, or to the bone of it that holds it, when that
+    came from Daz (else to the world), in Daz space: what the figure node's own channels hold (spec/FORMAT.md
+    "Animation")."""
     dg = context.evaluated_depsgraph_get()
     m = arm.evaluated_get(dg).matrix_world
     if arm.parent is not None and arm.parent.get("dbb_id"):
-        m = arm.parent.evaluated_get(dg).matrix_world.inverted() @ m
+        holder = arm.parent.evaluated_get(dg)
+        above = holder.matrix_world
+        bone = holder.pose.bones.get(arm.parent_bone) if arm.parent_type == "BONE" else None
+        if bone is not None:
+            above = above @ bone.matrix @ bone.bone.matrix_local.inverted()  # the bone's turn and move from its rest
+        m = above.inverted() @ m
     return axes.matrix_to_daz(importer.to_lists(m))
 
 

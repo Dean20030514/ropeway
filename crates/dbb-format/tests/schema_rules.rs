@@ -123,6 +123,36 @@ fn strs(root: &Value, path: &str, key: &str) -> Vec<String> {
 // test per rule
 
 #[test]
+fn rule_34_an_object_on_a_bone() {
+    const HAT: &str = "objects/Hat";
+    let mut root = d2b();
+    assert_valid(&root, "on the figure");
+    set(&mut root, "objects/Hat/parent_bone", Value::Null);
+    assert_valid(&root, "null");
+    set(&mut root, "objects/Hat/parent_bone", st("upper"));
+    assert_valid(&root, "on a bone");
+    let cases = [
+        case(|r| set(r, &format!("{HAT}/parent_bone"), st("elbow")), "objects/Hat.parent_bone: 'elbow' is not a bone of 'CubeFigure'"),
+        case(|r| set(r, &format!("{HAT}/parent"), Value::Null), "objects/Hat.parent_bone: needs a parent"),
+        case(
+            |r| {
+                // a prop has no bones
+                set(r, &format!("{HAT}/parent"), Value::Null);
+                set(r, &format!("{HAT}/parent_bone"), Value::Null);
+                set(r, &format!("{FIG}/parent"), st("Hat"));
+                set(r, &format!("{FIG}/parent_bone"), st("upper"));
+            },
+            "objects/CubeFigure.parent_bone: 'Hat' is not a figure",
+        ),
+    ];
+    for (i, (change, text)) in cases.iter().enumerate() {
+        let mut r = root.clone();
+        change(&mut r);
+        assert_reported_in(&r, text, i);
+    }
+}
+
+#[test]
 fn rule_18_strands() {
     let box_mesh = get(&fx("box_prop"), "mesh").clone();
     let figure = fx("cube_figure");

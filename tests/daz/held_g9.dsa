@@ -1,0 +1,177 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 90 acceptance, Daz side: two boxes in Genesis 9's right hand (read only; the boxes are written here,
+// no Daz content), with a body shape that scales bones. Each box has a centre of its own, turned, moved and scaled in
+// the hand: the first along one axis, the second with a turned orientation (both at once is a shear, which an object
+// in Blender cannot have). Written into the run folder (work/, not committed), with what Daz showed in truth.json:
+//   pkg-pose1, pkg-pose2         the family and the boxes in two random poses, the figure node moved too;
+//   pkg-pose2-only               the second pose as a pose update (poseOnly);
+//   pkg-anim                     frames 0 to 10: the arm, the hip and the figure node move, the first box only goes
+//                                with the hand, the second also turns in it (keys of its own).
+// truth: per pose and per frame every vertex of the figure and the boxes, and the boxes' own channels.
+// Run: cargo xtask daz-run transfer --script tests\daz\held_g9.dsa --instance Held --timeout 1800
+// then: cargo xtask blender-run --version all tests/blender/check_held_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    // controls that scale bones, whose scales a new Rigify rig has to take too
+    const SHAPE = { body_ctrl_ProportionHandSize: 0.6, body_ctrl_ProportionChestSize_scl: 0.5,
+        head_ctrl_ProportionHeadSize_scl: -0.4, body_ctrl_ProportionPalmSize_scl: 0.3 };
+    const LAST = 10, STEP = 160; // 30 fps
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { poses: {}, frames: [], still: null, turning: null };
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out) && Object.keys(out.exports).length === 4
+            && Object.keys(out.exports).every(function (k) { return out.exports[k] && out.exports[k].ok; });
+        h.finish(dbb, dir, out, { "truth.json": truth });
+    }
+
+    // a box around its own centre point, as a scene subset; the node it becomes
+    function box(name, label, orientation) {
+        const v = [[-5, -5, -5], [5, -5, -5], [5, -5, 5], [-5, -5, 5], [-5, 25, -5], [5, 25, -5], [5, 25, 5], [-5, 25, 5]];
+        const faces = [[0, 1, 2, 3], [4, 7, 6, 5], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];
+        const at = function (x, y, z) {
+            return ["x", "y", "z"].map(function (id, i) { return { id: id, type: "float", value: [x, y, z][i] }; });
+        };
+        const file = { file_version: "0.6.1.0",
+            asset_info: { id: "/" + name + ".duf", type: "scene_subset", contributor: { author: "Ropeway test", email: "", website: "" },
+                revision: "1.0", modified: "2026-12-24T00:00:00Z" },
+            geometry_library: [{ id: name + "-g", name: name + "-g", type: "polygon_mesh", vertices: { count: v.length, values: v },
+                polygon_groups: { count: 1, values: ["default"] }, polygon_material_groups: { count: 1, values: ["default"] },
+                polylist: { count: faces.length, values: faces.map(function (f) { return [0, 0].concat(f); }) },
+                default_uv_set: "#" + name + "-uv" }],
+            uv_set_library: [{ id: name + "-uv", name: name + "-uv", label: "default", vertex_count: v.length,
+                uvs: { count: v.length, values: v.map(function (p) { return [(p[0] + 5) / 10, (p[1] + 5) / 30]; }) },
+                polygon_vertex_indices: [] }],
+            node_library: [{ id: name, name: name, type: "node", label: label, rotation_order: "YZX", inherits_scale: true,
+                center_point: at(2, 7, -1), end_point: at(2, 25, -1), orientation: at.apply(null, orientation),
+                presentation: { type: "Prop", label: "", description: "" } }],
+            material_library: [{ id: "default", diffuse: { channel: { id: "diffuse", type: "float_color", label: "Base Color",
+                value: [0.8, 0.8, 0.8], current_value: [0.8, 0.8, 0.8] } } }],
+            scene: { nodes: [{ id: name + "-1", url: "#" + name, name: name, label: label,
+                geometries: [{ id: name + "-g-1", url: "#" + name + "-g", name: name + "-g", type: "polygon_mesh" }] }],
+                materials: [{ id: "default-1", url: "#default", geometry: "#" + name + "-g-1", groups: ["default"],
+                    uv_set: "#" + name + "-uv" }],
+                uvs: [{ id: name + "-uv-1", url: "#" + name + "-uv", parent: "#" + name + "-g-1" }] } };
+        const path = dir + "/" + name + ".duf";
+        const f = new DzFile(path);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + path); }
+        f.write(JSON.stringify(file));
+        f.close();
+        Scene.selectAllNodes(false);
+        App.getContentMgr().openFile(path, true);
+        processEvents();
+        const node = Scene.findNode(name);
+        if (!node) { throw new Error("no node from " + path); }
+        return node;
+    }
+
+    const CHANNELS = ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot", "Scale", "XScale", "YScale", "ZScale"];
+    function put(node, values) {
+        Object.keys(values).forEach(function (k) { node["get" + k + "Control"]().setValue(values[k]); });
+    }
+    function channels(node) {
+        const row = {};
+        CHANNELS.forEach(function (k) { row[k] = node["get" + k + "Control"]().getValue(); });
+        return row;
+    }
+
+    step("load", function () { App.getContentMgr().openFile(G9, false); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) {
+        finish();
+        return;
+    }
+    const rec = g9.recorder(fig, { family: "fixed", atBase: "set", asciiJson: dbb.asciiJson });
+    step("shape", function () {
+        out.info.shape = {};
+        Object.keys(SHAPE).forEach(function (id) {
+            const p = rec.propOf("Genesis9:" + id);
+            if (!p) { throw new Error("no " + id); }
+            p.setValue(SHAPE[id]);
+            out.info.shape[id] = p.getValue();
+        });
+        processEvents();
+    });
+    const boxes = step("boxes", function () {
+        const hand = rec.byName.r_hand;
+        return ["Still", "Turning"].map(function (name, i) {
+            const n = box("Held" + name, "Held " + name, i ? [10, 20, -30] : [0, 0, 0]);
+            hand.addNodeChild(n, false);
+            put(n, { XPos: -60 - 8 * i, YPos: 140, ZPos: 3 + 12 * i, XRot: 20, YRot: -35, ZRot: 50 + 30 * i, Scale: 0.8,
+                YScale: i ? 1 : 1.3 });
+            truth[name.toLowerCase()] = String(n.elementID);
+            return n;
+        });
+    });
+    if (!boxes) {
+        finish();
+        return;
+    }
+
+    function shown() {
+        const row = JSON.parse(rec.record("", [], []));
+        const seen = { figure: row.vertices, boxes: {} };
+        boxes.forEach(function (n) {
+            seen.boxes[String(n.getName())] = { vertices: JSON.parse(rec.baseCached(n)), channels: channels(n) };
+        });
+        return seen;
+    }
+    function exportTo(name, opts) {
+        const o = { folder: dir + "/" + name, nodes: [fig].concat(boxes), morphs: [], activeMorphs: false, sliders: [] };
+        Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+        const r = step("export_" + name, function () { return dbb.exportPackage(o); });
+        out.exports[name] = r ? { ok: r.ok, objects: r.objects, warnings: r.warnings } : null;
+    }
+
+    let seed = 90;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    function randomPose(amp, move) {
+        bones.forEach(function (b) { put(b, { XRot: amp * rnd(), YRot: amp * rnd(), ZRot: amp * rnd() }); });
+        put(fig, { XPos: 20 * move, ZPos: -10 * move, YRot: 30 * move });
+        put(rec.byName.hip, { XPos: 3 * move, YPos: -4 * move, ZPos: 2 * move });
+        processEvents();
+    }
+    // the update recognises the figure by its rest shape and looks for figures only: the boxes stay out
+    [["pose1", 12, 1], ["pose2", 30, 2]].forEach(function (p) {
+        step(p[0], function () {
+            randomPose(p[1], p[2]);
+            truth.poses[p[0]] = shown();
+        });
+        exportTo("pkg-" + p[0]);
+    });
+    exportTo("pkg-pose2-only", { poseOnly: true, nodes: [fig] });
+
+    // ---- the motion
+    function T(f) { return f * STEP; }
+    step("keys", function () {
+        Scene.setTime(T(0));
+        Scene.setAnimRange(new DzTimeRange(T(0), T(LAST)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(LAST)));
+        const keys = [["r_upperarm", "ZRot", 50], ["r_forearm", "YRot", -60], ["r_hand", "XRot", 40], ["hip", "YPos", -6]]
+            .map(function (k) { return [rec.byName[k[0]]["get" + k[1] + "Control"](), k[2]]; });
+        keys.push([fig.getYRotControl(), 45], [boxes[1].getXRotControl(), 90]);
+        keys.forEach(function (k) {
+            const from = k[0].getValue();
+            [0, LAST / 2, LAST].forEach(function (f) { k[0].setValue(T(f), from + k[1] * f * f / (LAST * LAST)); });
+        });
+        for (let f = 0; f <= LAST; f++) {
+            Scene.setTime(T(f));
+            processEvents();
+            truth.frames.push(shown());
+        }
+        Scene.setTime(T(3));
+        processEvents();
+    });
+    exportTo("pkg-anim", { animation: true });
+    finish();
+})();

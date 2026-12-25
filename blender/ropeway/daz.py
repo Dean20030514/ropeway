@@ -1335,11 +1335,18 @@ class DBB_OT_add_rigify(bpy.types.Operator):
             _say(self, "INFO", "Rigify was off: enabled it (Edit > Preferences > Add-ons)")
         _say(self, "INFO", f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off (stretched "
                            f"limbs deform differently in Daz)")
-        if self.take_animation and rigify_rig.has_animation(figure):
+        if rigify_rig.has_animation(figure):
+            if self.take_animation:
+                try:
+                    _say(self, "INFO", _transferred(rigify_rig.transfer_animation(context, figure)))
+                except Exception as e:  # the rig is there: Transfer Daz Animation to Rigify can be tried again
+                    _say(self, "WARNING", str(e))
+        elif rigify_rig.is_posed(figure):  # it keeps its pose, and the bone scales a body shape gives it
             try:
-                _say(self, "INFO", _transferred(rigify_rig.transfer_animation(context, figure)))
-            except Exception as e:  # the rig is there: Transfer Daz Animation to Rigify can be tried again
-                _say(self, "WARNING", str(e))
+                rigify_rig.match_pose(context, figure)
+                _say(self, "INFO", f"{result['rig']}: in the figure's pose, the limbs at FK")
+            except Exception as e:
+                _say(self, "WARNING", f"{result['rig']}: not in the figure's pose ({e})")
         return {"FINISHED"}
 
 

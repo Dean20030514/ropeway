@@ -89,11 +89,18 @@ def forget():
 
 # ---------------------------------------------------------------- receiving
 
-def note_unsure(manifest, error):
+def note_unsure(manifest, error, materials=False):
     """File > Import could not update a figure (`error`, rollback.Failed): when it could with what was sculpted lost,
-    the sidebar offers that."""
+    the sidebar offers that. `materials`: its materials were to be updated too."""
     if isinstance(error.__cause__, resend.Unsure):
-        show_message(str(error), unsure={"manifest": manifest, "options": {"update_figure": True}})
+        show_message(str(error), unsure={"manifest": manifest, "options": {"update_figure": True,
+                                                                           "update_materials": materials}})
+
+
+def looked(result):
+    """How many materials the update with the import result `result` changed."""
+    return sum(len(o["updated"].get("materials", {}).get("updated", ())) for o in result["objects"].values()
+               if o.get("updated"))
 
 
 def import_request(request, lose_sculpts=False):
@@ -111,7 +118,8 @@ def import_request(request, lose_sculpts=False):
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
                 animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
                 set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)),
-                update_figure=bool(opts.get("update_figure", False)), lose_sculpts=lose_sculpts)
+                update_figure=bool(opts.get("update_figure", False)),
+                update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts)
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -120,7 +128,9 @@ def import_request(request, lose_sculpts=False):
         ok = True
         message = {"pose": f"Blender posed {what}: {labels}",
                    "sliders": f"Blender added sliders to {what}: {labels}",
-                   "shape": f"Blender updated the shape of {labels}"}.get(
+                   "shape": f"Blender updated the shape of {labels}",
+                   "materials": f"Blender updated {looked(result)} materials of {labels}",
+                   "shape and materials": f"Blender updated the shape and {looked(result)} materials of {labels}"}.get(
             result.get("update"), f"Blender imported {what}: {labels}")
         warnings = [str(w) for w in result["warnings"]]
     except rollback.Failed as e:

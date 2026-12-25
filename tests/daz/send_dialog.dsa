@@ -11,8 +11,9 @@
 // - The three choices export what they say, with the progress callback and without it the same files.
 // - Cancelled before the files are written: no folder, the scene as it was. Cancelled while they are written: the whole
 //   package.
-// - "Update the shape" (root plan item 83) writes beside the whole package, which stays as it was, byte for byte, and
-//   Send to Blender asks Blender to update the figure (the request's option update_figure).
+// - "Update the figure" (root plan item 83) writes beside the whole package, which stays as it was, byte for byte, and
+//   Send to Blender asks Blender to update the figure's shape, its materials or both (plan item 100; the request's
+//   options update_figure and update_materials).
 // - Nobody listens: the package is noted for Blender's sidebar (rule M20); a cancelled wait takes the request back.
 // Self-checking: result.json's ok is the verdict, failed lists the checks that failed.
 // Run: cargo xtask daz-run transfer --script tests\daz\send_dialog.dsa --instance SendDialog --timeout 1200
@@ -73,7 +74,8 @@
                 animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
                 dforce: w.dforce.enabled, ticked: w.dforce.checked, drape: [w.drape.enabled, w.drape.checked],
                 shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
-                radio: [w.whole.checked, w.pose.checked, w.sliders.checked, w.shape.checked] };
+                radio: [w.whole.checked, w.pose.checked, w.sliders.checked, w.shape.checked],
+                update: [w.updateShape, w.updateMaterials].map(function (b) { return [b.enabled, b.checked]; }) };
         }
         function photo(name) {
             out.info["photo_" + name] = d.dlg.grab().save(dir + "/dialog-" + name + ".png");
@@ -96,6 +98,13 @@
         w.shape.checked = true;
         look("shape");
         photo("shape");
+        w.updateShape.checked = false;
+        look("materials");
+        const materials = d.accept();
+        w.updateMaterials.checked = false;
+        look("not_materials");
+        const shape = d.accept();
+        w.updateMaterials.checked = true;
         w.whole.checked = true;
         w.advanced.checked = false;
         look("whole");
@@ -118,7 +127,14 @@
             && !looks.sliders.morphs && !looks.sliders.shape && / Sliders$/.test(looks.sliders.folder);
         c.shape_choice = same(looks.shape.radio, [false, false, false, true]) && !looks.shape.hd
             && !looks.shape.simulation && !looks.shape.cameras && !looks.shape.look && !looks.shape.animation
-            && looks.shape.morphs && looks.shape.shape && / Shape$/.test(looks.shape.folder);
+            && looks.shape.morphs && looks.shape.shape && / Update$/.test(looks.shape.folder);
+        // plan item 100: only with that choice, both at first, never none of the two
+        c.update_choice = same(["start", "pose", "sliders", "shape", "materials", "not_materials", "whole"].map(function (k) {
+            return looks[k].update;
+        }), [[[false, true], [false, true]], [[false, true], [false, true]], [[false, true], [false, true]],
+            [[true, true], [true, true]], [[true, false], [true, true]], [[true, true], [true, false]],
+            [[false, true], [false, true]]]) && !materials.updateFigure && materials.updateMaterials
+            && shape.updateFigure && !shape.updateMaterials;
         c.whole_again = same(looks.whole.radio, [true, false, false, false]) && looks.whole.hd && looks.whole.cameras
             && looks.whole.folder === looks.start.folder;
         w.animation.checked = false;
@@ -129,11 +145,11 @@
         const options = d.accept();
         out.info.options = options;
         c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && options.replaceLook
-            && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.animation
+            && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.updateMaterials && !options.animation
             && !options.simulation && options.simulate && options.send;
         const again = dialog.saved(dbb, settings, true);
         c.kept = again.folder === dir + "/dlg/Genesis 9 Pose" && same(again.sliders, options.sliders) && again.poseOnly
-            && !again.replaceLook && !again.updateFigure && !again.simulate;
+            && !again.replaceLook && !again.updateFigure && !again.updateMaterials && !again.simulate;
         out.options = options;
     });
 
@@ -165,10 +181,10 @@
         settle();
         const after = content(second.options.folder);
         out.info.shape = [first, second];
-        out.checks.shape_beside = /\/Genesis 9$/.test(first.options.folder) && /\/Genesis 9 Shape$/.test(second.options.folder)
+        out.checks.shape_beside = /\/Genesis 9$/.test(first.options.folder) && /\/Genesis 9 Update$/.test(second.options.folder)
             && Object.keys(before).length >= 2 && same(content(first.options.folder), before)
             && Object.keys(after).length === Object.keys(before).length && !same(after, before);
-        out.checks.shape_asks_for_update = same(first.request.options, {}) && same(second.request.options, { update_figure: true })
+        out.checks.shape_asks_for_update = same(first.request.options, {}) && same(second.request.options, { update_figure: true, update_materials: true })
             && second.request.manifest === second.options.folder + "/manifest.json" && second.options.updateFigure
             && !second.options.animation && !second.options.allCameras;
     });
@@ -237,6 +253,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 24 && !out.failed.length;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 25 && !out.failed.length;
     h.finish(util, dir, out);
 })();

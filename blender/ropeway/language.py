@@ -174,6 +174,8 @@ MESSAGES = {
     "Posed {*} in {#} s": "已给{0}摆好姿势，用时 {1} 秒",
     "Added sliders to {*} in {#} s": "已给{0}补上滑块，用时 {1} 秒",
     "Updated the shape of {*} in {#} s": "已更新{0}的身材，用时 {1} 秒",
+    "Updated {#} materials of {*} in {#} s": "已更新{1}的 {0} 个材质，用时 {2} 秒",
+    "Updated the shape and {#} materials of {*} in {#} s": "已更新{1}的身材和 {0} 个材质，用时 {2} 秒",
     "{#} objects": " {0} 个物体",
     "{#} cameras": " {0} 台相机",
     "{#} lights": " {0} 盏灯",
@@ -244,6 +246,8 @@ MESSAGES = {
     "Blender posed {*}: {}": "Blender 已给{0}摆好姿势：{1}",
     "Blender added sliders to {*}: {}": "Blender 已给{0}补上滑块：{1}",
     "Blender updated the shape of {}": "Blender 已更新身材：{0}",
+    "Blender updated {#} materials of {}": "Blender 已更新 {0} 个材质：{1}",
+    "Blender updated the shape and {#} materials of {}": "Blender 已更新身材和 {0} 个材质：{1}",
     "Blender imported {*}: {}": "Blender 已导入{0}：{1}",
     "Blender could not import it: {*}": "Blender 导入不了：{0}",
     "Sent from Daz Studio at {}, not imported yet: {}": "DAZ Studio 在 {0} 发来，还没有导入：{1}",
@@ -412,6 +416,16 @@ MESSAGES = {
     "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新身材：{1}",
     "{}: bound to the shape before, bind them again: {}": "{0}：绑定的是原来的身材，请重新绑定：{1}",
     "only the shape is updated; left out: {}": "这次只更新身材，没有导入：{0}",
+    "only the materials are updated; left out: {}": "这次只更新材质，没有导入：{0}",
+    "only the shape and the materials are updated; left out: {}": "这次只更新身材和材质，没有导入：{0}",
+    "not in this scene, so not updated: {}": "这个场景里没有，所以没更新：{0}",
+    "{}: materials you edited in Blender stay as they are, not as in Daz Studio now: {}":
+        "{0}：你在 Blender 里改过的材质留着，没有换成 DAZ Studio 现在的：{1}",
+    "{}: materials from an older version of Ropeway stay as they are, as they may be edited in Blender: {}":
+        "{0}：旧版本 Ropeway 导入的材质看不出在 Blender 里有没有改过，所以留着：{1}",
+    "{}: these surfaces have another material in Blender, which stays: {}":
+        "{0}：这些表面在 Blender 里换成了别的材质，留着没动：{1}",
+    "{}: materials linked from another file stay as they are: {}": "{0}：从别的文件链接来的材质留着没动：{1}",
     "the shape you set in Blender was not applied to the rest pose again: {*}": "你在 Blender 里调的身材没能重新应用：{0}",
     "{} was made again without {}": "{0} 已重新生成，但少了 {1}",
 
@@ -625,9 +639,9 @@ MESSAGES = {
     "{} has no faces": "{0} 没有面",
     "{}: image {} is {*}; save it as a picture file to send it to Daz": "{0}：图像 {1} {2}；存成图片文件才能发到 DAZ",
     "{} was in this scene already ({}): {} is another one. To change the one that was there instead, choose \"Pose and "
-    "animation only\" or \"Update the shape of the figure already in Blender\" in Daz Studio's Send to Blender":
+    "animation only\" or \"Update the figure already in Blender\" in Daz Studio's Send to Blender":
         "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。想改原来那个，下次在 DAZ Studio 的 Send to Blender 里选“只发送姿势和动画”"
-        "或“更新 Blender 里已有角色的体型”",
+        "或“更新 Blender 里已有的角色”",
     "a film, an image sequence or a UDIM set": "是影片、图像序列或 UDIM 贴图组",
     "not readable ({})": "读不出来（{0}）",
     "missing ({})": "找不到文件（{0}）",

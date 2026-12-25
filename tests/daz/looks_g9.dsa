@@ -1,0 +1,121 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 100 acceptance, Daz side: Genesis 9 with its base shirt and shorts (read only) sent through the dialog of
+// Send to Blender (dbb_dialog.js), then again after changes, for the figure that is in Blender already:
+//   pkg-first      everything, as it was loaded;
+//   pkg-materials  another colour for every surface of the skin, and for the shirt, whose picture is taken off;
+//                  "Its materials" alone;
+//   pkg-both       yet another colour and roughness for the skin, and a bigger head; shape and materials.
+// Nobody listens: what Send to Blender would have asked for is in info.requests.
+// For tests/blender/check_looks_g9.py.
+// Run: cargo xtask daz-run transfer --script tests\daz\looks_g9.dsa --instance Looks --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const link = require(job.dazScripts + "/dbb_link.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9";
+    const BASE = LIB + "/Clothing/Daz Originals/Base Clothing";
+    const out = { ok: false, errors: {}, timings: {}, info: { set: {}, requests: {} } };
+    const step = h.stepper(out);
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    let fig = null;
+    let shirt = null;
+
+    function settle() {
+        for (let i = 0; i < 5; i++) { processEvents(); }
+    }
+    function only(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function wear(file) {
+        only(fig);
+        App.getContentMgr().openFile(BASE + "/" + file, true);
+        processEvents();
+    }
+    // every surface of `node`: `values` by property label (`bare`: without their pictures); the names of the surfaces
+    function paint(node, values, bare) {
+        const shape = node.getObject().getCurrentShape();
+        const names = [];
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            Object.keys(values).forEach(function (k) {
+                const p = iray.propsOf(m).filter(function (x) { return String(x.getLabel()) === k; })[0];
+                const v = values[k];
+                if (!p) { throw new Error(m.getName() + ": no property " + k); }
+                if (bare) { p.setMap(null); }
+                if (p.inherits("DzColorProperty")) {
+                    p.setColorValue(new Color(v[0], v[1], v[2]));
+                } else {
+                    p.setValue(v);
+                }
+            });
+            names.push(String(m.getName()));
+        }
+        settle();
+        return names;
+    }
+    function sent(name, change) {
+        step("send_" + name, function () {
+            const d = dialog.build(dbb, settings, undefined);
+            change(d.widgets);
+            settle();
+            d.widgets.folder.text = dir + "/pkg-" + name;
+            d.dlg.grab().save(dir + "/dialog-" + name + ".png");
+            const opts = d.accept();
+            opts.mailbox = dir + "/mail";
+            opts.contentDirs = ["C:/none"];
+            only(fig);
+            const script = new DzScript();
+            if (!script.loadFromFile(job.dazScripts + "/Send to Blender.dsa") || !script.execute([opts])) {
+                throw new Error("Send to Blender did not run");
+            }
+            out.info.requests[name] = link.readMessage(link.unsentPath(dir + "/mail", "blender"));
+        });
+    }
+
+    step("scene", function () {
+        App.getContentMgr().openFile(LIB + "/Genesis 9.duf", false);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        wear("G9 Base Shirt.duf");
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget && n.getFollowTarget() === fig && /Shirt/.test(n.getName())) {
+                shirt = n;
+            }
+        }
+        wear("G9 Base Shorts.duf");
+        only(fig);
+        settle();
+        out.info.ids = { figure: String(fig.getName()), shirt: String(shirt.getName()) };
+    });
+    sent("first", function () {});
+    step("paint", function () {
+        out.info.set.skin = paint(fig, { "Base Color": [90, 160, 110] });
+        out.info.set.shirt = paint(shirt, { "Base Color": [200, 40, 30] }, true);
+    });
+    sent("materials", function (w) {
+        w.shape.checked = true;
+        w.updateShape.checked = false;
+    });
+    step("again", function () {
+        paint(fig, { "Base Color": [90, 110, 190], "Glossy Roughness": 0.2 });
+        const head = require(job.repoRoot + "/tests/daz/g9_lib.js").recorder(fig, {})
+            .propOf("Genesis9:head_ctrl_ProportionHeadSize_scl");
+        head.setValue(head.getValue() + 0.4);
+        settle();
+    });
+    sent("both", function (w) { w.shape.checked = true; });
+
+    out.ok = h.noErrors(out) && ["first", "materials", "both"].every(function (k) { return !!out.info.requests[k]; });
+    h.finish(dbb, dir, out, {});
+})();

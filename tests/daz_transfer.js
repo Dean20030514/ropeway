@@ -750,7 +750,7 @@ const cases = {
     "an emptied or relative package folder: the suggested one"() {
         const widget = class {
             constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
-            addWidget() {} setWidget() {} adjustSize() {} getWidget() { return {}; }
+            addWidget() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
         };
         for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
             "DzPushButton", "DzScrollArea"]) {

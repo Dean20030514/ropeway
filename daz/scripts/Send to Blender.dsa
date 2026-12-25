@@ -12,13 +12,14 @@
 // While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
 // behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, simulate, poseOnly, allCameras, allLights, updateFigure, replaceLook, send, mailbox,
-// contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
+// animation, simulation, simulate, poseOnly, allCameras, allLights, updateFigure, updateMaterials, replaceLook,
+// send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
 // control and shape groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out);
 // animation: export the play range frame by frame; simulation: the shape of every simulated object at every frame, or
 // now (dForce results); simulate (root plan item 84): run dForce for that first; replaceLook: Blender takes this scene's
 // environment, exposure, camera and render size also when it has content from Daz Studio already; updateFigure (root plan
-// item 83): Blender gives the figure it already has the shape of this whole package instead of importing it again;
+// item 83): Blender gives the figure it already has the shape of this whole package instead of importing it again, and
+// with updateMaterials (plan item 100), or by that alone, the materials nobody edited there;
 // poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
@@ -53,8 +54,9 @@
                 return { state: "cancelled" };
             }
             // without these Blender takes the world, exposure, camera and render size from the first package only (M18)
-            const options = opts.updateFigure ? { update_figure: true }
-                : (opts.replaceLook ? { set_world: true, set_camera: true } : {});
+            const options = opts.replaceLook ? { set_world: true, set_camera: true } : {};
+            if (opts.updateFigure) { options.update_figure = true; }
+            if (opts.updateMaterials) { options.update_materials = true; }
             return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", options, 0, 0,
                 progress ? function (claimed) {
                     return !progress.at(claimed ? "Blender is importing the package" : "Waiting for Blender",
@@ -65,10 +67,12 @@
         }
     }
 
-    function linkText(l, updateFigure) {
+    function linkText(l, opts) {
+        const boxes = (opts.updateFigure ? ["Update Figures: Shape"] : [])
+            .concat(opts.updateMaterials ? ["Update Figures: Materials"] : []).join(" and ");
         const manual = l && l.kept
             ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
-            : "In Blender: File > Import > Daz Exchange Package, " + (updateFigure ? "tick Update Figures in the Scene, " : "")
+            : "In Blender: File > Import > Daz Exchange Package, " + (boxes ? "tick " + boxes + ", " : "")
                 + "then pick manifest.json.";
         if (!l) {
             return manual;
@@ -102,7 +106,7 @@
         return "dForce took " + simulation.seconds + " s; its result stays in this scene (Clear Simulation Data removes it)";
     }
 
-    function report(r, updateFigure) {
+    function report(r, opts) {
         if (!r.ok) {
             MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
             return;
@@ -144,7 +148,7 @@
             lines.push(ranText(r.simulation));
         }
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
-            + "\n\n" + linkText(r.link, updateFigure)
+            + "\n\n" + linkText(r.link, opts)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
@@ -211,5 +215,5 @@
                 + ranText(result.simulation) : ""), true);
         return;
     }
-    report(result, !!opts.updateFigure);
+    report(result, opts);
 })();

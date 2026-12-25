@@ -139,7 +139,11 @@ TRANSLATIONS = {
      "it on in the modifier's header"):
         "DAZ 用网格平滑让衣服不穿进身体的，在 Blender 里加一个缩裹修改器，渲染时把陷进身体的点推出来，什么姿势都管用（近似的效果）。"
         "视口里默认关着，因为会拖慢播放：要看就在修改器标题栏里打开",
-    "Update Figures in the Scene": "更新场景里已有的人物",
+    "Update Figures: Shape": "更新已有的人物：体形",
+    "Update Figures: Materials": "更新已有的人物：材质",
+    ("Give the figures already in the scene, their clothing and hair the materials they have in this package, except "
+     "those edited in Blender, instead of importing them again (the options above do not matter then)"):
+        "把场景里已有的人物、衣服和头发的材质换成这个包里的，在 Blender 里改过的材质留着，不再导入一份（这时上面的选项不起作用）",
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
      "Blender, instead of importing them again (the options above do not matter then)"):
         "把场景里已有人物的身材换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时上面的选项不起作用）",
@@ -445,9 +449,14 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                     "out the points inside it when rendering, in any pose (an approximation). In the viewport it is off, "
                     "as it slows playback: turn it on in the modifier's header")
     update_figure: BoolProperty(
-        name="Update Figures in the Scene", default=False, options={"SKIP_SAVE"},
+        name="Update Figures: Shape", default=False, options={"SKIP_SAVE"},
         description="Give the figures already in the scene the shape they have in this package and keep what was done "
                     "to them in Blender, instead of importing them again (the options above do not matter then)")
+    update_materials: BoolProperty(
+        name="Update Figures: Materials", default=False, options={"SKIP_SAVE"},
+        description="Give the figures already in the scene, their clothing and hair the materials they have in this "
+                    "package, except those edited in Blender, instead of importing them again (the options above do not "
+                    "matter then)")
 
     def execute(self, context):
         path = self.filepath
@@ -457,9 +466,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
                                              animation=self.animation, set_timeline=self.set_timeline,
                                              set_camera=self.set_camera, set_world=self.set_world,
-                                             collision=self.collision, update_figure=self.update_figure)
+                                             collision=self.collision, update_figure=self.update_figure,
+                                             update_materials=self.update_materials)
         except rollback.Failed as e:  # said in the UI instead of a traceback
-            link.note_unsure(os.path.join(folder, "manifest.json"), e)
+            link.note_unsure(os.path.join(folder, "manifest.json"), e, self.update_materials)
             _say(self, "ERROR", str(e))
             return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
@@ -470,7 +480,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         what, seconds = importer.what_imported(result), result["timings"]["total"]
         done = {"pose": f"Posed {what} in {seconds:.1f} s",
                 "sliders": f"Added sliders to {what} in {seconds:.1f} s",
-                "shape": f"Updated the shape of {what} in {seconds:.1f} s"}.get(
+                "shape": f"Updated the shape of {what} in {seconds:.1f} s",
+                "materials": f"Updated {link.looked(result)} materials of {what} in {seconds:.1f} s",
+                "shape and materials": f"Updated the shape and {link.looked(result)} materials of {what} in "
+                                       f"{seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
         link.show_message(done, result["warnings"])
         _say_import(self, True, done, result["warnings"])

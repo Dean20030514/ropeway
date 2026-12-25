@@ -2,11 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Give figures already in the scene the shape they have in Daz Studio now (root plan item 83).
+"""Give figures already in the scene the shape (root plan item 83) and the materials (plan item 100) they have in Daz
+Studio now.
 
-A whole package of a figure sent before (importer.import_package with `update_figure`) then brings no new objects: the
-figure of the same asset, mesh and bones takes its shape, and what was done to it in Blender stays. sent.py keeps what
-Daz sent last, so that the two can be told apart:
+A whole package of a figure sent before (importer.import_package with `update_figure`, `update_materials` or both) then
+brings no new objects. The materials: looks.py. The shape: the figure of the same asset, mesh and bones takes it, and
+what was done to it in Blender stays. sent.py keeps what Daz sent last, so that the two can be told apart:
 
 - the rest mesh and every shape key move by what changed in Daz: a sculpt on the Basis and the user's own shape keys
   stay on top. A shape key from Daz is written again only when its deltas changed there and it still has those sent
@@ -20,7 +21,7 @@ Daz sent last, so that the two can be told apart:
 - clothing that is not in the package follows the shape sliders only, as "Apply Shape to Rest Pose" moves it. Clothing
   whose mesh is linked from another file or used by another object stays as it is, with a warning.
 
-The package's pose, animation, materials, HD shapes, props, cameras and lights are left out. Everything is checked
+The package's pose, animation, HD shapes, props, cameras and lights are left out. Everything is checked
 first: when the figure cannot be updated, importer.ImportError_ says why and nothing changed.
 """
 
@@ -30,7 +31,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import exporter, importer, rigify_rig, sculpts, sent, shapes, update
+from . import exporter, importer, looks, rigify_rig, sculpts, sent, shapes, update
 from .dbb_format import arrays, axes, drivers, dson, formula, package, sliders
 from .dbb_format.pose import channel_map
 from .language import some
@@ -121,16 +122,19 @@ class _Packages:
     def __init__(self):
         self.read = {}
 
-    def record(self, obj):
-        """(record of `obj`, all records) in its package, or (None, {}) when that is gone or has another object."""
-        folder, oid = obj.get("dbb_package"), obj.get("dbb_id")
+    def objects(self, folder):
+        """Every record of the package in `folder` by id, {} when there is none any more."""
         if folder not in self.read:
             try:
                 self.read[folder] = dict(package.read_package(folder, buffers=True).objects)
             except (package.PackageError, OSError, TypeError):
                 self.read[folder] = {}
-        objects = self.read[folder]
-        rec = objects.get(oid)
+        return self.read[folder]
+
+    def record(self, obj):
+        """(record of `obj`, all records) in its package, or (None, {}) when that is gone or has another object."""
+        objects = self.objects(obj.get("dbb_package"))
+        rec = objects.get(obj.get("dbb_id"))
         if rec is None or rec["type"] != "figure" or rec["name"] != obj.get("dbb_name") or rec.get("update") or \
                 rec["mesh"]["vertex_count"] != len(obj.data.vertices):
             return None, {}
@@ -210,14 +214,9 @@ def _new_formulas(kept, rec, target):
             "skeleton": rec["skeleton"], "pose": kept["pose"]}
 
 
-def _plan(context, rec, family, report, packages, lose_sculpts):
-    """What updating the figure of the record `rec` changes, worked out without changing anything (importer.ImportError_
-    when it cannot be updated)."""
+def _find(context, rec, refuse):
+    """(mesh object, armature) of the figure in the scene the record `rec` is of; else `refuse` is called with why."""
     label = rec["label"]
-
-    def refuse(why, error=importer.ImportError_):
-        raise error(f"{label}: {why}")
-
     named, why = importer.named_figures(context, label, rec["name"], rec["source"]["asset_url"])
     if not named:
         refuse(f"{why}, so there is nothing to update: send the whole figure")
@@ -229,6 +228,20 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
     mesh_obj, rig = named[0]
     if any(x.library or x.override_library for x in (mesh_obj, mesh_obj.data, rig, rig.data)):
         refuse(f"{mesh_obj.name} is linked from another file")
+    return mesh_obj, rig
+
+
+def _refuse(rec):
+    def refuse(why, error=importer.ImportError_):
+        raise error(f"{rec['label']}: {why}")
+    return refuse
+
+
+def _plan(context, rec, family, report, packages, lose_sculpts):
+    """What updating the shape of the figure of the record `rec` changes, worked out without changing anything
+    (importer.ImportError_ when it cannot be updated)."""
+    label, refuse = rec["label"], _refuse(rec)
+    mesh_obj, rig = _find(context, rec, refuse)
     if sum(o.data in (rig.data, mesh_obj.data) for o in bpy.data.objects) != 2:
         refuse(f"another object uses the same data as {mesh_obj.name} or {rig.name}: make it single-user first")
     if not rig.visible_get() or rig.hide_select:
@@ -749,6 +762,85 @@ class _Rigify:
         return {"rig": control.name, "moved_controls": len(by), "lost": lost}
 
 
+# ------------------------------------------------------------------ the materials
+
+def _wearing(rec, objects):
+    """The records of the package that belong to the figure `rec`, itself first: what is fitted to it, its shells and
+    hair, and the props on it, at any depth."""
+    found, more = [rec], True
+    while more:
+        ids = {r["id"] for r in found}
+        new = [r for r in objects.values() if r["id"] not in ids and ids & {
+            r.get("conform_target"), r.get("parent"), (r.get("shell") or {}).get("target"),
+            (r.get("strands") or {}).get("surface")}]
+        found, more = found + new, bool(new)
+    return found
+
+
+def _object_of(rec, rig, mesh_obj, made, pool):
+    """The object in the scene that the record `rec` of something on the figure `mesh_obj` (armature `rig`) is of, or
+    None. `made`: record id -> object, of what was found already; `pool`: every object that may be on the figure."""
+    if rec["type"] == "figure":
+        return update._member_mesh(rig, rec)
+    if rec.get("strands") is not None:  # hair keeps no name of its own: by its materials
+        names = {m["name"] for m in rec["materials"]}
+        found = [o for o in pool if o.type == "CURVES" and o.get("dbb_strand_surface") in made.values() and any(
+            m is not None and m.get("dbb_owner") == rec["label"] and m.get("dbb_material") in names
+            for m in o.data.materials)]
+    else:
+        found = [o for o in pool if o.type == "MESH" and o.get("dbb_name") == rec["name"]
+                 and (o.get("dbb_asset_url") or "") == (rec["source"]["asset_url"] or "")
+                 and (o.get("dbb_shell_target") in made.values() if rec.get("shell") else "dbb_shell_target" not in o)]
+    return found[0] if len(found) == 1 else None
+
+
+def _materials(context, rec, objects, report, packages):
+    """(looks.Update of the figure of the record `rec` and all that belongs to it, nothing changed yet; labels of what
+    is not in this scene; the figure's mesh; its armature)."""
+    mesh_obj, rig = _find(context, rec, _refuse(rec))
+    changes, missing, made = looks.Update(report.folder, report), [], {}
+    pool = [o for o in bpy.data.objects if o == mesh_obj or o.get("dbb_strand_surface") or o.get("dbb_shell_target")
+            or rig in _above(o)]
+    for r in _wearing(rec, objects):
+        obj = mesh_obj if r is rec else _object_of(r, rig, mesh_obj, made, pool)
+        if obj is None:
+            missing.append(r)
+            continue
+        made[r["id"]] = obj
+
+        def came_with(r=r, obj=obj):  # what a figure from before looks.py was built from
+            folder = obj.get("dbb_package") or mesh_obj.get("dbb_package")
+            old = [x for x in packages.objects(folder).values() if x["name"] == r["name"] and x["type"] == r["type"]
+                   and (x.get("strands") is None) == (r.get("strands") is None) and x["label"] == r["label"]]
+            return (folder, old[0]) if len(old) == 1 else None
+
+        target = made.get((r.get("shell") or {}).get("target"))
+        changes.plan(obj, r, came_with, [u.name for u in target.data.uv_layers] if target else None,
+                     r.get("strands") is not None)
+    return changes, missing, mesh_obj, rig
+
+
+def _above(obj):
+    while obj.parent is not None:
+        obj = obj.parent
+        yield obj
+
+
+def _kept(label, changes, report):
+    """Warnings for the materials the update `changes` left as they are."""
+    kept = changes.kept
+    if kept["edited"]:
+        report.warn(f"{label}: materials you edited in Blender stay as they are, not as in Daz Studio now: "
+                    f"{some(kept['edited'])}")
+    if kept["unknown"]:
+        report.warn(f"{label}: materials from an older version of Ropeway stay as they are, as they may be edited in "
+                    f"Blender: {some(kept['unknown'])}")
+    if kept["other"]:
+        report.warn(f"{label}: these surfaces have another material in Blender, which stays: {some(kept['other'])}")
+    if kept["linked"]:
+        report.warn(f"{label}: materials linked from another file stay as they are: {some(kept['linked'])}")
+
+
 # ------------------------------------------------------------------ the update
 
 def _said(p, done, report):
@@ -779,10 +871,11 @@ def _said(p, done, report):
     importer.warn_drapes(p["rig"], label, report)
 
 
-def update_figures(context, pkg, report, lose_sculpts=False):
-    """Give the figures of the package `pkg` and what they wear their shape in the scene (see the module). Raises
-    importer.ImportError_ before changing anything when one cannot be updated. Returns the import report's dict, its
-    "update" "shape", each figure's entry with "updated"."""
+def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materials=False):
+    """Give the figures of the package `pkg` and what they wear the shape and the materials they have there, or one of
+    the two (see the module). Raises importer.ImportError_ before changing anything when one cannot be updated. Returns
+    the import report's dict, its "update" "shape", "materials" or "shape and materials", each figure's entry with
+    "updated"."""
     t0 = time.monotonic()
     importer._object_mode(context)  # a mesh in edit mode shows the vertices from before it
     objects = dict(pkg.objects)
@@ -792,9 +885,10 @@ def update_figures(context, pkg, report, lose_sculpts=False):
         raise importer.ImportError_("the package has no figure to update: clothing goes with its figure")
     packages = _Packages()
     plans = [_plan(context, r, importer.figure_family(r, ordered, objects), report, packages, lose_sculpts)
-             for r in roots]
-    if len({p["rig"] for p in plans}) != len(plans):
-        raise importer.ImportError_(f"the package has {len(plans)} figures {roots[0]['label']} and this scene only one "
+             for r in roots] if shape else []
+    dressed = [_materials(context, r, objects, report, packages) for r in roots] if materials else []
+    if len({p["rig"] for p in plans} or {rig for *_x, rig in dressed}) != len(roots):
+        raise importer.ImportError_(f"the package has {len(roots)} figures {roots[0]['label']} and this scene only one "
                                     "to update: send one at a time")
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
@@ -809,17 +903,37 @@ def update_figures(context, pkg, report, lose_sculpts=False):
         report.objects[r["id"]] = {"object": done["figure"], "vertices": r["mesh"]["vertex_count"],
                                    "faces": len(r["mesh"]["faces"]), "morphs": len(r["morphs"]), "updated": done}
     importer._object_mode(context)
+    report.timings["shape"] = round(time.monotonic() - t, 3)
+    t = time.monotonic()
+    looked, missing = set(), []
+    for r, (changes, gone, mesh_obj, rig) in zip(roots, dressed):  # after the shape: a bump's depth is the mesh's
+        done = report.objects.setdefault(r["id"], {"object": mesh_obj.name, "updated": {
+            "figure": mesh_obj.name, "armature": rig.name}})["updated"]
+        done["materials"] = changes.apply()
+        _kept(r["label"], changes, report)
+        looked |= {x["id"] for x in _wearing(r, objects)}
+        missing += [x["label"] for x in gone if not shape or x["type"] != "figure"]  # else _plan said so
+    if missing:
+        report.warn(f"not in this scene, so not updated: {some(missing)}")
+    if dressed:
+        importer.allow_cutouts(context, report)
+        report.timings["materials"] = round(time.monotonic() - t, 3)
     importer.reselect(view_layer, selected, active)
     view_layer.update()
-    rest = [r["label"] for r in pkg.object_list() if r not in ordered]
+    rest = [r["label"] for r in pkg.object_list() if r not in ordered and r["id"] not in looked]
     rest += [x["label"] for key in ("cameras", "lights", "instances") for x in pkg.manifest.get(key) or []]
+    kind = " and ".join(["shape"] * shape + ["materials"] * materials)
     if rest:
-        report.warn(f"only the shape is updated; left out: {some(rest)}")
-    report.timings["shape"] = round(time.monotonic() - t, 3)
+        if not materials:
+            report.warn(f"only the shape is updated; left out: {some(rest)}")
+        elif not shape:
+            report.warn(f"only the materials are updated; left out: {some(rest)}")
+        else:
+            report.warn(f"only the shape and the materials are updated; left out: {some(rest)}")
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()
-    first = plans[0]["meshes"][0]["object"]
+    first = plans[0]["meshes"][0]["object"] if plans else dressed[0][2]
     result["collection"] = next(iter(first.users_collection), context.scene.collection).name
     result["armatures"] = {}
-    result["update"] = "shape"
+    result["update"] = kind
     return result

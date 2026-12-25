@@ -19,7 +19,7 @@ from array import array
 import bpy
 from mathutils.bvhtree import BVHTree
 
-from . import shading
+from . import looks, shading
 from .dbb_format import strands as S
 
 STRANDS_MODIFIER = "Daz Strands"
@@ -62,7 +62,9 @@ def build_strands_object(rec, folder, collection, report, images):
     curves.attributes["position"].data.foreach_set("vector", positions)
     _attribute(curves, "radius", "FLOAT", "POINT", radii)
     for m in rec["materials"]:
-        curves.materials.append(shading.build_material(m, rec["label"], report, images, strands=True))
+        mat = shading.build_material(m, rec["label"], report, images, strands=True)
+        looks.note(mat, m, report.folder)
+        curves.materials.append(mat)
     _attribute(curves, "material_index", "INT", "CURVE", array("i", mats))
     obj = bpy.data.objects.new(rec["label"], curves)
     collection.objects.link(obj)
@@ -218,12 +220,12 @@ def setup_strands(objects, made, built, report):
         if surface is None or surface.type != "MESH":
             report.warn(f"{rec['label']}: surface {surface_id} not imported; the strands stay where they are")
             continue
+        obj["dbb_strand_surface"] = surface
         add_anchor(surface)
         distances = bind(obj, surface, counts, points)
         if distances is None:
             report.warn(f"{rec['label']}: surface {surface.name} has other vertices than its mesh; strands not bound")
             continue
         build_follow(obj, surface)
-        obj["dbb_strand_surface"] = surface
         entry["strands"].update(surface=surface.name, root_distance_max_cm=max(distances) * 100.0,
                                 root_distance_median_cm=statistics.median(distances) * 100.0)

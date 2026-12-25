@@ -15,7 +15,7 @@
 
 const POSE_SUFFIX = " Pose";
 const SLIDERS_SUFFIX = " Sliders";
-const SHAPE_SUFFIX = " Shape";
+const UPDATE_SUFFIX = " Update";
 const MOST_ROWS = 9; // a longer list of groups scrolls
 
 // kind: "" the whole object, "pose" a pose update, "sliders" a slider update, "shape" the whole object for the figure
@@ -23,7 +23,7 @@ const MOST_ROWS = 9; // a longer list of groups scrolls
 function cleanName(text, kind) {
     const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
     return (s || "Scene") + (kind === "sliders" ? SLIDERS_SUFFIX : (kind === "pose" ? POSE_SUFFIX
-        : (kind === "shape" ? SHAPE_SUFFIX : "")));
+        : (kind === "shape" ? UPDATE_SUFFIX : "")));
 }
 
 function selectedName(kind) {
@@ -81,7 +81,8 @@ function saved(dbb, settings, poseOnly) {
         animation: animation, simulation: animation && settings.getBoolValue("simulation", true), simulate: false,
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
-        poseOnly: poseOnly, slidersOnly: false, updateFigure: false, replaceLook: false, send: settings.getBoolValue("send", true) };
+        poseOnly: poseOnly, slidersOnly: false, updateFigure: false, updateMaterials: false,
+        replaceLook: false, send: settings.getBoolValue("send", true) };
 }
 
 function build(dbb, settings, startPoseOnly) {
@@ -108,7 +109,7 @@ function build(dbb, settings, startPoseOnly) {
         const b = new DzRadioButton(whatBox);
         b.text = text;
         b.checked = checked;
-        whatGrid.addWidget(b, row, 0);
+        whatGrid.addWidget(b, row, 0, 1, 2);
         return b;
     }
     const wholeButton = radio(0, "Everything (shape, materials, pose, and what is fitted to it)", !poseStart);
@@ -120,10 +121,15 @@ function build(dbb, settings, startPoseOnly) {
     // not remembered: each top-up is chosen anew
     const slidersButton = radio(2, "Add the ticked pose controls to the figure already in Blender (tick only the groups "
         + "it does not have yet; they must have been at 0 when it was sent)", false);
-    // root plan item 83: a whole package whose shape the figure in Blender takes (its import option update_figure); not
-    // remembered either
-    const shapeButton = radio(3, "Update the shape of the figure already in Blender (what was done to it there stays; "
-        + "keep the morphs and controls below as they were for it)", false);
+    // root plan item 83 and plan item 100: a whole package whose shape, materials or both the figure in Blender takes
+    // (its import options update_figure and update_materials); not remembered either
+    const shapeButton = radio(3, "Update the figure already in Blender (what was done to it there stays; keep the morphs "
+        + "and controls below as they were for it)", false);
+    const updateShape = checkBox(whatBox, "Its shape", true);
+    const updateMaterials = checkBox(whatBox, "Its materials (one you edited in Blender stays as it is)", true);
+    [updateShape, updateMaterials].forEach(function (b, i) { whatGrid.addWidget(b, 4 + i, 1); });
+    whatGrid.setColSpacing(0, 24); // they are part of the choice above them
+    whatGrid.setColStretch(1, 1);
     dlg.addWidget(whatBox);
     function kindNow() {
         return slidersButton.checked ? "sliders" : (poseButton.checked ? "pose" : (shapeButton.checked ? "shape" : ""));
@@ -241,11 +247,15 @@ function build(dbb, settings, startPoseOnly) {
     });
 
     // ---- what goes together
+    // one of the two at least: taking the tick off the last one ticks the other
+    connect(updateShape, "toggled(bool)", function (on) { if (!on) { updateMaterials.checked = true; } });
+    connect(updateMaterials, "toggled(bool)", function (on) { if (!on) { updateShape.checked = true; } });
     let folderKind = kindNow();
     function follow() {
         const kind = kindNow();
         const whole = kind === "";
         [dforceBox, camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
+        [updateShape, updateMaterials].forEach(function (b) { b.enabled = kind === "shape"; });
         animBox.enabled = whole || kind === "pose";
         // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
         [activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
@@ -294,12 +304,13 @@ function build(dbb, settings, startPoseOnly) {
             animation: animBox.checked && (whole || kind === "pose"), simulation: (animBox.checked ? simBox : drapeBox).checked && whole,
             simulate: dforceBox.checked && whole,
             allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
-            poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape",
+            poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape" && updateShape.checked,
+            updateMaterials: kind === "shape" && updateMaterials.checked,
             replaceLook: lookBox.checked && whole, send: sendBox.checked };
     }
 
     return { dlg: dlg, accept: accept, follow: follow, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
-        shape: shapeButton, animation: animBox, dforce: dforceBox, drape: drapeBox, cameras: camBox, lights: lightBox,
+        shape: shapeButton, updateShape: updateShape, updateMaterials: updateMaterials, animation: animBox, dforce: dforceBox, drape: drapeBox, cameras: camBox, lights: lightBox,
         poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
         simulation: simBox, look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }

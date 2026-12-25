@@ -373,7 +373,7 @@ with the clothing fitted to them, without sending the figures again.
 
 Root plan item 83: a whole export can give the figures it holds their shape in the reader's scene, instead of coming in
 as new objects. The package is an ordinary one; the reader is told so (`MAILBOX.md` M18's option `update_figure`, or a box
-in File > Import).
+in File > Import). Their materials: "Material updates", with it or alone.
 
 - The reader keeps, with each mesh it imports, the rest shape Daz sent (`Mesh.vertices`), what tells every morph's
   deltas from edited ones, and with the armature the scales Daz gave the figure and its bones. What differs from them
@@ -395,12 +395,30 @@ in File > Import).
   so do slider and shape key values the user has moved. The pose stays: Daz's is not taken. A Rigify control rig of the
   reader's is generated again at the new joints with the user's channels, constraints, properties, drivers and animation
   on it.
-- Not taken: materials, UVs, weights, HD detail, props, geografts, shells, strands, cameras, lights, world and exposure;
-  the reader names the objects it left out.
+- Not taken: UVs, weights, HD detail, props, geografts, shells, strands, cameras, lights, world and exposure (nor the
+  materials, unless they are asked for too); the reader names the objects it left out.
 - A figure from a reader that did not keep the rest shape is measured against the package it was imported from, when
   that is still there and unchanged. Without it a sculpt on the reference shape cannot be told from Daz's shape: the
   reader refuses, and goes on without the sculpt only when the user says so. It then leaves every shape key that differs
   from the package's morph as it is, and names it.
+
+## Material updates
+
+Plan item 100: likewise a whole export can give the figures in the reader's scene the materials it holds (`MAILBOX.md`
+M18's option `update_materials`, or a box in File > Import), with their shape or alone.
+
+- The figure is found as for "Shape updates"; what belongs to it by itself: fitted figures by name, `asset_url` and
+  vertex count, shells and strands by what they are on, props on it by name. What is not in the scene is named.
+- With every material the reader makes it keeps what it built and which Material record it built it from. A record is
+  another one when its shader or a property differs; an image of a library counts by its path, one in the package
+  (`textures/`, written anew by every export) by its contents.
+- A material whose record is the same is left alone, edited or not. One whose record differs is built again in place, so
+  its name, its users and where it is assigned stay, but only while it still is as it was built: any other node, link,
+  setting, value or picture, or an animation, is the user's edit, and the material stays and is named. Moving, naming
+  and colouring nodes, and inputs that a later version of the reader adds with their default, are no edit.
+- A surface that has another material in the scene, and a material linked from another file, stay and are named.
+- A material from a reader that kept nothing is compared with what the package it came in builds, when that is still
+  there and the reader still builds materials the same way; otherwise it counts as edited.
 
 ## Shells
 

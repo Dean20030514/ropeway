@@ -225,6 +225,10 @@ def main():
         whole = write("whole", synth.cube_figure_package(shirt=True))
         lights = write("lights", synth.add_cube_lights(*synth.cube_figure_package()))
         figure = write("figure", synth.cube_figure_package())
+        manifest, objects = synth.cube_figure_package()
+        for m in objects["CubeFigure"]["materials"]:
+            m["properties"]["Base Color"]["value"] = [0.1, 0.2, 0.7]
+        repainted = write("repainted", (manifest, objects))
         alone = write("alone", shirt_package())
         # (label, package, figure in the scene first, module, function, arguments of Planted)
         cases = [("no_file", os.path.join(tmp, "missing"), None, None, None, {}),
@@ -315,7 +319,8 @@ def main():
         more = write("more", synth.slider_update_package(family, [synth.FACE]))
         late = {"pose": (posed, update, "update", "_keep_pose", {}),
                 "sliders": (few, more, "update", "_put_morphs", {}),
-                "shape": (figure, figure, "resend", "_said", {"update_figure": True})}
+                "shape": (figure, figure, "resend", "_said", {"update_figure": True}),
+                "materials": (figure, repainted, "looks", "note", {"update_materials": True})}
         for kind, (first, folder, where, name, options) in late.items():
             user_scene(first)
             with Planted(module(where), name, error=module("importer").ImportError_):

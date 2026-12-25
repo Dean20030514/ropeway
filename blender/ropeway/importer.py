@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import cameras, collide, hair, hdshape, lighting, sent, shading
+from . import cameras, collide, hair, hdshape, lighting, looks, sent, shading
 from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
 from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
 from .language import some
@@ -157,17 +157,16 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
 
     if uv_names is None:
         uv_names = made
-    # each material's area (m^2): emission in lm or W is per area (plan item 19.2)
-    face_mats = arrays.face_values(m["face_materials"], "I")
-    face_area = np.empty(len(me.polygons), dtype=np.float64)
-    me.polygons.foreach_get("area", face_area)
-    areas = np.bincount(np.frombuffer(face_mats, dtype=np.uint32).astype(np.int64), weights=face_area,
-                        minlength=len(rec["materials"])) if len(face_area) else np.zeros(len(rec["materials"]))
-    for i, mat in enumerate(rec["materials"]):
-        me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names,
-                                                   area=float(areas[i])))
-    me.polygons.foreach_set("material_index", face_mats)
+    # each material's area: emission in lm or W is per area (plan item 19.2)
+    materials = [bpy.data.materials.new(mat["name"]) for mat in rec["materials"]]
+    for mat in materials:  # before the faces name them: Blender clamps an index past the last one
+        me.materials.append(mat)
+    me.polygons.foreach_set("material_index", arrays.face_values(m["face_materials"], "I"))
+    for mat, record, area in zip(materials, rec["materials"], shading.material_areas(me, len(materials))):
+        shading.fill_material(mat, record, rec["label"], report, images, uv_names, area=area)
     shading.set_bump_distances(me)
+    for mat, record in zip(materials, rec["materials"]):
+        looks.note(mat, record, report.folder)
     me.shade_smooth()
     me.update()
 
@@ -1669,6 +1668,16 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     return counts
 
 
+def allow_cutouts(context, report):
+    """Cutout surfaces stack up (hair cards, lashes): Cycles shows black where a ray passes more of them than its
+    transparent bounce limit allows (Blender's default is 8)."""
+    cycles = getattr(context.scene, "cycles", None)
+    if cycles is not None and any(m["transparent"] for m in report.materials) and \
+            cycles.transparent_max_bounces < MIN_TRANSPARENT_BOUNCES:
+        report.scene["cycles_transparent_max_bounces"] = [cycles.transparent_max_bounces, MIN_TRANSPARENT_BOUNCES]
+        cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
+
+
 def what_imported(result):
     """'N objects and M cameras and K lights' for an import's result (the objects left out when only cameras or
     lights came), with its groups and instances: 'N objects with 1 groups, 3 instances of Chair'."""
@@ -1686,7 +1695,8 @@ def what_imported(result):
 
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                   set_camera=True, set_world=True, collision=True, update_figure=False, lose_sculpts=False):
+                   set_camera=True, set_world=True, collision=True, update_figure=False, update_materials=False,
+                   lose_sculpts=False):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
@@ -1705,7 +1715,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
 
     `update_figure`: the figures of a whole package give their shape to those already in the scene instead of coming in
     (resend.update_figures; the options above do not matter then); `lose_sculpts`: also when what was sculpted on their
-    Basis cannot be told from Daz's shape."""
+    Basis cannot be told from Daz's shape. `update_materials`: their materials, those edited in Blender left out (plan
+    item 100), with `update_figure` or alone."""
     t0 = time.monotonic()
     report = Report(folder)
     pkg = package.read_package(folder, buffers=True)  # the arrays as read, for foreach_set (plan item 29.2)
@@ -1719,9 +1730,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         if any(r.get("update") for r in ordered):  # plan items 14.2, 14.3: the pose or sliders of figures in the scene
             from . import update  # it imports this module
             return update.apply_updates(context, pkg, report, animation, set_timeline)
-        if update_figure:  # root plan item 83
+        if update_figure or update_materials:  # root plan items 83 and 100
             from . import resend  # it imports this module
-            return resend.update_figures(context, pkg, report, lose_sculpts)
+            return resend.update_figures(context, pkg, report, lose_sculpts, update_figure, update_materials)
     except Exception as e:
         e.changed = report.changing  # for rollback.py: figures of the scene may be partly changed
         raise
@@ -1791,8 +1802,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         if twice[rec["id"]]:
             report.warn(f"{rec['label']} was in this scene already ({some([r.name for _m, r in twice[rec['id']]])}): "
                         f"{rig.name} is another one. To change the one that was there instead, choose \"Pose and "
-                        f"animation only\" or \"Update the shape of the figure already in Blender\" in Daz Studio's "
-                        f"Send to Blender")
+                        f"animation only\" or \"Update the figure already in Blender\" in Daz Studio's Send to Blender")
     followers = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is not r]
     extra_bones = defaultdict(dict)  # root id -> bone name -> follower record
     for rec in followers:
@@ -1875,13 +1885,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     from . import hidden  # it imports this module
     hidden.parts(ordered, objects, made, grafts, strand_surfaces, report)
     report.timings["strands"] = round(time.monotonic() - t, 3)
-    # cutout surfaces stack up (hair cards, lashes): Cycles shows black where a ray passes more of them than its
-    # transparent bounce limit allows (Blender's default is 8)
-    cycles = getattr(context.scene, "cycles", None)
-    if cycles is not None and any(m["transparent"] for m in report.materials) and \
-            cycles.transparent_max_bounces < MIN_TRANSPARENT_BOUNCES:
-        report.scene["cycles_transparent_max_bounces"] = [cycles.transparent_max_bounces, MIN_TRANSPARENT_BOUNCES]
-        cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
+    allow_cutouts(context, report)
     # strands: without ray tracing EEVEE lights every strand of a dense lock by the whole world, as if no other strand
     # were in the way (the G8F Strand-Based Hair Mohawk came out flat and 4.5-5.4x as bright as in Iray; with
     # screen-space ray tracing, Blender's default method, 1.5-2.2); figures too (plan item 18.2): without it EEVEE's

@@ -15,6 +15,7 @@ import os
 from array import array
 
 import bpy
+import numpy as np
 
 from .dbb_format import material as M
 from .dbb_format import package
@@ -588,12 +589,12 @@ def _uv_scale(me, index, uv_name):
     return math.sqrt(world / flat)
 
 
-def set_bump_distances(me):
+def set_bump_distances(me, materials=None):
     """Plan item 18.2: each Base Bump node's distance, BUMP_PIXELS x Base Bump pixel sizes of its map on this mesh
     (Iray's bump strength follows the size of the map's pixels: the same value is 3.35x as strong with a 128 as with
-    a 512 pixel map over the same surface)."""
+    a 512 pixel map over the same surface). `materials`: slot index -> material, instead of every one of the mesh."""
     scales = {}
-    for index, mat in enumerate(me.materials):
+    for index, mat in enumerate(me.materials) if materials is None else materials.items():
         if mat is None or mat.node_tree is None:
             continue
         for node in mat.node_tree.nodes:
@@ -612,9 +613,27 @@ def set_bump_distances(me):
             node.inputs["Distance"].default_value = node["dbb_bump_pixels"] * pixel
 
 
-def build_material(rec, owner_label, report, images, uv_names=(), strands=False, area=None):
-    """A Blender material for a package Material record (spec/FORMAT.md); `strands`: for hair curves. `area`: m^2 of
-    the faces that use it (emission given in lm or W is per area; plan item 19.2)."""
+def material_areas(me, count):
+    """The area (m^2) of the faces of the mesh `me` that use each of its first `count` material slots."""
+    if not len(me.polygons):
+        return [0.0] * count
+    area, index = np.empty(len(me.polygons), dtype=np.float64), np.empty(len(me.polygons), dtype=np.int32)
+    me.polygons.foreach_get("area", area)
+    me.polygons.foreach_get("material_index", index)
+    return np.bincount(index, weights=area, minlength=count)[:count].tolist()
+
+
+def build_material(rec, *args, **kwargs):
+    """A new Blender material for a package Material record (spec/FORMAT.md), as fill_material makes it."""
+    mat = bpy.data.materials.new(rec["name"])
+    fill_material(mat, rec, *args, **kwargs)
+    return mat
+
+
+def fill_material(mat, rec, owner_label, report, images, uv_names=(), strands=False, area=None):
+    """Make `mat` what the package's Material record `rec` says, whatever it was before (plan item 100: also one that
+    is in the scene); `strands`: for hair curves. `area`: m^2 of the faces that use it (emission given in lm or W is
+    per area; plan item 19.2)."""
     folder = report.folder
     r = M.recipe(rec, resolve=lambda p: package.resolve_image(folder, p))
     if r.get("emission_per_area"):
@@ -623,7 +642,6 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False,
             r["inputs"]["Emission Strength"] = M.Value(strength / area)
         else:
             r["warnings"].append("emission in lm or W taken over 1 m^2 (no surface area)")
-    mat = bpy.data.materials.new(rec["name"])
     if mat.node_tree is None:
         mat.use_nodes = True
     mat["dbb_material"] = rec["name"]  # Daz's name; "Blender to Daz" puts displacement maps on it
@@ -634,6 +652,11 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False,
     uv_set = (r.get("uv") or {}).get("set")
     if uv_set and uv_set in uv_names:
         mat["dbb_uv_set"] = uv_set  # the UV map its textures read; bake.py bakes its displacement map in it
+    elif "dbb_uv_set" in mat:
+        del mat["dbb_uv_set"]
+    for key in ("thickness_mode", "use_raytrace_refraction"):  # the builder changes them where it has to
+        if hasattr(mat, key):
+            setattr(mat, key, mat.bl_rna.properties[key].default)
     builder = Builder(mat, report, images, folder, uv_names)
     if strands:
         r = strand_recipe(r, builder)
@@ -644,4 +667,3 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False,
         report.warn(f"{owner_label} / {rec['name']}: {w}")
     report.materials.append({"object": owner_label, "material": rec["name"], "kind": M.describe(r),
                              "transparent": bool(r["transparent"])})
-    return mat

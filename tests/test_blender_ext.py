@@ -1653,8 +1653,26 @@ CHILD_DEVICES = "    if devices is not None:\n"
 
 
 # Under this a render of 20 s was stopped or skipped. No tighter: what takes 1.2 s on an idle computer took up to 2.8 s
-# while cargo built beside it (2026-12-17, 2026-12-24), so a bound of 1 or 2 s fails now and then without a fault.
+# while cargo built beside it (2026-12-17, 2026-12-24), so a bound of 1 or 2 s fails now and then without a fault. Also
+# the grace period of every test that is not about ending the child: a child that stops by itself is not ended first.
 STOPPED_S = 10.0
+
+
+class LateClock:
+    """render.py's time module for a test of its limit: `jump` s later from 0.5 s after the fake child's render began
+    (its FAKE_PHASES file `phases`), so that the limit passes during the render however long the child took to start."""
+
+    sleep = staticmethod(time.sleep)
+
+    def __init__(self, phases, jump):
+        self.phases, self.jump, self.began = phases, jump, None
+
+    def monotonic(self):
+        now = time.monotonic()
+        if self.began is None and os.path.exists(self.phases):
+            with open(self.phases, encoding="utf-8") as f:
+                self.began = now if "rendering" in f.read().split() else None
+        return now + (self.jump if self.began is not None and now - self.began >= 0.5 else 0)
 
 
 class RenderChildTest(unittest.TestCase):
@@ -1677,7 +1695,7 @@ class RenderChildTest(unittest.TestCase):
               "tools": types.SimpleNamespace(invalid=lambda m: ToolError("invalid_arguments", m)),
               "ToolError": ToolError, "image": image}
         run_module("render.py", ns, {"render.py": render_text} if render_text else {})
-        ns.update(dict(STOP_GRACE_S=2.0), **constants)
+        ns.update(dict(STOP_GRACE_S=STOPPED_S), **constants)
         if child_text is not None:
             ns["CHILD"] = os.path.join(self.tmp, f"renderchild-{len(os.listdir(self.tmp))}.py")
             with open(ns["CHILD"], "w", encoding="utf-8") as f:
@@ -1761,7 +1779,7 @@ class RenderChildTest(unittest.TestCase):
 
     def test_a_stop_saves_what_was_rendered(self):
         # rules B11 and M17: the marker, 0.5 s into the render, makes the child raise one SIGINT; the render stops at
-        # its next check, and what it had rendered is saved, before the grace period (2 s) ends: no note says otherwise
+        # its next check, and what it had rendered is saved, before the grace period ends: no note says otherwise
         with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
             child = f.read()
         render = source("render.py")
@@ -1776,8 +1794,8 @@ class RenderChildTest(unittest.TestCase):
         got = self.render(self.module(render.replace(RENDER_STOP_CHECK, "now >= end")), stop_after=0.5, render_s=2)
         self.assertEqual((got.stopped, got.file), (False, "full"))
         self.assertIn(CHILD_RAISE, child)
-        got = self.render(self.module(child_text=child.replace(CHILD_RAISE, "            pass")), stop_at="rendering",
-                          stop_after=0.5, render_s=20)
+        got = self.render(self.module(child_text=child.replace(CHILD_RAISE, "            pass"), STOP_GRACE_S=1.0),
+                          stop_at="rendering", stop_after=0.5, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
         self.assertIn("had not stopped", got.notes[0])
         self.assertIn(CHILD_SAVE, child)
@@ -1788,7 +1806,7 @@ class RenderChildTest(unittest.TestCase):
     def test_a_stop_as_the_render_starts(self):
         # rule B11: the render clears a break raised before it starts, so a stop that comes while it starts (0.3 s
         # into its 1.5 s start) is raised from render_pre: the render stops before its first sample, with nothing to
-        # save, by itself before the grace period (2 s) would end it
+        # save, by itself before the grace period would end it
         with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
             child = f.read()
         got = self.render(self.module(), stop_at="starting", stop_after=0.3, start_s=1.5, render_s=20)
@@ -1797,7 +1815,7 @@ class RenderChildTest(unittest.TestCase):
         self.assert_clean(got)
         # negative control: without the raise from render_pre the stop is lost and the render runs to its end
         self.assertIn(CHILD_RAISE_AT_START, child)
-        got = self.render(self.module(child_text=child.replace(CHILD_RAISE_AT_START, ""), STOP_GRACE_S=5.0),
+        got = self.render(self.module(child_text=child.replace(CHILD_RAISE_AT_START, "")),
                           stop_at="starting", stop_after=0.3, start_s=1.5, render_s=1)
         self.assertEqual((got.stopped, got.file), (False, "full"))
 
@@ -1826,11 +1844,19 @@ class RenderChildTest(unittest.TestCase):
         self.assertGreater(got.elapsed, 3)
 
     def test_a_render_past_its_limit_is_stopped(self):
-        # rule B11: 240 s past max_seconds (here 0) the child is asked to stop
-        got = self.render(self.module(CHILD_EXTRA_S=0), max_seconds=1, render_s=20)
+        # rule B11: 240 s past max_seconds the child is asked to stop, and what it had rendered is saved
+        def render(jump, render_s):
+            phases = os.path.join(self.tmp, f"limit-{jump}.txt")
+            ns = self.module()
+            ns["time"] = LateClock(phases, jump)
+            return self.render(ns, max_seconds=60, phases=phases, render_s=render_s)
+        got = render(60 + 240, 20)
         self.assertEqual((got.stopped, got.file), (True, "partial"))
-        self.assertIn("ran 0 s past max_seconds", got.notes[0])
+        self.assertEqual(got.notes, ["the render ran 240 s past max_seconds and was stopped"])
         self.assert_clean(got)
+        # negative control: one that ends 30 s before that limit is not asked to stop
+        got = render(60 + 240 - 30, 1)
+        self.assertEqual((got.stopped, got.file, got.notes), (False, "full", []))
 
     def test_the_sessions_cycles_devices(self):
         # rule B11: the child reads the saved preferences only (measured on 5.2.6 and 5.3.1, 2026-12-18), so it is

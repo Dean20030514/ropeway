@@ -162,6 +162,7 @@ def main():
     info["old_later_start"] = [code, out[-600:]]
     checks["old_later_start_refuses"] = code == 1 and "Ropeway replaces these extensions" in out
     info["old_later_disable_errors"] = disable(OLD) + disable(MODULE)
+    checks["disables_whole_after_old"] = not info["old_later_disable_errors"]  # what stays would stop the next start
     info["labels"] = ropeway_labels
 
     # 2. updated while Blender runs, by Blender's installer

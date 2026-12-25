@@ -1694,4 +1694,5 @@ def unregister():
     del bpy.types.WindowManager.dbb_slider_nonzero
     del bpy.types.WindowManager.dbb_slider_search
     for cls in reversed(CLASSES):
-        bpy.utils.unregister_class(cls)
+        if cls.is_registered:  # Blender drops one itself when an old extension registers its operator
+            bpy.utils.unregister_class(cls)

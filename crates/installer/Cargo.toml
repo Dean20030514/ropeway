@@ -6,7 +6,7 @@
 name = "dazblender-installer"
 version = "0.5.0" # the product's version: `cargo xtask build-release` checks it with the others
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "GPL-3.0-or-later"
 description = "The installer in ropeway.exe: install, uninstall, status and the double-click menu (root plan item 72)"
 publish = false

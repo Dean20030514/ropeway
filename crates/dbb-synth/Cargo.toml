@@ -6,7 +6,7 @@
 name = "dbb-synth"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "GPL-3.0-or-later"
 description = "Generated test data (exchange packages, a stick person, a phone's face data); never shipped"
 publish = false

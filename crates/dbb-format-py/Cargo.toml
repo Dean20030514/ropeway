@@ -6,7 +6,7 @@
 name = "dbb-format-py"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "GPL-3.0-or-later"
 description = "dbb_format: crates/dbb-format as the Python module the Blender extension and the tests import"
 publish = false

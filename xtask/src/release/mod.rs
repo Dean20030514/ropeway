@@ -10,11 +10,13 @@
 //!   the DLL's own).
 //! - The crate table of THIRD-PARTY-NOTICES.md must match what ships, and THIRD-PARTY-LICENSES.txt is written
 //!   (`crates.rs`).
-//! - ropeway.exe, the server and the installer, is built here with the workspace's profile mcp-release.
+//! - ropeway.exe, the server and the installer, is built here with the workspace's profile mcp-release and the C++
+//!   runtime inside: it starts on a computer without the VC++ redistributable.
 //! - The Blender extension zip is rebuilt as `cargo xtask build-blender-ext --zip` does (heavy: Blender 5.3 validates
 //!   and builds it in a throwaway profile), unless --no-blender-build is given and dist/ already has this version's.
-//! - Then `audit`: nothing from the DS6 SDK, no Daz content, no __pycache__ (inside the extension zip too), every file
-//!   there, and SHA256SUMS.txt matches them.
+//! - Then `audit`: nothing from the DS6 SDK, no Daz content, no __pycache__ (inside the extension zip too), no folder of
+//!   this computer in the programs, no C++ runtime DLL that ropeway.exe asks for, every file there, and SHA256SUMS.txt
+//!   matches them.
 //! - Next to the zip: its .sha256, and <name>-notes.md, this version's changelog entry for the GitHub release.
 //!
 //! Exit code 0 = built; 1 = a build step or a check of the package failed; 2 = a part is missing or out of date.
@@ -265,9 +267,11 @@ fn extension_zip(version: &str, keep: bool) -> Result<PathBuf, u8> {
     }
 }
 
-/// ropeway.exe, built now; Err(1), said.
+/// ropeway.exe, built now; Err(1), said. The C++ runtime is linked in here only: the plugin's library must take the
+/// DLL's (/MD), and the module dbb_format is loaded by a Blender that has it.
 fn program() -> Result<PathBuf, u8> {
-    let build = ["build", "--profile", "mcp-release", "--locked", "--package", "ropeway"];
+    let runtime = r#"target.x86_64-pc-windows-msvc.rustflags=["-Ctarget-feature=+crt-static"]"#;
+    let build = ["build", "--profile", "mcp-release", "--locked", "--package", "ropeway", "--config", runtime];
     let status = Command::new(util::cargo()).args(build).current_dir(util::root()).status();
     let exe = util::target_dir().join("mcp-release").join(EXE);
     if !matches!(status, Ok(s) if s.success()) || !exe.is_file() {
@@ -342,6 +346,51 @@ fn forbidden(names: &[String]) -> Vec<String> {
 
 /// Problems with a built package folder (empty when it is fine).
 fn audit(folder: &Path) -> Vec<String> {
+    let mut problems = audit_files(folder);
+    let here = build_folders();
+    let mut look = |name: &str, data: &[u8], words: &[String]| {
+        problems.extend(holds(data, words).into_iter().map(|w| format!("{name} holds {w}")));
+    };
+    // a file that is missing or no zip is said already
+    let read = |rel: &str| fs::read(folder.join(rel)).unwrap_or_default();
+    look(EXE, &read(EXE), &[&here[..], &RUNTIME.map(String::from)].concat());
+    let dll = format!("daz/{}", daz_plugin::DLL);
+    look(&dll, &read(&dll), &here);
+    for z in fs::read_dir(folder.join("blender")).into_iter().flatten().flatten() {
+        let data = fs::read(z.path()).unwrap_or_default();
+        for e in crate::zip::entries(&data).unwrap_or_default().iter().filter(|e| e.name.ends_with(".pyd")) {
+            look(&e.name, &crate::zip::read(&data, e).unwrap_or_default(), &here);
+        }
+    }
+    problems
+}
+
+/// The C++ runtime's DLLs, as an import table names them.
+const RUNTIME: [&str; 2] = ["VCRUNTIME140", "api-ms-win-crt-"];
+
+/// The folders a compiler could leave in a program: cargo's packages, this user's folder and this repository.
+fn build_folders() -> Vec<String> {
+    let mut out = vec![r".cargo\registry".to_string(), ".cargo/registry".to_string()];
+    let own = [util::env_nonempty("USERPROFILE").map(PathBuf::from), Some(util::root())];
+    for folder in own.into_iter().flatten() {
+        let text = folder.display().to_string();
+        out.extend([text.replace('\\', "/"), text]);
+    }
+    out
+}
+
+/// Those of `words` that `data` holds, upper or lower case.
+fn holds(data: &[u8], words: &[String]) -> Vec<String> {
+    let low = data.to_ascii_lowercase();
+    let found = |w: &&String| {
+        let w = w.to_ascii_lowercase();
+        low.windows(w.len()).any(|x| x == w.as_bytes())
+    };
+    words.iter().filter(found).cloned().collect()
+}
+
+/// The files of the package: none that must not ship, all that must, as SHA256SUMS.txt lists them.
+fn audit_files(folder: &Path) -> Vec<String> {
     let Ok((files, dirs)) = walk(folder) else { return vec![format!("cannot read {}", folder.display())] };
     let mut all: Vec<String> = files.iter().chain(&dirs).cloned().collect();
     all.sort();
@@ -662,6 +711,30 @@ odd
         {
             assert!(problems.iter().any(|q| q == expected), "{expected}: {problems:?}");
         }
+    }
+
+    #[test]
+    fn what_the_compiler_leaves_in_a_program_is_caught() {
+        let p = package();
+        let says = |rel: &str, data: &[u8]| {
+            p.write(rel, data);
+            p.sums();
+            audit(&p.dir)
+        };
+        let dll = "daz/dsp_Ropeway.dll";
+        let path = br"\0C:\Users\someone\.cargo\registry\src\index.crates.io-1\serde_json-1.0.157\src\de.rs\0";
+        assert_eq!(says(EXE, path), [r"ropeway.exe holds .cargo\registry"]);
+        assert_eq!(says(EXE, b"\0vcruntime140.dll\0API-MS-WIN-CRT-heap-l1-1-0.dll\0"),
+                   ["ropeway.exe holds VCRUNTIME140", "ropeway.exe holds api-ms-win-crt-"]);
+        // a folder every Windows has, one of the program's own defaults
+        assert_eq!(says(EXE, br"C:\Users\Public\Documents"), Vec::<String>::new());
+        assert_eq!(says(dll, b"VCRUNTIME140.dll"), Vec::<String>::new()); // Daz Studio brings it
+        let root = util::root().display().to_string();
+        assert!(says(dll, format!(r"{root}\crates\x.rs").as_bytes()).contains(&format!("{dll} holds {root}")));
+        p.write(dll, b"x");
+        let mut z = crate::zip::ZipWriter::new(Vec::new());
+        z.add("dbb_format.pyd", b"/home/x/.cargo/registry/src/a.rs").unwrap();
+        assert_eq!(says("blender/ropeway-0.1.0.zip", &z.finish().unwrap()), ["dbb_format.pyd holds .cargo/registry"]);
     }
 
     #[test]

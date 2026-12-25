@@ -22,6 +22,10 @@ members = [
 ]
 resolver = "3"
 
+# What ships has no folder of the computer it was compiled on in it (cargo 1.101; xtask's release audit looks).
+[profile.release]
+trim-paths = "object"
+
 # The Blender extension's module and the Daz Studio plugin's library build with the default release profile, ropeway.exe
 # with this one: `--profile mcp-release`, into target\mcp-release.
 [profile.mcp-release]

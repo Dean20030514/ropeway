@@ -6,7 +6,7 @@
 name = "dazblender-mailbox-c"
 version = "0.0.0" # part of the plugin, versioned with it (daz/plugin/CMakeLists.txt)
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "GPL-3.0-or-later"
 description = "The mailbox (crates/mailbox) for the Daz Studio plugin: a static library behind a C interface"
 publish = false

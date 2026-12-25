@@ -15,7 +15,7 @@ so a failed call leaves the file as it was and pushes no undo step (B6).
 
 import bpy
 
-from . import ToolError, edit, tools
+from . import ToolError, edit, sliders, tools
 from ..rigify_rig import channelbag
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
@@ -72,11 +72,21 @@ def summary(idb, limit):
     return out
 
 
+def keyable(idb):
+    edit.editable(idb, f"{type(idb).__name__} {getattr(idb, 'name', '')!r}")
+    action = idb.animation_data.action if getattr(idb, "animation_data", None) else None
+    edit.editable(action, f"action {action.name!r}" if action else "")
+
+
 def resolve(where, owner, path):
     """(struct, name, index, prop, length) of a property path as set_properties resolves it (B8), when it can be
     keyed."""
     if isinstance(owner, bpy.types.Object) and path in ("parent", "hide"):
         raise invalid(f"{where}: {path} cannot be keyed (hide_viewport and hide_render can)")
+    slider = sliders.resolve(where, owner, path)
+    if slider:  # B23
+        keyable(slider.rig)
+        return slider.rig, slider.path, None, slider, 0
     head, name, index = edit.split_path(path)
     struct = edit.struct_at(where, owner, head)
     prop = struct.bl_rna.properties.get(name)
@@ -84,10 +94,7 @@ def resolve(where, owner, path):
         raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}")
     if not prop.is_animatable:
         raise invalid(f"{where}: {name!r} cannot be animated")
-    owner_id = struct.id_data
-    edit.editable(owner_id, f"{type(owner_id).__name__} {getattr(owner_id, 'name', '')!r}")
-    action = owner_id.animation_data.action if getattr(owner_id, "animation_data", None) else None
-    edit.editable(action, f"action {action.name!r}" if action else "")
+    keyable(struct.id_data)
     length = len(getattr(struct, name)) if getattr(prop, "is_array", False) else 0
     if index is not None and (not length or index >= length):
         raise invalid(f"{where}: {name!r} " + (f"has {length} items" if length else "is not an array"))
@@ -121,7 +128,11 @@ class Item:
         self.where, self.owner, self.path = where, owner, item["path"]
         self.struct, self.name, self.index, self.prop, self.length = resolve(where, owner, self.path)
         self.idb = self.struct.id_data
-        self.fpath = self.struct.path_from_id(self.name)  # the F-curve's path, relative to its data-block
+        self.slider = self.prop if isinstance(self.prop, sliders.Slider) else None
+        if self.slider:
+            self.owner, self.fpath = self.struct, self.name
+        else:
+            self.fpath = self.struct.path_from_id(self.name)  # the F-curve's path, relative to its data-block
         self.indexes = [self.index] if self.index is not None else list(range(self.length)) if self.length else [0]
         frames, values = item.get("frames", []), item.get("values", [])
         if len(frames) != len(values):
@@ -131,7 +142,8 @@ class Item:
         self.frames = frame_list(where, frames)
         self.remove = frame_pair(f"{where}.remove", item["remove"]) if item.get("remove") is not None else None
         # each value as set_properties checks it (B8): type, array length, read-only
-        self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v) for i, v in enumerate(values)]
+        self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v, self.slider)
+                        for i, v in enumerate(values)]
         self.values = values
 
     def curves(self):
@@ -139,7 +151,7 @@ class Item:
 
     def value_at(self, frame):
         """The value the property has at `frame`: its curves where it has them, else what it holds now."""
-        current = getattr(self.struct, self.name)
+        current = self.slider.get() if self.slider else getattr(self.struct, self.name)
         out = []
         for i in self.indexes:
             fc = find_curve(self.idb, self.fpath, i)
@@ -308,6 +320,12 @@ def set_keyframes(call):
         for item in items:
             row = {"object": item.owner.name if isinstance(item.owner, bpy.types.Object) else None,
                    "path": item.path, "unit": item.prop.unit}
+            if item.slider:
+                del row["unit"]
+                row["label"] = item.slider.label
+                note = sliders.notes(item.slider, item.values, False)
+                if note:
+                    row["note"] = note
             if item.remove:
                 row["removed"] = remove_keys(item)
             if item.frames:

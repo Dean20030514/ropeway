@@ -49,6 +49,35 @@ pub fn split_path(path: &str) -> Result<PropertyPath<'_>> {
     Ok(PropertyPath { head, name, index })
 }
 
+/// The name in a path that is a custom property of the object itself (`["Smile"]`, rule B23); None for any other path.
+pub fn own_property(path: &str) -> Option<String> {
+    let inner = path.strip_prefix('[')?.strip_suffix(']')?;
+    let quote = inner.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let inner = inner.strip_prefix(quote)?.strip_suffix(quote)?;
+    let (mut name, mut escaped) = (String::new(), false);
+    for c in inner.chars() {
+        match c {
+            _ if escaped => {
+                // what Blender's escape_identifier writes
+                name.push(match c {
+                    'n' => '\n',
+                    't' => '\t',
+                    'r' => '\r',
+                    'a' => '\u{7}',
+                    'b' => '\u{8}',
+                    'f' => '\u{c}',
+                    c => c,
+                });
+                escaped = false;
+            }
+            '\\' => escaped = true,
+            c if c == quote => return None,
+            c => name.push(c),
+        }
+    }
+    (!escaped && !name.is_empty()).then_some(name)
+}
+
 /// `path[index]` in its two parts; None when it does not end in an index
 fn trailing_index(path: &str) -> Option<(&str, u64)> {
     let (rest, digits) = path.strip_suffix(']')?.rsplit_once('[')?;
@@ -195,6 +224,23 @@ mod tests {
         }
         for path in ["", "location[]", "[\"prop\"]", "data[\"prop\"]", "[\"prop\"][0]", "location[-1]", "a.", "a.1b", "名字", "x y"] {
             assert_eq!(parts(path), None, "{path}");
+        }
+        for (path, name) in [
+            ("[\"Smile\"]", Some("Smile")),
+            ("['Body Tone']", Some("Body Tone")),
+            ("[\"a\\\"b\\\\c].d\"]", Some("a\"b\\c].d")),
+            ("[\"笑\"]", Some("笑")),
+            ("[\"\"]", None),
+            ("[\"a\"][\"b\"]", None),
+            ("[\"a\"][0]", None),
+            ("data[\"a\"]", None),
+            ("[\"a']", None),
+            ("[\"a\\\"]", None),
+            ("[\"", None),
+            ("[3]", None),
+            ("location", None),
+        ] {
+            assert_eq!(own_property(path).as_deref(), name, "{path}");
         }
         let Err(Error::Value(message)) = split_path("[\"it's\"]") else { panic!("taken") };
         assert_eq!(message, "'[\"it\\'s\"]' does not end in a property name (custom properties [\"...\"] cannot be set here)");

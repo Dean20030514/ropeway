@@ -705,6 +705,8 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(calls.export_kind({"figure": "G9", "content_dir": "C:/L"}, (), (), (), ()), "clothing")
         with self.assertRaisesRegex(ValueError, "does not end in a property name"):
             calls.split_path('["x"]')
+        self.assertEqual(calls.own_property('["Smile \\"A\\""]'), 'Smile "A"')  # rule B23
+        self.assertIsNone(calls.own_property('data["Smile"]'))
         with self.assertRaisesRegex(ValueError, "give content_dir"):
             calls.export_kind({}, (), (), (), ())
 

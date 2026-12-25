@@ -113,6 +113,11 @@
             "minLength": 1,
             "maxLength": 255
           },
+          "sliders": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Only find a Daz figure's sliders and ARKit names with these words in name or group (\"smile\"): path, value, range. Empty: the groups."
+          },
           "max_items": {
             "type": "integer",
             "minimum": 1,
@@ -315,7 +320,7 @@
     {
       "name": "set_properties",
       "title": "Set Blender properties",
-      "description": "Set Blender object or scene properties by data path. Each change names an object (none: the scene) and a path as 'Copy Data Path' gives it: location, rotation_euler (radians), data.energy, modifiers[\"Subdivision\"].levels; scene: render.resolution_x, cycles.samples. Values: booleans, numbers, enum identifiers, arrays (whole, or one item: location[2]); also parent (a name or null; keeps the world transform) and hide; not strings or data-block pointers. Returns before and after. Needs Object Mode.",
+      "description": "Set Blender object or scene properties by data path. Each change names an object (none: the scene) and a path as 'Copy Data Path' gives it: location, rotation_euler (radians), data.energy, modifiers[\"Subdivision\"].levels; scene: render.resolution_x, cycles.samples. Values: booleans, numbers, enum identifiers, arrays (whole, or one item: location[2]); also parent (a name or null; keeps the world transform), hide, and a Daz figure's sliders ([\"name\"], found with get_object_details' sliders); not strings or data-block pointers. Returns before and after. Needs Object Mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -962,7 +967,7 @@
     {
       "name": "import_daz_package",
       "title": "Import a Daz package",
-      "description": "Import a Ropeway package (from the Daz server's export_to_blender) into a new Blender collection. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision or Multires where Daz subdivided; animation keys the armature; set_timeline takes the package's frame rate, range and frame (false re-times keys); set_camera makes its active camera the scene's, at its render size; set_world makes its Iray environment the world, its tone mapping the exposure. Clothing sent alone and updates go to their figure already here. Needs Object Mode.",
+      "description": "Import a Ropeway package (from the Daz server's export_to_blender) into a new Blender collection. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision or Multires where Daz subdivided; animation keys the armature; set_timeline takes the package's frame rate, range and frame (false re-times keys); set_camera makes its active camera the scene's, at its render size; set_world makes its Iray environment the world, its tone mapping the exposure. Clothing sent alone and updates go to their figure already here. update_figure and update_materials give the figures already here this package's shape and materials instead of adding new ones. Needs Object Mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -995,6 +1000,14 @@
           "set_world": {
             "type": "boolean",
             "default": true
+          },
+          "update_figure": {
+            "type": "boolean",
+            "default": false
+          },
+          "update_materials": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false,

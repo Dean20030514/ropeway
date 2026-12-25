@@ -16,6 +16,12 @@ fn split_path<'a>(py: Python<'_>, path: &'a str) -> PyResult<(&'a str, &'a str, 
     Ok((p.head, p.name, p.index))
 }
 
+/// The name in a path that is a custom property of the object itself (`["name"]`), None for any other path.
+#[pyfunction]
+fn own_property(path: &str) -> Option<String> {
+    C::own_property(path)
+}
+
 /// "clothing", "figure", "cameras" or "props" for the arguments of an export_to_daz call and the options that go only
 /// with a figure's changes, with clothing, with cameras alone, and with props; ValueError for arguments that do not go
 /// together.
@@ -34,8 +40,9 @@ fn export_kind(
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "calls")?;
-    m.add("__doc__", "What the arguments of a Blender tool call mean (spec/SERVER.md rules B8 and B14).")?;
+    m.add("__doc__", "What the arguments of a Blender tool call mean (spec/SERVER.md rules B8, B14 and B23).")?;
     m.add_function(wrap_pyfunction!(split_path, &m)?)?;
+    m.add_function(wrap_pyfunction!(own_property, &m)?)?;
     m.add_function(wrap_pyfunction!(export_kind, &m)?)?;
     Ok(m)
 }

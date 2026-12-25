@@ -11,6 +11,7 @@
 //!
 //! Each is heavy: one at a time, never in a subagent. Exit code 0 = every check passed, 2 = it could not start.
 
+mod blender102;
 mod blender11;
 mod blender11claude;
 mod blender13;
@@ -156,6 +157,7 @@ fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
         ("blender", "29") => blender29::main,
         ("blender", "46") => blender46::main,
         ("blender", "51") => blender51::main,
+        ("blender", "102") => blender102::main,
         ("daz", "2") => daz2::main,
         ("daz-check", "2") => daz2::check_main,
         ("daz", "4a") => daz4a::main,

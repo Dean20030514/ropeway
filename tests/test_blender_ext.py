@@ -253,10 +253,17 @@ class BlenderExtensionTest(unittest.TestCase):
         schema = next(t for t in tooldefs.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
         # the importer's options are the schema's, each default true; a failed import puts the timeline (exchange
         # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
-        self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
-        self.assertEqual({schema["properties"][k]["default"] for k in bridge["IMPORT_OPTIONS"]}, {True})
-        self.assertLessEqual(set(bridge["IMPORT_OPTIONS"]), parameters("importer.py", "import_package"))
-        self.assertIn("options = {k: a.get(k, True) for k in IMPORT_OPTIONS}", text)
+        on, off = bridge["IMPORT_OPTIONS"], bridge["UPDATE_OPTIONS"]
+        self.assertEqual(sorted(on + off), sorted(set(schema["properties"]) - {"manifest"}))
+        self.assertEqual({k: schema["properties"][k]["default"] for k in on + off},
+                         {**dict.fromkeys(on, True), **dict.fromkeys(off, False)})
+        self.assertLessEqual({*on, *off}, parameters("importer.py", "import_package"))
+        self.assertIn("options = {k: a.get(k, k not in UPDATE_OPTIONS) for k in IMPORT_OPTIONS + UPDATE_OPTIONS}", text)
+        # what an update would lose is the user's to give up: no argument does it, the sidebar offers it (item 102)
+        self.assertNotIn("lose_sculpts", text)
+        self.assertIn('link.note_unsure(os.path.join(folder, "manifest.json"), e, options["update_materials"])', text)
+        sent = next(t for t in tooldefs.tools("daz") if t["name"] == "send_to_blender")["inputSchema"]["properties"]
+        self.assertEqual(sent["import"]["properties"], {k: v for k, v in schema["properties"].items() if k != "manifest"})
         # the taking back is the extension's, for all three ways in (plan item 75): only rollback.py calls the importer
         self.assertIn("rollback.import_package(snapshot, folder, context, **options)", text)
         undoing = source("../rollback.py")
@@ -588,9 +595,11 @@ class BlenderExtensionTest(unittest.TestCase):
             {"package_id": "genesis9", "figure": "Genesis 9 Mesh", "armature": "Genesis 9",
              "set_aside": ["Genesis 9 Action"], "sliders": 3, "bones": 120, "rigify": {"frames": 30}}]})
         many = {"update": "sliders", "objects": {"g9": {"updated": {
-            "sliders": [f"s{i}" for i in range(80)], "note": "x" * 300, "deep": {"a": {"b": {"c": 1}}}}}}}
+            "sliders": [f"s{i}" for i in range(80)], "note": "x" * 300,
+            "deep": {"a": {"b": {"c": 1}, "d": ["x"] * 70}}}}}}
         row = updated(many)["updated"][0]
-        self.assertEqual((len(row["sliders"]), row["note"], row["deep"]), (50, "x" * 200 + "...", {"a": {"b": "..."}}))
+        self.assertEqual((len(row["sliders"]), row["note"], row["deep"]), (50, "x" * 200 + "...",
+                                                                                {"a": {"b": "...", "d": 70}}))
         self.assertEqual(updated({"objects": {"g9": {"object": "Genesis 9 Mesh"}}}), {})
 
     def test_apply_motion(self):

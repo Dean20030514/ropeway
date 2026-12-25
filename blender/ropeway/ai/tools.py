@@ -346,6 +346,9 @@ def get_object_details(call):
     context = bpy.context
     scene, layer = context.scene, context.view_layer
     obj = find_object(scene, call.arguments["object"])
+    from . import anim, sliders  # they import this module
+    if call.arguments.get("sliders") is not None:  # B23
+        return reply(pyrun.lean(sliders.search(obj, call.arguments["sliders"], limit)))
     in_scene = {o.name for o in scene.objects}
     children, children_total = first_n((c.name for c in obj.children if c.name in in_scene), limit)
     transform = {"location": vec(obj.location), "rotation_mode": obj.rotation_mode}
@@ -364,7 +367,7 @@ def get_object_details(call):
     constraints, constraints_total = first_n(({"name": c.name, "type": c.type, "enabled": not c.mute}
                                               for c in obj.constraints), limit)
     materials, materials_total = first_n((s.material.name if s.material else None for s in obj.material_slots), limit)
-    from . import anim  # it imports this module
+    rig = sliders.rig_of(obj)
     out = {
         "name": obj.name, "type": obj.type, "data": obj.data.name if obj.data is not None else None,
         "library": clip(obj.library.filepath, MAX_PATH) if obj.library else None,
@@ -380,6 +383,7 @@ def get_object_details(call):
         "materials": materials, "materials_total": materials_total,
         "custom_properties": custom_properties(obj, limit),
         "animation": anim.summary(obj, limit),  # bones' keys are the object's
+        "sliders_total": len(sliders.of_rig(rig)) if rig is not None else None,
     }
     key, details = _data_details(obj, limit)
     if key:

@@ -18,7 +18,7 @@ import bmesh
 import bpy
 import mathutils
 
-from . import ToolError, tools
+from . import ToolError, sliders, tools
 from ..dbb_format import calls
 
 num, vec, clip, find_object, invalid = tools.num, tools.vec, tools.clip, tools.find_object, tools.invalid
@@ -262,16 +262,28 @@ def clamped(prop, requested, after):
     return any(abs(w - g) > 1e-4 * max(1.0, abs(w)) for w, g in zip(want, got))
 
 
+def anim_curve(slider):
+    """The F-curve that keys a slider, or None."""
+    from . import anim  # it imports this module
+    return anim.find_curve(slider.rig, slider.path, 0)
+
+
 class Change:
     """One checked change of set_properties: reads, applies and takes back its value."""
 
-    def __init__(self, where, owner, path, value):
+    def __init__(self, where, owner, path, value, slider=None):
         self.where, self.owner, self.path, self.value = where, owner, path, value
         self.special = path if isinstance(owner, bpy.types.Object) and path in ("parent", "hide") else None
         self.prop = self.struct = self.name = self.index = None
         self.length = 0
+        self.slider = None if self.special else slider or sliders.resolve(where, owner, path)
         if self.special:
             self._check_special()
+        elif self.slider:  # B23
+            self.owner = self.struct = self.slider.rig
+            self.prop = self.slider
+            editable(self.owner, f"object {self.owner.name!r}")
+            sliders.check(self.slider, where, value)
         else:
             self._check_rna()
         self.old = self.read_all()
@@ -355,6 +367,8 @@ class Change:
             return self.owner.hide_get()
         if self.special == "parent":  # all that places it: restore() needs no other object's matrix
             return (self.owner.parent, self.owner.matrix_parent_inverse.copy(), self.owner.matrix_basis.copy())
+        if self.slider:
+            return self.slider.get()
         value = getattr(self.struct, self.name)
         return list(value) if self.length else value
 
@@ -376,6 +390,8 @@ class Change:
             world = self.owner.matrix_world.copy()
             self.owner.parent = self.target
             self.owner.matrix_world = world  # the object stays where it is
+        elif self.slider:
+            self.slider.set(self.value)
         elif self.index is not None:
             getattr(self.struct, self.name)[self.index] = self.value
         else:
@@ -388,6 +404,8 @@ class Change:
             self.owner.parent = self.old[0]
             self.owner.matrix_parent_inverse = self.old[1]
             self.owner.matrix_basis = self.old[2]
+        elif self.slider:
+            self.slider.set(self.old)
         else:
             setattr(self.struct, self.name, self.old)
 
@@ -397,6 +415,12 @@ class Change:
         if self.special:
             return out
         prop = self.prop
+        if self.slider:
+            out["label"] = prop.label
+            note = sliders.notes(prop, [self.value], bool(anim_curve(prop)))
+            if note:
+                out["note"] = note
+            return out
         out["unit"] = prop.unit
         turned = after_degrees(prop, out["after"])
         if turned is not None:

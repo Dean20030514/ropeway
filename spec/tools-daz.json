@@ -1114,6 +1114,14 @@
               "set_world": {
                 "type": "boolean",
                 "default": true
+              },
+              "update_figure": {
+                "type": "boolean",
+                "default": false
+              },
+              "update_materials": {
+                "type": "boolean",
+                "default": false
               }
             },
             "additionalProperties": false

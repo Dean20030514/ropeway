@@ -30,7 +30,7 @@ import time
 import bpy
 
 from . import ToolError, anim, edit, tools
-from .. import clothing, exporter, motion, props, rollback, sculpts
+from .. import clothing, exporter, link, motion, props, rollback, sculpts
 from ..dbb_format import calls, dson, schema
 from ..rigify_rig import channelbag
 from ..rollback import Snapshot
@@ -55,6 +55,7 @@ FACE_GROUPS = ("figure", "blender")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the importer's, each default true
 IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world")
+UPDATE_OPTIONS = ("update_figure", "update_materials")  # default false (root plan items 83, 100 and 102)
 
 
 def package_folder(path):
@@ -96,13 +97,13 @@ def read_manifest(folder):
 
 def bounded(value, depth=0):
     """A value of a report made fit for a result: text clipped, lists and dicts at most MAX_ROWS
-    items, three levels deep."""
+    items, three levels deep; a list further down is how many it holds."""
     if isinstance(value, str):
         return tools.clip(value)
     if isinstance(value, dict):
         return {str(k): bounded(v, depth + 1) for k, v in list(value.items())[:MAX_ROWS]} if depth < 3 else "..."
     if isinstance(value, (list, tuple)):
-        return [bounded(v, depth + 1) for v in value[:MAX_ROWS]] if depth < 3 else "..."
+        return [bounded(v, depth + 1) for v in value[:MAX_ROWS]] if depth < 3 else len(value)
     return value if value is None or isinstance(value, (bool, int, float)) else tools.clip(repr(value))
 
 
@@ -157,12 +158,13 @@ def import_daz_package(call):
     manifest = read_manifest(folder)
     edit.need_object_mode()
 
-    options = {k: a.get(k, True) for k in IMPORT_OPTIONS}
+    options = {k: a.get(k, k not in UPDATE_OPTIONS) for k in IMPORT_OPTIONS + UPDATE_OPTIONS}
     context = bpy.context
     snapshot = Snapshot(context)
     try:
         report = rollback.import_package(snapshot, folder, context, **options)
     except rollback.Failed as e:
+        link.note_unsure(os.path.join(folder, "manifest.json"), e, options["update_materials"])  # the user's choice
         if not e.clean:  # what stayed can be undone
             tools.push_undo(f"{UNDO_NAME} (failed)")
         raise ToolError("failed", "Ropeway could not import the package: "

@@ -20,12 +20,16 @@ tools belong to the Blender server; without that server, ask the user to connect
   - `sliders` `["all"]` keeps the pose controls and expressions adjustable; `active_morphs` makes shape keys of the
     morphs in use; `animation` sends the play range. `hd` is large: only when the user wants the HD shape.
 - Again: `export` with `update` `"pose"` changes the figure that is in Blender already, instead of adding a second one.
+- The figure changed its shape or its materials in Daz Studio: send it whole again with `import` `{"update_figure": true}`
+  or `{"update_materials": true}`; both are refused rather than lose what the user sculpted.
 - An answer `running` with a job is normal: call `wait_for_job` until it gives the result.
 - Read the result's warnings and tell the user those that matter.
 
 ## 3. Work in Blender
 
 - Check with the Blender server's `get_scene_summary` and `capture_viewport`.
+- Expressions, pose controls and shape: `get_object_details` with `sliders` "smile" finds the figure's sliders by name,
+  `set_properties` sets them, `set_keyframes` animates them.
 - What comes back to Daz Studio: shape keys (as morphs), the shape sliders, the pose, Multires sculpting (as displacement
   maps), animation, cameras, clothing modelled for the figure, and other meshes made in Blender as props.
 - What does not: an edited base mesh. Keep the figure's vertex count and order; sculpt into a new shape key.

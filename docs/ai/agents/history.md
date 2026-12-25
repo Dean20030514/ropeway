@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–86、88–101、105 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–86、88–102、105 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1635,6 +1635,26 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - AI 助手也能用（`export_to_daz`、`send_to_daz`）。
 
 验收：带两层父子、三种材质、镜像缩放、贴图打包在 .blend 里的道具，隔离 DAZ 里载入后顶点误差 0.001 cm 以内，UV 和材质值逐项对照；存进临时内容文件夹再打开，结果相同；只撤销一步就全部去掉。
+
+### 102. AI 能拨人物的滑块和表情（AI4）（2026-12-25 完成）
+
+- `get_object_details` 加了 `sliders`：按标签、内部名、分组里的词找 DAZ 人物的滑块和 ARKit 名字，给出路径、当前值、范围和默认值；给空字串列出分组和各组个数。选中网格、DAZ 骨架或 Rigify 骨架都找得到。不带这个参数时只多一个滑块总数。
+- `set_properties`、`set_keyframes` 能写这些滑块。锁死范围的超出就拒绝；没锁的照写并说明平常的范围；写错名字给出最多 5 个相近的；有驱动器的、被 Rigify 骨架锁住的身材滑块、别的自定义属性照旧拒绝。
+- `import_daz_package` 和 `send_to_blender` 的 `import` 加了 `update_figure`、`update_materials`，默认不更新。会丢掉雕刻时拒绝，没有能越过的参数；侧栏出现“照样更新”，由用户点。
+- 更新的结果里，太深的列表以前显示成 “...”，现在给出个数。
+- 工具说明的字数上限按 2026-12-25 的同意上调：DAZ 20,543 → 20,648，Blender 25,245 → 25,751。
+
+实测（真实服务器，Genesis 9，Blender 5.2.6 和 5.3.1）：450 个滑块里用 “smile” 找到 8 个，设到 0.8，嘴角最多移动 0.65 cm，渲染图看得出在笑；打两个关键帧，第 25 帧和直接设值的图一致，第 1 帧和原来的一致；8 种拒绝之后滑块、关键帧和网格都不变；用另一种体形更新已有的人物，物体数不变；每次调用一步撤销。23 处改坏代码都能发现（其中 4 处原来发现不了，补了检查）。
+
+限制：Rigify 骨架和锁定只用生成的数据测过，没有用 Genesis 9 经服务器测。
+
+原来的范围和验收（从规划挪来）：
+
+- `get_object_details` 加一个搜索参数：按名字、分组找滑块（几百个里找“smile”），给出可以直接用的路径、当前值和范围；给空字串列出有哪些分组。选中网格或 Rigify 骨架也找得到所属的人物。
+- `set_properties` 和 `set_keyframes` 能写人物骨架上送来的滑块。DAZ 里锁死范围的，超出就拒绝；没锁的照写，并说明平常的范围。别的自定义属性照旧不能写。
+- “更新已有人物的体形（和材质）”AI 也能用，默认不更新；会丢掉用户雕刻时照旧拒绝，AI 不能自己越过。
+
+验收：真实服务器加 Blender 5.2、5.3：按名字找到微笑、设到 0.8、打两个关键帧，渲染对照；每种拒绝之后场景不变。
 
 ## 已答复（2026-12-24，第 87 项）
 

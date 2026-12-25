@@ -97,12 +97,12 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | 工具 | 做什么 |
 |---|---|
 | `get_scene_summary` | 文件、帧范围、渲染设置、选择和按树的顺序列出的物体。 |
-| `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据。 |
+| `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据；`sliders` 按名字或分组找 DAZ 人物的滑块和 ARKit 名字，给出路径、当前值和范围。 |
 | `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。后台运行的 Blender（没有窗口）也能截：直接画出来，没有标题栏和操作手柄；要有能用的显卡。 |
 | `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 Ropeway 页里自己打开，只管本次运行。 |
 | `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
-| `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置）。 |
-| `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
+| `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置、DAZ 人物的滑块）。 |
+| `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、DAZ 人物的滑块、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
 | `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
 | `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
 | `edit_shader` | 查看或补丁式修改材质的着色节点，先在副本上试，全部成功才改。 |
@@ -110,7 +110,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
 | `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
-| `import_daz_package` | 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上。 |
+| `import_daz_package` | 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上；`update_figure`、`update_materials` 更新已有人物的体形、材质，不另外多造一个。 |
 | `export_to_daz` | 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服、当道具的网格。 |
 | `apply_motion` | 把 `.bvh`、`.fbx` 动作（Mixamo 等）套到导入的人物上：按名字认骨骼，每帧一个关键帧，有 Rigify 控制骨架时转到控制器上；可以只预览认出的骨骼，也可以手动改对应。送回 DAZ 用 `export_to_daz` 的动画。 |
 | `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |

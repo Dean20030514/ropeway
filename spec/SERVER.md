@@ -615,10 +615,11 @@ module `dbb_format` into it) is the listener (M4 to M15) in every Blender that h
 Daz Studio's packages (M16 to M19). It is one extension for both since root plan item 71: while one of the two it
 replaced (`dbb_bridge`, `dazblender_mcp`) is enabled, or after an update until Blender is restarted, it registers its
 preferences and a notice only and does not listen (`tests/blender/test_update_synth.py`). Its tools (`ai/`) are
-Python on Blender's main thread. B1 to B22 are checked live (`cargo xtask accept blender 3`
+Python on Blender's main thread. B1 to B23 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
 `cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender
-13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22); B20 to B22 also by
+13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22, `cargo xtask accept blender
+102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); B20 to B22 also by
 `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
@@ -664,7 +665,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   data's `animation`, a mesh's shape keys' is `shape_keys_animation`. Besides what S20 leaves out (`check_scene`'s
   too, B12): `get_scene_summary`'s object rows give `data` only when its name differs from the object's, and the
   result no `shown` count (it is the number of objects listed); `get_object_details` gives `parent_type` only with a
-  parent.
+  parent. For an object that shows a figure's sliders (B23) it also gives their number, `sliders_total`; with `sliders`
+  it only finds them.
 - **B4 Viewport.** `capture_viewport` takes the largest 3D viewport of Blender's windows with
   `screen.screenshot_area` (as drawn, header and sidebars included), scales it down so its longer side is at most
   `max_size` (as D4), saves it as JPEG quality 85 or PNG with `imbuf` (no data-block is made), and returns an image
@@ -716,7 +718,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `path_resolve`: what comes before the last `.` outside brackets and quotes names a struct, the rest a property of
   it, with an optional `[i]`. Booleans, integers, floats and enums (an identifier; sets of flags are refused) and
   arrays of them can be set; strings (`name`: use `rename_items`), pointers, collections, matrices, custom properties
-  and read-only or deprecated properties are refused. An array takes a list of its length, or one item through
+  (but a figure's sliders, B23) and read-only or deprecated properties are refused. An array takes a list of its length, or one item through
   `[i]`. Blender itself checks an enum's identifier when it is set (items may depend on the context: `render.engine`
   lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
   transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). All changes are checked
@@ -823,7 +825,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   of clothing or hair alone changes on the armature of the figure it attaches to: its bones, their limits and pose, its
   properties and drivers. It is the taking back of all three ways into Blender (`rollback.py`, plan item 75;
   `MAILBOX.md` M18). The call is `failed`
-  with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
+  with the importer's message, and no undo step is added. `update_figure` and `update_materials` (default false; root
+  plan items 83 and 100) give the figures of a whole package that are already in the scene its shape and its materials,
+  as Update Figures in the import dialog does, instead of importing them again; without them a package of a figure that
+  is here comes in as another one. An update that would lose what the user sculpted is refused like any other: no
+  argument goes on without it, and the sidebar then offers the user Update Anyway (`link.note_unsure`). A package of updates (D11 `update`) poses or adds sliders to
   the figures already in the scene, which the importer finds and checks before changing anything; when it fails after
   that, the message says the figures it updates may be partly changed instead of that nothing was changed. One undo step
   named `Ropeway import_daz_package (failed)` then takes back what stayed, as it does what the taking back could not put
@@ -841,9 +847,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   objects that came in as dForce left them without an animation (`simulated`, only when there are some), the scene
   settings the import changed (before and after), up to 20 warnings (what stays hidden as in Daz Studio is named there,
   FORMAT.md "Hidden things") and their total, the package's size in MB, seconds
-  and the undo step's name (none in background mode, which has no undo history); for a package of updates also
-  `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it
-  (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.
+  and the undo step's name (none in background mode, which has no undo history); for a package of updates and for one
+  that updated figures also `update` (`pose`, `sliders`, `shape`, `materials` or `shape and materials`) and `updated`:
+  per figure updated, its package id and what the importer reports of it (figure, armature, and what it set or added),
+  text clipped and lists and objects at most 50 items, three levels deep (a list further down is its length).
 - **B14 Sending to Daz Studio.** `export_to_daz` writes an exchange package for Daz Studio with the
   extension's exporter, as its Send to Daz does. `content_dir` (required, no default, except for cameras alone and for
   props that are not saved) is an absolute path
@@ -1058,3 +1065,19 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `replaced_keys` (the keys the figure and its rigs had from the first to the last frame on curves whose keys there
   changed), `in_place`, the scene settings it changed (before and after), the Rigify transfer's report when it ran,
   up to 20 warnings and their total, seconds and the undo step's name (none in background mode).
+- **B23 Sliders.** The sliders of a figure from Daz Studio (the transfer's `FORMAT.md` "Sliders") and its ARKit names are
+  custom properties of its armature. `get_object_details`, `set_properties` and `set_keyframes` find them on the armature,
+  on a mesh it deforms and on a Rigify rig that poses it (the importer's `slider_rig`), and always change the armature's.
+  `get_object_details` with `sliders` gives nothing but the `name`, the `armature` and what it finds: the sliders whose
+  label, name or group has every word of the text, in any order and case, those with all of them in the label first,
+  else the ARKit names (group `ARKit`), then the order Daz Studio sent. Each row has its `path` (`["name"]`, as
+  `set_properties` takes it), `label`, `group`, `value`, `min` and `max` (its range in Daz Studio), `default`, `limited`
+  when it cannot leave that range and `shape` when it changes the body's shape. An empty text gives the groups as the
+  sidebar lists them with the number of sliders in each. `max_items` limits either list, with its total. An object
+  without sliders is `invalid_arguments`. A `path` of `set_properties` or `set_keyframes` that is one custom property is
+  such a slider; any other custom property stays refused. `invalid_arguments`, before anything changes: a name the
+  figure does not have (with up to 5 similar ones), a value that is not a number, one outside the range of a `limited`
+  slider, a slider a driver sets, and a shape slider locked by the Rigify rig made at that shape (only the user unlocks
+  it, in the sidebar). Any other slider takes a value outside its range, as Daz Studio lets it, with a `note` that says
+  the usual range; `set_properties` also notes that an animated slider gets the animation's value back at the next
+  change of frame. Results name the armature as `object` and give the slider's `label` instead of `unit`.

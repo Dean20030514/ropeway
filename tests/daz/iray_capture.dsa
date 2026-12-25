@@ -1,0 +1,111 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 91 acceptance: capture_viewport with the NVIDIA Iray preview. Genesis 9 (read only), coloured orange, in
+// the viewport, captured by the tool script itself (capture_viewport, JPEG and PNG) in the draw style a new Daz starts
+// with (Filament) and with NVIDIA Iray after WAIT_MS. Checks, on a grid of points:
+//   the background beside the figure is with Iray what it is in the first style, where the tool never was wrong (the
+//   transparent one gave black and white noise);
+//   the figure is more red than blue in both (red and blue change places in the wrong pixel format);
+//   the JPEG shows what the PNG shows;
+//   the result has the note about the preview with Iray, and none in the first style.
+// Run: cargo xtask daz-run transfer --script tests\daz\iray_capture.dsa --instance IrayShot --timeout 600
+//      negative control: --job {"toolScripts": "<folder with an older dbmcp_tools.dsa>"}
+// result.json: ok, checks, failed, info (the numbers); the images are in shots-first and shots-iray.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const WAIT_MS = 20000;
+    const NEAR = 12; // of 255, on average: JPEG and the first samples' grain stay below, noise is about 100 off
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, errors: {}, checks: {}, failed: [], info: {} };
+    const step = h.stepper(out);
+    const tools = dbb.readText((job.toolScripts || job.dazScripts + "/../plugin/scripts") + "/dbmcp_tools.dsa");
+
+    function capture(folder, format) {
+        const call = { tool: "capture_viewport", argumentsJson: JSON.stringify({ format: format }), resultsDir: folder,
+            outFile: folder + "/" + format + ".json" };
+        new Function("getArguments", tools)(function () { return [call]; });
+        const answer = JSON.parse(dbb.readText(call.outFile));
+        if (!answer.ok) { throw new Error(JSON.stringify(answer.error)); }
+        return { image: new Image(folder + "/" + answer.content[0].file), info: JSON.parse(answer.content[1].text) };
+    }
+    function pump(ms) {
+        const t = Date.now();
+        while (Date.now() - t < ms) {
+            processEvents();
+            sleep(50);
+        }
+    }
+    // colours on a grid, [[r, g, b], ...] row by row
+    function grid(image) {
+        const rows = [];
+        for (let y = 4; y < image.height; y += 9) {
+            for (let x = 4; x < image.width; x += 9) {
+                const c = image.pixelColor(x, y);
+                rows.push([c.red, c.green, c.blue, x / image.width]);
+            }
+        }
+        return rows;
+    }
+    function apart(a, b, use) { // the mean difference of a channel over the points `use` takes
+        let sum = 0, n = 0;
+        a.forEach(function (p, i) {
+            if (use(p, b[i])) {
+                sum += (Math.abs(p[0] - b[i][0]) + Math.abs(p[1] - b[i][1]) + Math.abs(p[2] - b[i][2])) / 3;
+                n++;
+            }
+        });
+        return n ? sum / n : null;
+    }
+    function redness(points) { // red minus blue where there is colour: the figure and a few points of the gizmos
+        const skin = points.filter(function (p) { return Math.abs(p[0] - p[2]) > 30; });
+        return { points: skin.length, red_minus_blue: skin.length ? skin.reduce(function (s, p) { return s + p[0] - p[2]; }, 0)
+            / skin.length : null };
+    }
+    const all = function () { return true; };
+    const edge = function (p) { return p[3] < 0.1 || p[3] > 0.9; };
+
+    step("load", function () {
+        App.getContentMgr().openFile(G9, false);
+        const shape = Scene.findNode("Genesis9").getObject().getCurrentShape();
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            shape.getMaterial(i).setDiffuseColor(new Color(230, 110, 20));
+        }
+        processEvents();
+    });
+    const view = MainWindow.getViewportMgr().getActiveViewport().get3DViewport();
+    const styleBefore = view.getUserDrawStyle();
+    const shots = {};
+    step("views", function () {
+        [["first", styleBefore, 1500], ["iray", "NVIDIA Iray", WAIT_MS]].forEach(function (s) {
+            view.setUserDrawStyle(s[1]);
+            pump(s[2]);
+            const folder = dir + "/shots-" + s[0];
+            new DzDir(dir).mkpath(folder);
+            const jpeg = capture(folder, "jpeg"), png = capture(folder, "png");
+            const a = grid(jpeg.image), b = grid(png.image);
+            shots[s[0]] = b;
+            out.info[s[0]] = { info: png.info, jpeg_against_png: apart(a, b, all), figure: redness(b) };
+        });
+    });
+    view.setUserDrawStyle(styleBefore);
+    step("checks", function () {
+        const plain = out.info.first, iray = out.info.iray;
+        out.info.background_against_first = apart(shots.iray, shots.first, edge);
+        out.checks = {
+            jpeg_shows_what_png_shows: plain.jpeg_against_png < NEAR && iray.jpeg_against_png < NEAR,
+            background_as_before: out.info.background_against_first < NEAR,
+            colours_in_place: plain.figure.points > 500 && iray.figure.points > 500 && plain.figure.red_minus_blue > 50
+                && iray.figure.red_minus_blue > 50,
+            note_with_iray_only: /capture again/.test(iray.info.note || "") && plain.info.note === undefined,
+        };
+    });
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 4 && !out.failed.length;
+    h.finish(dbb, dir, out);
+})();

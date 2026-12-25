@@ -510,6 +510,22 @@
         return true;
     }
 
+    // The image as the viewport shows it, without its alpha channel. With the NVIDIA Iray preview the background is
+    // transparent with its colour kept (premultiplied); saving that as JPEG divides by the alpha and gives black and
+    // white noise. convertedTo() divides too, so the pixels are read again as the format without alpha that has the same
+    // byte order: Qt's ARGB32 (5, premultiplied 6) as RGB32 (4), RGBA8888 (17, premultiplied 18) as RGBX8888 (16).
+    // Measured in DS 6.26: format 18; as RGB32 red and blue change places.
+    var WITHOUT_ALPHA = {5: 4, 6: 4, 17: 16, 18: 16};
+
+    function opaque(image) {
+        var format = WITHOUT_ALPHA[Number(image.format)];
+        if (format === undefined) {
+            return image;
+        }
+        var out = image.copy();
+        return out.reinterpretAsFormat(format) ? out : image;
+    }
+
     // the image with its longer side at most `limit` (never scaled up)
     function scaledDown(image, limit) {
         var longest = Math.max(image.width, image.height);
@@ -529,6 +545,7 @@
         if (!image || image.isNull()) {
             fail("failed", "the viewport returned no image");
         }
+        image = opaque(image);
         var captured = [image.width, image.height];
         if (looksBlack(image)) {
             fail("failed", "the viewport image is all black (" + captured.join("x") + "): try again, or change the " +
@@ -545,6 +562,10 @@
         var info = {width: image.width, height: image.height, captured: captured, format: format,
                     camera: camera ? {name: camera.getName(), label: clip(camera.getLabel())} : null,
                     draw_style: clip(view.getUserDrawStyle())};
+        if (/iray/i.test(info.draw_style)) {  // measured: gray until the first samples, some seconds after switching to it
+            info.note = "the Iray preview draws over time: plain gray surfaces or grain mean it has only started; " +
+                        "capture again in a few seconds";
+        }
         return [{type: "image", file: file, mime_type: format === "png" ? "image/png" : "image/jpeg"}, text(info)];
     };
 

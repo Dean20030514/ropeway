@@ -80,6 +80,11 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Viewport capture: `MainWindow.getViewportMgr().getActiveViewport().get3DViewport()` has `setCamera()` and
   `captureImage(w, h)`, which ignores the size and returns the viewport at device pixels (770x852 logical, 1155x1278
   captured at 150 %). A new `DzBasicCamera` starts with the active view's orientation: set its channels.
+  With the NVIDIA Iray preview the image is Qt's format 18 (RGBA8888, premultiplied): the background is transparent with
+  its colour kept, so a JPEG of it shows black and white noise. `convertedTo()` divides by the alpha as well; a copy with
+  `reinterpretAsFormat(16)` (RGBX8888, the same byte order) is what the viewport shows, `Image.Format_RGB32` swaps red
+  and blue. For some seconds after `setUserDrawStyle("NVIDIA Iray")` the preview shows gray surfaces
+  (root plan item 91, runs `20261224-184709-Daz2Probe` and before).
 - Export timings (Genesis 9 with the shirt, 7 objects): about 4 s per package, of which 3.6 to 4 s is writing JSON
   (about 30 MB of text); measuring 5 morphs 0.1 s.
 - Two Daz sessions, same scene and the same `dbb_export.js` (plan item 34, runs `20261218-035947-SlidersOld` and

@@ -95,9 +95,8 @@ def main():
     want = np.frombuffer(hd.to_blender(hd.read(folder, rec), perm.tolist()), dtype=np.float32)
     want = want.reshape(-1, 3).astype(np.float64) * 100.0
 
-    saved = [(pb, pb.matrix_basis.copy()) for pb in arm.pose.bones]
-    for pb, _ in saved:
-        pb.matrix_basis.identity()
+    # at rest as the import measures it, the bones' constraints off too: at the Daz pose they move the bones
+    saved = importer.hdshape._rest_pose(arm)
     shown = mod.levels
     mod.levels = level
     got, got_faces = evaluated(obj, True)
@@ -131,8 +130,7 @@ def main():
     else:
         checks["negative_plain_subdivision"] = False
     mod.levels = shown
-    for pb, mb in saved:
-        pb.matrix_basis = mb
+    importer.hdshape._put_back_pose(saved)
 
     moved_pkg = package.read_package(os.path.join(run, "pkg-moved"), strict=True)
     moved = np.frombuffer(hd.read(os.path.join(run, "pkg-moved"), moved_pkg.objects["Genesis9"]), dtype=np.float32)

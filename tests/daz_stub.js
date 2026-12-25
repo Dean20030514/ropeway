@@ -459,19 +459,26 @@ const viewCamera = makeNode({name: "PerspectiveView", label: "Perspective View",
                              pos: [0, 150, 400], rot: [-10, 0, 0]}, null);
 let viewportCamera = view.camera ? all.find((n) => n.getName() === view.camera) : viewCamera;
 
-function makeImage(width, height, color, isNull) {
+// format: Qt's number of the pixel format; 4 is RGB32
+function makeImage(width, height, color, isNull, format = 4) {
     return {
-        width: width, height: height, isNull: () => !!isNull,
+        width: width, height: height, isNull: () => !!isNull, format: format,
+        copy: () => makeImage(width, height, color, isNull, format),
+        reinterpretAsFormat(other) {
+            this.format = format = other;
+            return true;
+        },
         pixelColor: (x, y) => {
             if (x < 0 || y < 0 || x >= width || y >= height) {
                 throw new Error("stub: pixel " + x + "," + y + " outside " + width + "x" + height);
             }
             return {red: color[0], green: color[1], blue: color[2]};
         },
-        smoothScale: (w, h) => makeImage(w, h, color, false),
-        save: (file, format, quality) => {
+        smoothScale: (w, h) => makeImage(w, h, color, false, format),
+        save: (file, type, quality) => {
             fs.writeFileSync(file, "stub image");
-            saved.push({path: file, format: format, quality: quality === undefined ? null : quality, width, height});
+            saved.push({path: file, format: type, quality: quality === undefined ? null : quality, width, height,
+                        pixels: format});
             return true;
         },
     };
@@ -1029,10 +1036,11 @@ const sandbox = {
             getActiveViewport: () => (view.none ? null : {
                 get3DViewport: () => ({
                     width: view.width || 0, height: view.height || 0,
-                    captureImage: () => makeImage(view.width || 0, view.height || 0, view.color || [0, 0, 0], view.isNull),
+                    captureImage: () => makeImage(view.width || 0, view.height || 0, view.color || [0, 0, 0], view.isNull,
+                                                   view.pixels),
                     getCamera: () => viewportCamera,
                     setCamera: (c) => { viewportCamera = c; },
-                    getUserDrawStyle: () => "Texture Shaded",
+                    getUserDrawStyle: () => view.style || "Texture Shaded",
                 }),
             }),
         }),

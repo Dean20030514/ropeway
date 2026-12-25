@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–90 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–91 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1185,6 +1185,27 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - P1：交换格式的 Object 加可选的 `parent_bone`；导出脚本写上道具（和被拿着的人物）挂在哪根骨头，导入器在套好姿势之后挂上去，做法同相机和灯光。骨头不在时警告，照旧挂在骨架物体上。
 
 验收：R1 用随机身材加姿势的 Genesis 9，在 5.2 和 5.3 上顶点误差从现在的最多 5.6 cm 降到 0.001 cm 以内，去掉新调用会变红。P1 在隔离的 DAZ 里把道具挂到手上，换两个姿势，道具的位置和 DAZ 差 0.001 cm 以内；带动画、加了 Rigify 控制骨架时也跟着手走。
+
+### 91. 两个检查（HD、查1）（2026-12-24 完成）
+
+做法：
+
+- HD：`tests/blender/check_hd.py` 改用扩展自己的归零函数（`hdshape._rest_pose`、`_put_back_pose`），它连骨骼约束一起关掉。原来只把姿势归零，约束还在动骨骼。扩展没有改。
+- 查1：`dbmcp_tools.dsa` 存图之前去掉透明通道（把像素当成没有透明通道、字节顺序相同的格式读，不换算颜色）；显示方式是 Iray 时结果里加 `note`，说明灰模或噪点是预览刚开始，过几秒再截。不替用户切换显示方式。
+
+数字：
+
+- HD 检查在 5.2.6 和 5.3.1 上全过：1,610,192 个点最多差 0.00004 cm；旧的检查对同一份导出仍报 `rest_within_0.001cm`。
+- 隔离的 DAZ 里（`tests/daz/iray_capture.dsa`，Genesis 9 染成橙色）：Iray 截图的背景和默认显示方式平均差 2.6（满分 255），红减蓝是 213 对 216。负向对照：旧脚本的背景差 117（黑白噪点）、没有说明；像素格式用错（RGB32）时红减蓝变成 −213。
+
+用户装着的 DLL 里是旧脚本，换 DLL 之后才生效。
+
+原来的范围和验收（从规划挪来）：
+
+- HD：原因查到了，是检查没关骨骼约束，扩展没有错（关掉后 161 万个点最大差 0.00004 cm，5.3.1）。检查改用扩展自己的归零函数，限值和负向对照不变。
+- 查1：两个缺陷都实测到了。视口用 Iray 时截图带透明通道，存成 JPG 背景变成黑白噪点，丢掉透明通道就正常；刚切到 Iray、第一批结果出来之前拍到的是灰模，在结果里说明“预览可能还没开始”，不替用户切换显示方式。
+
+验收：HD 检查在 5.2 和 5.3 上全过；隔离的 DAZ 里 Iray 截图的背景和画面一致、颜色没有对调，去掉改动时变红。要换 DLL。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

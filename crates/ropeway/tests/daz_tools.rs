@@ -802,6 +802,17 @@ fn test_capture() {
                    kw().viewport(json!({"width": 800, "height": 600, "color": [0, 0, 30]})));
     same!(png.k("out").k("content").i(0).k("mime_type"), "image/png");
     same!(map(png.k("saved"), |s| json!([s.k("format"), s.k("width")])), [["PNG", 800]]); // never scaled up
+    // plan item 91: the Iray preview's image has an alpha channel (Qt's formats 5, 6, 17, 18), which a JPEG shows as
+    // noise; without it the bytes keep their order, or red and blue would change places
+    for (pixels, kept) in [(4, 4), (5, 4), (6, 4), (16, 16), (17, 16), (18, 16)] {
+        for format in ["jpeg", "png"] {
+            let view = json!({"width": 2048, "height": 1024, "color": [90, 90, 90], "pixels": pixels, "style": "NVIDIA Iray"});
+            let got = t.ok("capture_viewport", json!({"format": format}), kw().viewport(view));
+            same!(map(got.k("saved"), |s| s.k("pixels").clone()), [kept]);
+            is_in!("capture again", parse(got.k("out").k("content").i(1).k("text")).k("note"));
+        }
+    }
+    assert!(info.get("note").is_none(), "{info}");
     is_in!("black", t.error("capture_viewport", NO, kw().viewport(json!({"width": 640, "height": 480}))).k("message"));
     let e = t.error("capture_viewport", NO, kw().viewport(json!({"width": 1, "height": 1, "isNull": true})));
     same!(e.k("code"), "failed");

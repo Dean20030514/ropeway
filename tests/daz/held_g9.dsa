@@ -9,9 +9,13 @@
 // in Blender cannot have). Written into the run folder (work/, not committed), with what Daz showed in truth.json:
 //   pkg-pose1, pkg-pose2         the family and the boxes in two random poses, the figure node moved too;
 //   pkg-pose2-only               the second pose as a pose update (poseOnly);
+//   pkg-first, pkg-last          a second Genesis 9 in the first one's hand with a box in its own hand, whole, the
+//                                holder selected first and last (root plan item 95);
+//   pkg-first-only, pkg-last-only  both figures' next pose as pose updates, in either order;
 //   pkg-anim                     frames 0 to 10: the arm, the hip and the figure node move, the first box only goes
 //                                with the hand, the second also turns in it (keys of its own).
-// truth: per pose and per frame every vertex of the figure and the boxes, and the boxes' own channels.
+// truth: per pose and per frame every vertex of the figure and the boxes, and the boxes' own channels; `order` the two
+// figures' and the three boxes' vertices in either pose.
 // Run: cargo xtask daz-run transfer --script tests\daz\held_g9.dsa --instance Held --timeout 1800
 // then: cargo xtask blender-run --version all tests/blender/check_held_g9.py -- --run <run folder>
 (function () {
@@ -26,10 +30,10 @@
     const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const dbb = require(job.dazScripts + "/dbb_export.js");
     const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
-    const truth = { poses: {}, frames: [], still: null, turning: null };
+    const truth = { poses: {}, frames: [], still: null, turning: null, order: [] };
     const step = h.stepper(out);
     function finish() {
-        out.ok = h.noErrors(out) && Object.keys(out.exports).length === 4
+        out.ok = h.noErrors(out) && Object.keys(out.exports).length === 8
             && Object.keys(out.exports).every(function (k) { return out.exports[k] && out.exports[k].ok; });
         h.finish(dbb, dir, out, { "truth.json": truth });
     }
@@ -135,8 +139,11 @@
     let seed = 90;
     function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
     const bones = fig.getAllBones();
+    function turn(all, amp) {
+        all.forEach(function (b) { put(b, { XRot: amp * rnd(), YRot: amp * rnd(), ZRot: amp * rnd() }); });
+    }
     function randomPose(amp, move) {
-        bones.forEach(function (b) { put(b, { XRot: amp * rnd(), YRot: amp * rnd(), ZRot: amp * rnd() }); });
+        turn(bones, amp);
         put(fig, { XPos: 20 * move, ZPos: -10 * move, YRot: 30 * move });
         put(rec.byName.hip, { XPos: 3 * move, YPos: -4 * move, ZPos: 2 * move });
         processEvents();
@@ -150,6 +157,46 @@
         exportTo("pkg-" + p[0]);
     });
     exportTo("pkg-pose2-only", { poseOnly: true, nodes: [fig] });
+
+    // ---- a figure in the hand, which holds a box itself; what is held selected before and after what holds it
+    step("order", function () {
+        const before = {};
+        for (let i = 0; i < Scene.getNumSkeletons(); i++) { before[Scene.getSkeleton(i).elementID] = true; }
+        App.getContentMgr().openFile(G9, true);
+        processEvents();
+        let rider = null;
+        for (let i = 0; i < Scene.getNumSkeletons() && !rider; i++) {
+            const s = Scene.getSkeleton(i);
+            if (!before[s.elementID] && s.inherits("DzFigure") && !s.getFollowTarget()) { rider = s; }
+        }
+        const its = g9.recorder(rider, { family: "fixed", atBase: "set", asciiJson: dbb.asciiJson });
+        // of another shape: Blender tells figures of one kind apart by it
+        rider.getObject().findModifier("BaseMasculine_body_bs_Body").getValueControl().setValue(0.5);
+        const last = box("HeldByRider", "Held By Rider", [0, 0, 0]);
+        its.byName.r_hand.addNodeChild(last, false);
+        put(last, { XPos: -60, YPos: 140, ZPos: 3, XRot: 20 });
+        rec.byName.r_hand.addNodeChild(rider, false);
+        put(rider, { XPos: -90, YPos: 30, ZPos: 20, XRot: 25, YRot: -40, ZRot: 10 });
+        const held = boxes.concat([last]);
+        const riderBones = rider.getAllBones();
+        [["pkg-first", "pkg-last", {}], ["pkg-first-only", "pkg-last-only", { poseOnly: true }]].forEach(function (e, i) {
+            randomPose(10 + 15 * i, 1 + i);
+            turn(riderBones, 20);
+            put(rider, { YRot: -40 + 70 * i });
+            processEvents();
+            const seen = { figures: {}, boxes: {} };
+            [fig, rider].forEach(function (n) {
+                seen.figures[String(n.getLabel())] = JSON.parse(rec.baseCached(n));
+            });
+            held.forEach(function (n) { seen.boxes[String(n.getName())] = JSON.parse(rec.baseCached(n)); });
+            truth.order.push(seen);
+            const figures = [fig, rider], all = i ? figures : figures.concat(held);
+            exportTo(e[0], Object.assign({ nodes: all }, e[2]));
+            exportTo(e[1], Object.assign({ nodes: all.slice().reverse() }, e[2]));
+        });
+        Scene.removeNode(rider);
+        processEvents();
+    });
 
     // ---- the motion
     function T(f) { return f * STEP; }

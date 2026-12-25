@@ -37,17 +37,19 @@ tools belong to the Blender server; without that server, ask the user to connect
 | Changed | `export` |
 |---|---|
 | Shape keys | `shape_keys`: their names, and `content_dir` |
-| Pose, expressions | `pose`: true |
-| Animation | `pose` and `animation`: true |
+| Pose, expressions, shape sliders | `pose`: true, and `content_dir` |
+| Animation | `pose` and `animation`: true, and `content_dir` |
 | Multires sculpting | `bake_detail`: true, and `content_dir` |
 | A garment mesh | `object`: the garment, `figure`: the imported figure, and `content_dir` |
-| Cameras | `cameras`: their names |
+| Cameras alone | `cameras`: their names, and `folder`: a new folder for the package |
 
-- `content_dir` is where the morphs and maps are saved: one of the folders the Daz server's `get_app_info` lists. Do not
+- Several of the first four go in one call. Changed shape sliders go along with any of them, cameras too (then without
+  `folder`).
+- `content_dir` is where the morphs, poses and maps are saved: one of the folders the Daz server's `get_app_info` lists. Do not
   choose the user's main library without asking.
 - `replace` overwrites what an earlier round saved: ask before you use it.
 
 ## 5. Check
 
-The Daz server's `capture_viewport`; for a morph also `find_properties` with its name, to see that it is there and at
+The Daz server's `capture_viewport`; for a morph also `find_properties` with its name as `query`, to see that it is there and at
 the value it had in Blender. Undo in Daz Studio takes the pose back; loaded morphs stay, at 0, and so do fitted clothes.

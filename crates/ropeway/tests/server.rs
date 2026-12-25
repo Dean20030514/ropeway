@@ -250,7 +250,8 @@ fn guides() {
 
 #[test]
 fn guides_name_real_tools() {
-    // rule S23: every `word_with_underscores` in a guide is a tool of the two servers, a parameter or a value of one
+    // rule S23: every `word` in a guide is a tool of the two servers, a parameter or a value of one, or the status of a
+    // call that became a job; what to search for is in double quotes
     fn words(value: &Value, into: &mut std::collections::BTreeSet<String>) {
         match value {
             Value::Object(m) => m.iter().for_each(|(k, v)| {
@@ -269,13 +270,14 @@ fn guides_name_real_tools() {
         words(&t["inputSchema"], &mut known);
     }
     known.extend(names.iter().cloned());
+    known.insert("running".into());
     let folder = common::repo().join("spec").join("skills");
     let mut guides = 0;
     for guide in std::fs::read_dir(&folder).unwrap() {
         let file = std::fs::read_to_string(guide.unwrap().path().join("SKILL.md")).unwrap();
         let quoted: Vec<&str> = file.split('`').skip(1).step_by(2).collect();
         let unknown: Vec<&&str> = quoted.iter()
-            .filter(|w| w.contains('_') && w.chars().all(|c| c.is_ascii_lowercase() || c == '_') && !known.contains(**w))
+            .filter(|w| w.chars().all(|c| c.is_ascii_lowercase() || c == '_') && !known.contains(**w))
             .collect();
         assert!(unknown.is_empty(), "{unknown:?} in {file}");
         assert!(quoted.iter().filter(|w| names.iter().any(|n| n == *w)).count() >= 5, "{file}");

@@ -87,7 +87,7 @@ DzDir.Files = 2;
 // ---------------------------------------------------------------- the scene
 
 const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: [], DzImageProperty: ["DzProperty"],
-    DzDForceModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzBoolProperty: ["DzNumericProperty"],
+    DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzBoolProperty: ["DzNumericProperty"],
     DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [] };
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
@@ -345,9 +345,54 @@ const cases = {
         assert.deepEqual(files(), mine.concat(["manifest.json", "objects/Shirt.bin", "objects/Shirt.json",
             "textures/third.png"]).sort());
     },
+    "what is held hangs from its bone, whatever was selected first"() {
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        const hand = Object.assign(node("Hand", { cls: "DzBone" }), { getSkeleton: () => figure,
+            getNodeParent: () => figure });
+        const group = Object.assign(node("Group"), { getNodeParent: () => hand, getObject: () => null });
+        const sword = Object.assign(node("Sword"), { getNodeParent: () => group });
+        const rider = Object.assign(node("Rider", { cls: "DzFigure" }), { getNodeParent: () => hand });
+        const ring = Object.assign(node("Ring"), { getNodeParent: () => rider });
+        figure.getNodeChildren = () => [hand, group, sword, rider, ring];
+        rider.getNodeChildren = () => [ring];
+        for (const nodes of [[figure, rider, sword, ring], [ring, sword, rider, figure], [hand, ring, rider, sword]]) {
+            const r = send(nodes, {});
+            const held = {};
+            r.objects.forEach((o, i) => { const rec = objectOf(r, i); held[o.id] = [rec.parent, rec.parent_bone]; });
+            assert.deepEqual(held, { Genesis_9: [null, null], Sword: ["Genesis_9", "Hand"], Rider: ["Genesis_9", "Hand"],
+                Ring: ["Rider", null] });
+            assert.equal(r.objects[0].id, "Genesis_9");
+        }
+        // two that do not go with the figure keep each other
+        assert.equal(objectOf(send([ring, rider], {}), 1).parent, "Rider");
+    },
+    "what hangs from a bone of strands hair hangs from the hair"() {
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        const generator = kind("DzDForceHairGenerationModifier", { getName: () => "Hair", getGeneratesForRender: () => true,
+            getPreviewRenderHairsControl: () => property("DzBoolProperty", "Preview PR Hairs", true) });
+        const hair = node("Hair", { cls: "DzFigure", follow: figure, modifiers: [generator] });
+        const lock = Object.assign(node("Lock", { cls: "DzBone" }), { getSkeleton: () => hair, getNodeParent: () => hair });
+        const pin = Object.assign(node("Pin"), { getNodeParent: () => lock });
+        hair.getNodeChildren = () => [lock, pin];
+        const mesh = hair.getObject().getCurrentShape().getGeometry();
+        const cached = hair.getObject().getCachedGeom;
+        hair.getObject().getCachedGeom = () => Object.assign(cached(), { getNumMaterialGroups: () => 1,
+            getMaterialGroup: mesh.getMaterialGroup, getNumPolylines: () => 1, getPolylineVertexIndices: () => [0, 1, 2],
+            getPolylineMaterialGroupIndex: () => 0 });
+        const why = "Pin: hangs from Hair itself in Blender, not from its bone Lock (the hair goes there as strands, "
+            + "without bones)";
+        for (const strands of [false, true]) {
+            mesh.getNumPolylines = () => strands ? 1 : 0;
+            const r = send([figure, hair], {});
+            const record = objectOf(r, r.objects.findIndex((o) => o.id === "Pin"));
+            assert.deepEqual([record.parent, record.parent_bone, r.warnings.filter((w) => /hangs from/.test(w))],
+                ["Hair", strands ? null : "Lock", strands ? [why] : []]);
+        }
+    },
     "a refused export: the reason comes first"() {
         const figure = node("Genesis 9", { cls: "DzFigure" });
-        const camera = kind("DzNode", { elementID: ++nextId, getLabel: () => "Null", getObject: () => null });
+        const camera = kind("DzNode", { elementID: ++nextId, getLabel: () => "Null", getObject: () => null,
+            getNodeParent: () => null });
         const none = send([camera], {});
         assert.deepEqual([none.ok, none.warnings.length, none.warnings[0]],
             [false, 2, "nothing to export: select a figure, a prop, a camera or a light"]);

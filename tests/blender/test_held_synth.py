@@ -8,7 +8,9 @@ The cube figure in its pose holds the hat with the bone `upper` and, from anothe
 are at their Daz places and go with the bone when it turns; so are the hat and a camera on a bone that a shape slider
 turns. Animated: the hat is where Daz has it at every frame, with
 keys where it moves on the bone, without where it only goes with it; the held figure's own channels for the way back
-to Daz stay the same while the bone moves it. Negative controls: a package without `parent_bone` (the hat stays when
+to Daz stay the same while the bone moves it. Root plan item 95: a pose update puts the held figure where Daz has it,
+still and animated, also when the package lists it before the one that holds it; and without the Daz pose what is held
+goes with the bones to their rest pose instead of staying in the air. Negative controls: a package without `parent_bone` (the hat stays when
 the bone turns), the held figure's channels taken relative to the armature, not the bone.
 
 Run: cargo xtask blender-run --version all tests/blender/test_held_synth.py
@@ -42,10 +44,14 @@ def moved(obj, before):
     return max(abs(obj.matrix_world[i][j] - before[i][j]) for i in range(3) for j in range(4))
 
 
-def load(importer, manifest, objects):
+def read(importer, manifest, objects, **options):
     with tempfile.TemporaryDirectory() as tmp:
         package.write_package(tmp, manifest, objects)
-        r = importer.import_package(tmp, bpy.context)
+        return importer.import_package(tmp, bpy.context, **options)
+
+
+def load(importer, manifest, objects, **options):
+    r = read(importer, manifest, objects, **options)
     return r, bpy.data.objects[r["armatures"]["CubeFigure"]], bpy.data.objects[r["objects"]["Hat"]["object"]]
 
 
@@ -142,6 +148,65 @@ def main():
     info["held_m"] = worst(hat, held)
     checks["held_goes_along"] = info["held_m"] < 5 * TOL_M
     checks["held_has_no_keys"] = not (hat.animation_data and hat.animation_data.action)
+
+    # animated, one on the other: the hat on a bone of the figure that the first one's bone holds
+    manifest, objects = with_rider(*synth.cube_figure_package(sliders=True, animated=True))
+    objects["Hat"].update(parent="Rider", parent_bone="upper")
+    r, _arm, hat = load(importer, manifest, objects)
+    rider = bpy.data.objects[r["armatures"]["Rider"]]
+    info["held_twice_m"] = [worst(hat, objects["Hat"]["animation"]["world_matrices"]),
+                            worst(rider, animation.world_series(objects["Rider"], len(frames)))]
+    checks["held_twice"] = max(info["held_twice_m"]) < TOL_M and (hat.parent, hat.parent_bone) == (rider, "upper")
+
+    # pose updates, the held figure before its holder in the package
+    def update(manifest, objects):
+        m, o = synth.pose_update_package(*with_rider(manifest, objects))
+        m["objects"].sort(key=lambda e: e["id"] != "Rider")
+        o["Rider"].pop("parent_bone")  # an update names no parent
+        return m, o
+
+    for name, animated in (("still", False), ("animated", True)):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        importer = _ext.install()
+        scene = bpy.context.scene
+        r, arm, _hat = load(importer, *with_rider(*synth.cube_figure_package(sliders=True)))
+        rider = bpy.data.objects[r["armatures"]["Rider"]]
+        m, o = update(*(synth.cube_figure_package(sliders=True, animated=True) if animated
+                        else synth.cube_posed_package(9)))
+        r = read(importer, m, o)
+        worlds = animation.world_series(o["Rider"], len(frames)) if animated else [o["Rider"]["world_matrix"]]
+        out = []
+        for f, world in zip(frames if animated else [scene.frame_current], worlds, strict=True):
+            scene.frame_set(f)
+            out.append(max(off(a, w) for a, w in ((arm, world), (rider, world))))
+        info[f"update_{name}_m"] = max(out)
+        checks[f"update_{name}"] = max(out) < TOL_M and (rider.parent, rider.parent_bone) == (arm, "lower")
+
+    # without the Daz pose: as with it once the bones are put back at rest
+    for name, sliders in (("plain", False), ("sliders", True)):
+        manifest, objects = with_rider(*synth.cube_figure_package(sliders=sliders))
+        objects["Hat"]["parent_bone"] = "upper"
+        at = objects["Hat"]["world_matrix"]
+        manifest["cameras"] = [synth.camera("Cam", at, parent="CubeFigure", parent_bone="upper")]
+        manifest["lights"] = [synth.light("Lamp", at, parent="CubeFigure", parent_bone="upper")]
+        seen, bases = [], []
+        for posed in (True, False):
+            r, arm, hat = load(importer, manifest, objects, apply_daz_pose=posed)
+            things = [hat, bpy.data.objects[r["armatures"]["Rider"]], bpy.data.objects[r["cameras"]["Cam"]["object"]],
+                      bpy.data.objects[r["lights"]["Lamp"]["objects"][0]]]
+            if posed:
+                in_pose = [o.matrix_world.copy() for o in things]
+                for pb in arm.pose.bones:
+                    pb.matrix_basis = Matrix()
+            bpy.context.view_layer.update()
+            seen.append([o.matrix_world.copy() for o in things])
+            bases.append([pb.matrix_basis.copy() for pb in arm.pose.bones])
+        info[f"no_pose_{name}_m"] = [moved(o, w) for o, w in zip(things, seen[0])]
+        checks[f"no_pose_{name}"] = max(info[f"no_pose_{name}_m"]) < TOL_M
+        checks[f"no_pose_{name}_at_rest"] = all(abs(a[i][j] - b[i][j]) < 1e-5 for a, b in zip(*bases, strict=True)
+                                                for i in range(4) for j in range(4))
+        # what hangs from `upper`, which the pose turns
+        checks[f"negative_no_pose_{name}"] = min(moved(things[k], in_pose[k]) for k in (0, 2, 3)) > 0.01
     _ext.finish(args, checks, info)
 
 

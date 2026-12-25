@@ -30,6 +30,7 @@ import unittest
 from unittest import mock
 
 import _mailbox
+import _support
 from ai import ToolError, image, pyrun, text
 from dbb_format import calls, mailbox
 import tooldefs
@@ -475,6 +476,21 @@ class BlenderExtensionTest(unittest.TestCase):
                              ({"frame_start": 1}, "apply only with animation: true"), ({}, "nothing to send")):
             with self.assertRaisesRegex(ValueError, words):
                 calls.export_kind(dict(given, content_dir="C:/L"), *lists)
+
+    def test_guide_rows(self):
+        """Rules B14 and S23: export_to_daz takes the arguments each row of the round trip guide's table names."""
+        with open(os.path.join(_support.ROOT, "spec", "skills", "blender-round-trip", "SKILL.md"), encoding="utf-8") as f:
+            rows = re.findall(r"^\| (?!Changed)(\w[^|]*) \| ([^|]*) \|$", f.read(), re.M)
+        props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
+        bridge = constants("transfer.py")
+        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")]
+        value = {"boolean": True, "string": "C:/x", "array": ["Cam"]}
+        kinds = {}
+        for changed, cell in rows:
+            names = re.findall(r"`(\w+)`", cell)
+            self.assertLessEqual(set(names), set(props), changed)
+            kinds[changed] = calls.export_kind({n: value[props[n]["type"]] for n in names}, *lists)
+        self.assertEqual(sorted(kinds.values()), ["cameras", "clothing"] + 4 * ["figure"], kinds)
 
     def test_attached_rows(self):
         """Rule B13: an object the importer attached to a figure already in the scene (its report's attached_to,

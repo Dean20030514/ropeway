@@ -1882,6 +1882,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.objects[rid]["attached_to"] = {"figure": mesh_obj.name, "armature": rig.name}
 
     t = time.monotonic()
+    # what hangs from a bone is put where Daz has it while its figure stands in the Daz pose; when that pose is not
+    # wanted, it goes with the bones as they are put back at rest
+    posed = apply_daz_pose or any(r.get("parent_bone") for r in ordered + camera_recs + light_recs)
     values = {}  # figure id -> control values in the package's pose (sliders at their values)
     for rec in roots + followers:
         if rec["id"] in attached:  # its armature keeps its own pose (pose_attached_bones)
@@ -1898,13 +1901,13 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         for name, frec in extra_bones[rec["id"]].items():
             world[name] = next(p["world_matrix"] for p in frec["pose"] if p["bone"] == name)
             order.append(name)
-        if apply_daz_pose:
+        if posed:
             apply_pose(rig, pose_bases(rig, rec, world, order))
         centers = pose.current_centers(rec["skeleton"], rec.get("driven_pivots", []), values[rec["id"]]) \
             if rec.get("driven_pivots") and values[rec["id"]] is not None else None
         dev = pose.deviation(rec["skeleton"], rec["pose"], rec["world_matrix"], centers)
         report.pose_deviation_cm[rec["id"]] = max(dev.values()) if dev else 0.0
-        if apply_daz_pose:
+        if posed:
             for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
                 if values[frec["id"]] is not None:
                     apply_user_channels(rig, frec, values[frec["id"]], _fitted_chain(frec, objects))
@@ -1945,6 +1948,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     if set_camera:
         cameras.set_scene_camera(context, pkg.manifest, cams, report)
     made_lights = lighting.build_lights(context, pkg.manifest, collection, holder_of, report)
+    if posed and not apply_daz_pose:
+        for rig in new_rigs.values():
+            for pb in rig.pose.bones:
+                pb.matrix_basis = Matrix.Identity(4)
     if set_world:
         lighting.set_world(context, pkg.manifest, made_lights, report)
 

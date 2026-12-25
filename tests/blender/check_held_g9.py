@@ -14,7 +14,9 @@ resend_shape_g9.py):
   2. the second pose sent alone onto the first: the boxes go with the hand;
   3. Add Rigify Control Rig in either pose: figure and boxes stay where they are;
   4. the motion at every frame, before and after Add Rigify Control Rig takes it along; the box that only goes with the
-     hand has no keys, the one that turns in it has.
+     hand has no keys, the one that turns in it has;
+  5. (root plan item 95) a second Genesis 9 in the first one's hand with a box in its own: the same whether the holder
+     was selected first or last, whole and as a pose update of both, every vertex of both bodies and the boxes.
 Negative controls: without `parent_bone` the second pose leaves the boxes behind; a control rig not put in the figure's
 pose is off by more than 10 times the tolerance.
 Writes held-check-<version>.json into the run folder.
@@ -158,6 +160,34 @@ def main():
     checks["anim_rigify"] = add_rigify(arm)
     info["anim_rigify_off_cm"] = worst()
     checks["anim_rigify_stays"] = close(info["anim_rigify_off_cm"])
+
+    # 5
+    def off_order(meshes, seen):
+        """[largest error (cm) of the two bodies, of the boxes]; `meshes` package id -> (label, mesh object)."""
+        out = [0.0, 0.0]
+        for label, obj in meshes:
+            box = label not in seen["figures"]
+            want = chunk(seen["boxes"][obj["dbb_name"]] if box else seen["figures"][label])
+            arm = next((m.object for m in obj.modifiers if m.type == "ARMATURE"), None)
+            skip = set() if box else set(Figure.mixed(types.SimpleNamespace(arm=arm, objects=[(0, obj)])).get(0, ()))
+            got = evaluated_vertices(obj)
+            out[box] = max(out[box], max_error([p for i, p in enumerate(got) if i not in skip],
+                                               [p for i, p in enumerate(want) if i not in skip]))
+        return out
+
+    for name in ("first", "last"):
+        folder = os.path.join(run, f"pkg-{name}")
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        importer = _ext.install()
+        r = importer.import_package(folder, bpy.context, subdivision=False, collision=False)
+        recs = [(rec, bpy.data.objects[r["objects"][rec["id"]]["object"]])
+                for rec in package.read_package(folder).object_list() if rec["parent"] or rec["id"] == "Genesis9"]
+        meshes = [(rec["label"], obj) for rec, obj in recs if not rec["conform_target"]]
+        info[f"order_{name}"] = {"objects": [label for label, _obj in meshes], "off_cm": off_order(meshes, truth["order"][0])}
+        checks[f"order_{name}"] = len(meshes) == 5 and close(info[f"order_{name}"]["off_cm"])
+        importer.import_package(os.path.join(run, f"pkg-{name}-only"), bpy.context)
+        info[f"order_{name}"]["then_cm"] = off_order(meshes, truth["order"][1])
+        checks[f"order_{name}_then"] = close(info[f"order_{name}"]["then_cm"])
     _ext.finish(args, checks, info, os.path.join(run, f"held-check-{'.'.join(version.split('.')[:2])}.json"))
 
 

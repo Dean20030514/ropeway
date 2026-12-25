@@ -12,7 +12,7 @@ No figure yet: `search_content` with `kind` `character`, then `load_content`.
 
 ## 2. Clothes and hair
 
-1. `search_content` with `kind` `wearable` and few words, the generation among them: `genesis 9 jacket`. It searches file
+1. `search_content` with `kind` `wearable` and few words, the generation among them: "genesis 9 jacket". It searches file
    and folder names only, so try a product's name or another word when nothing comes.
 2. Check in the path that the item is made for this generation. An item for another one makes Daz Studio ask the user
    about Auto-Fit, and the call waits for that answer: tell the user before.
@@ -26,13 +26,14 @@ No figure yet: `search_content` with `kind` `character`, then `load_content`.
 
 1. `search_content` with `kind` `pose` and `load_content` with the figure as `target`. A pose for another generation
    does not fit.
-2. Then correct it: `find_properties` finds pose controls by words (`arm raise`, `head turn`), `set_properties` sets
-   them. For one joint set the bone's rotation in degrees, such as `Genesis9/l_upperarm`.
-3. Expression: `find_properties` with `smile`, `eyes closed` and so on. Values of 0.3 to 0.7 mostly look more natural
+2. Then correct it: `find_properties` finds pose controls by words of `query` ("arm raise", "head turn"), `set_properties`
+   sets them. For one joint set the bone's rotation in degrees, such as `Genesis9/l_upperarm`.
+3. Expression: `find_properties` with "smile", "eyes closed" and so on. Values of 0.3 to 0.7 mostly look more natural
    than 1.
 
 ## 4. Check
 
 - `capture_viewport` after each step: clothes that poke through the skin, hands in the body, feet above the floor.
-- Clothes poke through: `find_properties` with the item as `node` lists its own adjustment morphs.
+- Clothes poke through: the item often has morphs of its own for that. `find_properties` with the item as `node` and a
+  word such as "adjust", "expand" or "loosen" as `query` finds them.
 - Every step is one undo step of its own, so the user can take back the last one alone.

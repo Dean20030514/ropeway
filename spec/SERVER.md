@@ -224,7 +224,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `resources/list` and `resources/read` the same files as `text/markdown`, all with `ttlMs` and `cacheScope` as in S4 and
   without pagination (a cursor gets -32602). An unknown `uri` gets -32602; older revisions, and the Blender server, -32601
   for all four. A guide's front matter is `name` and `description` alone, the description at most 300 characters, as
-  clients put it into every chat; every tool it names exists.
+  clients put it into every chat; every tool, parameter and value it
+  names in backquotes exists, and `export_to_daz` takes the arguments of each row of its table.
 
 ## DAZ Studio side
 

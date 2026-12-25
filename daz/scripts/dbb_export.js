@@ -410,11 +410,29 @@ function collectEntries(roots, warnings) {
             || (node.inherits("DzStrandHairNode") && node.getTargetNode && node.getTargetNode()) || null;
     }
 
-    // selected figures before selected followers: a follower selected with its figure joins that figure's tree
-    for (let pass = 0; pass < 2; pass++) {
+    const chosen = {};
+    for (let i = 0; i < roots.length; i++) {
+        const r = owner(roots[i]);
+        if (r && geometryOf(r)) {
+            chosen[nodeKey(r)] = true;
+        }
+    }
+    function underChosen(node) {
+        // whether the node hangs, through bones and groups too, from another selected object
+        for (let n = node.getNodeParent(); n; n = n.getNodeParent()) {
+            if (chosen[nodeKey(n)]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // whatever order they were selected in: figures before followers (a follower selected with its figure joins that
+    // figure's tree), and what a selected object holds last (it joined its holder's tree by then)
+    for (let pass = 0; pass < 3; pass++) {
         for (let i = 0; i < roots.length; i++) {
             const r = owner(roots[i]);
-            if (!r || byKey[nodeKey(r)] || !!followed(r) !== (pass === 1)) {
+            if (!r || byKey[nodeKey(r)] || pass !== (underChosen(r) ? 2 : followed(r) ? 1 : 0)) {
                 continue;
             }
             if (!geometryOf(r)) {
@@ -2719,6 +2737,17 @@ function viewportCamera() {
     }
 }
 
+function packageBone(node, parent, bone, warnings) {
+    // parent_bone of what hangs from `bone` of `parent`. Hair written as strands has no bones in the package: what
+    // hangs from one hangs from the hair itself
+    if (bone && isStrands(parent)) {
+        warnings.push(node.getLabel() + ": hangs from " + parent.getLabel() + " itself in Blender, not from its bone "
+            + bone + " (the hair goes there as strands, without bones)");
+        return null;
+    }
+    return bone;
+}
+
 function boneHolding(node, figure) {
     // the bone of `figure` the node hangs from, also through nodes that are not exported (a group in the hand), or null
     if (!figure.inherits("DzFigure")) {
@@ -2736,7 +2765,7 @@ function boneHolding(node, figure) {
     return null;
 }
 
-function parentOf(node, parentIdOf) {
+function parentOf(node, parentIdOf, warnings) {
     // { id, bone } of a camera's or light's parent: parentIdOf(node) gives the id of an exported object, else null (the
     // node then keeps its place in the world on its own); bone is the figure bone it hangs from, else null
     let parent = node.getNodeParent();
@@ -2745,13 +2774,14 @@ function parentOf(node, parentIdOf) {
         bone = String(parent.getName());
         parent = parent.getSkeleton ? parent.getSkeleton() : null;
     }
-    return { id: parent ? parentIdOf(parent) : null, bone: bone };
+    const id = parent ? parentIdOf(parent) : null;
+    return { id: id, bone: id ? packageBone(node, parent, bone, warnings) : null };
 }
 
 function cameraRecord(cam, id, parentIdOf, warnings) {
     // A Camera record at the current time, or null (warned) when Blender could not render as it does. parentIdOf: as
     // parentOf's.
-    const parent = parentOf(cam, parentIdOf);
+    const parent = parentOf(cam, parentIdOf, warnings);
     const pid = parent.id;
     const bone = parent.bone;
     // a camera with Local Dimensions renders at its own Pixel Size, any other at the render settings'
@@ -2858,7 +2888,7 @@ function propValue(prop, fallback) {
     return prop.getValue();
 }
 
-function lightRecord(node, kind, id, parentIdOf, missing) {
+function lightRecord(node, kind, id, parentIdOf, missing, warnings) {
     // A Light record at the current time; `ies` holds the file as Daz has it (resolved when the package is written).
     // missing collects the property names a light did not have (reported once).
     function value(name, fallback) {
@@ -2868,7 +2898,7 @@ function lightRecord(node, kind, id, parentIdOf, missing) {
         }
         return propValue(p, fallback);
     }
-    const parent = parentOf(node, parentIdOf);
+    const parent = parentOf(node, parentIdOf, warnings);
     const pid = parent.id;
     const bone = parent.bone;
     const shape = kind === "distant" ? 0 : Math.round(value("Light Geometry", 0));
@@ -3416,7 +3446,7 @@ function exportPackageNow(opts, made) {
     });
     const missingLightProps = {};
     const lightRecords = lightEntries.map(function (l) {
-        return lightRecord(l.node, lightKind(l.node), l.id, exportedId, missingLightProps);
+        return lightRecord(l.node, lightKind(l.node), l.id, exportedId, missingLightProps, warnings);
     });
     if (Object.keys(missingLightProps).length) {
         warnings.push("lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");
@@ -3671,7 +3701,8 @@ function exportPackageNow(opts, made) {
                 label: String(node.getLabel()),
                 parent: e.parent && !update ? idOf[nodeKey(e.parent)] : null,
                 // what is fitted or grown on the figure goes with it, not with one bone
-                parent_bone: e.parent && !update && !e.conform && !e.strands ? boneHolding(node, e.parent) : null,
+                parent_bone: e.parent && !update && !e.conform && !e.strands
+                    ? packageBone(node, e.parent, boneHolding(node, e.parent), warnings) : null,
                 conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands && !toRef
                     ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: poseOnly ? 0 : nv },

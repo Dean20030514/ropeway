@@ -747,7 +747,9 @@ one value per frame.
 - An Object with `parent_bone` hangs from that bone: the importer parents it to the bone of the armature once the figure
   is posed, at the object's `world_matrix`, so it goes with the hand that holds it when the figure is posed in Blender.
   Its world matrices per frame then key what it does beyond the bone; one that only goes with it gets no keys. The way
-  back takes a figure's channels relative to the bone that holds it.
+  back takes a figure's channels relative to the bone that holds it. An importer asked to leave the figure at rest puts
+  what hangs from its bones there in the pose, then the bones at rest, so that it goes with them (cameras and lights
+  too). A pose update of several figures is applied to a holder before what it holds, whatever their order.
 
 Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated pose presets.
 
@@ -999,7 +1001,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `name` | string | yes | | Daz node name. |
 | `label` | string | yes | | Daz node label. |
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
-| `parent_bone` | string\|null | no | | The bone of the figure in `parent` it hangs from in Daz (a sword in the hand), also through nodes the package does not carry; absent or null when it hangs from the figure itself, and for what is fitted to a figure or grows on it. |
+| `parent_bone` | string\|null | no | | The bone of the figure in `parent` it hangs from in Daz (a sword in the hand), also through nodes the package does not carry; absent or null when it hangs from the figure itself or from hair written as strands (which has no bones here: the writer warns), and for what is fitted to a figure or grows on it. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `fitted_to` | FittedTo\|null | no | | For a figure fitted to a figure the package does not carry, which one (see "Fitted to a figure not in the package"); absent or null otherwise. |

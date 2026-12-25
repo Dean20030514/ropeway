@@ -9,7 +9,6 @@ they move or zoom, and optionally the scene's camera at the package's render siz
 The other way (plan item 19.3): `camera_records` gives the Camera records of Blender cameras for a blender_to_daz
 package, at the current frame and, given frames, with what Daz can key of them over those frames."""
 
-import math
 import re
 
 import bpy
@@ -113,37 +112,17 @@ def set_scene_camera(context, manifest, made, report):
     return made[rec["id"]]
 
 
-def basis_at(scene, obj, frames, targets):
-    """The own matrix (matrix_basis) that puts `obj` at the world matrix `targets[i]` at `frames[i]`, whatever holds it
-    (a bone, an animated figure) does there: evaluated, so that has its keys already."""
-    if obj.parent is None:
-        return targets
-    out = []
-    now = scene.frame_current, scene.frame_subframe
-    try:
-        for f, target in zip(frames, targets):
-            whole = math.floor(f)
-            scene.frame_set(int(whole), subframe=f - whole)
-            holder = obj.matrix_world @ obj.matrix_basis.inverted_safe()  # world = holder @ basis
-            out.append(holder.inverted_safe() @ target)
-    finally:
-        scene.frame_set(now[0], subframe=now[1])
-    return out
-
-
-def key_cameras(context, manifest, made, frames, report):
-    """Keys the cameras that move or zoom: the object at its world matrices (relative to its parent, evaluated at each
-    frame for a camera on a bone), the camera data's values that change (focal length, the shift that follows it, the
-    orthographic scale, the depth of field). `made` record id -> camera object; call after the figures are keyed.
-    Returns keys written."""
-    written = 0
-    scene = context.scene
-    animated = [(r, made[r["id"]]) for r in manifest.get("cameras") or [] if r.get("animation") and r["id"] in made]
-    if not animated:
-        return 0
+def key_cameras(manifest, made, frames):
+    """Keys the values of the cameras that zoom: the camera data's that change (focal length, the shift that follows it,
+    the orthographic scale, the depth of field). `made` record id -> camera object. Returns keys written, and for the
+    cameras that move object -> its world matrix (Blender's) at each frame, for animation.key_objects."""
+    written, moving = 0, {}
     count = len(frames)
-    for rec, obj in animated:
-        anim = rec["animation"]
+    for rec in manifest.get("cameras") or []:
+        anim = rec.get("animation")
+        if not anim or rec["id"] not in made:
+            continue
+        obj = made[rec["id"]]
         data = obj.data
         per_frame = [C.blender_settings(rec, f) for f in range(count)]
         unused = {"ortho_scale"} if rec["perspective"] else {"lens", "shift_x", "shift_y", "dof.aperture_fstop"}
@@ -159,30 +138,8 @@ def key_cameras(context, manifest, made, frames, report):
         worlds = anim["world_matrices"]
         if len(worlds) == 1 and worlds[0] == rec["world_matrix"]:
             continue
-        targets = [Matrix(C.blender_matrix(worlds[0 if len(worlds) == 1 else f])) for f in range(count)]
-        basis = basis_at(scene, obj, frames, targets)
-        mode = obj.rotation_mode
-        parts, prev = [], None
-        for m in basis:
-            loc, quat, scale = m.decompose()
-            if mode == "QUATERNION":
-                if prev is not None and quat.dot(prev) < 0.0:
-                    quat.negate()
-                rot = quat
-            else:
-                rot = quat.to_euler(mode, prev) if prev is not None else quat.to_euler(mode)
-            parts.append((loc, rot, scale))
-            prev = rot
-        rot_path = "rotation_quaternion" if mode == "QUATERNION" else "rotation_euler"
-        for path, which, size in (("location", 0, 3), (rot_path, 1, 4 if mode == "QUATERNION" else 3),
-                                  ("scale", 2, 3)):
-            for i in range(size):
-                values = [p[which][i] for p in parts]
-                if all(abs(v - values[0]) <= SAME for v in values) and \
-                        abs(values[0] - getattr(obj, path)[i]) <= SAME:
-                    continue
-                written += capture.write_keys(obj, path, i, frames, values)
-    return written
+        moving[obj] = [Matrix(C.blender_matrix(worlds[0 if len(worlds) == 1 else f])) for f in range(count)]
+    return written, moving
 
 
 # ------------------------------------------------------------------ Blender to Daz (plan item 19.3)

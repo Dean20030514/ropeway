@@ -136,13 +136,43 @@ def _decompose(m, rotation_mode, previous):
     return loc, euler, scale
 
 
-def key_objects(scene, holders, frames, report):
-    """Keys every object's transform so that it is at its package world matrices: `holders` object -> world matrices
-    per frame (Daz space; the armature for a figure). Objects follow their Blender parents; one on a bone (call after
-    the figures are keyed) that only goes with it, as a thing held in the hand does, gets no keys. Returns keys
-    written."""
+def blender_worlds(rec, count):
+    """The object's world matrix at each of `count` frames, Blender's."""
+    return [Matrix(axes.matrix_to_blender(m)) for m in A.world_series(rec, count)]
+
+
+def _bones_above(obj):
+    """How many bones hold `obj`, one above the other."""
+    n = 0
+    while obj.parent is not None:
+        n += obj.parent_type == "BONE"
+        obj = obj.parent
+    return n
+
+
+def _on_bones(scene, objs, frames, worlds):
+    """obj -> the own matrix (matrix_basis) at each frame that puts it at its world matrix, whatever the bones that hold
+    it do there: evaluated, so they have their keys already."""
+    out = {obj: [] for obj in objs}
+    now = scene.frame_current, scene.frame_subframe
+    try:
+        for i, f in enumerate(frames if objs else ()):
+            whole = math.floor(f)
+            scene.frame_set(int(whole), subframe=f - whole)
+            for obj in objs:
+                holder = obj.matrix_world @ obj.matrix_basis.inverted_safe()  # world = holder @ basis
+                out[obj].append(holder.inverted_safe() @ worlds[obj][i])
+    finally:
+        if objs:
+            scene.frame_set(now[0], subframe=now[1])
+    return out
+
+
+def key_objects(scene, worlds, frames, report):
+    """Keys every object's transform so that it is at its world matrices: `worlds` object -> a matrix (Blender's) per
+    frame (the armature for a figure). Objects follow their Blender parents; one on a bone (call after the figures are
+    keyed) that only goes with it, as a thing held in the hand does, gets no keys. Returns keys written."""
     count = len(frames)
-    worlds = {obj: [Matrix(axes.matrix_to_blender(m)) for m in series] for obj, series in holders.items()}
     memo = {}
 
     def world_at(obj, f):
@@ -153,35 +183,42 @@ def key_objects(scene, holders, frames, report):
                               if obj.parent is not None else obj.matrix_world.copy())
         return memo[(obj, f)]
 
+    # what no bone holds first, then what the bones of those hold, and so on: a holder has its keys before the scene is
+    # evaluated, once for all it holds
+    levels = {}
+    for obj in worlds:
+        levels.setdefault(_bones_above(obj), []).append(obj)
     written = 0
-    on_bone = [obj for obj in holders if obj.parent is not None and obj.parent_type == "BONE"]
-    for obj in [o for o in holders if o not in on_bone] + on_bone:  # a bone's figure may move: it has its keys first
-        if obj in on_bone:
-            basis, same = cameras.basis_at(scene, obj, frames, worlds[obj]), HELD
-        else:
-            basis, same = [], SAME
-            for f in range(count):
-                parent = world_at(obj.parent, f) @ obj.matrix_parent_inverse if obj.parent is not None else Matrix()
-                basis.append(parent.inverted_safe() @ worlds[obj][f])
-        now = obj.matrix_basis
-        if all(max(abs(basis[f][i][j] - now[i][j]) for i in range(4) for j in range(4)) <= same
-               for f in range(count)):
-            continue
-        mode = obj.rotation_mode
-        parts, prev = [], None
-        for m in basis:
-            loc, rot, scale = _decompose(m, mode, prev)
-            parts.append((loc, rot, scale))
-            prev = rot
-        if mode == "AXIS_ANGLE":
-            report.warn(f"{obj.name}: rotates by axis and angle; its animated rotation is keyed as a quaternion")
-            obj.rotation_mode = mode = "QUATERNION"
-        rot_path = "rotation_quaternion" if mode == "QUATERNION" else "rotation_euler"
-        for path, which, size in (("location", 0, 3), (rot_path, 1, 4 if mode == "QUATERNION" else 3),
-                                  ("scale", 2, 3)):
-            for i in range(size):
-                written += capture.write_keys(obj, path, i, frames, [p[which][i] for p in parts])
+    for _, objs in sorted(levels.items()):
+        basis = {}
+        for obj in objs:
+            if obj.parent is None or obj.parent_type != "BONE":
+                basis[obj] = [(world_at(obj.parent, f) @ obj.matrix_parent_inverse if obj.parent is not None
+                               else Matrix()).inverted_safe() @ worlds[obj][f] for f in range(count)]
+        basis.update(_on_bones(scene, [o for o in objs if o not in basis], frames, worlds))
+        for obj in objs:
+            written += _key_transform(obj, basis[obj], frames, report)
     return written
+
+
+def _key_transform(obj, basis, frames, report):
+    """Keys the object's own matrix at each frame, unless it has it already. Returns keys written."""
+    now = obj.matrix_basis
+    same = HELD if obj.parent is not None and obj.parent_type == "BONE" else SAME
+    if all(abs(m[i][j] - now[i][j]) <= same for m in basis for i in range(4) for j in range(4)):
+        return 0
+    mode = obj.rotation_mode
+    parts, prev = [], None
+    for m in basis:
+        parts.append(_decompose(m, mode, prev))
+        prev = parts[-1][1]
+    if mode == "AXIS_ANGLE":
+        report.warn(f"{obj.name}: rotates by axis and angle; its animated rotation is keyed as a quaternion")
+        obj.rotation_mode = mode = "QUATERNION"
+    rot_path = "rotation_quaternion" if mode == "QUATERNION" else "rotation_euler"
+    return sum(_key(obj, path, i, frames, [p[which][i] for p in parts], getattr(obj, path)[i])
+               for path, which, size in (("location", 0, 3), (rot_path, 1, 4 if mode == "QUATERNION" else 3),
+                                         ("scale", 2, 3)) for i in range(size))
 
 
 def _other_pose(rec, rig, skeleton):
@@ -280,7 +317,7 @@ def import_animation(context, manifest, objects, ordered, rigs, made, family, ro
         rigs[rec["id"]]["dbb_timeline"] = {"fps": float(timeline["fps"]), "start_frame": timeline["start_frame"],
                                            "frame_count": timeline["frame_count"], "first": frames[0],
                                            "last": frames[-1]}
-    holders = {}
+    worlds = {}
     for rec in ordered:
         if rec["type"] == "figure":
             if rec["id"] not in rigs:
@@ -290,10 +327,10 @@ def import_animation(context, manifest, objects, ordered, rigs, made, family, ro
             continue  # hair follows its surface (hair.py) and keeps its own transform
         else:
             obj = made[rec["id"]]
-        holders[obj] = A.world_series(rec, len(frames))
-    out["keys"] += key_objects(context.scene, holders, frames, report)
-    if made_cameras:  # after the figures: a camera on a bone is keyed from the bone's keyed motion
-        out["cameras"] = cameras.key_cameras(context, manifest, made_cameras, frames, report)
-        out["keys"] += out["cameras"]
+        worlds[obj] = blender_worlds(rec, len(frames))
+    if made_cameras:
+        out["cameras"], moving = cameras.key_cameras(manifest, made_cameras, frames)
+        worlds.update(moving)
+    out["keys"] += out.get("cameras", 0) + key_objects(context.scene, worlds, frames, report)
     context.scene.frame_set(now)
     return out

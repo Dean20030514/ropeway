@@ -21,7 +21,6 @@ import time
 import bpy
 
 from . import importer, rigify_rig, sent
-from .dbb_format import animation as A
 from .dbb_format import arkit, formula, sliders
 from .dbb_format.sliders import merge_controls, merge_formulas
 from .language import some
@@ -138,6 +137,14 @@ def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale, plan):
     return len(plan["bases"])
 
 
+def _held_by(obj):
+    """How many objects hold `obj`, one above the other."""
+    n = 0
+    while obj.parent is not None:
+        obj, n = obj.parent, n + 1
+    return n
+
+
 def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     """Puts the package's updates onto the figures they name (see the module). Raises importer.ImportError_ before
     changing anything when a figure is not in the scene. Returns the import report's dict."""
@@ -157,6 +164,10 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
             raise importer.ImportError_(f"{rec['label']}: the package updates {rig.name} twice")
         found[rec["id"]] = (mesh_obj, rig)
         poses[rec["id"]] = _plan_pose(rig, rec, importer.figure_family(rec, ordered, objects))
+    first = found[roots[0]["id"]][0]
+    # a figure that another one holds (a rider) after its holder, whatever their order in the package: it is put where
+    # Daz has it relative to a bone of the other's, which has to be posed and keyed by then
+    roots.sort(key=lambda r: _held_by(found[r["id"]][1]))
     animated = animation and pkg.manifest.get("timeline") is not None and any(r.get("animation") for r in ordered)
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
@@ -191,7 +202,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
             chains = {r["id"]: importer._fitted_chain(r, objects) for r in family}
             keys = anim.key_figure(rig, family, chains, frames, {}, report) if any(
                 r.get("animation") for r in family) else 0
-            keys += anim.key_objects(context.scene, {rig: A.world_series(rec, len(frames))}, frames, report)
+            keys += anim.key_objects(context.scene, {rig: anim.blender_worlds(rec, len(frames))}, frames, report)
             timeline = pkg.manifest["timeline"]
             rig["dbb_timeline"] = {"fps": float(timeline["fps"]), "start_frame": timeline["start_frame"],
                                    "frame_count": timeline["frame_count"], "first": frames[0], "last": frames[-1]}
@@ -206,7 +217,6 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     report.objects.update(out)
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()
-    first = found[roots[0]["id"]][0]
     result["collection"] = next(iter(first.users_collection), context.scene.collection).name
     result["armatures"] = {}
     result["update"] = "pose"

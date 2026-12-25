@@ -91,7 +91,7 @@ def _keys(obj):
 
 
 def _daz_morphs(obj):
-    return {str(m["name"]): (m.to_dict() if hasattr(m, "to_dict") else dict(m)) for m in obj.get("dbb_morphs", [])}
+    return {str(m["name"]): m for m in importer.records(obj, "dbb_morphs")}
 
 
 def _morph_problem(obj, rec, figure):
@@ -161,7 +161,7 @@ class _Packages:
         rec, objects = self.record(obj)
         if rec is None:
             return None
-        family = update._family(rec, [r for r in objects.values() if r["type"] == "figure"], objects)
+        family = importer.figure_family(rec, [r for r in objects.values() if r["type"] == "figure"], objects)
         return dict(zip(("figure", "bones"), _scales(rig, family, objects, importer.Report(None))))
 
 
@@ -367,9 +367,7 @@ def _put_keys(obj, rec, sums):
     out = {"rewritten": [], "kept": [], "added": [], "unused": [], "yours": []}
     if not rec["morphs"] and not _keys(obj):
         return out
-    if obj.data.shape_keys is None:
-        obj.shape_key_add(name="Basis", from_mix=False)
-    basis = importer.rest_coords(obj.data).astype(np.float64)
+    basis = importer.basis_coords(obj)
     ad = obj.data.shape_keys.animation_data
     driven = {fc.data_path for fc in ad.drivers} if ad is not None else set()
     meta = _daz_morphs(obj)
@@ -429,29 +427,26 @@ def _move_bones(context, rig, new):
             eb.use_connect = connect
             moved[name] = list(axes.point_to_daz(tuple(by)))
 
-    mirror = rig.data.use_mirror_x
-    rig.data.use_mirror_x = False  # edit bones would move their mirrored twins too
-    try:
-        importer._edit_bones(context, rig, edit)
-    finally:
-        rig.data.use_mirror_x = mirror
+    importer._edit_bones(context, rig, edit)
     for name, b in new.items():
         importer.store_bone_data(rig, b, rig.data.bones[name].get("dbb_follower"))
     return {n: by for n, by in moved.items() if "dbb_center" in rig.data.bones[n]}
 
 
+def _factors(old, new):
+    """What takes each of the scales `old` to `new` (1 from a scale of 0)."""
+    return [b / a if abs(a) > 1e-9 else 1.0 for a, b in zip(old, new)]
+
+
 def _rescale(rig, old, new):
     """The scales Daz's shape gives `rig` and its bones, from `old` to `new` (sent.scales): the pose and the keys change
     by the same factor. Returns bone name -> factors, of the bones that change."""
-    def factors(a, b):
-        return [y / x if abs(x) > 1e-9 else 1.0 for x, y in zip(a, b)]
-
-    k = factors(old["figure"], new["figure"])
+    k = _factors(old["figure"], new["figure"])
     rig.scale = [a * b for a, b in zip(rig.scale, k)]
     shapes.scale_curves(rig, k)
     out = {}
     for name in set(old["bones"]) | set(new["bones"]):
-        k = factors(old["bones"].get(name, (1.0,) * 3), new["bones"].get(name, (1.0,) * 3))
+        k = _factors(old["bones"].get(name, (1.0,) * 3), new["bones"].get(name, (1.0,) * 3))
         pb = rig.pose.bones.get(name)
         if pb is None or max(abs(v - 1.0) for v in k) <= SAME:
             continue
@@ -469,7 +464,7 @@ def _left_out(rig, left, by_id, shape, new, owner):
     for obj, k in left:
         chain = importer._fitted_chain(k, by_id)
         try:
-            done[k["id"]] = shapes.new_bases(k, chain, shapes._rest_values(chain, shape), done)
+            done[k["id"]] = shapes.new_bases(k, chain, sliders.rest_values(chain, shape), done)
         except formula.FormulaError:
             continue  # add_correctives says so
         shapes.shift_rest(obj, done[k["id"]])
@@ -529,7 +524,7 @@ def _apply(context, p, report):
         update._remake_arkit(rig, recs[0], recs, report)
     for c in added:
         rig[sliders.property_name(c["id"])] = float(c["value"])
-    meta = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in rig.get("dbb_sliders", [])]
+    meta = importer.records(rig, "dbb_sliders")
     for s in meta:
         cid = str(s["id"])
         if cid in p["shape"]:  # Daz's now; a value the user set stays
@@ -672,7 +667,7 @@ class _Rigify:
         by = {}
         for name, (location, scale) in at[1].items():
             move = location - at[0][name][0]
-            grow = [b / a if abs(a) > 1e-9 else 1.0 for a, b in zip(at[0][name][1], scale)]
+            grow = _factors(at[0][name][1], scale)
             if move.length > SAME or max(abs(v - 1.0) for v in grow) > SAME:
                 by[name] = move, grow
         return by
@@ -786,7 +781,8 @@ def update_figures(context, pkg, report, lose_sculpts=False):
     if not roots:
         raise importer.ImportError_("the package has no figure to update: clothing goes with its figure")
     packages = _Packages()
-    plans = [_plan(context, r, update._family(r, ordered, objects), report, packages, lose_sculpts) for r in roots]
+    plans = [_plan(context, r, importer.figure_family(r, ordered, objects), report, packages, lose_sculpts)
+             for r in roots]
     if len({p["rig"] for p in plans}) != len(plans):
         raise importer.ImportError_(f"the package has {len(plans)} figures {roots[0]['label']} and this scene only one "
                                     "to update: send one at a time")
@@ -795,19 +791,15 @@ def update_figures(context, pkg, report, lose_sculpts=False):
     t = time.monotonic()
     report.changing = True
     view_layer = context.view_layer
-    selected, active = list(view_layer.objects.selected), view_layer.objects.active
+    selected = {o.name for o in view_layer.objects.selected}
+    active = view_layer.objects.active.name if view_layer.objects.active else None
     for r, p in zip(roots, plans):
         done = _apply(context, p, report)
         _said(p, done, report)
         report.objects[r["id"]] = {"object": done["figure"], "vertices": r["mesh"]["vertex_count"],
                                    "faces": len(r["mesh"]["faces"]), "morphs": len(r["morphs"]), "updated": done}
     importer._object_mode(context)
-    for o in view_layer.objects.selected:
-        o.select_set(False)
-    for o in selected:
-        if o.name in view_layer.objects:
-            o.select_set(True)
-    view_layer.objects.active = active
+    importer.reselect(view_layer, selected, active)
     view_layer.update()
     rest = [r["label"] for r in pkg.object_list() if r not in ordered]
     rest += [x["label"] for key in ("cameras", "lights") for x in pkg.manifest.get(key) or []]

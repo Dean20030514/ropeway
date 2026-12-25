@@ -2529,8 +2529,6 @@ function smoothingRecord(node, fittedTo, solid, warnings) {
     return record;
 }
 
-// ---------------------------------------------------------------- package
-
 // ---------------------------------------------------------------- animation (spec/FORMAT.md "Animation")
 
 const TICKS_PER_SECOND = 4800; // DzTime

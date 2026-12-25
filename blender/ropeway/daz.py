@@ -460,6 +460,15 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
+def _import_request(op, request, **options):
+    """An operator's import of the package a request of Daz Studio's names."""
+    ok, message, warnings = link.import_request(request, **options)
+    _say_import(op, ok, message, warnings)
+    if ok:
+        link.forget_unsent(link.mailbox_root(), request["manifest"])
+    return {"FINISHED"} if ok else {"CANCELLED"}
+
+
 class DBB_OT_import_sent(bpy.types.Operator):
     """Import the last package Daz Studio sent while this Blender was closed, busy or not listening"""
 
@@ -468,16 +477,11 @@ class DBB_OT_import_sent(bpy.types.Operator):
     bl_options = {"REGISTER"}  # link.import_request adds the undo step
 
     def execute(self, context):
-        root = link.mailbox_root()
-        found = link.unsent(root)
+        found = link.unsent(link.mailbox_root())
         if found is None:
             _say(self, "ERROR", "The package from Daz Studio is gone: send it again")
             return {"CANCELLED"}
-        ok, message, warnings = link.import_request(found[0])
-        _say_import(self, ok, message, warnings)
-        if ok:
-            link.forget_unsent(root, found[0]["manifest"])
-        return {"FINISHED"} if ok else {"CANCELLED"}
+        return _import_request(self, found[0])
 
 
 class DBB_OT_update_anyway(bpy.types.Operator):
@@ -492,12 +496,7 @@ class DBB_OT_update_anyway(bpy.types.Operator):
         return link.unsure() is not None
 
     def execute(self, context):
-        request = link.unsure()
-        ok, message, warnings = link.import_request(request, lose_sculpts=True)
-        _say_import(self, ok, message, warnings)
-        if ok:
-            link.forget_unsent(link.mailbox_root(), request["manifest"])
-        return {"FINISHED"} if ok else {"CANCELLED"}
+        return _import_request(self, link.unsure(), lose_sculpts=True)
 
 
 class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):

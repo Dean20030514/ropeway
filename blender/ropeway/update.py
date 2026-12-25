@@ -19,13 +19,13 @@ the update's, checked, and the figure's drivers made anew from them.
 import time
 
 import bpy
-import numpy as np
 
 from . import importer, rigify_rig, sent
+from .dbb_format import animation as A
 from .dbb_format import arkit, formula, sliders
 from .dbb_format.sliders import merge_controls, merge_formulas
-from .dbb_format import animation as A
 from .language import some
+
 
 def _set_aside(id_data, what, report):
     """Takes away the action `id_data` plays (kept with a fake user), so the update shows; `what` names it in the
@@ -51,10 +51,6 @@ def _new_action(obj, name):
     ad.action = action
     ad.action_slot = slot
     return action, old.name if old is not None else None
-
-
-def _family(rec, ordered, objects):
-    return [rec] + [r for r in ordered if r is not rec and importer._figure_root(r, objects) is rec]
 
 
 def _set_sliders(rig, family, report):
@@ -160,7 +156,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         if any(rig is r for _m, r in found.values()):
             raise importer.ImportError_(f"{rec['label']}: the package updates {rig.name} twice")
         found[rec["id"]] = (mesh_obj, rig)
-        poses[rec["id"]] = _plan_pose(rig, rec, _family(rec, ordered, objects))
+        poses[rec["id"]] = _plan_pose(rig, rec, importer.figure_family(rec, ordered, objects))
     animated = animation and pkg.manifest.get("timeline") is not None and any(r.get("animation") for r in ordered)
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
@@ -173,7 +169,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     out = {}
     for rec in roots:
         mesh_obj, rig = found[rec["id"]]
-        family = _family(rec, ordered, objects)
+        family = importer.figure_family(rec, ordered, objects)
         control = bpy.data.objects.get(rig.get("dbb_rigify") or "")
         entry = {"object": mesh_obj.name, "vertices": 0, "faces": 0, "morphs": 0,
                  "updated": {"figure": mesh_obj.name, "armature": rig.name}}
@@ -250,7 +246,7 @@ def _formula_problem(rig, members):
 def _add_new_sliders(rig, recs):
     """Properties for the sliders of `recs` that `rig` does not have yet, listed after its own in rig["dbb_sliders"];
     returns their Control records."""
-    old = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in rig.get("dbb_sliders", [])]
+    old = importer.records(rig, "dbb_sliders")
     have = {str(s["id"]) for s in old}
     new, seen = [], set(have)
     for rec in recs:
@@ -260,7 +256,7 @@ def _add_new_sliders(rig, recs):
                 new.append(c)
     if new:
         importer.add_sliders(rig, [{"controls": new}])  # lists only these
-        rig["dbb_sliders"] = old + [s.to_dict() for s in rig["dbb_sliders"]]
+        rig["dbb_sliders"] = old + importer.records(rig, "dbb_sliders")
     return new
 
 
@@ -283,13 +279,8 @@ def _put_morphs(obj, rec):
     else a new one; obj["dbb_morphs"] lists them. Returns (added, rewritten)."""
     if not rec["morphs"]:
         return 0, 0
-    if obj.data.shape_keys is None:
-        obj.shape_key_add(name="Basis", from_mix=False)
-    ref = obj.data.shape_keys.reference_key.points
-    basis = np.empty(3 * len(ref), dtype=np.float32)
-    ref.foreach_get("co", basis)
-    basis = basis.astype(np.float64)
-    meta = {str(m["name"]): (m.to_dict() if hasattr(m, "to_dict") else dict(m)) for m in obj.get("dbb_morphs", [])}
+    basis = importer.basis_coords(obj)
+    meta = {str(m["name"]): m for m in importer.records(obj, "dbb_morphs")}
     added = 0
     for mo in rec["morphs"]:
         _kb, made, meta[mo["name"]] = importer.put_shape_key(obj, mo, basis)
@@ -314,7 +305,7 @@ def apply_slider_updates(context, pkg, report):
         if any(rig is p[2] for p in plans):
             raise importer.ImportError_(f"{rec['label']}: the package updates {rig.name} twice")
         members = []
-        for frec in _family(rec, ordered, objects):
+        for frec in importer.figure_family(rec, ordered, objects):
             obj = mesh_obj if frec is rec else _member_mesh(rig, frec)
             if obj is None:
                 report.warn(f"{frec['label']}: not on {rig.name} in this scene, left out (send it whole)")

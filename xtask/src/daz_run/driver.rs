@@ -547,34 +547,6 @@ fn iso_utc(t: SystemTime) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{:07}Z", s / 3600, s / 60 % 60, s % 60, since.subsec_nanos() / 100)
 }
 
-/// One argument quoted for a Windows command line (the rules CommandLineToArgvW reads back).
-fn quote_arg(arg: &str) -> String {
-    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
-        return arg.to_string();
-    }
-    let mut out = String::from("\"");
-    let mut slashes = 0;
-    for c in arg.chars() {
-        match c {
-            '\\' => slashes += 1,
-            '"' => {
-                out.push_str(&"\\".repeat(slashes * 2 + 1));
-                slashes = 0;
-            }
-            _ => {
-                out.push_str(&"\\".repeat(slashes));
-                slashes = 0;
-            }
-        }
-        if c != '\\' {
-            out.push(c);
-        }
-    }
-    out.push_str(&"\\".repeat(slashes * 2));
-    out.push('"');
-    out
-}
-
 /// Starts `command_line` outside this process's MSIX package (WMI Win32_Process.Create); its process id.
 fn start_outside_package(command_line: &str, cwd: &Path) -> Result<u32, String> {
     let system = util::env_nonempty("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
@@ -669,8 +641,7 @@ fn outer(kind: &RunKind, root: &Path, mut args: Vec<String>) -> u8 {
     let mut words: Vec<String> = vec![exe.to_string_lossy().into_owned(), "daz-run".into(), kind.name.into(), "--inner".into(),
         "--run-dir".into(), run_dir.to_string_lossy().into_owned()];
     words.extend(option_args(&o));
-    let line: Vec<String> = words.iter().map(|w| quote_arg(w)).collect();
-    let pid = match start_outside_package(&line.join(" "), root) {
+    let pid = match start_outside_package(&installer::world::command_line(&words), root) {
         Ok(pid) => pid,
         Err(e) => {
             println!("{e}");
@@ -907,14 +878,5 @@ mod tests {
         assert_eq!(iso_utc(t), "2026-12-12T00:00:00.1234567Z");
         assert_eq!(iso_utc(UNIX_EPOCH - Duration::from_secs(1)), "1970-01-01T00:00:00.0000000Z", "before 1970: none");
         assert_eq!(iso_utc(UNIX_EPOCH + Duration::from_secs(951_782_400 + 86_399)), "2000-02-29T23:59:59.0000000Z");
-    }
-
-    #[test]
-    fn arguments_are_quoted_for_windows() {
-        assert_eq!(quote_arg("plain"), "plain");
-        assert_eq!(quote_arg(""), "\"\"");
-        assert_eq!(quote_arg(r"C:\Program Files\x"), r#""C:\Program Files\x""#);
-        assert_eq!(quote_arg(r"C:\a b\"), r#""C:\a b\\""#);
-        assert_eq!(quote_arg(r#"say "hi""#), r#""say \"hi\"""#);
     }
 }

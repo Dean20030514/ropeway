@@ -9,7 +9,7 @@ use dbb_format::num::Num;
 use dbb_format::rotation as R;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::PyTuple;
 
 /// A rotation order of ORDERS, else ValueError as the Python code raised it
 fn order(o: &Bound<'_, PyAny>) -> PyResult<R::Order> {
@@ -68,10 +68,6 @@ fn channels_near<'py>(
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "rotation")?;
     m.add("__doc__", "Daz rotation channels, quaternions and Euler angles.")?;
-    let axes = PyDict::new(py);
-    for (name, v) in R::AXES {
-        axes.set_item(name, float_tuple(py, &v)?)?;
-    }
     m.add_function(wrap_pyfunction!(rotate_vector, &m)?)?;
     m.add_function(wrap_pyfunction!(euler_solutions, &m)?)?;
     m.add_function(wrap_pyfunction!(channels_near, &m)?)?;

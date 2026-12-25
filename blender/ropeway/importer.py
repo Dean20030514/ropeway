@@ -279,12 +279,36 @@ def activate(context, obj, mode):
 
 
 def _edit_bones(context, arm_obj, add):
-    """Run `add(edit_bones)` in edit mode on `arm_obj`."""
-    activate(context, arm_obj, "EDIT")
+    """Run `add(edit_bones)` in edit mode on `arm_obj`, X-Axis Mirror off: it would move their mirrored twins too."""
+    mirror, arm_obj.data.use_mirror_x = arm_obj.data.use_mirror_x, False
     try:
-        add(arm_obj.data.edit_bones)
+        activate(context, arm_obj, "EDIT")
+        try:
+            add(arm_obj.data.edit_bones)
+        finally:
+            bpy.ops.object.mode_set(mode="OBJECT")
     finally:
-        bpy.ops.object.mode_set(mode="OBJECT")
+        arm_obj.data.use_mirror_x = mirror
+
+
+def reselect(view_layer, selected, active):
+    """The selection (names of objects) and the active object (its name or None) put back."""
+    objects = view_layer.objects
+    for obj in objects:
+        obj.select_set(obj.name in selected)
+    objects.active = objects.get(active) if active else None
+
+
+def records(owner, key):
+    """The list of records kept on `owner` as `key`, as dicts."""
+    return [r.to_dict() for r in owner.get(key, [])]
+
+
+def basis_coords(obj):
+    """Flat coordinates (float64, Blender metres) of the Basis of `obj`, made when it has no shape keys yet."""
+    if obj.data.shape_keys is None:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    return rest_coords(obj.data).astype(np.float64)
 
 
 def set_bone_frame(eb, bone):
@@ -401,6 +425,11 @@ def apply_pose(arm_obj, bases):
 
 
 # ------------------------------------------------------------------ package
+
+def figure_family(rec, ordered, objects):
+    """The figure `rec` and the figures of `ordered` fitted to it, in their order."""
+    return [rec] + [r for r in ordered if r is not rec and _figure_root(r, objects) is rec]
+
 
 def _figure_root(rec, objects):
     seen = set()
@@ -1729,7 +1758,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         root = _figure_root(rec, objects)
         for name in merge_bones(context, rigs[root["id"]], rec):
             extra_bones[root["id"]][name] = rec
-    family = {r["id"]: [r] + [f for f in followers if _figure_root(f, objects) is r] for r in roots}
+    family = {r["id"]: figure_family(r, followers, objects) for r in roots}
     for rec in roots:  # sliders at 0 until the end (HD shapes are fitted to the rest shape)
         report.sliders[rec["id"]] = {"sliders": add_sliders(rigs[rec["id"]], family[rec["id"]]),
                                      "helper_bones": add_slider_helpers(context, rigs[rec["id"]], family[rec["id"]]),

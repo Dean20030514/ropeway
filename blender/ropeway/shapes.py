@@ -97,19 +97,13 @@ def _members(rig):
     return sorted(found, key=lambda m: len(importer._fitted_chain(m[1], by_id))), by_id
 
 
-def _rest_values(chain, shape):
-    """Control id -> value at the rest pose with the shape sliders at `shape` and every other slider at 0: where the
-    exporter measures the rest shape, centres, ends and bases (spec/FORMAT.md "Sliders")."""
-    return sliders.rest_values(chain, shape)
-
-
 def _twist_axis(bone):
     return importer.bone_frame(bone)[3]
 
 
 def new_bases(k, chain, values, done):
     """Morph name -> (old, new) base of the morphs of the kept formulas `k` (`chain`: with those of the figures it is
-    fitted to) at the rest values `values` (`_rest_values`); `done`: the same of the figures before it, by id."""
+    fitted to) at the rest values `values` (sliders.rest_values); `done`: the same of the figures before it, by id."""
     out = {}
     for m in k["morphs"]:
         if "base" not in m:
@@ -140,7 +134,7 @@ def plan(rig, without=()):
     values = {}
     for _o, k in members:
         try:
-            values[k["id"]] = _rest_values(importer._fitted_chain(k, by_id), shape)
+            values[k["id"]] = sliders.rest_values(importer._fitted_chain(k, by_id), shape)
         except formula.FormulaError as e:
             raise ShapeError(f"{k['label']}: controls not evaluated: {e}") from None
 
@@ -292,8 +286,8 @@ def apply_shape(context, rig):
             raise ShapeError(f"{rig.name}: {e}") from None
     importer._object_mode(context)
     view_layer = context.view_layer
-    selected = [o for o in view_layer.objects.selected]
-    active = view_layer.objects.active
+    selected = {o.name for o in view_layer.objects.selected}
+    active = view_layer.objects.active.name if view_layer.objects.active else None
     view_layer.update()
     held = _bone_children(rig) + _bone_children(control)
     baked = rigify_rig.bake_to_daz(context, rig) if control is not None else None
@@ -313,12 +307,7 @@ def apply_shape(context, rig):
         importer._object_mode(context)
     view_layer.update()
     _keep_children(view_layer, held)
-    for o in view_layer.objects.selected:
-        o.select_set(False)
-    for o in selected:
-        if o.name in view_layer.objects:
-            o.select_set(True)
-    view_layer.objects.active = active
+    importer.reselect(view_layer, selected, active)
     view_layer.update()
     return out
 
@@ -331,12 +320,7 @@ def _apply(context, rig, p):
 
     meshes = {o.name: shift_rest(o, p["bases"][k["id"]]) for o, k in p["members"]}
     if p["bones"]:
-        mirror = rig.data.use_mirror_x
-        rig.data.use_mirror_x = False  # edit bones would move their mirrored twins too
-        try:
-            importer._edit_bones(context, rig, lambda ebs: _edit(ebs, p["bones"]))
-        finally:
-            rig.data.use_mirror_x = mirror
+        importer._edit_bones(context, rig, lambda ebs: _edit(ebs, p["bones"]))
         for name, bone in p["bones"].items():
             rig.data.bones[name]["dbb_center"] = [float(v) for v in bone["center"]]
 
@@ -351,7 +335,7 @@ def _apply(context, rig, p):
         for c in k["controls"]:
             if c.get("slider") and c["id"] in shape:
                 c["value"] = shape[c["id"]]
-    meta = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in rig.get("dbb_sliders", [])]
+    meta = importer.records(rig, "dbb_sliders")
     for s in meta:
         if s.get("shape") and str(s["id"]) in shape:
             s["value"] = shape[str(s["id"])]

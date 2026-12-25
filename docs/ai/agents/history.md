@@ -1130,6 +1130,7 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 新的测试：`tests/daz_transfer.js`、`tests/daz/simulate_two_g9.dsa`（两个 Genesis 9，一个带动力学头发）；`tests/test_language.py`、`tests/blender` 里四个合成测试加了情形；公开函数按关键字调用的签名表在 `tests/test_blender_ext.py`。
 - 检查：`cargo xtask build-daz-plugin`（15 秒）、`cargo xtask check`（282 秒）、`tests/blender` 的 48 个合成测试在 5.2.6 和 5.3.1 上（616 秒）、`cargo xtask accept install --no-daz` 都退出 0。隔离的 DAZ 里：`simulate_two_g9.dsa`（`20261224-193703-SimTwo`）、`simulate_g9.dsa`（`20261224-192625-Simulate`）和它在 Blender 里的核对 （两个版本，17 秒）、单独连接、发送对话框、载入失败各一次都通过。
 - 负向对照：在副本里把修好的地方逐处改回去再跑测试，九处全部变红（Blender 5.3.1）：改过的形态键照样重写、失败后仍说没有改动、删用户的驱动器、不比较姿势、不管共用的网格、手动导入后留着旧提示、换文件后留着旧提示、不数剩下的警告、Rigify 做了一半的东西不删。DAZ 端和 Rust 端的在写的时候各自验证过。
+- 简化（另一个提交，行为不变，净减约 90 行）：扩展里重复的几步合成公用函数（恢复选择、读坐标、一家人的物体、关镜像编辑、导入请求），`resend.py` 的两份系数计算合成一份，Python 模块不再建了就丢的对象，xtask 的命令行转义用安装程序的那份。查过、有意没动的：只有测试用的 Rust 公开函数（测试靠它们进到内部）、含义不同的 `_curves` 和 `all_curves`、三处版本字面量（发布检查要用）。检查：`cargo xtask check` 退出 0，改到的 14 个合成测试在两个 Blender 上通过。
 - 没有单独实测：Rigify 骨架上的撤销步数（只在 `accept blender 5a` 里随整套跑）；高分辨率加 dForce 时顶点数会不会对不上（审查里的怀疑，没有复现的办法）。
 
 原来的范围和验收（从规划挪来）：

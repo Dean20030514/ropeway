@@ -329,13 +329,13 @@ def main():
 
     negative("held_not_kept", hold_unkept, lambda n: setattr(shapes, "_bone_children", real_children),
              lambda n: held_moved(saved["held"]))
-    real_rest = shapes._rest_values
+    real_rest = shapes.sliders.rest_values
 
     def rest_without_channels(chain, shape):  # bone sources read 0, the eye's turn left out of LookTall's base
         return real_rest([dict(k, offset_channels=[], driven_channels=[]) for k in chain], shape)
 
-    negative("rest_channels_not_read", lambda n: setattr(shapes, "_rest_values", rest_without_channels),
-             lambda n: setattr(shapes, "_rest_values", real_rest), against_sent)
+    negative("rest_channels_not_read", lambda n: setattr(shapes.sliders, "rest_values", rest_without_channels),
+             lambda n: setattr(shapes.sliders, "rest_values", real_rest), against_sent)
 
     _ext.finish(args, checks, info)
 

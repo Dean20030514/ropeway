@@ -416,24 +416,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
          Daz Studio ships and loads.",
     )?;
     m.add("DEFAULT_AUTHOR", D::DEFAULT_AUTHOR)?;
-    let _channels = D::POSE_CHANNELS
-        .iter()
-        .map(|(c, axes)| PyTuple::new(py, [c.into_pyobject(py)?.into_any(), PyTuple::new(py, axes)?.into_any()]))
-        .collect::<PyResult<Vec<_>>>()?;
-    let uber = PyDict::new(py);
-    for (id, (kind, label, lo, hi)) in D::UBER_CHANNELS {
-        uber.set_item(
-            id,
-            PyTuple::new(
-                py,
-                [kind.into_pyobject(py)?.into_any(), label.into_pyobject(py)?.into_any(), lo.into_pyobject(py)?.into_any(), hi.into_pyobject(py)?.into_any()],
-            )?,
-        )?;
-    }
-    let uber_type = PyDict::new(py);
-    for (k, v) in D::UBER_TYPE {
-        uber_type.set_item(k, v)?;
-    }
     m.add("DsonError", py.get_type::<DsonError>())?;
     m.add("MorphMismatch", py.get_type::<MorphMismatch>())?;
     m.add_function(wrap_pyfunction!(quote, &m)?)?;

@@ -247,8 +247,6 @@ function run(nodes, opts) {
 }
 
 module.exports = {
-    LIMIT_CM: LIMIT_CM,
-    CLEAR: CLEAR,
     moves: moves,
     run: run,
 };

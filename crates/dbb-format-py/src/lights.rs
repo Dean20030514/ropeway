@@ -6,7 +6,7 @@
 //! world and exposure that light a scene as much. Records are read as JSON values ([`value`]): a float that is not
 //! finite cannot be one (ValueError), where the Python version computed with it.
 
-use crate::{float_tuple, items, num, ok, py_num, type_name};
+use crate::{items, num, ok, py_num, type_name};
 use dbb_format::lights as L;
 use dbb_format::num::Num;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -166,19 +166,7 @@ fn exposure(py: Python<'_>, tm: &Bound<'_, PyAny>) -> PyResult<f64> {
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "lights")?;
     m.add("__doc__", "Daz Studio's lights, environment and tone mapping as Iray renders them, and the Blender lights, world and exposure that light a scene as much (plan item 19.2).")?;
-    let power = PyDict::new(py);
-    for (k, v) in L::SPOT_SHAPE_POWER {
-        power.set_item(k, v)?;
-    }
     m.add("EMISSION_CD", L::EMISSION_CD)?;
-    let units = PyDict::new(py);
-    for (k, v) in L::EMISSION_UNITS {
-        units.set_item(k, v)?;
-    }
-    let _table = L::SKY_TABLE
-        .iter()
-        .map(|(e, sky, sun)| PyTuple::new(py, [PyFloat::new(py, *e).into_any(), float_tuple(py, sky)?.into_any(), float_tuple(py, sun)?.into_any()]))
-        .collect::<PyResult<Vec<_>>>()?;
     m.add_function(wrap_pyfunction!(blender_light, &m)?)?;
     m.add_function(wrap_pyfunction!(ies_scale, &m)?)?;
     m.add_function(wrap_pyfunction!(sky_ratios, &m)?)?;

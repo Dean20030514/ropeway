@@ -172,7 +172,4 @@ class Snapshot:
     def reselect(self):
         """The selection and the active object put back."""
         self.layer.update()  # after a removal its objects are listed as None until then (measured on 5.2.6)
-        objects = self.layer.objects
-        for obj in objects:
-            obj.select_set(obj.name in self.selected)
-        objects.active = objects.get(self.active) if self.active else None
+        importer.reselect(self.layer, self.selected, self.active)

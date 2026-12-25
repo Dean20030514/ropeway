@@ -178,10 +178,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("SOURCES", tables_dict(py, &t.sources)?)?;
     m.add("SOURCE_LABELS", labels(py, &T::SOURCE_LABELS)?)?;
     m.add("TARGETS", tables_dict(py, &t.targets)?)?;
-    let fingerprints = PyDict::new(py);
-    for (k, bones) in T::FINGERPRINTS {
-        fingerprints.set_item(k, PyTuple::new(py, bones)?)?;
-    }
     m.add_function(wrap_pyfunction!(normalize, &m)?)?;
     m.add_function(wrap_pyfunction!(is_leaf, &m)?)?;
     m.add_function(wrap_pyfunction!(target_kind, &m)?)?;

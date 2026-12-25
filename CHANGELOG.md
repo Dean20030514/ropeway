@@ -48,6 +48,7 @@
 
 ### 新增
 
+- DAZ 的 `render_image` 报进度：渲染时的进度文字和 `wait_for_job` 的回答里，先写 Iray 在准备什么，再写已经迭代多少次、画面收敛了百分之几。收敛的百分比不是还剩多久：渲染通常按时限结束。
 - 改了体形再发送，不用重做 Blender 里的工作：DAZ 的 `Send to Blender...` 对话框多一个选择 “Update the shape of the figure already in Blender”，Blender 就地把场景里那个人物（网格、形态键、关节、驱动、Rigify 控制骨架和衣服）换成新体形。你加的形态键、在 Basis 上雕的改动、权重、修改器、材质、约束和动画都留着，可以一步撤销。文件 > 导入 里也有同样的选项。材质、HD 细节、头发和道具这次不更新。见《安装与使用》2.9 节。
 - 中止 DAZ 的渲染：`render_image` 转成任务后，用 `wait_for_job` 加 `cancel` 就能让 DAZ 停下 Iray 渲染（实测一秒内停下），文件里留着停下时已经渲染出的画面，结果里标出 `stopped`。客户端在调用转成任务之前就取消时（比如在 Claude Code 里按 Esc），DAZ 也会停下渲染，不再一直渲染到 `max_seconds`、期间一直忙着。别的任务不能中止，会执行完。
 - 中止 Blender 的渲染：`render_image` 用 Cycles、`max_seconds` 超过 50 时，在另外启动的一个 Blender 里渲染场景的副本，同样可以用 `wait_for_job` 加 `cancel` 中止，文件里留着已经渲染出的画面。CPU 上默认设置约一秒停下，关掉自适应采样时最多约 40 秒。EEVEE、Workbench 和更短的渲染照旧在当前的 Blender 里做，不能中止。

@@ -171,6 +171,7 @@ struct Call {
     notes: Mutex<Vec<String>>, // rule S21: told after the result, in a text block of their own
     stoppable: bool,           // M17: its tool (`_stop`) stops when asked
     request: Mutex<Option<(String, i64, String)>>, // M17: app, pid and id of its request while that runs
+    said: Mutex<(i64, String)>, // M21: how far a task's answer last said the render was, and the step it said it in
 }
 
 struct Token {
@@ -772,6 +773,7 @@ impl Server {
             notes: Mutex::new(Vec::new()),
             stoppable: definition.get("_stop") == Some(&json!(true)),
             request: Mutex::new(None),
+            said: Mutex::new((-1, String::new())),
         });
         {
             let mut st = lock(&self.state);
@@ -977,6 +979,7 @@ impl Server {
                 if let Some(l) = limit.as_ref().filter(|l| truthy(l)) {
                     message.push_str(&format!("（时限 {l} 秒）"));
                 }
+                message.push_str(&self.app_progress(call));
                 let st = lock(&self.state); // held while sending: no notification follows the call's answer
                 let cs = lock(&call.st);
                 if cs.finished || cs.detached || call.cancel.is_set() {
@@ -990,14 +993,37 @@ impl Server {
         }
     }
 
-    /// How long a call has run, in whole steps of `step_s` seconds, its status and that in words.
+    /// M21: what the app says of a call whose tool can stop (a render), "，…" for the end of a message; empty when it
+    /// says nothing (yet).
+    fn app_progress(&self, call: &Call) -> String {
+        let Some((_, _, id)) = lock(&call.request).clone() else { return String::new() };
+        let file = mailbox::results_dir(&self.root, &id).join("progress.json");
+        // written while it is read: nothing then, the next message has it
+        let Some(said) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+            return String::new();
+        };
+        if let Some(n) = said["iterations"].as_u64() {
+            let converged = said["converged"].as_f64().map(|p| format!("，收敛 {p:.1}%")).unwrap_or_default();
+            return format!("，已迭代 {n} 次{converged}");
+        }
+        let stage = said["stage"].as_str().unwrap_or_default();
+        if stage.is_empty() { String::new() } else { format!("，准备阶段 {}", cut(stage, 60)) }
+    }
+
+    /// How long a call has run, in whole steps of `step_s` seconds, its status and that in words. Within a step the words
+    /// stay the same (S22), also what the app says of it.
     fn progress(&self, call: &Call, stopping: bool, step_s: i64) -> (i64, &'static str, String) {
         let elapsed = (self.clock() - call.started) as i64 / step_s * step_s;
+        let mut said = lock(&call.said);
+        if step_s == 1 || said.0 != elapsed {
+            *said = (elapsed, self.app_progress(call));
+        }
+        let said = &said.1;
         if stopping {
             // M17: Iray takes a moment to stop, Cycles in a child Blender up to about 37 s (plan item 63)
             (elapsed, "stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
         } else {
-            (elapsed, "running", format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。", self.app_name))
+            (elapsed, "running", format!("还在执行（已 {elapsed} 秒{said}），这时 {} 正忙。", self.app_name))
         }
     }
 

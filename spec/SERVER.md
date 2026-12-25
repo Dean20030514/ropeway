@@ -150,7 +150,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `stopping` meanwhile. A call whose
   `_meta.progressToken` is a string or an integer gets `notifications/progress` every 5 s until it is answered:
   `progress` the seconds it has run (rising), `message` saying so in Chinese with `max_seconds` when the tool has
-  one; a call without the token gets none, and none follows the answer. Jobs live in the server's memory only, so
+  one and, for a render, what the program says of it (M21: the stage, then the iterations and how much has converged),
+  as `running` answers do; a call without the token gets none, and none follows the answer. Jobs live in the server's memory only, so
   they end with the server.
 - **S18 Sending between the apps.** `send_to_blender` (Daz server) runs `export_to_blender` in Daz Studio, then
   `import_daz_package` in Blender; `send_to_daz` (Blender server) runs `export_to_daz` in Blender, then
@@ -204,7 +205,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `status` `working`, `statusMessage`, `createdAt`, `lastUpdatedAt`, `ttlMs` and `pollIntervalMs` 2000; every other call
   gets S17's answer, unchanged. `statusMessage` says how long the call has run in steps of 10 s, rounded down: first
   50, as no call is a task before that, then 60, 70 and so on. `codex exec` prints a line whenever the message
-  changes, so exact seconds would print one at every poll. `tasks/get` answers the same fields while the call
+  changes, so exact seconds would print one at every poll; what M21 adds changes with that step only. `tasks/get` answers the same fields while the call
   runs, and once it has ended `status` `completed` and `result`, the call's own result; a tool's error is a result with
   `isError` true, so no task is ever `failed`. The result can be read again for an hour after the call ended (`ttlMs`,
   counted from `createdAt`, grows until then), and the limit of 50 is S17's, jobs and tasks together. `tasks/cancel` is

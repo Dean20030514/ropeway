@@ -443,11 +443,29 @@ class DzTimer {
         timerLog.stopped++;
     }
 }
+// DzApp's infoMessage signal (rule M21): during a render the stub sends `render.says`, one list of lines per round
+const listening = [];
+const progress = [];  // what progress.json held after each round
 function connect(sender, signal, fn) {
+    if (typeof fn === "function" && sender === sandbox.App && signal === "infoMessage(QString)") {
+        if (render.noSignal) {
+            throw new TypeError("connect requires a signal");
+        }
+        listening.push(fn);
+        return;
+    }
     if (!(sender instanceof DzTimer) || signal !== "timeout()" || typeof fn !== "function") {
-        throw new Error("stub: connect(<DzTimer>, \"timeout()\", <function>) only");
+        throw new Error("stub: connect(<DzTimer>, \"timeout()\", <function>) or connect(App, \"infoMessage(QString)\", " +
+                        "<function>) only");
     }
     sender._handlers.push(fn);
+}
+function disconnect(sender, signal, fn) {
+    const at = listening.indexOf(fn);
+    if (sender !== sandbox.App || signal !== "infoMessage(QString)" || at < 0) {
+        throw new Error("stub: disconnect(App, \"infoMessage(QString)\", <a connected function>) only");
+    }
+    listening.splice(at, 1);
 }
 
 function slash(p) {
@@ -875,7 +893,7 @@ const sandbox = {
     DzProcess: function () {
         return {systemEnvironment: () => Object.entries(spec.env || {}).map(([k, v]) => k + "=" + v)};
     },
-    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size, DzTimer, connect,
+    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size, DzTimer, connect, disconnect,
     // `environment.noClass`: a Daz Studio whose scripts cannot make the node
     DzEnvironmentNode: (spec.environment || {}).noClass ? undefined : function () { return created("DzEnvironmentNode"); },
     // `tonemapper.noClass`: a Daz Studio whose scripts cannot make Iray's Tonemapper Options node
@@ -966,6 +984,9 @@ const sandbox = {
                         fs.writeFileSync(render.stopFile, "");
                     }
                     timers.filter((t) => t.active).forEach((t) => t._handlers.forEach((fn) => fn()));
+                    ((render.says || [])[i] || []).forEach((line) => listening.forEach((fn) => fn(line)));
+                    const told = spec.job.resultsDir + "/progress.json";
+                    progress.push(fs.existsSync(told) ? JSON.parse(fs.readFileSync(told, "utf8")) : null);
                 }
                 renderingNow = false;
                 if (killAsked) {
@@ -1141,5 +1162,5 @@ process.stdout.write(JSON.stringify({
                   renderer: render.renderer === undefined ? "NVIDIA Iray" : render.renderer, set: rendererLog},
     optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
-    maps: mapCalls, timers: timerLog,
+    maps: mapCalls, timers: timerLog, progress, listening: listening.length,
 }));

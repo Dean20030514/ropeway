@@ -11,7 +11,8 @@
 //! from stopping early (quality off, the most samples), and the check `accept daz-check 29d`. The check starts the
 //! repository's MCP server on the run's mailbox, loads Genesis 9 from the user's content library (read only: nothing is
 //! written into it) and stops two Iray renders (rule M17): one that became a job, with wait_for_job's cancel (rule
-//! S17), and one the client cancels before that (rule S12); the renders go into the run folder. Afterwards, with Daz
+//! S17), and one the client cancels before that (rule S12); the renders go into the run folder. While the first one
+//! runs, the progress messages and the job's answer say what Iray says (rule M21, root plan item 92). Afterwards, with Daz
 //! closed: the real profile and DazScriptServer's settings and token file are unchanged or put back, and the instance
 //! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's
 //! built-in copy (not for the final acceptance). Writes work/daz-runs/item29d-<time>.json; exit 0 = everything passed,
@@ -77,7 +78,12 @@ fn blocks(r: &Value) -> Vec<Value> {
 
 /// One tool call, kept in the record's calls as tests/daz/check_item29d.py kept them.
 fn tool(c: &mut DazCheck, name: &str, arguments: Value, timeout_s: f64) -> (Value, f64) {
-    let (r, seconds) = c.client().tool_with(name, arguments.clone(), timeout_s, None);
+    told(c, name, arguments, timeout_s, None)
+}
+
+/// `tool`, with the token its notifications/progress carry.
+fn told(c: &mut DazCheck, name: &str, arguments: Value, timeout_s: f64, token: Option<&str>) -> (Value, f64) {
+    let (r, seconds) = c.client().tool_with(name, arguments.clone(), timeout_s, token);
     let call = json!({"tool": name, "arguments": arguments, "seconds": seconds, "isError": get(&r, "isError"),
         "text": clip(&text_of(&r), 2000), "blocks": blocks(&r)});
     if let Some(Value::Array(calls)) = c.data.get_mut("calls") {
@@ -131,13 +137,25 @@ fn checks(c: &mut DazCheck) -> Step {
 
     // a render that became a job: wait_for_job's cancel stops it (rules S17, M17, D10)
     let file_a = util::slashes(&c.run.join("stopped-job.png"));
-    let (r, seconds) = tool(c, "render_image", render(&file_a), 120.0);
+    let (r, seconds) = told(c, "render_image", render(&file_a), 120.0, Some("render"));
     let job = data_of(&r);
     c.must("a render past about 50 s answers a job (rule S17)",
         get(&job, "status") == "running" && get(&job, "tool") == "render_image" && seconds >= 45.0,
         json!({"seconds": seconds, "answer": job}))?;
     let rendering = busy(c).is_some();
     c.check("Daz Studio is busy while it renders (rule M13)", rendering, json!(""));
+    let messages: Vec<String> = c.client().progress("render").iter()
+        .map(|(_, p)| p["message"].as_str().unwrap_or_default().to_string())
+        .collect();
+    let first = |word: &str| messages.iter().position(|m| m.contains(word));
+    let (stage, iterations) = (first("准备阶段"), first("已迭代"));
+    c.check("the progress messages say Iray's stage, then its iterations (rule M21)",
+        matches!((stage, iterations), (Some(a), Some(b)) if a < b), json!(messages));
+    c.check("so does the job's answer (rules M21, S17)",
+        get(&job, "next").as_str().unwrap_or_default().contains("已迭代"), get(&job, "next"));
+    let said = c.root.join("results").exists() && fs::read_dir(c.root.join("results")).is_ok_and(|d| d.flatten()
+        .any(|e| e.path().join("progress.json").is_file()));
+    c.check("the render says it in results/<id>/progress.json (rule M21)", said, json!(""));
     let t = Instant::now();
     let (r, _) = tool(c, "wait_for_job", json!({"job": get(&job, "job"), "cancel": true, "wait_s": 45}), 120.0);
     let r = finished(c, r, 120.0)?;
@@ -158,6 +176,9 @@ fn checks(c: &mut DazCheck) -> Step {
     c.check("Daz Studio is idle again right after (rule M13)", idle, json!(""));
     let left = markers(c);
     c.check("no stop marker is left behind (rule M17)", left.is_empty(), json!(left));
+    let kept = fs::read_dir(c.root.join("results")).into_iter().flatten().flatten()
+        .any(|e| e.path().join("progress.json").exists());
+    c.check("nor the progress file (rule M21)", !kept, json!(""));
     c.data.insert("job_stop".into(), json!({"took_s": took, "info": info, "render_seconds": get(&info, "seconds")}));
 
     // a render the client cancels before it becomes a job: the server asks Daz Studio to stop it (rules S12, M17)

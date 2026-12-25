@@ -774,6 +774,41 @@ fn long_calls() {
 }
 
 #[test]
+fn a_render_says_how_far_it_is() {
+    // rule M21: what the app writes into results/<id>/progress.json is at the end of the progress messages and in the
+    // answers of a job that still runs
+    let draw = handler(|call| {
+        let file = call.results_dir().unwrap().join("progress.json");
+        let say = |said: &str, s: f64| {
+            std::fs::write(&file, said).unwrap();
+            std::thread::sleep(Duration::from_secs_f64(s));
+        };
+        say(r#"{"stage": "Scene Update"}"#, 0.4);
+        say(r#"{"iterations": 3"#, 0.2); // half written
+        say(r#"{"iterations": 315, "converged": 96.71}"#, 1.0);
+        std::fs::remove_file(&file).unwrap();
+        text(r#"{"file": "r.png"}"#)
+    });
+    let mut h = Harness::new();
+    h.server.set_detach_s(1.0);
+    h.server.set_progress_every_s(0.1);
+    h.app(with_tools(4242, vec![("render_image", draw)]));
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "render_image", "arguments": {"max_seconds": 20}, "_meta": {"progressToken": "p"}}}));
+    let running = parsed(&text_of(&h.response(&json!(1), WAIT)));
+    assert!(running["next"].as_str().unwrap().starts_with("还在执行（已 1 秒，已迭代 315 次，收敛 96.7%），"), "{running}");
+    let messages: Vec<String> = h.server.out().into_iter().filter(|m| m["method"] == "notifications/progress")
+        .map(|m| m["params"]["message"].as_str().unwrap().to_string()).collect();
+    let tails: Vec<&str> = messages.iter().map(|m| m.split_once("（时限 20 秒）").unwrap().1).collect();
+    assert_eq!(tails[0], "，准备阶段 Scene Update", "{messages:?}");
+    assert_eq!(tails[tails.len() - 1], "，已迭代 315 次，收敛 96.7%", "{messages:?}");
+    assert!(tails.contains(&""), "half a file was read: {messages:?}");
+    let done = text_of(&h.tool("wait_for_job", json!({"job": running["job"], "wait_s": 5}), 2));
+    assert_eq!(done, r#"{"file": "r.png"}"#);
+    assert!(empty_dir(&h.root.join("results")));
+}
+
+#[test]
 fn a_call_that_becomes_a_job_leaves_a_newer_call_with_its_id_alone() {
     // rules S12 and S17: the id was used again while the first call still ran; answering the first with a job must not
     // make the newer one impossible to cancel

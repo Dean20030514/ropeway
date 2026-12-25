@@ -1428,6 +1428,43 @@
         new DzFile(path).remove();
     }
 
+    // M21: what Iray says while it renders, for the call's progress. DzApp's infoMessage signal brings it during
+    // doRender() (measured in DS 6.26): "Iray (Scene Update) : Updating geometry", then every 5 s or less often
+    // "... Received update to 00315.68 iterations after 8.512 s." and "... 96.71% of image converged". Returns what
+    // stops listening; without the signal the render goes on as it is.
+    function tellProgress() {
+        var file = job.resultsDir + "/progress.json";
+        var said = {};
+        function hear(message) {
+            var m, line = String(message);
+            if ((m = /Received update to 0*(\d+)(?:\.\d+)? iterations/.exec(line))) {
+                said = {iterations: Number(m[1]), converged: said.converged};
+            } else if ((m = /(\d+(?:\.\d+)?)% of image converged/.exec(line))) {
+                said.converged = Number(m[1]);
+            } else if ((m = /^Iray \(([^()]{1,60})\) *:/.exec(line)) && said.iterations === undefined && said.stage !== m[1]) {
+                said.stage = m[1];
+            } else {
+                return;
+            }
+            var out = new DzFile(file);
+            if (out.open(DzFile.WriteOnly)) {
+                out.write(JSON.stringify(said));
+                out.close();
+            }
+        }
+        try {
+            connect(App, "infoMessage(QString)", hear);
+        } catch (e) {
+            return function () {};
+        }
+        return function () {
+            disconnect(App, "infoMessage(QString)", hear);
+            if (exists(file)) {
+                removeFile(file);
+            }
+        };
+    }
+
     tools.render_image = function (args) {
         var manager = App.getRenderMgr();
         var renderer = manager.getActiveRenderer();
@@ -1502,6 +1539,7 @@
         var oldTime = maxTime.getValue();
         var started = Date.now();
         var ok = false;
+        var quiet = tellProgress();
         UndoStack.beginHold();  // dropped: the time limit and the viewport camera are put back, not undone
         try {
             maxTime.setValue(seconds);
@@ -1511,6 +1549,7 @@
             }
             ok = manager.doRender(options);
         } finally {
+            quiet();
             if (timer) {
                 timer.stop();
             }

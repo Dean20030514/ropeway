@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–91 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–92 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1206,6 +1206,24 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 查1：两个缺陷都实测到了。视口用 Iray 时截图带透明通道，存成 JPG 背景变成黑白噪点，丢掉透明通道就正常；刚切到 Iray、第一批结果出来之前拍到的是灰模，在结果里说明“预览可能还没开始”，不替用户切换显示方式。
 
 验收：HD 检查在 5.2 和 5.3 上全过；隔离的 DAZ 里 Iray 截图的背景和画面一致、颜色没有对调，去掉改动时变红。要换 DLL。
+
+### 92. Iray 渲染时报进度（DAZ2 的一半）（2026-12-24 完成）
+
+做法：`render_image` 渲染时听 DAZ 的 `infoMessage` 信号，把 Iray 的阶段、迭代次数和收敛百分比写进 `results/<id>/progress.json`（`spec/MAILBOX.md` 规则 M21），渲染完删掉。服务器把它接在原来的进度文字后面，也写进 `wait_for_job` 的回答和 MCP Tasks 的状态文字（S17、S22）。信号连不上时和以前一样，不影响渲染。
+
+实测（隔离的 DAZ，Genesis 9，用仓库里的工具脚本，`accept daz-check 29d` 全过）：5 秒、10 秒的进度文字是“准备阶段 Scene Access”，15 秒起是“已迭代 622 次”，50 秒的回答是“已迭代 5016 次”；中止后 0.8 秒停下，`progress.json` 不留下。负向对照：去掉信号连接，“先有阶段、后有迭代数”、作业回答和 `progress.json` 三条变红，渲染和中止照常。
+
+- 这次实测关了 Iray 的质量检查，所以没有收敛百分比；百分比那一句由替身测试守着，句子的样子取自之前的探测（`20261224-184709-Daz2Probe` 等）。
+- 正式的 `accept daz 29d` 要求装着的 DLL 就是当前构建，要等换 DLL 之后再跑。用户装着的 DLL 里是旧脚本，换之前没有进度。
+- 还原点不做（用户同日确认），原因在规划的“搁着的”一表。
+
+原来的范围和验收（从规划挪来）：
+
+实测：渲染期间 DAZ 的 `infoMessage` 信号会送来 Iray 的阶段、“Received update to N iterations”和“N% of image converged”，不用读日志，也不用找进度窗口里的字。`render_image` 把阶段、迭代数和收敛百分比写进结果文件夹，服务器放进现有的进度文字。读不到时和现在一样，不影响渲染。收敛百分比不当作“完成了多少”报（渲染通常按时限结束）。
+
+验收：隔离的 DAZ 里一次 20 秒左右的渲染，进度文字里先有阶段、后有迭代数；负向对照：去掉信号连接就没有。要换 DLL。
+
+**还原点不做**（用户 2026-12-24 确认搁着）：实测 DAZ 的静默另存会把当前场景的文件名改成副本的，还会清掉“未保存”标记，没有接口改回来。竞品的办法是存之前给用户的场景文件改名、存完再改回来，中途崩溃时用户的文件就不在原来的名字上。“场景子集”不动文件名，但两次都漏了人物，也不带渲染设置。没有找到直接的用户需求。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

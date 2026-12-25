@@ -1379,6 +1379,23 @@ fn test_render_image_stops() {
     not_in!("stopped", parse(got.k("out").k("content").i(1).k("text")));
     same!(got.k("timers"), {"made": 1, "started": 1, "stopped": 1, "kills": 0});
 
+    // rule M21: what Iray says goes into progress.json while it renders, and that file away with the listener after it
+    let says = json!([["Rendering image...", "Iray [INFO] - TRAV:DATABASE ::   1.0   TRAV   db   progr: Traversing scene."],
+                      ["Iray (Scene Traversal) : Initializing update", "Iray (Scene Update) : Updating geometry"],
+                      ["Iray [INFO] - IRAY:RENDER ::   1.0   IRAY   rend info : Received update to 00315.68 iterations after 8.512 s."],
+                      ["Iray [INFO] - IRAY:RENDER ::   1.0   IRAY   rend progr: 96.71% of image converged",
+                       "Iray (Scene Update) : Updating geometry"],
+                      ["Iray [INFO] - IRAY:RENDER ::   1.0   IRAY   rend info : Received update to 00400.00 iterations after 9.1 s."]]);
+    let got = render("told", json!({"ticks": 5, "says": says}));
+    assert!(truthy(got.k("out").k("ok")), "{}", got.k("out"));
+    same!(got.k("progress"), [null, {"stage": "Scene Update"}, {"iterations": 315}, {"iterations": 315, "converged": 96.71},
+                              {"iterations": 400, "converged": 96.71}]);
+    same!(got.k("listening"), 0);
+    assert!(!Path::new(&format!("{mailbox_root}/results/r-1/progress.json")).exists());
+    let got = render("untold", json!({"ticks": 2, "says": says, "noSignal": true})); // without the signal: as before
+    assert!(truthy(got.k("out").k("ok")), "{}", got.k("out"));
+    same!(got.k("progress"), [null, null]);
+
     let got = render("stopped", json!({"ticks": 5, "stopAt": 1, "stopFile": marker}));
     assert!(truthy(got.k("out").k("ok")), "{}", got.k("out"));
     let [image, info] = arr(got.k("out").k("content")).as_slice() else { panic!("not two blocks: {got}") };

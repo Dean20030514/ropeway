@@ -29,6 +29,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   <inbox>/<id>.stop                  Empty marker: the sender asks the receiver to stop request <id> (M17)
   replies/<id>.json                  Reply to request <id>
   results/<id>/<file>                Files the reply's image blocks name (M12)
+  results/<id>/progress.json         How far a running render is (M21)
   unsent/<app>.json                  The last package written for <app> that no <app> took (M20)
 ```
 
@@ -160,6 +161,12 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   the file is younger than 24 hours and the package's `manifest.json` is still there, and removes it when that package
   has been imported, by the button or by File > Import. No listener claims it, and nothing sweeps it: it is at most one
   small file.
+- **M21 How far a render is.** While a tool that can stop (M17) runs, its program may write what it knows to
+  `results/<id>/progress.json`, over and over: a JSON object with `stage` (string, the renderer's own word for what it
+  prepares), `iterations` (integer) and `converged` (number, percent of the image), each only when known. It is written
+  in place, not renamed (M2), so a reader that finds half a file goes without. The program removes it before it
+  replies. Daz Studio's `render_image` does this with what Iray reports (every 5 s or less often). `converged` is no
+  measure of the time left: a render usually ends by its time limit.
 
 ## Records
 

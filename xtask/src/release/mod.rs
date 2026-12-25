@@ -358,12 +358,15 @@ fn audit(folder: &Path) -> Vec<String> {
     look(&dll, &read(&dll), &here);
     for z in fs::read_dir(folder.join("blender")).into_iter().flatten().flatten() {
         let data = fs::read(z.path()).unwrap_or_default();
-        for e in crate::zip::entries(&data).unwrap_or_default().iter().filter(|e| e.name.ends_with(".pyd")) {
+        for e in crate::zip::entries(&data).unwrap_or_default().iter().filter(|e| MODULES.contains(&extension(&e.name))) {
             look(&e.name, &crate::zip::read(&data, e).unwrap_or_default(), &here);
         }
     }
     problems
 }
+
+/// What the extension's compiled modules end in: Windows and Linux.
+const MODULES: [&str; 2] = [".pyd", ".so"];
 
 /// The C++ runtime's DLLs, as an import table names them.
 const RUNTIME: [&str; 2] = ["VCRUNTIME140", "api-ms-win-crt-"];

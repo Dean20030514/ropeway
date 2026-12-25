@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
+# blender-run: alone
 """Plan item 9.3c, Blender side: iFacialMocap live on the ARKit names (live.py), from `cargo xtask synth phone`.
 
 Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)

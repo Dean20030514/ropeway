@@ -91,8 +91,9 @@ the AI assistants' tools (Windows):
 content between Daz Studio and Blender:
   pymodule
       crates/dbb-format-py built into build/python/dbb_format.pyd (Windows) or dbb_format.abi3.so (Linux)
-  blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
-      a script in headless Blender with a throwaway profile, the extension assembled for it (heavy)
+  blender-run [--version 5.2|5.3|all] <script.py or folder>... [-- args...]
+      scripts in headless Blender, each with a throwaway profile, the extension assembled for them; a folder: its
+      test_*.py (heavy)
   synth call <function> | constants | bvh <file> | package cameras|lights <folder> | phone [options]
       generated test data (crates/dbb-synth): for the Python tests and the live checks, a fake iPhone
   validate <package folder> [--strict]

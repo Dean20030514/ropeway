@@ -3,17 +3,10 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The tool definitions sent to clients (spec/tools-<app>.json, the source ropeway.exe embeds): their size, their
-//! layout and form, and that changing the wording never changes an argument. Ported from
-//! tests/test_tool_definitions.py (plan item 37).
+//! layout and form. That none changes unnoticed is parity.rs's: tests/golden/session-<app>.txt has the whole tools/list.
 //!
 //! Every tools/list is read by the model in each session (Codex, Cursor and dsh load all of it), so it has a budget.
-//! tests/tool_schemas.json holds each tool's input schema without its descriptions: a deliberate change to an argument
-//! (a new tool, a new option, another default) updates it with
-//! `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package ropeway --test tool_definitions`.
-//!
-//! The files are laid out as serde_json's pretty printer writes them, two spaces (tool_schemas.json: one), which is
-//! what Python's `json.dumps(indent=2, ensure_ascii=False)` wrote before: the two differ only for floats below 1e-4 or
-//! from 1e16, which the files do not have.
+//! The files are laid out as serde_json's pretty printer writes them, two spaces a level.
 
 #[allow(dead_code)] // the server's own; the tests below check its argument check against the definitions
 #[path = "../src/catalog.rs"]
@@ -67,10 +60,6 @@ fn path_of(app: &str) -> PathBuf {
     common::repo().join("spec").join(format!("tools-{app}.json"))
 }
 
-fn snapshot() -> PathBuf {
-    common::repo().join("tests").join("tool_schemas.json")
-}
-
 fn data(app: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path_of(app)).expect("spec/tools-<app>.json")).unwrap()
 }
@@ -80,17 +69,9 @@ fn tools(app: &str) -> Vec<Value> {
     data(app)["tools"].as_array().expect("tools").clone()
 }
 
-/// `value` as serde_json's pretty printer writes it, with `indent` spaces a level, and a final newline. (A line of it
-/// starts with its indentation: strings have no raw line breaks.)
-fn pretty(value: &Value, indent: usize) -> String {
-    let mut out = String::new();
-    for line in serde_json::to_string_pretty(value).unwrap().split('\n') {
-        let levels = (line.len() - line.trim_start_matches(' ').len()) / 2;
-        out.push_str(&" ".repeat(levels * indent));
-        out.push_str(line.trim_start_matches(' '));
-        out.push('\n');
-    }
-    out
+/// `value` as serde_json's pretty printer writes it, and a final newline.
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap() + "\n"
 }
 
 fn chars(text: &str) -> usize {
@@ -117,28 +98,6 @@ fn catalog_text(description: &str) -> String {
     let first = description.trim().split('\n').next().unwrap_or("");
     let line = first.split_whitespace().collect::<Vec<_>>().join(" ");
     if chars(&line) <= CATALOG_LINE { line } else { line.chars().take(CATALOG_CUT).collect() }
-}
-
-fn without_descriptions(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            Value::Object(map.iter().filter(|(k, _)| *k != "description").map(|(k, v)| (k.clone(), without_descriptions(v))).collect())
-        }
-        Value::Array(items) => Value::Array(items.iter().map(without_descriptions).collect()),
-        other => other.clone(),
-    }
-}
-
-fn schemas() -> Value {
-    let mut out = Map::new();
-    for app in apps() {
-        let tools: Map<String, Value> = tools(app)
-            .iter()
-            .map(|t| (t["name"].as_str().unwrap().to_string(), without_descriptions(&t["inputSchema"])))
-            .collect();
-        out.insert(app.into(), Value::Object(tools));
-    }
-    Value::Object(out)
 }
 
 /// The definition as tools/list sends it to a 2025-06-18 or later client: without our "_" keys (MCP's `_meta` stays),
@@ -257,44 +216,13 @@ fn form_problems(t: &Value, tools: &[Value]) -> Vec<String> {
 }
 
 #[test]
-fn arguments_match_the_snapshot() {
-    let current = schemas();
-    if std::env::var_os("ROPEWAY_UPDATE_SCHEMAS").is_some_and(|v| v == "1") {
-        std::fs::write(snapshot(), pretty(&current, 1)).expect("writing tests/tool_schemas.json");
-        println!("wrote {}", snapshot().display());
-        return;
-    }
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(snapshot()).expect("tests/tool_schemas.json")).unwrap();
-    for app in apps() {
-        let names = |v: &Value| v[app].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        assert_eq!(names(&current), names(&saved), "{app}: tools differ from {}", snapshot().display());
-        for (name, schema) in current[app].as_object().unwrap() {
-            assert_eq!(schema, &saved[app][name], "{app}.{name}: arguments differ from the snapshot");
-        }
-    }
-}
-
-#[test]
-fn snapshot_comparison_catches_a_changed_default() {
-    // negative control: the comparison above sees a default that changed and ignores reworded descriptions
-    let current = schemas();
-    let mut changed = current.clone();
-    changed["daz"]["get_scene_summary"]["properties"]["max_nodes"]["default"] = json!(201);
-    assert_ne!(changed, current);
-    let mut reworded = tools("daz");
-    reworded[3]["inputSchema"]["properties"]["max_nodes"]["description"] = json!("Anything.");
-    let name = reworded[3]["name"].as_str().unwrap();
-    assert_eq!(without_descriptions(&reworded[3]["inputSchema"]), current["daz"][name]);
-}
-
-#[test]
 fn files_keep_their_layout() {
     // plan item 30.4: spec/tools-<app>.json are the source, edited by hand; ropeway.exe embeds them. One layout keeps
     // diffs small, and a duplicate key (the reader keeps the last) shows up here
     for app in apps() {
         let written = std::fs::read_to_string(path_of(app)).unwrap();
         let data: Value = serde_json::from_str(&written).unwrap();
-        assert!(written == pretty(&data, 2), "spec/tools-{app}.json: lay it out as serde_json's pretty printer does");
+        assert!(written == pretty(&data), "spec/tools-{app}.json: lay it out as serde_json's pretty printer does");
         assert_eq!(data.as_object().unwrap().keys().collect::<Vec<_>>(), ["app", "instructions", "tools"]);
         assert_eq!(data["app"], app);
     }
@@ -306,9 +234,9 @@ fn the_layout_check_sees_a_duplicate_key_and_another_indent() {
     let written = std::fs::read_to_string(path_of("daz")).unwrap();
     let twice = written.replacen("\"app\": \"daz\",", "\"app\": \"blender\",\n  \"app\": \"daz\",", 1);
     assert_ne!(twice, written);
-    assert_ne!(twice, pretty(&serde_json::from_str(&twice).unwrap(), 2));
-    let data: Value = serde_json::from_str(&written).unwrap();
-    assert_ne!(pretty(&data, 4), written);
+    assert_ne!(twice, pretty(&serde_json::from_str(&twice).unwrap()));
+    let wider = written.replace("\n  ", "\n    ");
+    assert_ne!(wider, pretty(&serde_json::from_str(&wider).unwrap()));
 }
 
 #[test]

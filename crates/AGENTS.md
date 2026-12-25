@@ -9,8 +9,7 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
   or Blender for it: `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]`.
 - `spec/tools-<app>.json` are the source of the tool definitions, edited by hand and embedded in the exe. Keep the layout
   serde_json's pretty printer writes; `crates/ropeway/tests/tool_definitions.rs` checks it, the form and the size
-  budget. A changed argument also needs `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package ropeway --test
-  tool_definitions`.
+  budget; the golden files below hold the definitions as clients get them.
 - `crates/ropeway/tests/parity.rs` holds the server to the bytes of `tests/golden/session-<app>.txt`. Record them again
   with `$env:ROPEWAY_RECORD_GOLDEN=1; cargo test --package ropeway --test parity` only for a deliberate change of what
   the server writes, and say so in the commit.

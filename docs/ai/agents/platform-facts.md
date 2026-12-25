@@ -222,7 +222,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - `inherits_scale` is false on 137 of Genesis 9's 138 bones (all but `hip`). Daz then moves a bone with its parent's
   scale without scaling it: centre where `W_parent * T(center + translation)` puts it, linear part the rotation of
   `W_parent`'s (polar decomposition) times the bone's own (`tests/daz/probe_scale.dsa`, run 20261206-034238-Scale:
-  2.7e-5 cm; full inheritance 17.7 cm off). `pose.py` follows this since 0.9; Blender bones stay `FULL`, and the
+  2.7e-5 cm; full inheritance 17.7 cm off). `pose.rs` follows this; Blender bones stay `FULL`, and the
   channels written for Daz carry the scale Blender's inheritance gives each bone.
 - Rigify's IK stretch (default on) scales Daz bones when an IK target is out of reach. With the rule above the bones
   then match Daz within 0.0002 cm, but the vertices that blend bones of different scale do not (run
@@ -255,7 +255,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   checks the armature's driver paths.
 - Shape keys that follow a figure's (`_drive_from`) get the full slider range: a shape slider's morph is driven to its
   value less its `base`, below 0 when the slider is below the value sent (follower clamped at 0: sleeve 4.7 cm off).
-- Single precision: the synthetic shape figure (40 cm, turned and scaled) is up to 1.1e-4 cm off `pose.py`; scaling
+- Single precision: the synthetic shape figure (40 cm, turned and scaled) is up to 1.1e-4 cm off `pose.rs`; scaling
   only the armature object (mesh mathematically the same) moves its deformed vertices by up to 9e-5 cm.
 - On Genesis 9 the shape sliders' helper constraints cost about 0.014 cm (Blender 5.2.5 and 5.3.1 alike; export run
   20261211-050145-Shape211, Daz check 20261211-052108-Shape211c): at the shape sent, against the exporter before 21.1
@@ -266,7 +266,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   0.9999992 without the constraints). Muting the 286 centre constraints (143 bones) leaves 0.0008 cm (mouth 0.0014);
   also moving the 121 helper scales onto the bones' own scale channels (no Copy Scale) leaves 6e-5 cm. Setting the
   centre helpers' location exactly to 0 changes nothing. The constraints cannot simply be switched off at the shape
-  sent: 12 helper scales are not 1 there (feet 0.849 with the Proportion foot size sent). Accepted at 0.02 cm (plan.md
+  sent: 12 helper scales are not 1 there (feet 0.849 with the Proportion foot size sent). Accepted at 0.02 cm (history.md
   "已答复" 32).
 - A fitted figure can have bones of its own with scale channels of its own under the figure's scaled bones (Genesis 9
   Mouth: tongue01-05 under the jaw, their scale from the head size controls through the mouth's own copies of them).
@@ -726,7 +726,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   lower `MCH-*_ik` bones of 30 degrees left no such frame in 180 (15 degrees left one, 3.3 cm), but the random
   animation was made on a rig with it too, it moves the Daz bones at rest at IK by 0.005 cm (0.0006 without), and it
   changes every rig: not kept. Neither was turning the first control half a turn when a round stalled (no help).
-  Accepted as a known limitation of plan item 26 (user decision 2026-12-17, plan.md "已答复" 42): FK is exact and the
+  Accepted as a known limitation of plan item 26 (user decision 2026-12-17, history.md "已答复" 42): FK is exact and the
   limbs stay at FK after the conversion.
 - G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
 - Hands (plan item 14.2 found it, 17.4 fixed it; `tests/blender/test_rigify_hands_synth.py`): Rigify's
@@ -943,7 +943,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   (`blender --command extension install-file -r user_default -e` with the newer zip) replaces the extension in place:
   one copy per profile, enabled, its add-on preferences (a content directory set, "Listen for Daz Studio" off) kept.
   The scripts are copied over the old ones; a file only the older release had would stay, and the record would no
-  longer list it (`install_scripts`; plan.md candidate 14).
+  longer list it (`install_scripts`; history.md, candidate 14).
 
 ### Two extensions with the same operators, and an update while Blender runs (root plan item 71, `test_update_synth.py`)
 
@@ -1225,7 +1225,7 @@ Measured 2026-12-23 in Blender 5.2.6 and 5.3.1, with the extensions `dbb_bridge`
 - `Scene.findCamera(name)` and `findNode(name)` find a camera by name; a new `DzBasicCamera` with `setName`/`setLabel`
   and `Scene.addNode` is removed by one undo when made in a hold. `get3DViewport().setCamera(cam)` switches the active
   viewport. `Scene.setTime(0)` while the animation range starts at frame 10 goes to 0 (not clamped).
-- Measured end to end (`tests/blender/camera_back.py`): see plan.md item 19.3 for the numbers.
+- Measured end to end (`tests/blender/camera_back.py`): see history.md item 19.3 for the numbers.
 
 ## Lights and environment (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.2, `tests/daz/light_compare.dsa`, `accept daz-check light-fit`, `tests/blender/light_units.py`)
 
@@ -1319,7 +1319,7 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 
 - Was installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`) and loaded in isolated instances
-  too; it was removed with the user's approval on 2026-12-07 (plan.md "现状").
+  too; it was removed with the user's approval on 2026-12-07 (history.md "现状").
   The user's settings have "Start server when pane opens" on, so an isolated instance starts the server by itself, on
   the stored port and `127.0.0.1` only (checked 2026-12-04: `/health` and `/status` answer 200 without a token;
   `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`; the probe scripts, `tests/daz/server_probe.dsa` and

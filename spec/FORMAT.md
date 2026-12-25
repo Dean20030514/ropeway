@@ -620,7 +620,7 @@ as in Daz). Everything a slider drives is exported live:
   under the same ids, and importers give each slider id one property per armature.
 - Shape controls in groups the exporter was not asked for stay in the rest shape and the skeleton (plan item 9), and
   so do those that move nothing of the figure itself (Genesis 9's eyelash and toon-eye shapes act on fitted figures
-  only: they are not sliders, plan.md "已答复" 29). Shape sliders move centres and ends (24 of Genesis 9's shape
+  only: they are not sliders, history.md "已答复" 29). Shape sliders move centres and ends (24 of Genesis 9's shape
   controls, linearly), scale bones and the figure, and translate a bone (the hip, through LegsLength); no shape
   control changes a bone's orientation (plan item 21.0, `docs/ai/agents/platform-facts.md`).
 - Back to Daz (plan item 9.2): the pose preset "Blender to Daz" writes sets every slider's own value by modifier name,
@@ -852,7 +852,7 @@ may hold lights or an environment only.
     as Blender's light temperature), scaled to luminance 1.
   - A spot light shines `I0 ((cos t - cos a) / (1 - cos a))^e` at angle t inside half its spread a (Beam Exponent e),
     with `I0 = flux (e + 1) / (2 pi (1 - cos a))`. With a rectangle or disc `shape` every point of it shines that
-    intensity per unit of flux in each direction (a sphere's or cylinder's: lights.py fits them).
+    intensity per unit of flux in each direction (a sphere's or cylinder's: `crates/dbb-format/src/lights.rs` fits them).
   - An emissive surface (Iray Uber Luminance) of 1 cd/m^2 is Blender emission strength 1.5955e-5; kcd/m^2, cd/ft^2 and
     cd/cm^2 scale it; lm is spread over the surface, `value / area` cd/m^2 (area in m^2, no pi); W is lm times
     Luminous Efficacy. Emission Temperature tints the colour as a light's temperature does.
@@ -865,7 +865,7 @@ may hold lights or an environment only.
   `time` (local seconds), `utc_offset` (hours) seen from `latitude` and `longitude`, with Daz's -Z north and +X east;
   when Daz's SS Sun Node is set, `sun_node` is that node's world matrix and the sun shines down its -Z.
   `multiplier` scales the sun and the sky, `sun_disk_intensity` the sun alone; the colour and the share of each
-  depend on the sun's elevation (measured, lights.py `SKY_TABLE`).
+  depend on the sun's elevation (measured, `lights.rs` `SKY_TABLE`).
 - `tone_mapping`: Iray's tone mapper scales a pixel per unit of radiance by `2.688 x film_iso / 100 x (128 /
   shutter_speed) x (8 / f_stop)^2 x cm2_factor` (`shutter_speed` is Daz's 1/x value); at `film_iso` 0 it is 19980 x
   `cm2_factor` whatever the shutter and f-stop (pixel values in cd/m^2), and 19800 when `enabled` is false (written

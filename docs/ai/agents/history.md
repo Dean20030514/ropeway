@@ -6,11 +6,20 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–93 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–94 项） | 规划第 N 项、root plan item N；答复按字母（AI–BB） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
 文中的产品名和路径是当时的：Ferry 就是 DazBlenderBridge（互传），`mcp\`、`bridge\` 是第 73 项之前的两个子目录（文件后来去了哪里：`git log --follow`，或看提交 `14999d4`）；“本文件”“本规划”“本仓库”指当时那一份。
+
+## 合并之前的历史（2026-12-25 从根 `AGENTS.md` 挪来）
+
+- 2026-12-18 以前是两个仓库（合并提交 `32a4a8b`；挪动提交 `mcp\` 是 `03cf7a5`、`bridge\` 是 `b5167a7`），到 2026-12-23 是同一个仓库里的两个文件夹：`14999d4` 把文件挪到现在的位置，`14999d4^` 是最后一个两边都在的提交。两边的历史都没有改写（用户裁决 2026-12-17）：提交号没变过，合并之前的提交，根目录就是其中一个项目的文件。
+- 一个文件跨挪动的历史：`git log --follow -- <路径>`，`git blame` 也会跟。不带 `--follow` 的 `git log -- <路径>` 停在挪动那一次；`Cargo.toml` 这类根目录的路径会把两个项目的旧提交混在一起，要给出提交：`git log <旧提交> -- <路径>`。
+- `<rev>:<路径>` 从那个提交的根算起。在子目录里跑 `git archive <rev> <路径>` 则从当前目录算，所以在根目录跑；两个日期之间的提交写 `<提交>:mcp` 或 `<提交>:bridge`。
+- 检出旧提交得到旧的布局：用 `git worktree add <仓库外的临时文件夹> <提交>` 看，看完 `git worktree remove`。
+- 合并前的备份（`..\DazBlender-premerge\`：旧的 `.git`、bundle 和合并脚本）2026-12-18 进了回收站，里面没有独有的东西。mcp 的 `29c0a32`、`476af2a`、`a966f35` 从来不在它的 main 上：`29c0a32`（2026-12-08 改写之前的编号）的树等于 `7af401c`；`476af2a` 和 `a966f35`（放弃的 `release-0.2` 分支）在 `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211\release-0.2.bundle`。
+- 更早的规则文件：`git show 36123b9:AGENTS.md`（还有 `:mcp/AGENTS.md`、`:bridge/AGENTS.md`；第 67 项之前）、`5ea3e41` 的同样三个路径（第 73 项之前）；每条规则去了哪里在本文件里搜。
 
 # 第一部分：合成一个仓库和一个产品
 
@@ -1410,6 +1419,35 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 
 - 16.1–16.4 已在本机完成（2026-12-08，5e6a861、cc9bfa0、05d54da、4dd1899）：CI、仓库文件、0.3.0 发布说明和发布包、源文件许可头。
 - 剩下（不在验收内；用户要求发布时再做，“已答复”第 38 条；当天须是推送日，每步经用户确认）：建 GitHub 仓库 `ferry-3d`（不可变发布由用户在仓库设置里打开）；推送 main（提交已是 GitHub noreply 地址）和两个标签：`v0.3.0` 打在第 17 项第一处代码改动之前的提交 a12ed97，`v0.4.0` 打在发布提交 e410500（0.4.0 的发布包由它打出；之后的提交有代码改动，属于下一个版本）；各建草稿 Release（`gh release create --draft --verify-tag`）传发布包，核对附件名和摘要，先发布 v0.3.0（`--latest=false`）再发布 v0.4.0（`--latest`），用 `gh api repos/<owner>/ferry-3d/releases/latest` 核对；看第一次 CI 运行。不可变发布下标签不能重用，附件错了只能出新版本。原定 2026-12-10，用户当天选了先做第 19.3、20、21.0 项，改到 2026-12-20（“已答复”第 28 条），2026-12-16 又改为等用户要求（第 38 条）；改成两个版本是第 24 项定的（原文在 `history.md`）。到时若已有更新的版本，发哪几个版本再问。到时还要：`THIRD-PARTY-NOTICES.md` 写明插件 DLL 也编进了 Rust 标准库（第 28 项遗留）；第 29 项起发布包要带 Linux 的 `_core.abi3.so`，怎么编那时再定。
+
+### 94. 检查提速和清理（简4）（2026-12-25 完成）
+
+做法：
+
+- `cargo xtask check` 先把要用的都编译好，再让六组测试同时跑：服务器的分三组（安装器、DAZ 工具、其余），交换格式一组，xtask 和其他 crate 一组，三个 Python 各一组。每组的输出收齐了按固定顺序打印，最后点名失败的组。处理器少于 12 个的机器（CI）照旧一组一组跑，因为有些测试量时间。
+- 安装器测试里最慢的一条（逐个弄坏安装再看检查怎么说）把互不相干的几十种情况分给四个线程，单独跑从 19 秒降到 6 秒。
+- `cargo xtask blender-run` 可以给多个脚本或一个文件夹：四个同时跑，写了 `# blender-run: alone` 的（量时间的那一个）放到最后单独跑，一行一个结果，最后列出失败的。
+- 删掉 `tests\tool_schemas.json`、读它的代码和 `ROPEWAY_UPDATE_SCHEMAS`；改掉审查列出的过时说法；根 `AGENTS.md` 的“合并前的历史”挪到本文件；打包时的构建路径检查也看 `.so`。
+
+验收：
+
+- 同一台机器、同样忙的时候，`check` 从 221 秒降到 134 秒，再把服务器的拆开后是 48–51 秒（机器闲下来之后量的；规划里的 164 秒是更早量的）。Rust 测试 988 个，比改之前多 1 个（新加的）；Python 测试仍是 3×112 个。连跑 5 遍都通过。
+- 反向验证：弄坏 `tools-daz.json` 里的一个上限，`daz_session_writes_the_golden_bytes` 变红；加一个会失败的 Python 测试，三个 Python 都点名，其余各组照样跑完，退出码 1。
+- 合成测试一条命令：`cargo xtask blender-run --version all tests/blender`，98 次运行 511 秒，全部通过。
+
+和规划的出入：规划只写了三个 Python 同时跑，实测这样还不到 100 秒，所以 Rust 的也一起跑了；属于实现细节，范围和验收没变。`.so` 的检查没有单独的测试。
+
+原来的范围和验收（从规划挪来）：
+
+行为不变。
+
+- `cargo xtask check` 里三个 Python 的测试同时跑，输出收齐了再按固定顺序打印。
+- 删掉 `tests\tool_schemas.json` 和读它的代码；参数定义由 `tests\golden\session-<app>.txt` 一处钉住（已做过反向验证：全部参数都在里面）。
+- `cargo xtask blender-run` 可以一次给多个脚本或一个文件夹，一个失败不影响后面的，最后列出失败的。
+- 改掉审查列出的过时说法；根 `AGENTS.md` 的“合并前的历史”挪到 `history.md`。
+- 打包时的构建路径检查也看 `.so`。
+
+验收：`check` 从约 164 秒降到 100 秒以内，测试个数不变，连跑 5 遍都通过；故意弄坏一处参数定义、一个 Python 测试，都要变红；合成测试一条命令跑完。
 
 ## 已答复（2026-12-24，第 87 项）
 

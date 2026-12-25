@@ -91,11 +91,11 @@ one at a time (below).
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (builds `ropeway.exe` and `build\python\dbb_format.pyd`, then `cargo test`, then `tests\test_*.py` with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Before every commit | `cargo xtask check` (builds `ropeway.exe` and `build\python\dbb_format.pyd`, then at once `cargo test` and `tests\test_*.py` with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
 | One test | Rust: `cargo test -p dbb-format --test schema`; Python: `python -I -m unittest discover -s tests -p test_core.py` (after `cargo xtask pymodule`, which builds the module it imports) |
 | The Daz plugin and its C++ tests (heavy) | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`; VS 2026; into `build\daz-plugin\Release`; installs nothing) |
 | The Blender extension | `cargo xtask build-blender-ext [--out <folder>] [--zip]` (into `build\ropeway`; `--zip`, heavy: Blender 5.3 validates and zips it into `dist\` and tries it in a throwaway profile) |
-| A script in headless Blender (heavy) | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` |
+| Scripts in headless Blender (heavy) | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py or folder>... [-- args]`; every test on generated data: `... tests/blender` |
 | A DAZ Script in an isolated Daz (heavy) | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--then-check <check>]` (exit 3 = a Daz is open: ask, never close it) |
 | A live acceptance (heavy) | `cargo xtask accept` lists them; the commands of each plan item: index below |
 | The release package (heavy) | `cargo xtask build-release [--no-blender-build]` into `release\`; installs nothing |
@@ -183,26 +183,6 @@ one at a time (below).
   explicit approval, and pushes happen only on push days (global rules). No release work until the user asks for a
   release (2026-12-16).
 
-## History from before the merges
-
-- Until 2026-12-18 two repositories (merge `32a4a8b`, move commits `03cf7a5` for `mcp\` and `b5167a7` for `bridge\`),
-  until 2026-12-23 two folders in this one: `14999d4` moved their files to where they are now, `14999d4^` is the last
-  tree with both. Both histories are kept unrewritten (user decision 2026-12-17): commit ids never changed, and a commit
-  from before the merge has one project's files at its root.
-- A file's history across all moves: `git log --follow -- <path>`; `git blame` follows it too. A path-limited `git log
-  -- <path>` without `--follow` stops at the move, and for a root-level path such as `Cargo.toml` mixes both projects'
-  old commits: give the commit, `git log <old commit> -- <path>`.
-- `<rev>:<path>` is relative to the tree root. `git archive <rev> <paths>` in a subdirectory takes paths relative to it:
-  run it from the root; for a commit between the two dates use `<commit>:mcp` or `<commit>:bridge`.
-- Checking out an old commit gives the old layout: look at an old version with `git worktree add <temp folder outside the
-  repository> <commit>`, then `git worktree remove` it.
-- The pre-merge backups (`..\DazBlender-premerge\`: the old `.git` folders, bundles and merge scripts) went to the
-  Recycle Bin on 2026-12-18; nothing in them was unique. mcp's `29c0a32`, `476af2a` and `a966f35` were never on its
-  main: `29c0a32` (an id from before the 2026-12-08 rewrite) has the tree of `7af401c`; `476af2a` and `a966f35` (the
-  dropped `release-0.2` branch) are in `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211\release-0.2.bundle`.
-- Earlier rule files: `git show 36123b9:AGENTS.md` (also `:mcp/AGENTS.md`, `:bridge/AGENTS.md`; before plan item 67),
-  `5ea3e41` with the same three paths (before item 73); where each rule went: `docs/ai/agents/history.md`.
-
 ## Human decisions (those of one area are in its AGENTS.md)
 
 - 2026-12-04, 2026-12-05: license GPL-3.0-or-later for everything; Daz Studio 6.26 and later only (no DS 4.24); Blender
@@ -252,5 +232,5 @@ one at a time (below).
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-transfer.md`, `docs/ai/agents/acceptance-ai.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands: `Ferry N`, `mcp N` (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before writing DAZ Script (DS 6.26 findings) or changing code for an area it has a section on (loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |
-| `docs/ai/agents/history.md` | How a finished item was scoped, done, accepted or measured, its known limitations, or a user answer (Chinese, 1.1 MB: grep its headings, read one section). |
+| `docs/ai/agents/history.md` | How a finished item was scoped, done, accepted or measured, its known limitations, a user answer, or git on commits from before 2026-12-23 (its section 合并之前的历史) (Chinese, 1.1 MB: grep its headings, read one section). |
 | `docs/调研.md` | Choosing an approach, a channel, a tool set or a security measure, comparing with existing bridges and MCP servers, or deciding what to support (Chinese, 480 KB: the table on top, then one section). |

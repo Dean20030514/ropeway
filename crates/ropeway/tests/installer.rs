@@ -403,6 +403,18 @@ fn sub_tests<T>(cases: impl IntoIterator<Item = (String, T)>, mut check: impl Fn
     assert!(failed.is_empty(), "failed: {failed:?}");
 }
 
+/// sub_tests for cases that share nothing, four at once (most of the time goes into the programs they start).
+fn sub_tests_at_once<T: Send>(cases: Vec<(String, T)>, check: impl Fn(T) + Sync) {
+    let queue = std::sync::Mutex::new(cases.into_iter());
+    let next = || queue.lock().unwrap().next();
+    let one_by_one = || sub_tests(std::iter::from_fn(next), |case| check(case));
+    let passed = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..4).map(|_| s.spawn(one_by_one)).collect();
+        threads.into_iter().map(|t| t.join().is_ok()).collect::<Vec<_>>()
+    });
+    assert_eq!(passed, [true; 4], "the cases that failed are named above");
+}
+
 // ---------------------------------------------------------------- the command line
 
 #[test]
@@ -1095,9 +1107,9 @@ fn append_byte(path: &Path) {
     OpenOptions::new().append(true).open(path).unwrap().write_all(b"\0").unwrap();
 }
 
-type Change = Box<dyn Fn(&mut Setup)>;
+type Change = Box<dyn Fn(&mut Setup) + Send>;
 
-fn change(f: impl Fn(&mut Setup) + 'static) -> Change {
+fn change(f: impl Fn(&mut Setup) + Send + 'static) -> Change {
     Box::new(f)
 }
 
@@ -1234,7 +1246,8 @@ fn all_fine() {
 
 #[test]
 fn each_problem_is_reported_with_its_fix() {
-    sub_tests(problems().into_iter().map(|p| (p.0.to_string(), p)), |(_, breaks, says, fix)| {
+    let cases = problems().into_iter().map(|p| (p.0.to_string(), p)).collect();
+    sub_tests_at_once(cases, |(_, breaks, says, fix)| {
         let mut s = Setup::new();
         breaks(&mut s);
         let (code, lines) = s.status();

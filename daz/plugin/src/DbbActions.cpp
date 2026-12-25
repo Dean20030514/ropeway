@@ -89,7 +89,7 @@ void DbbScriptAction::executeAction()
     }
     script->unref();
     if (!error.isEmpty()) {
-        tell(title, QStringLiteral("%1 stopped: %2").arg(path, error));
+        tell(title, QStringLiteral("%1 stopped with an error: %2").arg(path, error));
     }
 }
 

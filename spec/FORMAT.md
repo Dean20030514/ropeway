@@ -304,28 +304,32 @@ Root plan item 83: a whole export can give the figures it holds their shape in t
 as new objects. The package is an ordinary one; the reader is told so (`MAILBOX.md` M18's option `update_figure`, or a box
 in File > Import).
 
-- The reader keeps, with each mesh it imports, the rest shape Daz sent (`Mesh.vertices`), a checksum of every morph's
-  deltas, and with the armature the scales Daz gave the figure and its bones. What differs from them later is the
-  user's: a sculpt on the reference shape, a shape key rewritten. A figure is also recognized by the rest shape kept
-  ("Fitted to a figure not in the package"), so a sculpt does not make the reader refuse a later update or clothing.
+- The reader keeps, with each mesh it imports, the rest shape Daz sent (`Mesh.vertices`), what tells every morph's
+  deltas from edited ones, and with the armature the scales Daz gave the figure and its bones. What differs from them
+  later is the user's: a sculpt on the reference shape, a shape key edited. A figure is also recognized by the rest
+  shape kept ("Fitted to a figure not in the package"), so a sculpt does not make the reader refuse a later update or
+  clothing.
 - The figure is the one with the same name, `asset_url` and vertex count, whatever its shape: the only one in the scene,
   or the selected one. Before anything changes the reader refuses, saying why, when there is none or several; when its
   mesh has other faces or another vertex order, its bones other names, parents, axes or rotation orders; when the package
   lacks a slider the figure has, a `shape` or `expression` morph it was imported with, or every `corrective` one; when a
   new morph has the name of a shape key of the user's; when its data is linked or shared, or its armature is hidden. A
-  fitted figure that does not match is left out with a warning.
+  fitted figure that does not match, or whose mesh is linked or shared (with what is fitted to it), is left out with a
+  warning.
 - Then, in place: the vertices of the reference shape and of every shape key move by the change of the rest shape; the
-  morphs of the package replace the deltas the user has not changed, new ones are added, one the user deleted stays away,
-  one the package has no longer is at 0; rest bones, helper bones, drivers, formulas, slider defaults, scales and
-  volumes are those an import of the package gives. Weights, modifiers, materials, constraints, actions, collections,
-  shape keys and bones of the user's stay, and so do slider and shape key values the user has moved. The pose stays:
-  Daz's is not taken. A Rigify control rig of the reader's is generated again at the new joints with the user's
-  channels, constraints, properties, drivers and animation on it.
+  morphs of the package replace the deltas the user has not changed (a shape key they edited stays, and is named when
+  Daz changed its morph), new ones are added, one the user deleted stays away, one the package has no longer is at 0;
+  rest bones, helper bones, drivers, formulas, slider defaults, scales and volumes are those an import of the package
+  gives. Weights, modifiers, materials, constraints, actions, collections, shape keys and bones of the user's stay, and
+  so do slider and shape key values the user has moved. The pose stays: Daz's is not taken. A Rigify control rig of the
+  reader's is generated again at the new joints with the user's channels, constraints, properties, drivers and animation
+  on it.
 - Not taken: materials, UVs, weights, HD detail, props, geografts, shells, strands, cameras, lights, world and exposure;
   the reader names the objects it left out.
-- A figure from a reader that did not keep the rest shape is measured against the package it was imported from, when that
-  is still there and unchanged. Without it a sculpt on the reference shape cannot be told from Daz's shape: the reader
-  refuses, and goes on without the sculpt only when the user says so.
+- A figure from a reader that did not keep the rest shape is measured against the package it was imported from, when
+  that is still there and unchanged. Without it a sculpt on the reference shape cannot be told from Daz's shape: the
+  reader refuses, and goes on without the sculpt only when the user says so. It then leaves every shape key that differs
+  from the package's morph as it is, and names it.
 
 ## Shells
 
@@ -877,7 +881,7 @@ item 84): a pose with the clothing as dForce left it.
 - `cache/<id>.pc2`, a PC2 point cache, little-endian: a 32-byte header (`POINTCACHE2` and a zero byte; int32 version
   1; int32 `vertex_count`; float32 start frame, `timeline.start_frame`; float32 sampling, 1; int32 `frame_count`), then
   for each frame of the timeline `vertex_count` × 3 float32 coordinates in the order of `Mesh.vertices`. Its size is
-  `32 + 12 × vertex_count × frame_count` bytes. `crates/dbb-format/src/pointcache.rs` (`dbb_format.pointcache`) reads and writes it.
+  `32 + 12 × vertex_count × frame_count` bytes. `crates/dbb-format/src/pointcache.rs` reads and writes it.
 - The points are the base mesh Daz shows at that frame (base resolution: the simulated cage, before SubD) in the
   object's space at that frame: Daz's world-space vertices through the inverse of the object's world matrix at that
   frame (`animation.world_matrices`, or `world_matrix` when it has none), the space of `Mesh.vertices`. They are
@@ -888,7 +892,8 @@ item 84): a pose with the clothing as dForce left it.
 - Daz Studio writes a cache, when asked (`exportPackage` option `simulation`, or `simulate`, which runs dForce first;
   with `animation` the frames of the play range, else a still of the current one), for every exported object that a
   simulation moves: one with a dForce modifier (`DzDForceModifier`) whose Simulation Object Type is not Static Surface
-  (strand hair and geometry shells excepted). It writes what Daz shows at each frame, whatever the
+  (strand hair and geometry shells excepted), also when it is frozen or hidden and `simulate` leaves it as it is. It
+  writes what Daz shows at each frame, whatever the
   simulation covered: in DS 6.26 frames past a simulated range show its last simulated shape, and an object never
   simulated shows the shape the pose gives (its cache then only replaces what the armature would do).
 - Importers play the cache in place of the object's own deformation: Blender puts a Mesh Cache modifier first
@@ -896,7 +901,9 @@ item 84): a pose with the clothing as dForce left it.
   animation's keys put it on) and turns the object's Armature modifier off. Posing the figure or changing its shape
   keys no longer moves the object; Subdivision and the other modifiers after it still apply. A still is shown at every
   frame of the scene, whose frame rate, frames and actions stay as they are; it belongs to the pose of the package, so
-  an import without that pose leaves it out with a warning.
+  an import without that pose leaves it out with a warning. So does clothing attached to a figure already in the scene
+  that stands in another pose there (at the frame shown, or that of `current_frame` with an animation): a bone the
+  clothing is weighted to is more than 0.1 cm off at its joint or 10 cm from it.
 
 ## Mesh smoothing
 

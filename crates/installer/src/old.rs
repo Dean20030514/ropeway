@@ -95,8 +95,7 @@ pub fn parts(env: &Env, product: Product) -> Vec<String> {
     }
     if product == Product::Ferry {
         for s in Scripts::all(&ferry_record(env)).unwrap_or_default() {
-            let (missing, changed) = s.compare();
-            if missing.len() + changed.len() < s.files.len() {
+            if s.left() {
                 found.push(format!("DAZ 脚本 {}", s.folder)); // files the user changed stay theirs
             }
         }

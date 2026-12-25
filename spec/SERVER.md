@@ -364,8 +364,9 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content directories
   (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is `failed`,
   saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts of another version than the plugin's
-  (the module's `PLUGIN_VERSION`, older, newer or none), telling the user to run `ropeway.exe` from the current
-  release package, which installs the Daz scripts and the Blender extension together; both before anything is written.
+  (the module's `PLUGIN_VERSION`, older, newer or none), telling the user to close Daz Studio and then run `ropeway.exe`
+  from the current release package, which installs the plugin, the Daz scripts and the Blender extension together; both
+  before anything is written.
   `nodes` (default: the selected nodes; none is `invalid_arguments`) go out with what is fitted to them, as the
   transfer's Send to Blender does; a figure given without the figure it is fitted to goes alone (Ferry plan item 12.4:
   Blender attaches it to that figure when it is already imported there, B13). Cameras among the nodes go into the
@@ -392,10 +393,15 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   shape Daz Studio shows of every object dForce moves as vertex caches (Ferry plan item 10.3): at every frame with
   `animation`, else as it is now (root plan item 84). `simulate` (default false) runs dForce first, with the scene's own
   settings, for the current frame or, with `animation`, the play range, and then sends as `simulation` does, set or not.
-  Nothing can stop it once it runs, and Daz Studio answers no other call until it is over (its presence goes on, M6).
-  When dForce fails, the user cancels it in Daz Studio's progress window, or an object ends up more than 30 cm from its
-  pose, the call is `failed` with the reason and no package is written; with nothing to simulate the export goes on as
-  without it, with a warning.
+  Only what is sent is simulated (root plan item 88): dForce simulates every visible object of the scene that is not
+  frozen and drops what an earlier simulation left on it, so the others' Freeze Simulation is on meanwhile and then as it
+  was; one that cannot be frozen makes the call `failed` before anything is simulated.
+  Nothing can stop dForce once it runs, and Daz Studio answers no other call until it is over (its presence goes on, M6).
+  When dForce fails, the user cancels it in Daz Studio's progress window, or an object fitted to a figure ends up more
+  than 30 cm from its pose (one fitted to nothing may fall farther), the call is `failed` and no package is written; the
+  message gives the reason, that the earlier simulation of what was to be sent was cleared, and Daz Studio's commands to
+  clear or simulate it anew. With nothing to simulate the export goes on with a warning; frozen or hidden clothing goes
+  in the shape Daz Studio shows.
   `update` (plan item 25) has the exporter write updates of figures already imported in Blender (exchange format 0.11,
   its "Pose updates" and "Slider updates"; Ferry plan items 14.2 and 14.3), for the nodes' figures (a fitted item's
   own figure) and what is fitted to them: `pose` (`poseOnly`) their pose, slider values, transform and, with
@@ -409,7 +415,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `Ropeway/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's label, at most 60
   characters; `-2` and on when taken). The export runs under a busy cursor, during which the plugin starts nothing of
   its own while the exporter lets events through. The scene is left as it was and nothing goes into the undo history
-  (the exporter puts back what it changes), with two exceptions: what `simulate` simulated stays in the scene, where
+  (the exporter puts back what it changes), with two exceptions: what `simulate` simulated stays in the scene in place of
+  an earlier simulation of the same objects, also when the export fails after it (the message then says so), where
   Daz Studio's Clear Simulation Data removes it and Undo does not, and, from Daz Studio, while the exporter poses
   the figure, its auto-follow adds the figure's corrective morphs, at value 0, to fitted items that lacked them (54
   modifiers for Genesis 9 with a shirt; the same as the transfer's own export adds, measured 2026-12-06). The result
@@ -418,8 +425,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   group keys, up to 50 of the nodes that went alone with the figure each is fitted to (`without_figure`; the next step
   then says they attach only to a figure already imported in Blender), the animation (frame rate, frames, animated
   objects, vertex caches; null without it), the labels of up to 50 objects that went as dForce left them (`simulation`,
-  only when there are some, with whether this call ran dForce, for how many seconds, and then a note that the result
-  stays in the scene), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
+  only when there are some or this call ran dForce, with whether it did, for how many seconds, and then a note that the
+  result stays in the scene), the cameras the exporter wrote (`cameras`: id, label, whether animated; up
   to 50, only when there are some), the lights it wrote (`lights`: id, label; up to 50, only when there are some), up
   to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in the
   exporter is `failed` naming the folder, which may hold what it wrote.
@@ -442,8 +449,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   of the package loads, the loader (`loadOrPutBack`, the one Load from Blender uses) cancels the step and puts back
   what Daz Studio's undo does not reach: new objects and morphs, the shape of morphs loaded before, the timeline, the
   viewport camera, the render size with its ratio and locks, and the selection; the call is then `failed` with the
-  loader's reasons, what could not be put back and the clothing it saved. Files the loader writes stay: morph `.dsf`
-  files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
+  loader's reasons, what could not be put back and the clothing it saved, whole or in part. Files the loader writes stay:
+  morph `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
   afterwards puts every value back, the keys, the time step, both ranges and the time included,
   with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A
   loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added to fitted items while the
@@ -798,9 +805,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   properties and drivers. It is the taking back of all three ways into Blender (`rollback.py`, plan item 75;
   `MAILBOX.md` M18). The call is `failed`
   with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
-  the figures already in the scene, which the importer finds and checks before changing anything (its `ImportError_`);
-  when it fails with another error, the message says the figures it updates may be partly changed instead of that
-  nothing was changed. The result gives
+  the figures already in the scene, which the importer finds and checks before changing anything; when it fails after
+  that, the message says the figures it updates may be partly changed instead of that nothing was changed. One undo step
+  named `Ropeway import_daz_package (failed)` then takes back what stayed, as it does what the taking back could not put
+  back. The result gives
   the folder, format version, the extension's version (`bridge_version`, compared with the other side's by S18) and
   the manifest's generator, the new collections, up to 50 new objects (name, type, package id, parent; a camera's or
   light's package id is its camera or light record's, both objects of a two-sided light having its id; an object

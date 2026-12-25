@@ -773,6 +773,30 @@ fn long_calls() {
     assert!(!h.server.out().iter().any(|m| m["method"] == "notifications/progress"));
 }
 
+#[test]
+fn a_call_that_becomes_a_job_leaves_a_newer_call_with_its_id_alone() {
+    // rules S12 and S17: the id was used again while the first call still ran; answering the first with a job must not
+    // make the newer one impossible to cancel
+    let mut h = Harness::with(10.0, "daz", None); // the newer call waits for the first one's end to be claimed
+    h.app(with_tools(4242, vec![("nap", nap())]));
+    h.server.set_detach_s(1.0);
+    h.server.set_progress_every_s(0.05);
+    let id = json!(1);
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "nap", "arguments": {"seconds": 1.6}, "_meta": {"progressToken": "p"}}}));
+    // its first progress: it has read when to become a job, so the longer time is for the newer call alone
+    assert!(wait_for(WAIT, || h.server.out().iter().any(|m| m["method"] == "notifications/progress")));
+    h.server.set_detach_s(30.0);
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "nap", "arguments": {"seconds": 0.1}}}));
+    assert!(h.maybe_response(&id, Duration::ZERO).is_none(), "the first call was answered before the id was used again");
+    let first = parsed(&text_of(&h.response(&id, WAIT)));
+    assert_eq!(first["status"], "running", "{first}");
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}}));
+    assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": first["job"], "wait_s": 5}), 2)), "slept");
+    assert!(h.maybe_response(&id, Duration::from_millis(1000)).is_none(), "the cancelled call was answered");
+}
+
 /// A 2026-07-28 request from a client that takes tasks (rule S22), with the chat's `lease` if any.
 fn tasked(h: &mut Harness, method: &str, params: Value, id: i64, lease: Option<Value>) -> Value {
     let mut params = params;

@@ -7,7 +7,8 @@ already in the scene, and moves exactly as it does when both come in one package
 pose, at rest, and when the figure was posed in Blender before the shirt came. What does not fit (no such figure,
 another shape, a moved joint, a figure deformed by a Rigify rig Ropeway did not make, two candidates) comes in on its own
 with a warning (Ropeway's own Rigify rig: test_rigify_attach_synth.py); without the matching the shirt gets an armature
-of its own (negative control).
+of its own (negative control). A shirt with a simulated shape (plan item 88) shows it only on a figure in the pose the
+simulation saw.
 
 Run: cargo xtask blender-run --version all tests/blender/test_attach_synth.py
 No Daz content involved (crates/dbb-synth).
@@ -16,6 +17,7 @@ No Daz content involved (crates/dbb-synth).
 import copy
 import math
 import os
+import struct
 import sys
 import tempfile
 
@@ -67,6 +69,21 @@ def states(importer, arm, shirt):
 def write(tmp, name, manifest, objects):
     folder = os.path.join(tmp, name)
     package.write_package(folder, manifest, objects)
+    return folder
+
+
+def simulated(tmp, name, frames=1):
+    """The shirt alone with a vertex cache (spec/FORMAT.md "Vertex caches"): point i is at x = i cm at every frame, y
+    and z 0. One frame, or frame 0 to `frames - 1` with frame 2 as the package's pose."""
+    manifest, objects = synth.cube_shirt_alone_package()
+    count = objects["CubeShirt"]["mesh"]["vertex_count"]
+    manifest["timeline"] = {"fps": 30.0, "start_frame": 0, "frame_count": frames, "current_frame": min(2, frames - 1)}
+    objects["CubeShirt"]["cache"] = {"file": "cache/CubeShirt.pc2", "vertex_count": count, "frame_count": frames}
+    folder = write(tmp, name, manifest, objects)
+    os.makedirs(os.path.join(folder, "cache"), exist_ok=True)
+    with open(os.path.join(folder, "cache", "CubeShirt.pc2"), "wb") as f:
+        f.write(struct.pack("<12siiffi", b"POINTCACHE2", 1, count, 0.0, 1.0, frames))
+        f.write(b"".join(struct.pack("<3f", i / 100.0, 0.0, 0.0) for i in range(count)) * frames)
     return folder
 
 
@@ -132,6 +149,36 @@ def main():
         err = max_error(evaluated_vertices(shirt), want["new_pose"][0])
         info["posed_first_error_cm"] = err
         checks["posed_first_takes_current_pose"] = err < TOL_CM and armatures() == [arm]
+
+        # D: a simulated shirt shows its shape on the figure in the pose it was simulated in, also one a little off
+        # (0.2 degrees), else its own mesh follows the figure's armature and the import says so
+        drape, moving = simulated(tmp, "drape"), simulated(tmp, "moving", 5)
+
+        def put_on(folder, pose=None, **options):
+            """(shirt, its Mesh Cache modifiers, armature modifier shown, warnings) on a figure in `pose`."""
+            importer = fresh()
+            rf = importer.import_package(figure, bpy.context)
+            if pose:
+                set_pose(importer, bpy.data.objects[rf["armatures"]["CubeFigure"]], pose)
+            r = importer.import_package(folder, bpy.context, **options)
+            shirt = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+            return shirt, [m for m in shirt.modifiers if m.type == "MESH_CACHE"], \
+                all(m.show_viewport and m.show_render for m in shirt.modifiers if m.type == "ARMATURE"), r["warnings"]
+
+        row = [(float(i), 0.0, 0.0) for i in range(16)]
+        near = {"upper": ("x", 30.2)}  # the package's pose: upper turned 30 degrees, lower not
+        for label, folder, pose, options in (("drape", drape, None, {}), ("drape_near", drape, near, {}),
+                                             ("moving", moving, None, {}),
+                                             ("moving_retimed", moving, None, {"set_timeline": False})):
+            shirt, caches, shown, warnings = put_on(folder, pose, **options)
+            info[label] = {"warnings": warnings, "error_cm": max_error(evaluated_vertices(shirt), row)}
+            checks[f"{label}_shown"] = len(caches) == 1 and not shown and info[label]["error_cm"] < TOL_CM and \
+                not [w for w in warnings if "simulated" in w]
+        for label, folder in (("drape_posed", drape), ("moving_posed", moving)):
+            shirt, caches, shown, warnings = put_on(folder, NEW_POSE)
+            info[label] = {"warnings": warnings, "error_cm": max_error(evaluated_vertices(shirt), want["new_pose"][0])}
+            checks[f"{label}_left_out"] = not caches and shown and info[label]["error_cm"] < TOL_CM and \
+                len([w for w in warnings if "the simulated shape is left out" in w and "another pose" in w]) == 1
 
         # what does not fit comes in on its own, with a warning
         def on_own(label, prepare=None, fig_change=None, expect=""):

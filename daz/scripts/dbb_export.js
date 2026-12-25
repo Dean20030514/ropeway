@@ -16,8 +16,9 @@
 // animation: the play range
 // frame by frame (spec/FORMAT.md "Animation"); simulation: the shape Daz shows of every object a simulation moves, at
 // every frame or, without animation, as it is now ("Vertex caches"); simulate (root plan item 84): run dForce for it
-// first (dbb_simulate.js), which nothing can stop: nothing is exported when that fails, and with nothing to simulate
-// the export goes on as without it. Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
+// first (dbb_simulate.js), for the exported objects alone, which nothing can stop: nothing is exported when that fails,
+// and clothing it does not move (frozen, hidden) goes as it looks now.
+// Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
 // allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
 // nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
 // updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, spec/FORMAT.md "Lights
@@ -60,40 +61,42 @@ function prepareFolder(folder, keepFiles) {
     if (!new DzDir(objects).exists() && !dir.mkpath(objects)) {
         throw new Error("cannot create folder " + objects);
     }
-    // A package written earlier into the same folder: remove its object files (and their array files) so none are
-    // left over. Only when manifest.json says the folder is an exchange package, so no other files are ever touched.
+    // A package written earlier into the same folder: its files go, so none are left over. Only those the exporter wrote
+    // for the objects its manifest lists and the textures these name, never another file: the user chose the folder.
     const old = readText(folder + "/manifest.json");
-    if (old && old.indexOf(FORMAT) >= 0) {
-        const od = new DzDir(objects);
-        const names = od.entryList(["*.json", "*" + ARRAY_SUFFIX], DzDir.Files);
-        for (let i = 0; i < names.length; i++) {
-            od.remove(names[i]);
-        }
-        if (keepFiles) {
-            return;
-        }
-        const td = new DzDir(folder + "/" + TEXTURE_DIR);
-        if (td.exists()) {
-            const files = td.entryList(["*"], DzDir.Files);
-            for (let i = 0; i < files.length; i++) {
-                td.remove(files[i]);
-            }
-        }
-        const sd = new DzDir(folder + "/" + STRAND_DIR);
-        if (sd.exists()) {
-            const files = sd.entryList(["*.bin"], DzDir.Files);
-            for (let i = 0; i < files.length; i++) {
-                sd.remove(files[i]);
-            }
-        }
-        const cd = new DzDir(folder + "/" + CACHE_DIR);
-        if (cd.exists()) {
-            const files = cd.entryList(["*.pc2"], DzDir.Files);
-            for (let i = 0; i < files.length; i++) {
-                cd.remove(files[i]);
-            }
-        }
+    if (!old || old.indexOf(FORMAT) < 0) {
+        return;
     }
+    let ids = [];
+    try {
+        ids = JSON.parse(old).objects.map(function (o) { return String(o.id); })
+            .filter(function (id) { return /^[A-Za-z0-9_.-]+$/.test(id); });
+    } catch (e) {
+        // a manifest nobody can read: only it goes
+    }
+    const files = [];
+    if (!keepFiles) {
+        [old].concat(ids.map(function (id) { return readText(objects + "/" + id + ".json") || ""; })).forEach(function (t) {
+            packedTextures(t).forEach(function (path) { files.push(path); });
+        });
+        ids.forEach(function (id) {
+            files.push(STRAND_DIR + "/" + id + ".bin", CACHE_DIR + "/" + id + ".pc2", HD_DIR + "/" + id + ".bin");
+        });
+    }
+    ids.forEach(function (id) { files.push("objects/" + id + ".json", "objects/" + id + ARRAY_SUFFIX); });
+    // the manifest first: an export that fails from here on must not leave the old package looking whole
+    ["manifest.json"].concat(files).forEach(function (path) {
+        const f = new DzFile(folder + "/" + path);
+        if (f.exists() && !f.remove() && path === "manifest.json") {
+            throw new Error("cannot replace " + folder + "/manifest.json");
+        }
+    });
+}
+
+function packedTextures(text) {
+    // the files in the package's textures folder that the JSON `text` names (asciiJson(): \uXXXX is the only escape)
+    return (text.match(/"textures\/(?:[^"\\\/]|\\u[0-9a-f]{4})+"/g) || []).map(function (s) { return JSON.parse(s); })
+        .filter(function (path) { return /^textures\/[^\\\/]+$/.test(path); });
 }
 
 // ---------------------------------------------------------------- array files
@@ -3230,22 +3233,26 @@ function poseRoots(nodes, warnings, what) {
 }
 
 // opts.progress(text, part), when given, is told each stage and how much is done (0 to 1); false from it before the
-// package's files are touched ends the export: { ok: false, cancelled: true }, the scene and the folder as they were.
+// package's files are touched ends the export: { ok: false, cancelled: true, simulation }, the scene and the folder as
+// they were, but for a dForce simulation made for it (`simulation`, as in a finished export; else null), which stays.
 // From the first file on the package is always finished.
 const CANCELLED = new Error("cancelled");
+const SIMULATION_STAYS = "The dForce simulation stays in the scene; Clear Simulation Data removes it";
 
 function exportPackage(opts) {
+    const made = { simulation: null };
     try {
-        return keepKeys(function () { return exportPackageNow(opts); });
+        return keepKeys(function () { return exportPackageNow(opts, made); });
     } catch (e) {
         if (e !== CANCELLED) {
-            throw e;
+            throw made.simulation ? new Error((e && e.message ? e.message : e) + "\n" + SIMULATION_STAYS) : e;
         }
-        return { ok: false, cancelled: true, folder: String(opts.folder), objects: [], warnings: [], timings: {} };
+        return { ok: false, cancelled: true, folder: String(opts.folder), objects: [], warnings: [], timings: {},
+            simulation: made.simulation };
     }
 }
 
-function exportPackageNow(opts) {
+function exportPackageNow(opts, made) {
     const t0 = Date.now();
     const warnings = [];
     const timings = {};
@@ -3258,6 +3265,9 @@ function exportPackageNow(opts) {
         if (opts.progress && opts.progress(text, part) === false && !writing) {
             throw CANCELLED;
         }
+    }
+    function refused(reason) { // first, before what else there is to say: the AI tools' answer is cut at its end
+        return { ok: false, folder: folder, objects: [], warnings: [reason].concat(warnings), timings: timings };
     }
     const poseOnly = !!opts.poseOnly;
     // plan item 14.3 (spec/FORMAT.md "Slider updates"): only the slider groups opts.sliders names, added to figures
@@ -3344,8 +3354,8 @@ function exportPackageNow(opts) {
         }
     }
     if (!entries.length && !cameraEntries.length && !lightEntries.length) {
-        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
-            + (update ? "" : ", a prop, a camera or a light")]), timings: timings };
+        return refused(update ? "nothing to export: select a figure"
+            : "nothing to export: select a figure, a prop, a camera or a light");
     }
     // the objects a simulation moves (an update has no vertices to move), which dForce is run for when asked to
     const movable = update ? [] : entries.filter(function (e) {
@@ -3357,12 +3367,13 @@ function exportPackageNow(opts) {
         const ran = dforce.run(movable, { animation: !!opts.animation, limitCm: opts.simulateLimitCm, settle: settle });
         timings.simulation = Math.round(ran.seconds * 1000);
         if (ran.state === "failed") {
-            return { ok: false, folder: folder, objects: [], warnings: warnings.concat([ran.message]), timings: timings };
+            return refused(ran.message);
         }
         if (ran.state === "none") {
             warnings.push(ran.message);
         } else {
             simulated = ran;
+            made.simulation = { ran: true, seconds: ran.seconds, objects: ran.objects };
         }
     }
     // objects first: their ids do not change with cameras and lights
@@ -3422,9 +3433,8 @@ function exportPackageNow(opts) {
     const sliderKeys = {};
     (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
     if (slidersOnly && Object.keys(sliderKeys).some(isShapeKey)) {
-        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["sliders only: shape groups "
-            + "cannot be added to a figure already in Blender; send the whole figure with them ticked"]),
-            timings: timings };
+        return refused("sliders only: shape groups cannot be added to a figure already in Blender; send the whole figure "
+            + "with them ticked");
     }
     const slidersOf = {};
     const candidatesOf = {}; // a slider update measures the rest shape with every one of them at 0
@@ -3448,8 +3458,7 @@ function exportPackageNow(opts) {
         }
     });
     if (slidersOnly && none.length) {
-        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["sliders only: tick the pose "
-            + "control groups to add to " + none.join(", ")]), timings: timings };
+        return refused("sliders only: tick the pose control groups to add to " + none.join(", "));
     }
 
     // pose-driven correctives, expression morphs, driven channels, slider offsets and joint centres of every root
@@ -3565,9 +3574,9 @@ function exportPackageNow(opts) {
     // values changed above were set back at the current time, and Daz keys a property changed at a time other than
     // 0 even when it had no keys (4 keys left on a keyed control, 377 controls of Genesis 9 keyed at frame 7 in
     // tests/daz/anim_g9.dsa), so the keys are put back first
-    // with opts.simulation, or after opts.simulate, the shape of every object a simulation moves too (spec/FORMAT.md
-    // "Vertex caches"): at every frame, or without the animation as it is now
-    const cached = opts.simulation || simulated ? movable : [];
+    // with opts.simulation or opts.simulate, the shape of every object a simulation moves too (spec/FORMAT.md "Vertex
+    // caches"), one that is frozen and keeps its drape included: at every frame, or without the animation as it is now
+    const cached = opts.simulation || opts.simulate ? movable : [];
     const cacheKeys = {};
     cached.forEach(function (n) { cacheKeys[nodeKey(n)] = true; });
     let anim = null;
@@ -3680,9 +3689,13 @@ function exportPackageNow(opts) {
                 record.mesh = emptyMesh();
                 record.source.vertex_count = 0;
             }
+            const cache = anim ? anim.caches[nodeKey(node)] : null;
+            const graft = update || e.type !== "figure" ? null : exportGraft(node);
+            const welded = graft && record.conform_target; // drawn as part of its figure
             if (!update && !e.strands && !node.inherits("DzGeometryShellNode")) {
-                record.smoothing = smoothingRecord(node, record.conform_target || toRef ? e.conform : null, solid,
-                    warnings);
+                // Blender smooths no vertex cache: nothing to warn about then
+                record.smoothing = welded ? null : smoothingRecord(node, record.conform_target || toRef ? e.conform : null,
+                    solid, cache ? [] : warnings);
             }
             if (e.type === "figure") {
                 tp = Date.now();
@@ -3690,12 +3703,8 @@ function exportPackageNow(opts) {
                 parts.figure += Date.now() - tp - fd.weightsMs;
                 parts.weights += fd.weightsMs;
                 const corr = corrOf[nodeKey(node)];
-                record.graft = null;
-                const graft = update ? null : exportGraft(node);
-                if (graft && record.conform_target) {
-                    record.graft = graft;
-                    record.smoothing = null; // drawn as part of its figure
-                } else if (graft) {
+                record.graft = welded ? graft : null;
+                if (graft && !welded) {
                     warnings.push(node.getLabel() + ": geograft exported without its target figure; not welded");
                 }
                 if (toRef) {
@@ -3718,9 +3727,9 @@ function exportPackageNow(opts) {
             if (anim && anim.byKey[nodeKey(node)]) {
                 record.animation = anim.byKey[nodeKey(node)];
             }
-            if (anim && anim.caches[nodeKey(node)]) {
+            if (cache) {
                 const tc = Date.now();
-                record.cache = writeCache(folder, e.id, anim.caches[nodeKey(node)], anim.timeline);
+                record.cache = writeCache(folder, e.id, cache, anim.timeline);
                 timings.caches = (timings.caches || 0) + Date.now() - tc;
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
@@ -3777,13 +3786,14 @@ function exportPackageNow(opts) {
     }
     writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
     timings.total = Date.now() - t0;
+    const asSimulated = anim ? Object.keys(anim.caches).map(function (k) { return anim.caches[k].label; }) : [];
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
         animation: anim && !anim.still ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
             objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null,
-        simulation: anim && Object.keys(anim.caches).length ? { ran: !!simulated, seconds: simulated ? simulated.seconds : 0,
-            objects: Object.keys(anim.caches).map(function (k) { return anim.caches[k].label; }) } : null };
+        simulation: simulated || asSimulated.length ? { ran: !!simulated, seconds: simulated ? simulated.seconds : 0,
+            objects: asSimulated } : null };
 }
 
 module.exports = {

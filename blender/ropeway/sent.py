@@ -6,17 +6,20 @@
 the figure since can be told from it:
 
 - on the mesh, REST: the rest shape as Daz has it. Sculpted on the Basis, the mesh differs from it by the sculpt;
-- in the entries of obj["dbb_morphs"], "sent": a checksum of the morph's deltas (importer.put_shape_key);
+- in the entries of obj["dbb_morphs"], "sent": sums of the morph's deltas (importer.put_shape_key), by which a shape key
+  the user edited is told from one that is as Daz sent it;
 - on the armature, SCALES: the figure's scale and the scales of its bones, as Daz's shape gives them (a character's
   proportions; those that shape sliders drive are on helper bones and left out, importer.apply_user_channels);
 - on a mesh with an HD shape whose rest shape changed since, HD_REST: the one the HD shape came with (bake.py measures
   sculpted detail there).
 
-Figures from before that have none of it: resend.py reads it from the package they came from.
+Figures from before that have none of it: resend.py reads it from the package they came from. (For one day, 2026-12-24,
+"sent" was a checksum, text: it counts as missing.)
 """
 
+import functools
 import json
-import zlib
+import math
 
 import numpy as np
 
@@ -25,6 +28,7 @@ from .dbb_format import arrays
 REST = "dbb_rest"  # on a mesh: float32 x, y, z of every vertex (Blender metres), as bytes
 HD_REST = "dbb_rest_hd"
 SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones": {name: [x, y, z]}}, 1 left out
+SUMS = 32  # how many numbers `sums` gives
 
 
 def put_rest(me, points):
@@ -50,14 +54,33 @@ def rest(me, key=REST):
     return np.frombuffer(raw, dtype=np.float32)
 
 
-def deltas_of(count, morph):
-    """The deltas of a Morph record as a flat float32 array over all `count` vertices (Blender metres)."""
-    return np.frombuffer(arrays.key_coordinates(np.zeros(3 * count), morph["deltas"]), dtype=np.float32)
+@functools.lru_cache(maxsize=4)
+def _places(size):
+    """(which of the SUMS, sign) of each of `size` coordinates: its number, mixed (splitmix64)."""
+    x = np.arange(1, size + 1, dtype=np.uint64) * np.uint64(0x9E3779B97F4A7C15)
+    x = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+    x = (x ^ (x >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+    x ^= x >> np.uint64(31)
+    return (x % np.uint64(SUMS)).astype(np.intp), np.where(x >> np.uint64(63), -1.0, 1.0)
 
 
-def checksum(count, morph):
-    """A checksum of the deltas of a Morph record of a mesh with `count` vertices."""
-    return f"{zlib.crc32(deltas_of(count, morph)):08x}"
+def sums(deltas):
+    """SUMS numbers that tell the deltas of a shape key (flat, Blender metres) from others: every coordinate is added to
+    or taken from one of them. Blender keeps coordinates in float32, so a key read back has almost the deltas it was
+    written with: its sums are almost the same too (`same`), which no checksum is."""
+    place, sign = _places(len(deltas))
+    return np.bincount(place, weights=sign * deltas, minlength=SUMS).tolist()
+
+
+def same(a, b, count):
+    """Whether the sums `a` and `b` are of the same deltas of a mesh with `count` vertices. Rounding leaves up to 1e-7 m
+    on a coordinate, once more each time the rest shape moves; a Genesis 9 body passes when they differ by 0.1 mm."""
+    return max(abs(x - y) for x, y in zip(a, b)) <= 2e-6 * math.sqrt(max(1.0, 3 * count / SUMS))
+
+
+def morph_sums(count, morph):
+    """The sums of the deltas of a Morph record of a mesh with `count` vertices."""
+    return sums(np.frombuffer(arrays.key_coordinates(np.zeros(3 * count), morph["deltas"]), dtype=np.float32))
 
 
 def put_scales(rig, figure, bones):

@@ -149,9 +149,10 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   what Blender is busy with, M13), and otherwise waits for the reply. Its user may cancel: an unclaimed request is
   withdrawn, a claimed one goes on without being waited for. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh
   Daz presence lists `import_package` it waits up to 10 s for the claim and then for the reply; otherwise, or when
-  nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which loads the
-  newest pending request without asking for a file. Daz Studio's presence comes from its plugin; DAZ Script cannot
-  listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
+  nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which offers the
+  newest pending request without asking for a file and loads the one it offered: nothing when that is gone, or its
+  manifest was written again, by the time the user answers. Daz Studio's presence comes from its plugin; DAZ Script
+  cannot listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
 - **M20 Sent, not taken.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
   request to `unsent/blender.json` instead (an ordinary `import_package` Request, options included), so that Blender's
   sidebar can offer that package with one click. There is one such file: the next replaces it, and Send to Blender

@@ -75,10 +75,16 @@ def last_sent():
     return dict(_sent)
 
 
-def _note(text, warnings=(), unsure=None):
+def show_message(text, warnings=(), unsure=None):
+    """The message, its warnings and unsure() the sidebar shows from now on; the texts go to the system console too."""
     _state.update(last=text, warnings=list(warnings), unsure=unsure)
     for line in (text, *warnings):
         print(f"Ropeway: {line}")
+
+
+def forget():
+    """No message any more: another file is opened, and what it was about is gone."""
+    _state.update(last="", warnings=[], unsure=None)
 
 
 # ---------------------------------------------------------------- receiving
@@ -87,7 +93,7 @@ def note_unsure(manifest, error):
     """File > Import could not update a figure (`error`, rollback.Failed): when it could with what was sculpted lost,
     the sidebar offers that."""
     if isinstance(error.__cause__, resend.Unsure):
-        _note(str(error), unsure={"manifest": manifest, "options": {"update_figure": True}})
+        show_message(str(error), unsure={"manifest": manifest, "options": {"update_figure": True}})
 
 
 def import_request(request, lose_sculpts=False):
@@ -125,7 +131,7 @@ def import_request(request, lose_sculpts=False):
             tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    _note(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings, unsure_of)
+    show_message(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings, unsure_of)
     return ok, message, warnings
 
 
@@ -212,7 +218,7 @@ def poll_sent():
 def _settle(state, text, reply=None):
     _wait.clear()
     _sent.update(state=state, text=text, reply=reply)
-    _note(f"Send to Daz: {text}")
+    show_message(f"Send to Daz: {text}")
     return state, text
 
 

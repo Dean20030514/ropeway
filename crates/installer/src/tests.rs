@@ -1032,6 +1032,55 @@ fn an_extension_that_does_not_load_is_a_failure() {
     assert!(out.contains("Blender 5.2 的扩展已安装并启用，但载入失败"), "{out}");
 }
 
+/// Daz Studio went before Ropeway did, or was never here: the uninstall is done all the same, our own files included.
+#[test]
+fn an_uninstall_without_daz_studio_is_done() {
+    let c = Case::new();
+    let gone = c.root().join("gone").join("plugins");
+    let without_daz = || Env { daz_plugins: Some(gone.clone()), ..c.env(&ALL) };
+    let done = |env: &Env| {
+        let (code, out) = run(env, &REMOVE_IT);
+        assert!(code == 0 && out.contains("✓ DAZ 插件") && out.contains("没有找到 DAZ Studio 6（"), "{out}");
+        assert!(out.contains("✓ 本机文件") && !out.contains("跳过") && !env.data().exists(), "{out}");
+    };
+    // never here: the install says so, and there is no plugin in its record
+    let (code, out) = run(&without_daz(), &INSTALL_IT);
+    assert!(code == 0 && out.contains("– DAZ 插件：跳过。没有找到 DAZ Studio 6（"), "{out}");
+    done(&without_daz());
+    // gone since, and our plugin with it
+    assert_eq!(run(&c.env(&ALL), &INSTALL_IT).0, 0);
+    fs::remove_file(c.plugins().join(DLL)).unwrap();
+    done(&without_daz());
+    // not found, but the plugin recorded is still there: that step waits, and the record with it
+    assert_eq!(run(&c.env(&ALL), &INSTALL_IT).0, 0);
+    let (code, out) = run(&without_daz(), &REMOVE_IT);
+    assert!(code == 0 && out.contains("– DAZ 插件：跳过。没有找到 DAZ Studio 6（"), "{out}");
+    let env = c.env(&ALL);
+    assert_eq!(env.read_record()["plugin"], show(&c.plugins().join(DLL)));
+    assert!(run(&env, &REMOVE_IT).0 == 0 && files_under(&c.plugins()).is_empty() && !env.data().exists());
+    c.assert_real_untouched();
+}
+
+/// The same for a Daz Studio found as the user's is, in its own settings.
+#[test]
+fn the_plugin_of_a_daz_studio_that_is_gone_is_taken_off_the_record() {
+    let c = Case::new();
+    let env = Env { sandbox: false, daz_plugins: None, ..c.env(&ALL) }; // for this one step, never a whole run
+    let root = c.world.real.join("DAZStudio6");
+    fs::remove_file(root.join("DAZStudio.exe")).unwrap();
+    let dll = root.join("plugins").join(DLL);
+    let recorded = json!({"plugin": show(&dll), "version": "0.5.0"}).as_object().unwrap().clone();
+    let mut record = recorded.clone();
+    let notes = daz::uninstall_plugin(&env, &mut record).unwrap();
+    assert!(notes.len() == 1 && notes[0].starts_with("没有找到 DAZ Studio 6（"), "{notes:?}");
+    assert_eq!(Value::Object(record), json!({"version": "0.5.0"}));
+    write(&dll, "MZ plugin");
+    let mut record = recorded.clone();
+    let left = daz::uninstall_plugin(&env, &mut record).unwrap_err();
+    assert!(matches!(left, report::Problem::Skipped(_)), "{left:?}");
+    assert!(record == recorded && dll.is_file());
+}
+
 // ---- the questions --------------------------------------------------------------------------------------------------
 
 fn answers(c: &Case, given: &[&str]) {
@@ -1144,6 +1193,9 @@ fn nobody_is_asked_to_close_a_program_no_step_needs_closed() {
     // nobody can answer (no console), or --yes says not to ask
     for argv in [&["install"][..], &["uninstall"], &INSTALL_IT, &REMOVE_IT] {
         let c = Case::new();
+        if argv[0] == "uninstall" {
+            assert_eq!(run(&c.env(&ALL), &INSTALL_IT).0, 0);
+        }
         c.world.set_running(&open);
         answers(&c, if argv.contains(&"--yes") { &["not asked for"] } else { &[] });
         let (code, out) = run(&c.env(&ALL), argv);
@@ -1168,6 +1220,62 @@ fn nobody_is_asked_to_close_a_program_no_step_needs_closed() {
     answers(&c, &["n"]);
     let (code, out) = run(&c.env(&ALL), &["install"]);
     assert!(code == 1 && !out.contains(CLOSE_IT), "{out}");
+}
+
+/// A program stays open while nothing in it will change, and the steps are done all the same.
+#[test]
+fn nobody_is_asked_to_close_a_program_nothing_changes_in() {
+    let open = [DAZ_EXE, BLENDER_EXE];
+    let done = |c: &Case, env: &Env, argv: &[&str]| {
+        c.world.set_running(&open);
+        answers(c, &["", "not asked for"]);
+        let (code, out) = run(env, argv);
+        assert!(code == 0 && !out.contains(CLOSE_IT) && !out.contains("：跳过。"), "{out}");
+        assert_eq!(c.world.answers.borrow().len(), 1);
+        c.world.set_running(&[]);
+        out
+    };
+    // nothing was installed
+    let c = Case::new();
+    let env = c.env(&ALL);
+    done(&c, &env, &["uninstall"]);
+    assert!(!env.data().exists());
+    // what was installed is in none of them any more: the Blenders from 5.2 on went (an older one runs), or the user
+    // removed the extension in Blender; the scripts and the plugin removed by hand
+    for blenders_gone in [true, false] {
+        let c = Case::new();
+        let env = c.env(&ALL);
+        assert_eq!(run(&env, &INSTALL_IT).0, 0);
+        fs::remove_file(c.plugins().join(DLL)).unwrap();
+        fs::remove_dir_all(c.scripts()).unwrap();
+        for v in VERSIONS {
+            let blender = env.program_files.join("Blender Foundation").join(format!("Blender {v}"));
+            fs::remove_dir_all(if blenders_gone { blender } else { c.profile(v).0 }).unwrap();
+        }
+        done(&c, &env, &["uninstall"]);
+        assert!(!env.data().exists());
+    }
+    // the scripts and the plugin of the package are the ones that are here
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let daz_only = ["install", "--skip", "blender"];
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    let out = done(&c, &env, &daz_only);
+    assert!(out.contains("✓ DAZ 脚本") && out.contains("dsp_Ropeway.dll 已是这个版本"), "{out}");
+    // each thing that will change asks: a new script, one the package has no more, a new plugin
+    let changes: [(&str, fn(&Path)); 3] = [
+        ("Send to Blender.dsa", |pkg| write(&scripts_in(pkg).join("Send to Blender.dsa"), "// newer\n")),
+        ("dbb_export.js", |pkg| fs::remove_file(scripts_in(pkg).join("dbb_export.js")).unwrap()),
+        (DLL, |pkg| write(&pkg.join("daz").join(DLL), "MZ newer")),
+    ];
+    for (what, change) in changes {
+        change(&c.pkg);
+        let (out, asked) = while_open(&c, &daz_only, &open, &[(DAZ_EXE, 1)], &["", ""]);
+        assert!(asked == 1 && out.contains("DAZ Studio 正开着") && !out.contains("：跳过。"), "{what}\n{out}");
+    }
+    assert_eq!(files_under(&c.scripts()), ["Send to Blender.dsa"]);
+    assert_eq!(fs::read_to_string(c.scripts().join("Send to Blender.dsa")).unwrap(), "// newer\n");
+    assert_eq!(fs::read_to_string(c.plugins().join(DLL)).unwrap(), "MZ newer");
 }
 
 /// Explorer unpacks only the program when it is opened inside the zip.

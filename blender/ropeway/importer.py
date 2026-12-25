@@ -39,16 +39,17 @@ ATTACHED_ROOT = "fitted_to:"  # id prefix of the stand-in record of a figure alr
 
 
 class ImportError_(Exception):
-    pass
+    """Why a package cannot be imported, for the user."""
 
 
 # ------------------------------------------------------------------ matrices (lists, double precision)
 
-def mat_inverse(m):
+def mat_inverse(m, what):
+    """The inverse of the matrix `m` that Daz gives `what`."""
     try:
         return pose.mat_inverse(m)
-    except ValueError as e:
-        raise ImportError_(str(e)) from None
+    except ValueError:  # singular
+        raise ImportError_(f"{what} is scaled to 0 in Daz Studio, so the pose cannot be taken over") from None
 
 
 def to_lists(m):
@@ -73,6 +74,7 @@ class Report:
         self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
         self.cameras = {}  # Camera record id -> what cameras.build_cameras made (plan item 19.1)
         self.lights = {}  # Light record id -> what lighting.build_lights made (plan item 19.2)
+        self.changing = False  # an update has checked everything and changes figures of the scene now
 
     def warn(self, text):
         self.warnings.append(text)
@@ -208,10 +210,10 @@ def put_shape_key(obj, mo, basis):
 
 def morph_meta(mo, count):
     """The entry for the Morph record `mo` in obj["dbb_morphs"] of a mesh with `count` vertices. "value": what it was
-    sent at, the shape a displacement bake measures from (bake.py); "sent": a checksum of its deltas (sent.py)."""
+    sent at, the shape a displacement bake measures from (bake.py); "sent": the sums of its deltas (sent.py)."""
     return {"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
             "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or "",
-            "value": float(mo["value"]), "sent": sent.checksum(count, mo)}
+            "value": float(mo["value"]), "sent": sent.morph_sums(count, mo)}
 
 
 def add_shape_keys(obj, rec, rest=None):
@@ -370,10 +372,12 @@ def merge_bones(context, arm_obj, follower):
     return [b["name"] for b in extra]
 
 
-def apply_pose(arm_obj, figure_rec, world_by_bone, order):
-    """Set every pose bone so its posed transform equals Daz's (`world_by_bone`: rest-to-world, Daz space)."""
-    f_inv = mat_inverse(figure_rec["world_matrix"])
-    posed = {}
+def pose_bases(arm_obj, figure_rec, world_by_bone, order):
+    """Bone name -> the matrix_basis with which its posed transform equals Daz's (`world_by_bone`: rest-to-world, Daz
+    space). Changes nothing."""
+    label = figure_rec["label"]
+    f_inv = mat_inverse(figure_rec["world_matrix"], label)
+    posed, out = {}, {}
     bones = arm_obj.data.bones
     for name in order:
         if name not in world_by_bone or name not in bones:
@@ -385,9 +389,15 @@ def apply_pose(arm_obj, figure_rec, world_by_bone, order):
         parent = bone.parent
         rel = a
         if parent is not None and parent.name in posed:
-            rel = pose.mat_mul(mat_inverse(posed[parent.name]), a)
-        basis = pose.mat_mul(pose.mat_mul(mat_inverse(rest), rel), rest)
-        arm_obj.pose.bones[name].matrix_basis = Matrix(basis)
+            rel = pose.mat_mul(mat_inverse(posed[parent.name], f"{label}: {parent.name}"), a)
+        out[name] = Matrix(pose.mat_mul(pose.mat_mul(pose.mat_inverse(rest), rel), rest))
+    return out
+
+
+def apply_pose(arm_obj, bases):
+    """Pose the bones as `pose_bases` gives them."""
+    for name, basis in bases.items():
+        arm_obj.pose.bones[name].matrix_basis = basis
 
 
 # ------------------------------------------------------------------ package
@@ -643,9 +653,9 @@ def pose_attached_bones(rig, rec, root, names):
         parent = world[p]
         if p in figure and p not in names:
             parent = pose.mat_mul(parent, pose.translation([own[p]["center"][k] - figure[p][k] for k in range(3)]))
-        rel = axes.matrix_to_blender(pose.mat_mul(mat_inverse(parent), world[name]))
+        rel = axes.matrix_to_blender(pose.mat_mul(mat_inverse(parent, f"{rec['label']}: {p}"), world[name]))
         rest = to_lists(rig.data.bones[name].matrix_local)
-        rig.pose.bones[name].matrix_basis = Matrix(pose.mat_mul(pose.mat_mul(mat_inverse(rest), rel), rest))
+        rig.pose.bones[name].matrix_basis = Matrix(pose.mat_mul(pose.mat_mul(pose.mat_inverse(rest), rel), rest))
 
 
 # ------------------------------------------------------------------ geografts
@@ -1643,12 +1653,16 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.content_dirs = list(pkg.manifest["content_dirs"])
     objects = dict(pkg.objects)
     ordered = pkg.object_list()
-    if any(r.get("update") for r in ordered):  # plan items 14.2, 14.3: the pose or sliders of figures in the scene
-        from . import update  # it imports this module
-        return update.apply_updates(context, pkg, report, animation, set_timeline)
-    if update_figure:  # root plan item 83
-        from . import resend  # it imports this module
-        return resend.update_figures(context, pkg, report, lose_sculpts)
+    try:
+        if any(r.get("update") for r in ordered):  # plan items 14.2, 14.3: the pose or sliders of figures in the scene
+            from . import update  # it imports this module
+            return update.apply_updates(context, pkg, report, animation, set_timeline)
+        if update_figure:  # root plan item 83
+            from . import resend  # it imports this module
+            return resend.update_figures(context, pkg, report, lose_sculpts)
+    except Exception as e:
+        e.changed = report.changing  # for rollback.py: figures of the scene may be partly changed
+        raise
     # plan item 12.4: a figure fitted to a figure already in the scene follows it as if both had come in this package
     # (its record then names a stand-in for that figure as its conform_target); else it comes in on its own
     attached = {}  # record id -> (figure mesh, armature)
@@ -1849,16 +1863,17 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     for rec in roots:
         rig = rigs[rec["id"]]
         world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
-        centers = pose.current_centers(rec["skeleton"], rec.get("driven_pivots", []), values[rec["id"]]) \
-            if rec.get("driven_pivots") and values[rec["id"]] is not None else None
-        dev = pose.deviation(rec["skeleton"], rec["pose"], rec["world_matrix"], centers)
-        report.pose_deviation_cm[rec["id"]] = max(dev.values()) if dev else 0.0
         order = [b["name"] for b in rec["skeleton"]]
         for name, frec in extra_bones[rec["id"]].items():
             world[name] = next(p["world_matrix"] for p in frec["pose"] if p["bone"] == name)
             order.append(name)
         if apply_daz_pose:
-            apply_pose(rig, rec, world, order)
+            apply_pose(rig, pose_bases(rig, rec, world, order))
+        centers = pose.current_centers(rec["skeleton"], rec.get("driven_pivots", []), values[rec["id"]]) \
+            if rec.get("driven_pivots") and values[rec["id"]] is not None else None
+        dev = pose.deviation(rec["skeleton"], rec["pose"], rec["world_matrix"], centers)
+        report.pose_deviation_cm[rec["id"]] = max(dev.values()) if dev else 0.0
+        if apply_daz_pose:
             for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
                 if values[frec["id"]] is not None:
                     apply_user_channels(rig, frec, values[frec["id"]], _fitted_chain(frec, objects))
@@ -1904,15 +1919,18 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     new_rigs = {r["id"]: rigs[r["id"]] for r in roots}  # a figure already in the scene keeps its sliders' values
     for rig in new_rigs.values():
         set_slider_values(rig)
+    wearers = {rid: (rig, objects[ATTACHED_ROOT + rig.name]["skeleton"]) for rid, (_mesh, rig) in attached.items()}
     if still and apply_daz_pose:
-        report.simulated = anim.play_caches(folder, ordered, made, [float(context.scene.frame_current)], grafts, report)
+        context.view_layer.update()
+        report.simulated = anim.play_caches(folder, ordered, made, [float(context.scene.frame_current)], grafts, report,
+                                            wearers)
     elif still:
         report.warn("the simulated shape is left out: it belongs to the Daz pose, which is not applied")
     if animated:
         t = time.monotonic()
         report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, new_rigs, made, family,
                                                  roots, report, set_timeline, folder=folder, grafts=grafts,
-                                                 cameras=cams)
+                                                 cameras=cams, attached=wearers)
         report.timings["animation"] = round(time.monotonic() - t, 3)
     if collision:
         collide.add_all(ordered, objects, made, attached, grafts, report)

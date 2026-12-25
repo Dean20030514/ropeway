@@ -123,17 +123,19 @@ def new_bases(k, chain, values, done):
     return out
 
 
-def plan(rig):
+def plan(rig, without=()):
     """What applying the shape of `rig` changes, worked out without changing anything: a dict with "members"
-    ([(mesh object, kept formulas)]), "by_id", "shape" (the shape slider values now), "bones" (bone name -> its record
-    at the new shape, for the bones whose centre or end moves), "owner" (bone name -> (id of the record whose pivots
-    move it, its centre before)), "bases" (member id -> morph name -> (old, new)). Raises ShapeError."""
+    ([(mesh object, kept formulas)], none of the objects `without`), "by_id", "shape" (the shape slider values now),
+    "bones" (bone name -> its record at the new shape, for the bones whose centre or end moves), "owner" (bone name ->
+    (id of the record whose pivots move it, its centre before)), "bases" (member id -> morph name -> (old, new)).
+    Raises ShapeError."""
     why = why_not(rig)
     if why:
         raise ShapeError(f"{rig.name}: {why}")
     if not rig.visible_get() or rig.hide_select:
         raise ShapeError(f"{rig.name} is hidden or cannot be selected: its rest bones are edited, show it first")
     members, by_id = _members(rig)
+    members = [m for m in members if m[0] not in without]
     shape, _rest = shape_values(rig)
     values = {}
     for _o, k in members:

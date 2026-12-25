@@ -607,8 +607,9 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - **`setValue(v)` keys the current time**: on a keyed property (3 keys, then 4; setting the old value back leaves the
   key, with the value the curve had there, which changes a TCB curve around it), and on a property without keys when
   the time is not 0 (the exporter's measuring left 377 controls of Genesis 9 keyed at frame 7 before it put the keys
-  back first, 20261207-010626-Anim). `deleteKeys(new DzTimeRange(t, t))` removes the key at t; `setKeyValue(i, v)`
-  sets one back. A cancelled undo hold (`beginUndo()`, `cancelUndo()`) also took the key away. `dbb_export.js` notes
+  back first, 20261207-010626-Anim). `deleteKeys(new DzTimeRange(t, t))` removes the key at t,
+  but never the last one a property has (its value stays keyed there; `deleteAllKeys()` takes that one too,
+  20261224-191928-SimTwo); `setKeyValue(i, v)` sets one back. A cancelled undo hold (`beginUndo()`, `cancelUndo()`) also took the key away. `dbb_export.js` notes
   each property it changes (`change()`) and puts the keys back (`finishKeys()`), before sampling the frames too.
 - **A scaled bone where its weights blend with a turned neighbour's differs from Daz in Blender**, animated or not:
   with `l_hand` keyed to scale 1.3, its wrist vertices (weights shared with `l_forearmtwist2`) were 0.006 cm off at

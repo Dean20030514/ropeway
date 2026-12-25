@@ -12,6 +12,7 @@ import copy
 import csv
 import glob
 import importlib
+import inspect
 import os
 import pathlib
 import re
@@ -36,6 +37,58 @@ ERRORS = {("formula", "FormulaError"): ValueError, ("package", "PackageError"): 
           ("dson", "DsonError"): ValueError, ("dson", "MorphMismatch"): dson.DsonError,
           ("mailbox", "MailboxError"): Exception}
 CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+# what the extension calls with arguments by keyword, with their names and defaults
+SIGNATURES = {
+    ("arrays", "blender_points"): "(vertices, double=False)",
+    ("dson", "animated_pose_duf"):
+        "(asset_id, frames, fps, start_frame, author='DazBlenderBridge', modified=None)",
+    ("dson", "morph_dsf"):
+        "(asset_id, geometry_url, name, label, group, vertex_count, deltas, min_value=0.0, max_value=1.0, "
+        "author='DazBlenderBridge', modified=None)",
+    ("dson", "pose_duf"): "(asset_id, bones, figure=None, morphs=None, author='DazBlenderBridge', modified=None)",
+    ("dson", "prop_duf"): "(asset_id, name, label, mesh, materials, author='DazBlenderBridge', modified=None)",
+    ("dson", "shape_duf"): "(asset_id, morphs, author='DazBlenderBridge', modified=None)",
+    ("dson", "uber_channels"):
+        "(base_color=(0.8, 0.8, 0.8), base_image=None, metallic=0.0, metallic_image=None, roughness=0.5, "
+        "roughness_image=None, specular=0.5, normal_image=None, normal_strength=1.0, alpha=1.0, alpha_image=None)",
+    ("mailbox", "Listener"):
+        "(root, app, program, tools=None, *, tool_error=None, importer=None, pid=None, busy=None, max_per_tick=1, "
+        "heartbeat_s=5.0)",
+    ("mailbox", "listeners"): "(root, app, clean=True)",
+    ("material", "recipe"): "(material, resolve=None)",
+    ("package", "new_manifest"):
+        "(direction, app, app_version, plugin_version, objects=(), assets=(), created=None)",
+    ("package", "read_object"): "(folder, object_id, errors=None, strict=False, buffers=False)",
+    ("package", "read_package"): "(folder, strict=False, buffers=False)",
+    ("pose", "channels_from_world"):
+        "(skeleton, world_by_bone, object_matrix=((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), "
+        "(0.0, 0.0, 0.0, 1.0)), near=None)",
+    ("retarget", "bone_map"): "(source_names, target_names, kind=None, leaves=())",
+    ("sliders", "merge_controls"): "(kept, new, pose=False)",
+}
+
+
+def sources(*pattern):
+    """(path, syntax tree, {local name: the module of dbb_format it stands for}) of the Python files of `pattern`."""
+    for path in glob.glob(os.path.join(_support.ROOT, *pattern), recursive=True):
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read(), path)
+        alias = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "dbb_format":
+                alias.update({a.asname or a.name: a.name for a in node.names if a.name in MODULES})
+            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                # name = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox"), sys.modules[... + ...]
+                for part in ast.walk(node.value):
+                    if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                        found = re.fullmatch(r".*\.dbb_format\.(\w+)", part.value)
+                        if found:
+                            alias[node.targets[0].id] = found.group(1)
+        yield path, tree, alias
+
+
+def extension():
+    return sources("blender", "ropeway", "**", "*.py")
 
 
 class NamesTest(unittest.TestCase):
@@ -47,27 +100,12 @@ class NamesTest(unittest.TestCase):
         tests/blender. `importer.arkit.layer` counts too, so `obj.pose.bones` makes pose's use of a name it does not
         have: only what goes through an imported name can say that a name is missing."""
         every, direct = set(), {}
-        files = glob.glob(os.path.join(_support.ROOT, "blender", "ropeway", "**", "*.py"), recursive=True) \
-            + glob.glob(os.path.join(_support.ROOT, "tests", "blender", "*.py"))
-        for path in files:
-            with open(path, encoding="utf-8") as f:
-                tree = ast.parse(f.read(), path)
-            alias = {}
+        for path, tree, alias in [*extension(), *sources("tests", "blender", "*.py")]:
             for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.module == "dbb_format":
-                    alias.update({a.asname or a.name: a.name for a in node.names if a.name in MODULES})
-                elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("dbb_format."):
+                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("dbb_format."):
                     for a in node.names:
                         direct.setdefault((node.module.split(".")[1], a.name), path)
-                elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                    # name = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox"), sys.modules[... + ...]
-                    for part in ast.walk(node.value):
-                        if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                            found = re.fullmatch(r".*\.dbb_format\.(\w+)", part.value)
-                            if found:
-                                alias[node.targets[0].id] = found.group(1)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Attribute):
+                elif isinstance(node, ast.Attribute):
                     if isinstance(node.value, ast.Name) and node.value.id in alias:
                         direct.setdefault((alias[node.value.id], node.attr), path)
                     elif isinstance(node.value, ast.Attribute) and node.value.attr in MODULES:
@@ -92,6 +130,54 @@ class NamesTest(unittest.TestCase):
         self.addCleanup(delattr, axes, "nothing_uses_this")
         with self.assertRaisesRegex(AssertionError, "nothing_uses_this"):
             self.test_only_what_is_used()
+
+
+class KeywordsTest(unittest.TestCase):
+    """The arguments the extension gives by keyword, and the defaults it leaves out: one that was renamed fails only when
+    that line runs in Blender, a changed default not even then."""
+
+    @staticmethod
+    def calls():
+        """{(module, name): [(where, keyword)]} of the extension's calls into dbb_format."""
+        held, out = NamesTest.held(), {}
+        for path, tree, alias in extension():
+            names = {a.asname or a.name: (node.module.split(".")[1], a.name) for node in ast.walk(tree)
+                     if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("dbb_format.")
+                     for a in node.names}
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                f = node.func
+                called = names.get(getattr(f, "id", None))
+                if isinstance(f, ast.Attribute):
+                    called = (alias.get(f.value.id) if isinstance(f.value, ast.Name) else getattr(f.value, "attr", None),
+                              f.attr)
+                if called in held:  # not Blender's own `....drivers.from_existing(src_driver=...)`
+                    for k in node.keywords:
+                        out.setdefault(called, []).append((f"{path}:{node.lineno}", k.arg))
+        return out
+
+    def test_signatures(self):
+        for (module, name), signature in SIGNATURES.items():
+            with self.subTest(f"{module}.{name}"):
+                self.assertEqual(str(inspect.signature(getattr(getattr(dbb_format, module), name))), signature)
+
+    def test_the_table_is_what_the_extension_calls(self):
+        self.assertEqual(sorted(self.calls()), sorted(SIGNATURES))
+
+    def test_every_keyword_is_taken(self):
+        """Asked of the function itself: the signature shown is written by hand in the binding."""
+        for (module, name), uses in self.calls().items():
+            for where, keyword in uses:
+                try:
+                    getattr(getattr(dbb_format, module), name)(**{keyword: None})
+                except (TypeError, ValueError) as e:  # an argument that is missing, or None itself
+                    self.assertNotIn("unexpected keyword argument", str(e), where)
+
+    def test_the_defaults_a_material_is_exported_with(self):
+        """clothing.py gives colour, metallic and roughness alone for a material without nodes."""
+        self.assertEqual(dson.uber_channels(), dson.uber_channels(
+            base_color=(0.8, 0.8, 0.8), metallic=0.0, roughness=0.5, specular=0.5, normal_strength=1.0, alpha=1.0))
 
 
 class ModulesTest(unittest.TestCase):
@@ -131,6 +217,17 @@ class ModulesTest(unittest.TestCase):
             cls = getattr(getattr(dbb_format, name), error)
             self.assertEqual(cls.__module__, f"dbb_format.{name}")
             self.assertIs(cls.__mro__[1], base, error)
+
+    def test_every_class_names_a_module_that_is_there(self):
+        """Python prints it before an error's text. Read from the source: the extension meets only some of them."""
+        source = "".join(p.read_text(encoding="utf-8")
+                         for p in pathlib.Path(_support.ROOT, "crates", "dbb-format-py", "src").glob("*.rs"))
+        errors = re.findall(r"create_exception!\(\s*([\w.]+),\s*(\w+)", source)
+        self.assertEqual(len(errors), source.count("create_exception!"))
+        self.assertIn(("dbb_format.hd", "HDError"), errors)
+        classes = re.findall(r'#\[pyclass\(.*?module = "([\w.]+)"', source)
+        named = {m for m, _ in errors} | set(classes)
+        self.assertEqual(sorted(named - {f"dbb_format.{m}" for m in MODULES}), [])
 
     def test_axes(self):
         self.assertEqual(axes.vector_to_blender((1, 2, 3)), (1, -3, 2))

@@ -292,6 +292,7 @@ TRANSLATIONS = {
 
 
 SHOWN_WARNINGS = 12  # of the last package from Daz Studio, in the sidebar
+REPORTED_WARNINGS = 20  # ... and by the operator that imported it
 
 
 def _say(op, level, text, warnings=()):
@@ -299,6 +300,14 @@ def _say(op, level, text, warnings=()):
     for w in warnings:
         op.report({"WARNING"}, ui(w))
     op.report({level}, ui(text))
+
+
+def _say_import(op, ok, message, warnings):
+    """Report what an import said, which link.show_message has put into the system console in full."""
+    reported = warnings[:REPORTED_WARNINGS]
+    if len(warnings) > REPORTED_WARNINGS:
+        reported.append(f"... and {len(warnings) - REPORTED_WARNINGS} more (in the system console)")
+    _say(op, "INFO" if ok else "ERROR", message, reported)
 
 
 def _prefs(context):
@@ -446,7 +455,8 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 "sliders": f"Added sliders to {what} in {seconds:.1f} s",
                 "shape": f"Updated the shape of {what} in {seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
-        _say(self, "INFO", done, result["warnings"][:20])
+        link.show_message(done, result["warnings"])
+        _say_import(self, True, done, result["warnings"])
         return {"FINISHED"}
 
 
@@ -464,7 +474,7 @@ class DBB_OT_import_sent(bpy.types.Operator):
             _say(self, "ERROR", "The package from Daz Studio is gone: send it again")
             return {"CANCELLED"}
         ok, message, warnings = link.import_request(found[0])
-        _say(self, "INFO" if ok else "ERROR", message, warnings[:20])
+        _say_import(self, ok, message, warnings)
         if ok:
             link.forget_unsent(root, found[0]["manifest"])
         return {"FINISHED"} if ok else {"CANCELLED"}
@@ -484,7 +494,7 @@ class DBB_OT_update_anyway(bpy.types.Operator):
     def execute(self, context):
         request = link.unsure()
         ok, message, warnings = link.import_request(request, lose_sculpts=True)
-        _say(self, "INFO" if ok else "ERROR", message, warnings[:20])
+        _say_import(self, ok, message, warnings)
         if ok:
             link.forget_unsent(link.mailbox_root(), request["manifest"])
         return {"FINISHED"} if ok else {"CANCELLED"}
@@ -1305,11 +1315,23 @@ class DBB_OT_add_rigify(bpy.types.Operator):
 
     def execute(self, context):
         figure = motion.figure_of(context.active_object)
+        before, limited = rollback.Snapshot(context), importer.limits_state(figure)
         try:
             result = rigify_rig.add_rigify(context, figure)
         except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
-            _say(self, "ERROR", str(e))
-            return {"CANCELLED"}
+            why, problems = str(e), []
+            made = before.new_ids()  # it failed half-way: the metarig, a rig without controls, widgets
+            if made:
+                for pb in figure.pose.bones:
+                    for con in [c for c in pb.constraints if getattr(c, "target", None) in made]:
+                        pb.constraints.remove(con)
+                if limited:
+                    importer.set_limits(figure, True)
+                problems = before.restore()
+                if problems:
+                    why = f"{why}; could not put back: {'; '.join(problems)}"
+            _say(self, "ERROR", why)
+            return {"FINISHED"} if problems else {"CANCELLED"}  # FINISHED: Blender adds the undo step for what stayed
         if result["rigify_enabled"]:
             _say(self, "INFO", "Rigify was off: enabled it (Edit > Preferences > Add-ons)")
         _say(self, "INFO", f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off (stretched "
@@ -1484,8 +1506,9 @@ CLASSES = (DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_
 
 
 @bpy.app.handlers.persistent
-def _stop_live(*_args):
-    live.stop(keep_recording=False)  # a new file: the figure and its scene are gone
+def _another_file(*_args):  # the figures of this one are gone
+    live.stop(keep_recording=False)
+    link.forget()
 
 
 def register():
@@ -1505,15 +1528,15 @@ def register():
     bpy.types.Scene.dbb_ifm_port = IntProperty(
         name="Port", description="UDP port iFacialMocap sends to (the app's default: 49983)", default=ifacialmocap.PORT,
         min=1, max=65535)
-    bpy.app.handlers.load_pre.append(_stop_live)
+    bpy.app.handlers.load_pre.append(_another_file)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
 
 
 def unregister():
-    if _stop_live in bpy.app.handlers.load_pre:
-        bpy.app.handlers.load_pre.remove(_stop_live)
+    if _another_file in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.remove(_another_file)
     live.stop(keep_recording=False)
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)

@@ -15,8 +15,8 @@
 //! - `blender`: the extension `ropeway`, into every Blender from 5.2 on (blender.rs)
 //!
 //! Each part takes over from Ferry (to 0.4.0) and DazBlenderMCP (to 0.2.0); when all have, their own files go (old.rs).
-//! A Daz step needs Daz Studio closed, the Blender step Blender: a user who can answer is asked to close them, nothing
-//! here ever does, and the steps of one that still runs are skipped. What was installed is recorded in
+//! A step that changes something in Daz Studio or Blender needs that program closed: a user who can answer is asked to
+//! close it, nothing here ever does, and the steps of one that still runs are skipped. What was installed is recorded in
 //! `%USERPROFILE%\.ropeway\install.json`. `status` (status.rs) is read only.
 //!
 //! Tests pass --home <folder>: every step must then be redirected too (--content-dir, --daz-plugins,
@@ -46,6 +46,7 @@ use env::{BLENDER, DAZ_STUDIO, Env, Program, abspath, show};
 use old::PRODUCTS;
 use report::{Kind, Report};
 use serde_json::json;
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -280,16 +281,19 @@ fn go_ahead(env: &Env, args: &Args, report: &mut Report) -> bool {
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 const LOOKS: usize = 20;
 
-/// Asks, when someone can answer, to close those of `programs` that run, and waits until they have ended. What the user
-/// leaves open ("s"), and what nobody can be asked to close, stays open: the steps that need it closed skip themselves.
-fn wait_closed(env: &Env, args: &Args, report: &mut Report, programs: &[Program]) {
+/// Asks, when someone can answer, to close Daz Studio and Blender where they run and `changes` says that a step will
+/// change something in them, and waits until they have ended. What the user leaves open ("s"), and what nobody can be
+/// asked to close, stays open: the steps that need it closed skip themselves.
+fn wait_closed(env: &Env, args: &Args, report: &mut Report, changes: &dyn Fn(Program) -> bool) {
     if args.yes {
         return;
     }
+    // looked up once, and only for a program that runs: for an uninstall it starts Blenders of our own
+    let programs = [DAZ_STUDIO, BLENDER].map(|program| (program, OnceCell::new()));
     let open = || {
         let running = env.world.processes();
-        let open = programs.iter().filter(|(image, _)| running.contains(*image)).map(|(_, name)| *name);
-        open.collect::<Vec<_>>().join(" 和 ")
+        let open = programs.iter().filter(|(p, needed)| running.contains(p.0) && *needed.get_or_init(|| changes(*p)));
+        open.map(|((_, name), _)| *name).collect::<Vec<_>>().join(" 和 ")
     };
     let (mut names, mut state) = (open(), "正开着");
     while !names.is_empty() {
@@ -311,12 +315,6 @@ fn wait_closed(env: &Env, args: &Args, report: &mut Report, programs: &[Program]
         }
         state = "还没有退出";
     }
-}
-
-/// The programs the Daz steps and the Blender step among `args` need closed; `blender`: there is a Blender to change.
-fn needs_closed(args: &Args, blender: bool) -> Vec<Program> {
-    let daz = args.has("scripts") || args.has("plugin");
-    [daz.then_some(DAZ_STUDIO), (blender && args.has("blender")).then_some(BLENDER)].into_iter().flatten().collect()
 }
 
 /// The lines that say what of Ferry and DazBlenderMCP is here and will go.
@@ -372,7 +370,16 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     if !go_ahead(env, args, report) {
         return 1;
     }
-    wait_closed(env, args, report, &needs_closed(args, !blenders.is_empty()));
+    wait_closed(env, args, report, &|program| {
+        if program == BLENDER {
+            return args.has("blender") && blender::to_install(env, package, &blenders);
+        }
+        let scripts = || {
+            daz::scripts_to_install(env, package, &env.read_record())
+                || daz::scripts_to_remove(env, &old::ferry_record(env))
+        };
+        args.has("scripts") && scripts() || args.has("plugin") && daz::plugin_to_install(env, package)
+    });
     let mut record = env.read_record();
     if args.has("server") {
         if !report.step("AI 服务器", server::install(env)) {
@@ -457,7 +464,15 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
     if !go_ahead(env, args, report) {
         return 1;
     }
-    wait_closed(env, args, report, &needs_closed(args, true));
+    let blenders =
+        if args.has("blender") { blender::find(env, &args.blender, &blender::recorded(env)) } else { Vec::new() };
+    wait_closed(env, args, report, &|program| {
+        if program == BLENDER {
+            return blender::to_remove(env, &blenders);
+        }
+        let scripts = || [env.read_record(), old::ferry_record(env)].iter().any(|r| daz::scripts_to_remove(env, r));
+        args.has("scripts") && scripts() || args.has("plugin") && daz::plugin_to_remove(env)
+    });
     let mut record = env.read_record();
     for client in here {
         report.step(&format!("从 {} 移除登记", client.label()), client.uninstall(env));
@@ -480,7 +495,6 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
         report.step("DAZ 插件", daz::uninstall_plugin(env, &mut record));
     }
     if args.has("blender") {
-        let blenders = blender::find(env, &args.blender, &blender::recorded(env));
         report.step("Blender 扩展", blender::uninstall(env, &blenders, &mut record));
         let store = blender::store(env, &args.blender);
         if !store.is_empty() {

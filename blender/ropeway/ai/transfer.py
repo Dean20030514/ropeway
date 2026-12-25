@@ -12,7 +12,7 @@ it was an extension of its own, looked up by name):
   flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such an operator around
   this importer, or the File > Import operator, crashed Blender in some sessions (after the extension had been disabled
   and enabled again, or after an earlier undo push), while the direct call and one push never did. rollback.py takes a
-  failed import back, and no undo step is added.
+  failed import back, and no undo step is added unless something stayed.
 - export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with exporter.py or clothing.py: plan_export or
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
@@ -160,6 +160,8 @@ def import_daz_package(call):
     try:
         report = rollback.import_package(snapshot, folder, context, **options)
     except rollback.Failed as e:
+        if not e.clean:  # what stayed can be undone
+            tools.push_undo(f"{UNDO_NAME} (failed)")
         raise ToolError("failed", "Ropeway could not import the package: "
                                   f"{tools.clip(e.why, 1000)}; {e.outcome}") from None
 

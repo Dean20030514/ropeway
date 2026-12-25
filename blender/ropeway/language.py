@@ -87,6 +87,9 @@ def draw_text(layout, context, text, icon="NONE"):
 
 # ---------------------------------------------------------------- the messages
 
+MOST_JOINTS = 100  # a text with more is not put together from ours, and trying each would take minutes
+
+
 @functools.lru_cache(maxsize=512)
 def chinese(text):
     """`text` in Chinese: the sentence of MESSAGES it was made from, filled in again; two messages joined by "; " or
@@ -95,6 +98,8 @@ def chinese(text):
     found = _fill(text)
     if found is not None:
         return found
+    if sum(text.count(joint) for joint in ("; ", ". ", ": ")) > MOST_JOINTS:
+        return text
     for joint, joined in (("; ", "；"), (". ", "。")):
         for at in _places(text, joint):
             first = _fill(text[:at])
@@ -132,24 +137,28 @@ _MARK = re.compile(r"\{[#*,]?\}")
 
 @functools.cache
 def _sentences():
-    """(pattern, fills, Chinese) of each message with marks: first those that add something after another message
-    (`{*} (warnings: {#})`), then the one with the most words of its own."""
+    """(its own words between the marks, pattern, fills, Chinese) of each message with marks: first those that add
+    something after another message (`{*} (warnings: {#})`), then the one with the most words of its own."""
     out = []
     for english, chinese_ in MESSAGES.items():
         marks = _MARK.findall(english)
         if marks:
-            parts = [re.escape(p) for p in _MARK.split(english)]
+            words = _MARK.split(english)
+            parts = [re.escape(p) for p in words]
             pattern = parts[0] + "".join(_MARKS[m][0] + p for m, p in zip(marks, parts[1:]))
-            order = (not re.fullmatch(r"\{\*\}.*[^}]", english), -len("".join(_MARK.split(english))))
-            out.append((order, re.compile(pattern, re.DOTALL), [_MARKS[m][1] for m in marks], chinese_))
+            order = (not re.fullmatch(r"\{\*\}.*[^}]", english), -len("".join(words)))
+            out.append((order, words, re.compile(pattern, re.DOTALL), [_MARKS[m][1] for m in marks], chinese_))
     return [entry[1:] for entry in sorted(out, key=lambda e: e[0])]
 
 
+@functools.lru_cache(maxsize=4096)
 def _fill(text):
     """The Chinese of a text that is one whole message, else None."""
     if text in MESSAGES:
         return MESSAGES[text]
-    for pattern, fills, chinese_ in _sentences():
+    for words, pattern, fills, chinese_ in _sentences():
+        if not (text.startswith(words[0]) and text.endswith(words[-1]) and all(w in text for w in words)):
+            continue  # most sentences: looking for their words is much faster than the pattern
         m = pattern.fullmatch(text)
         if m:
             return chinese_.format(*(fill(s) for fill, s in zip(fills, m.groups())))
@@ -293,6 +302,9 @@ MESSAGES = {
     "{}: simulation cache not played ({#} points for {#} vertices)": "{0}：不播放模拟缓存（缓存 {1} 个点，网格 {2} 个顶点）",
     "the simulated shape is left out: it belongs to the Daz pose, which is not applied":
         "没有带上模拟出来的形状：它是 DAZ 那个姿势的，而这次没有套用 DAZ 姿势",
+    "{}: the simulated shape is left out: {} stands in another pose than in Daz Studio (send its pose, then the "
+    "clothing again)": "{0}：没有用上模拟出的形状：{1} 现在的姿势和 DAZ Studio 里的不一样（请先发送姿势，再重新发送服装）",
+    "{} is scaled to 0 in Daz Studio, so the pose cannot be taken over": "{0} 在 DAZ Studio 里缩放为 0，姿势没法带过来",
     "{}: still in the simulated shape sent before, which does not follow the figure: {}":
         "{0}：下面这些还是之前发来的模拟形状，不跟着人物动：{1}",
     "{}: not kept out of {}, which is kept out of it": "{0}：没有让它避开 {1}，因为 {1} 已经在避开它",
@@ -348,12 +360,15 @@ MESSAGES = {
 
     # ---- figures sent again in another shape (resend.py)
     "the package has no figure to update: clothing goes with its figure": "包里没有要更新的人物：服装要和它的人物一起发送",
-    "the package updates one figure twice": "包里有两份对同一个人物的更新",
+    "the package has {#} figures {} and this scene only one to update: send one at a time":
+        "包里有 {0} 个 {1}，场景里要更新的只有一个：请一次发送一个",
     "{*}, so there is nothing to update: send the whole figure": "{0}，所以没有可更新的：请发送整个人物",
     "{#} figures {} are in this scene: select the one to update": "场景里有 {0} 个 {1}：请选中要更新的那一个",
     "{} is linked from another file": "{0} 是从别的文件链接来的",
     "another object uses the same data as {} or {}: make it single-user first":
         "还有别的物体和 {0} 或 {1} 共用同一份数据：请先让它成为独立用户",
+    "another object uses the mesh of {}: make it single-user first":
+        "还有别的物体和 {0} 共用同一份网格：请先让它成为独立用户",
     "the package lacks its sliders {}: tick the same groups in Daz Studio":
         "包里缺少它的滑块 {0}：请在 DAZ Studio 里勾选同样的滑块组",
     "it came from an older version of Ropeway, and the package it came in ({}) is gone or was written again since, so "
@@ -376,6 +391,8 @@ MESSAGES = {
     "{} is not in this view layer": "{0} 不在当前视图层里",
     "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的身材滑块保持原值：{1}",
     "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
+    "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or from an older version of "
+    "Ropeway): {}": "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过，或者来自旧版本的 Ropeway）：{1}",
     "{}: morphs this shape does not use any more are at 0: {}": "{0}：新身材不再用到的形变已设为 0：{1}",
     "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新身材：{1}",
     "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新身材：{1}",
@@ -693,6 +710,12 @@ MESSAGES = {
     "Daz Studio could not load the package: {*}. The scene was put back, except {*}. The clothing files it saved stay: {}.":
         "DAZ Studio 载入不了交换包：{0}。场景已还原，只有这些没能还原：{1}。它存下的服装文件还在：{2}。",
     "and {#} more": "还有 {0} 条",
+    "the request is gone": "请求已经不在了",
+    "the request's id {} is not its file's": "请求的编号 {0} 和它的文件名不一致",
+    "unknown action {}": "不认识的操作 {0}",
+    "{} is not a mailbox message": "{0} 不是 Ropeway 的信箱消息",
+    "{} has mailbox version {}; this script reads {} (update the Blender add-on and the Daz scripts together)":
+        "{0} 的信箱版本是 {1}，DAZ 脚本读的是 {2}（请把 Blender 扩展和 DAZ 脚本一起更新）",
     "there is nothing in it to load": "包里没有可载入的内容",
     "new objects ({})": "新加的物体（{0}）",
     "new morphs ({})": "新加的形变（{0}）",
@@ -716,13 +739,13 @@ MESSAGES = {
     "Daz did not load {} (see Help > Troubleshooting > View Log File)":
         "DAZ 没有载入 {0}（见 DAZ 的 Help > Troubleshooting > View Log File）",
     "{}: {} is not a Daz content directory, so Daz will not load this morph with the figure next time; add it in Edit > "
-    "Preferences > Content Directory Manager":
-        "{0}：{1} 不是 DAZ 的内容目录，下次载入人物时不会带上这个形变；请在 DAZ 的 Edit > Preferences > Content Directory "
-        "Manager 里加上它",
+    "Preferences > Content > Content Directory Manager":
+        "{0}：{1} 不是 DAZ 的内容目录，下次载入人物时不会带上这个形变；请在 DAZ 的 Edit > Preferences > Content > "
+        "Content Directory Manager 里加上它",
     "{}: {} is not a Daz content directory, so Daz will not find the saved clothing's files; add it in Edit > Preferences > "
-    "Content Directory Manager":
-        "{0}：{1} 不是 DAZ 的内容目录，DAZ 会找不到存下的服装文件；请在 DAZ 的 Edit > Preferences > Content Directory "
-        "Manager 里加上它",
+    "Content > Content Directory Manager":
+        "{0}：{1} 不是 DAZ 的内容目录，DAZ 会找不到存下的服装文件；请在 DAZ 的 Edit > Preferences > Content > Content "
+        "Directory Manager 里加上它",
     "{}: {#} channels not found on {}, e.g. {}": "{0}：{2} 上没有 {1} 个通道，例如 {3}",
     "{}: {} is {#} instead of {#}": "{0}：{1} 是 {2}，应为 {3}",
     "{}: {} is {#} instead of {#} (outside its limits {#} to {#}; turn limits off to reach it)":
@@ -753,8 +776,7 @@ MESSAGES = {
         "{0}：{1} 没有 {2} 投影模板；权重取自人物本身",
     "{}: {} is parented to {}; the clothing was placed for the figure at the origin":
         "{0}：{1} 的父级是 {2}；服装是按人物在原点时摆放的",
-    "the Transfer Utility did not fit {} to {}; it stays in the scene as a prop":
-        "Transfer Utility 没能把 {0} 穿到 {1} 身上；它作为道具留在场景里",
+    "the Transfer Utility did not fit {} to {}": "Transfer Utility 没能把 {0} 穿到 {1} 身上",
     "{}: up to {#} cm from where it was modelled; the Transfer Utility carries the figure's morphs that are on through its "
     "projection, which is not exact":
         "{0}：和建模时的位置最多差 {1} 厘米；Transfer Utility 投影时会带上人物当前开着的形变，不完全精确",

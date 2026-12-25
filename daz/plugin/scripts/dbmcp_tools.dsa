@@ -1528,8 +1528,8 @@
     // ---- export_to_blender (rule D11)
 
     var NATIVE_AND_BUILT_IN_DIRS = 0x09;  // DzContentMgr.NativeAndBuiltInDirs (SDK): no cloud folders
-    var INSTALL = "The user can run ropeway.exe from the current Ropeway release package, which installs the Daz scripts and " +
-                  "the Blender extension together, and try again";
+    var INSTALL = "The user can close Daz Studio and then run ropeway.exe from the current Ropeway release package, which " +
+                  "installs the plugin, the Daz scripts and the Blender extension together";
 
     function environment(name) {
         // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; dbb_link.js reads it the same way)

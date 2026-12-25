@@ -1036,8 +1036,8 @@ impl Server {
             let job = lock(&call.st).job.clone().unwrap_or_default();
             st.jobs.push((job, call.clone()));
             // the call is answered: a later notifications/cancelled for it no longer applies (S12)
-            if let Some(i) = st.inflight.iter().position(|(k, _)| *k == call.key) {
-                st.inflight.remove(i);
+            if let Some(i) = st.inflight.iter().position(|(k, e)| *k == call.key && Arc::ptr_eq(e, &call.cancel)) {
+                st.inflight.remove(i); // its id may name a newer call already
             }
         }
         let answer = if call.task {

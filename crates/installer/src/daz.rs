@@ -6,7 +6,7 @@
 //! was installed there before them.
 
 use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, show};
-use crate::report::{At, Refused, Step, refused, skipped};
+use crate::report::{At, Refused, Skipped, Step, refused, skipped};
 use crate::text::truthy;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -134,6 +134,12 @@ impl Scripts {
         (missing, changed)
     }
 
+    /// Whether one of its files is there unchanged: what [`Scripts::remove`] takes away.
+    pub fn left(&self) -> bool {
+        let (missing, changed) = self.compare();
+        missing.len() + changed.len() < self.files.len()
+    }
+
     /// Removes the files that are unchanged, then the folder when nothing else is in it; (removed, notes on the ones
     /// kept).
     pub fn remove(&self) -> Step<(usize, Vec<String>)> {
@@ -147,24 +153,50 @@ impl Scripts {
     }
 }
 
+/// The files of the install `before` that the new release's `files` lack. Names are compared as Windows compares them,
+/// so a file the new release spells differently is not taken for one.
+fn only_before(before: Scripts, files: &[(String, String)]) -> Scripts {
+    let new: BTreeSet<String> = files.iter().map(|(n, _)| normcase(n)).collect();
+    let gone = before.files.into_iter().filter(|(n, _)| !new.contains(&normcase(n))).collect();
+    Scripts { folder: before.folder, files: gone }
+}
+
+/// Whether installing `files` into `dest` changes a file there: only then must Daz Studio be closed.
+fn scripts_change(dest: &Path, files: &[(String, String)], record: &Map<String, Value>) -> bool {
+    let new = Scripts { folder: show(dest), files: files.to_vec() };
+    let (missing, changed) = new.compare();
+    let gone = || match record.get("scripts").filter(|v| truthy(v)).map(Scripts::read) {
+        Some(Ok(before)) => normcase(&before.folder) == normcase(&show(dest)) && only_before(before, files).left(),
+        _ => false,
+    };
+    !missing.is_empty() || !changed.is_empty() || gone()
+}
+
+/// Whether [`install_scripts`] will change a file (false when it cannot do anything).
+pub fn scripts_to_install(env: &Env, package: &Path, record: &Map<String, Value>) -> bool {
+    let (Ok(files), Ok(root)) = (package_scripts(package), content_dir(env)) else { return false };
+    scripts_change(&root.join(scripts_rel()), &files, record)
+}
+
 pub fn install_scripts(env: &Env, package: &Path, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     let files = package_scripts(package)?;
-    let root = content_dir(env)?;
-    env.daz_closed()?;
-    let dest = root.join(scripts_rel());
-    fs::create_dir_all(&dest).at(&dest)?;
-    let from = package.join("Content").join(scripts_rel());
-    for (name, _) in &files {
-        copyfile(&from.join(name), &dest.join(name)).at(&dest.join(name))?;
-    }
-    let mut wrong = Vec::new();
-    for (name, digest) in &files {
-        if sha256(&dest.join(name))? != *digest {
-            wrong.push(name.as_str());
+    let dest = content_dir(env)?.join(scripts_rel());
+    if scripts_change(&dest, &files, record) {
+        env.daz_closed()?;
+        fs::create_dir_all(&dest).at(&dest)?;
+        let from = package.join("Content").join(scripts_rel());
+        for (name, _) in &files {
+            copyfile(&from.join(name), &dest.join(name)).at(&dest.join(name))?;
         }
-    }
-    if !wrong.is_empty() {
-        return refused(format!("这些脚本没有复制好：{}", wrong.join(", ")));
+        let mut wrong = Vec::new();
+        for (name, digest) in &files {
+            if sha256(&dest.join(name))? != *digest {
+                wrong.push(name.as_str());
+            }
+        }
+        if !wrong.is_empty() {
+            return refused(format!("这些脚本没有复制好：{}", wrong.join(", ")));
+        }
     }
     let mut notes = vec![format!("{}（{} 个文件）", show(&dest), files.len())];
     if let Some(old) = record.get("scripts").filter(|v| truthy(v)).cloned() {
@@ -175,12 +207,8 @@ pub fn install_scripts(env: &Env, package: &Path, record: &mut Map<String, Value
             list.push(old);
             record.insert("old_scripts".into(), Value::Array(list));
         } else {
-            // the release before, here: what only it had goes too, while unchanged (Ferry's candidate 14). Names are
-            // compared as Windows compares them, so a file the new release spells differently is not taken for one.
-            let new: BTreeSet<String> = files.iter().map(|(n, _)| normcase(n)).collect();
-            let gone: Vec<(String, String)> =
-                before.files.into_iter().filter(|(n, _)| !new.contains(&normcase(n))).collect();
-            let (removed, kept) = remove_files(&dest, &gone)?;
+            // the release before, here: what only it had goes too, while unchanged (Ferry's candidate 14)
+            let (removed, kept) = remove_files(&dest, &only_before(before, &files).files)?;
             if removed > 0 {
                 notes.push(format!("删除上一版独有的 {removed} 个文件"));
             }
@@ -217,18 +245,34 @@ fn remove_files(folder: &Path, files: &[(String, String)]) -> Step<(usize, Vec<S
     Ok((removed, kept))
 }
 
-/// Removes the scripts `record` lists (ours, or Ferry's) and takes them out of it.
-pub fn uninstall_scripts(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<String>> {
+/// The scripts `record` lists (ours, or Ferry's), all of them where this run may remove them.
+fn removable(env: &Env, record: &Map<String, Value>) -> Step<Vec<Scripts>> {
     let entries = Scripts::all(record)?;
     if entries.is_empty() {
-        return Ok(vec!["没有安装记录，没有删任何脚本".into()]);
+        return Ok(entries);
     }
     env.content_redirected()?;
     let known = |e: &Scripts| env.content_dirs.is_empty() || env.content_dirs.iter().any(|d| inside(&e.folder, d));
     if let Some(e) = entries.iter().find(|e| !known(e)) {
         return refused(format!("安装记录里的脚本文件夹 {} 不在 --content-dir 下，没有删除", e.folder));
     }
-    env.daz_closed()?;
+    Ok(entries)
+}
+
+/// Whether [`uninstall_scripts`] will remove a file (false when it cannot do anything).
+pub fn scripts_to_remove(env: &Env, record: &Map<String, Value>) -> bool {
+    removable(env, record).is_ok_and(|entries| entries.iter().any(Scripts::left))
+}
+
+/// Removes the scripts `record` lists and takes them out of it.
+pub fn uninstall_scripts(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<String>> {
+    let entries = removable(env, record)?;
+    if entries.is_empty() {
+        return Ok(vec!["没有安装记录，没有删任何脚本".into()]);
+    }
+    if entries.iter().any(Scripts::left) {
+        env.daz_closed()?;
+    }
     let mut notes = Vec::new();
     for e in &entries {
         let (removed, kept) = e.remove()?;
@@ -242,11 +286,13 @@ pub fn uninstall_scripts(env: &Env, record: &mut Map<String, Value>) -> Step<Vec
 
 // ---- the plugin -----------------------------------------------------------------------------------------------------
 
-/// Daz Studio's `plugins` folder: --daz-plugins, else the one of --daz-dir, of its settings or of its usual place.
+/// Daz Studio's `plugins` folder: --daz-plugins, else the one of --daz-dir, of its settings or of its usual place;
+/// skipped when there is no Daz Studio (a --daz-plugins that is not there stands for that).
 pub fn plugins(env: &Env) -> Step<PathBuf> {
     env.plugins_redirected()?;
+    let none = |root: &Path| skipped(format!("没有找到 DAZ Studio 6（{}）；装在别处时用 --daz-dir 指定", show(root)));
     if let Some(dir) = &env.daz_plugins {
-        return Ok(dir.clone());
+        return if dir.is_dir() { Ok(dir.clone()) } else { none(dir) };
     }
     let registered = || env.world.daz_settings().get("InstallPath-64").filter(|v| !v.is_empty()).map(|p| normpath(p));
     let root = env
@@ -255,7 +301,7 @@ pub fn plugins(env: &Env) -> Step<PathBuf> {
         .or_else(|| registered().map(PathBuf::from))
         .unwrap_or_else(|| env.program_files.join("DAZ 3D").join("DAZStudio6"));
     if !root.join("DAZStudio.exe").is_file() {
-        return skipped(format!("没有找到 DAZ Studio 6（{}）；装在别处时用 --daz-dir 指定", show(&root)));
+        return none(&root);
     }
     Ok(root.join("plugins"))
 }
@@ -263,6 +309,23 @@ pub fn plugins(env: &Env) -> Step<PathBuf> {
 /// The plugins ours replaced that are still in `plugins`.
 pub fn old_plugins(plugins: &Path) -> Vec<&'static str> {
     OLD_DLLS.into_iter().filter(|name| plugins.join(name).is_file()).collect()
+}
+
+/// Our plugin and those, as far as they are in `plugins`.
+fn all_plugins(plugins: &Path) -> Vec<&'static str> {
+    let ours = plugins.join(DLL).is_file().then_some(DLL);
+    ours.into_iter().chain(old_plugins(plugins)).collect()
+}
+
+/// Whether [`install_plugin`] will change a file (false when it cannot do anything).
+pub fn plugin_to_install(env: &Env, package: &Path) -> bool {
+    let src = package_plugin(package);
+    src.is_file() && plugins(env).is_ok_and(|p| !old_plugins(&p).is_empty() || !same(&p.join(DLL), &src))
+}
+
+/// Whether [`uninstall_plugin`] will remove a file (false when it cannot do anything).
+pub fn plugin_to_remove(env: &Env) -> bool {
+    plugins(env).is_ok_and(|p| !all_plugins(&p).is_empty())
 }
 
 /// In `plugins`: takes the plugins of `gone` away, then puts `src` there as ours. The old ones go first: a Daz Studio
@@ -355,13 +418,18 @@ pub fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>
     Ok(notes)
 }
 
-/// Takes our plugin away, and the two it replaced.
+/// Takes our plugin away, and the two it replaced. Without a Daz Studio it is done too, unless the DLL we recorded is
+/// still there: a skipped step keeps our own files as well, and this one could never be done later.
 pub fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<String>> {
-    let plugins = plugins(env)?;
-    let mut there = old_plugins(&plugins);
-    if plugins.join(DLL).is_file() {
-        there.insert(0, DLL);
-    }
+    let recorded = record.get("plugin").and_then(Value::as_str).is_some_and(|dll| Path::new(dll).is_file());
+    let plugins = match plugins(env) {
+        Err(Skipped(why)) if !recorded => {
+            record.shift_remove("plugin");
+            return Ok(vec![why]);
+        }
+        found => found?,
+    };
+    let there = all_plugins(&plugins);
     if !there.is_empty() {
         change_checked(env, &plugins, None)?;
     }

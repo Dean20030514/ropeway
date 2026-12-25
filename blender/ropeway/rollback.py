@@ -4,15 +4,12 @@
 
 """Taking back what a failed import did (plan item 75; spec/MAILBOX.md M18, spec/SERVER.md B13). All three ways into
 Blender go through import_package() here: Daz Studio's Send to Blender (link.py), File > Import (daz.py) and the AI tool
-import_daz_package (ai/transfer.py). apply_motion there uses Snapshot for its own import.
+import_daz_package (ai/transfer.py). apply_motion there and Add Rigify Control Rig (daz.py) use Snapshot themselves.
 
 What was there is noted before the import and put back by hand, not with Blender's undo: a failed import then adds no undo
 step, and the next undo takes back the user's own last step. A package of updates changes figures already in the scene
 part by part; when one fails half-way that cannot be put back in full, and Failed says so (`clean` false).
 """
-
-import json
-import os
 
 import bpy
 
@@ -40,18 +37,6 @@ class Failed(Exception):
         self.why, self.outcome, self.clean = why, outcome, clean
 
 
-def updates(folder):
-    """Whether the package updates figures already in the scene (exchange format 0.11's Object.update: every object
-    of the package has it, or none)."""
-    try:
-        with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
-            manifest = json.load(f)
-        with open(os.path.join(folder, manifest["objects"][0]["file"]), encoding="utf-8") as f:
-            return bool(json.load(f).get("update"))
-    except (OSError, UnicodeDecodeError, ValueError, LookupError, TypeError, AttributeError):
-        return False
-
-
 def import_package(snapshot, folder, context, **options):
     """importer.import_package; when it fails everything is put back as `snapshot`, taken just before, has it, and
     Failed is raised."""
@@ -62,9 +47,9 @@ def import_package(snapshot, folder, context, **options):
         error = TypeError(f"the importer returned {type(report).__name__}")
     except Exception as e:  # taken back below
         error = e
-    # an update's checks (ImportError_) run before it changes anything; anything else may come after. Its half-made
+    # an update checks everything before it changes a figure; one that fails later says so (`changed`). Its half-made
     # sliders are left whole: the figure's list of them would name what taking the new bones and drivers away removes
-    partly = not isinstance(error, importer.ImportError_) and (bool(options.get("update_figure")) or updates(folder))
+    partly = getattr(error, "changed", False)
     problems = snapshot.restore(rigs=not partly)
     why = str(error) if isinstance(error, importer.ImportError_) else f"{type(error).__name__}: {error}"
     if problems:

@@ -11,12 +11,14 @@
    that cannot be imported stays;
 3. the sidebar has "Send with Options..." for figures and cameras, not for a mesh made in Blender (its button opens the
    dialog anyway), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
-4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to;
+4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to; when it fails
+   half-way nothing of it stays (plan item 88), and it can be tried again;
 5. the content directory goes into the preferences only when the user chose another one in the dialog;
 6. the AI Assistants panel starts closed;
-7. a figure sent again (root plan item 83) is updated by the request that says so and by File > Import when it is ticked;
-   when that would lose a sculpt on the Basis the sidebar offers Update Anyway, until there is another message; one that
-   fails half-way says so.
+7. a figure sent again (root plan item 83) is updated by the request that says so and by File > Import when it is
+   ticked; when that would lose a sculpt on the Basis the sidebar offers Update Anyway, until there is another message
+   (File > Import's too) or another file is opened; one that fails half-way says so; an import that brings more warnings
+   than its operator reports says how many.
 
 Run: cargo xtask blender-run --version all tests/blender/test_fewer_clicks_synth.py
 No Daz content involved (crates/dbb-synth); the mailbox is a temporary folder.
@@ -312,6 +314,85 @@ def sent_again(tmp, checks, info):
     finally:
         resend._said = real
 
+    # what came in by hand is another message, and nothing is left of it in another file
+    older()
+    try:
+        bpy.ops.import_scene.dbb_package(filepath=grown("up4", 4.0), update_figure=True)
+    except RuntimeError:
+        pass
+    offered = anyway()
+    r = bpy.ops.import_scene.dbb_package(filepath=first)
+    info["file_import_message"] = link.last_message()
+    checks["file_import_takes_it_away"] = offered == (True, True) and r == {"FINISHED"} and \
+        anyway() == (False, False) and link.last_message().startswith("Imported ")
+    link.show_message("Blender could not import it", ["A warning"], {"manifest": first, "options": {}})
+    offered = anyway()
+    path = os.path.join(tmp, "another.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    checks["another_file_takes_it_away"] = offered == (True, True) and anyway() == (False, False) and \
+        link.last_message() == "" and link.last_warnings() == []
+
+    said = []
+    op = types.SimpleNamespace(report=lambda kind, text: said.append((*kind, text)))
+    for count in (20, 23):
+        module("daz")._say_import(op, True, f"{count}", [f"w{i}" for i in range(count)])
+    info["reported_warnings"] = said[-3:]
+    checks["left_out_warnings_counted"] = len(said) == 21 + 22 and said[20] == ("INFO", "20") and \
+        said[-3:] == [("WARNING", "w19"), ("WARNING", "... and 3 more (in the system console)"), ("INFO", "23")]
+
+
+def rigify_fails(tmp, checks, info):
+    """Add Rigify Control Rig that fails once Rigify has made its rig, and once the Daz bones follow it, their limits
+    are off and the shape sliders locked; then one that does not fail."""
+    manifest, objects = synth.person_shape_package()
+    objects["StickPerson"] = synth.add_rotation_limits(objects["StickPerson"], {"l_foot": {"x": [-30.0, 30.0]}})
+    folder = os.path.dirname(write(tmp, "limited", (manifest, objects)))
+    importer = fresh()
+    addon_utils.enable("rigify", default_set=True)
+    rr = module("rigify_rig")
+    r = importer.import_package(folder, bpy.context)
+    arm = bpy.data.objects[r["armatures"]["StickPerson"]]
+    activate(bpy.data.objects[r["objects"]["StickPerson"]["object"]])
+
+    def state():
+        bpy.context.view_layer.update()
+        active = bpy.context.view_layer.objects.active
+        return {**{kind: sorted(b.name for b in getattr(bpy.data, kind)) for kind in (
+                    "objects", "armatures", "meshes", "collections", "texts", "actions", "curves", "node_groups")},
+                "constraints": [(pb.name, c.name, c.mute) for pb in arm.pose.bones for c in pb.constraints],
+                "properties": sorted(arm.keys()), "active": (active.name, active.mode),
+                "drivers": sorted(fc.data_path for fc in arm.animation_data.drivers),
+                "selected": sorted(o.name for o in bpy.context.selected_objects)}
+
+    before = state()
+    for label, where, name in (("generated", rr, "generate"), ("attached", importer, "lock_shapes")):
+        real, half = getattr(where, name), []
+
+        def planted(*args, real=real, half=half):
+            real(*args)
+            half.append(state())
+            raise rr.RigifyError("planted failure")
+
+        setattr(where, name, planted)
+        try:
+            bpy.ops.object.dbb_add_rigify()
+            said = "no error"
+        except RuntimeError as e:
+            said = str(e)
+        finally:
+            setattr(where, name, real)
+        after = state()
+        changed = {k for h in half for k in before if h[k] != before[k]}
+        info[f"rigify_failed_{label}"] = [said, sorted(changed),
+                                          {k: [before[k], after[k]] for k in before if before[k] != after[k]}]
+        checks[f"rigify_failed_{label}_half_made"] = changed >= {"objects", "armatures", "active"} | (
+            {"constraints", "properties", "drivers"} if label == "attached" else set())
+        checks[f"rigify_failed_{label}_leaves_nothing"] = "planted failure" in said and "put back" not in said and \
+            after == before
+    checks["rigify_after_a_failure"] = bpy.ops.object.dbb_add_rigify() == {"FINISHED"} and \
+        rr.control_rig(arm) is not None and importer.limits_state(arm) is False
+
 
 def rigify(tmp, checks, info):
     package_dir = os.path.dirname(write(tmp, "person", synth.person_package()))
@@ -379,7 +460,7 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(prefix="dbb-clicks-") as tmp:
         os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
-        for part in (first_package_only, sent_not_taken, buttons, sent_again, rigify, preference):
+        for part in (first_package_only, sent_not_taken, buttons, sent_again, rigify, rigify_fails, preference):
             part(tmp, checks, info)
     _ext.finish(_ext.script_args(), checks, info)
 

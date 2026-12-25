@@ -127,7 +127,7 @@
             lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps"
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));
         }
-        if (r.simulation && !r.animation) {
+        if (r.simulation && r.simulation.objects.length && !r.animation) {
             lines.push("As simulated: " + r.simulation.objects.join(", "));
         }
         if (r.simulation && r.simulation.ran) {
@@ -191,7 +191,8 @@
         return result;
     }
     if (result.cancelled) {
-        App.statusLine(TITLE + ": cancelled, nothing was exported", true);
+        App.statusLine(TITLE + (result.simulation ? ": cancelled, nothing was exported. The dForce simulation stays in "
+            + "the scene; Clear Simulation Data removes it" : ": cancelled, nothing was exported"), true);
         return;
     }
     if (link.quietSend(result)) {

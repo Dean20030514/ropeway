@@ -10,17 +10,20 @@ object its transform (world matrices per frame, relative to its Blender parent).
 rate, frame range and current frame unless asked not to; then the keys are re-timed to the scene's frame rate.
 """
 
+import math
 import os
 
 import bpy
 
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from . import capture, importer
-from .dbb_format import axes, sliders
+from .dbb_format import axes, pose, sliders
 from .dbb_format import animation as A
 
 SAME = 1e-7  # Blender values (metres, radians, factors) closer than this are the same
+POSE_REACH = 0.1  # metres from a joint where two poses of a bone are compared (_other_pose) ...
+SAME_POSE = 0.001  # ... and how far apart they may be there (a turn of 0.6 degrees)
 
 
 def _path(bone, prop):
@@ -174,10 +177,35 @@ def key_objects(holders, frames, report):
     return written
 
 
-def play_caches(folder, ordered, made, frames, grafts, report):
+def _other_pose(rec, rig, skeleton):
+    """Whether the figure of the armature `rig` (`skeleton`: its bones, importer.attached_root) stands in the scene in
+    another pose than in Daz Studio when the clothing `rec` was sent, by the bones `rec` is weighted to. A follower
+    bone's Daz matrix is its figure bone's moved by the difference of the two centres (importer.pose_attached_bones)."""
+    f_inv = importer.mat_inverse(rec["world_matrix"], rec["label"])
+    world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
+    own = {b["name"]: b["center"] for b in rec["skeleton"]}
+    for b in skeleton:
+        name, center = b["name"], b["center"]
+        if name not in rec["skin"]["weights"] or name not in world or name not in own:
+            continue
+        moved = pose.translation([own[name][k] - center[k] for k in range(3)])
+        there = Matrix(axes.matrix_to_blender(pose.mat_mul(f_inv, pose.mat_mul(world[name], moved))))
+        pb = rig.pose.bones[name]
+        here = pb.matrix @ pb.bone.matrix_local.inverted()
+        joint = Vector(axes.point_to_blender(center))
+        for offset in ((0.0, 0.0, 0.0), (POSE_REACH, 0.0, 0.0), (0.0, POSE_REACH, 0.0), (0.0, 0.0, POSE_REACH)):
+            point = joint + Vector(offset)
+            if (here @ point - there @ point).length > SAME_POSE:
+                return True
+    return False
+
+
+def play_caches(folder, ordered, made, frames, grafts, report, attached):
     """Plays each object's vertex cache (spec/FORMAT.md "Vertex caches", plan item 10.3): a Mesh Cache modifier first
     in its stack replaces its vertices, the package's frame `start_frame + i` at Blender frame `frames[i]`, linear in
-    between; its Armature modifier is turned off. Returns [{object, frames, file}]."""
+    between; its Armature modifier is turned off. `attached`: record id -> (armature, its bones) of clothing for a
+    figure already in the scene, which shows the frame of the package's pose now: a figure in another pose stays
+    without the cache. Returns [{object, frames, file}]."""
     out = []
     step = (frames[-1] - frames[0]) / (len(frames) - 1) if len(frames) > 1 else 1.0
     for rec in ordered:
@@ -191,6 +219,10 @@ def play_caches(folder, ordered, made, frames, grafts, report):
         if len(obj.data.vertices) != cache["vertex_count"]:
             report.warn(f"{rec['label']}: simulation cache not played ({cache['vertex_count']} points for "
                         f"{len(obj.data.vertices)} vertices)")
+            continue
+        if rec["id"] in attached and _other_pose(rec, *attached[rec["id"]]):
+            report.warn(f"{rec['label']}: the simulated shape is left out: {attached[rec['id']][0].name} stands in "
+                        f"another pose than in Daz Studio (send its pose, then the clothing again)")
             continue
         mod = obj.modifiers.new(importer.CACHE_MODIFIER, "MESH_CACHE")
         mod.cache_format = "PC2"
@@ -220,15 +252,20 @@ def is_still(manifest, ordered):
 
 
 def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True,
-                     folder=None, grafts=(), cameras=None):
+                     folder=None, grafts=(), cameras=None, attached=()):
     """Keys the package's animation and plays its vertex caches (from `folder`). `objects` record id -> record,
     `ordered` the records, `rigs` root figure id -> armature, `made` record id -> object, `family` root id -> the
-    figure and the figures fitted to it, `grafts` the ids of geografts, `cameras` Camera record id -> camera object.
-    Returns the report's "animation" entry."""
+    figure and the figures fitted to it, `grafts` the ids of geografts, `cameras` Camera record id -> camera object,
+    `attached` as play_caches takes it. Returns the report's "animation" entry."""
     timeline = manifest["timeline"]
     frames = scene_frames(context.scene, timeline, set_timeline, report)
     out = {"fps": timeline["fps"], "frames": len(frames), "first": frames[0], "last": frames[-1], "keys": 0}
-    out["caches"] = play_caches(folder, ordered, made, frames, grafts, report) if folder else []
+    now = context.scene.frame_current
+    if attached:
+        step = (frames[-1] - frames[0]) / (len(frames) - 1) if len(frames) > 1 else 1.0
+        at = frames[0] + (timeline["current_frame"] - timeline["start_frame"]) * step
+        context.scene.frame_set(math.floor(at), subframe=at - math.floor(at))
+    out["caches"] = play_caches(folder, ordered, made, frames, grafts, report, attached) if folder else []
     for rec in roots:
         chains = {r["id"]: importer._fitted_chain(r, objects) for r in family[rec["id"]]}
         if any(r.get("animation") for r in family[rec["id"]]):
@@ -252,5 +289,5 @@ def import_animation(context, manifest, objects, ordered, rigs, made, family, ro
         from . import cameras as cams
         out["cameras"] = cams.key_cameras(context, manifest, cameras, frames, report)
         out["keys"] += out["cameras"]
-    context.scene.frame_set(context.scene.frame_current)
+    context.scene.frame_set(now)
     return out

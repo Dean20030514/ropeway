@@ -51,9 +51,20 @@ function saveKeys(settings, name, keys) {
     settings.setStringValue(name, Object.keys(keys).filter(function (k) { return keys[k]; }).join("\n"));
 }
 
+// a full path, below a drive or a network share
+function isFullPath(path) {
+    return /^([A-Za-z]:\/|\/\/[^\/]+\/)[^\/]/.test(path);
+}
+
+// the folder the packages went into last time, "" before the first OK
+function savedParent(settings) {
+    const parent = String(settings.getStringValue("folderParent", ""));
+    return isFullPath(parent) ? parent : "";
+}
+
 // the dialog was accepted at least once (it saves every setting then)
 function hasSaved(settings) {
-    return String(settings.getStringValue("folderParent", "")) !== "";
+    return savedParent(settings) !== "";
 }
 
 function saved(dbb, settings, poseOnly) {
@@ -62,7 +73,7 @@ function saved(dbb, settings, poseOnly) {
     }
     const off = savedKeys(settings, "slidersOff");
     const animation = settings.getBoolValue("animation", false);
-    return { folder: settings.getStringValue("folderParent", "") + "/" + selectedName(poseOnly ? "pose" : ""),
+    return { folder: savedParent(settings) + "/" + selectedName(poseOnly ? "pose" : ""),
         morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
         hd: settings.getBoolValue("hd", false),
         sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
@@ -123,8 +134,8 @@ function build(dbb, settings, startPoseOnly) {
         settings.getBoolValue("animation", false));
     dlg.addWidget(animBox);
     // root plan item 84 (dbb_simulate.js); not remembered: it takes long and replaces the simulation in the scene
-    const dforceBox = checkBox(dlg, "Run dForce first and send the clothing as it drapes (seconds for a pose, often minutes "
-        + "for an animation)", false);
+    const dforceBox = checkBox(dlg, "Run dForce first and send the clothing as it drapes (replaces its earlier simulation; "
+        + "seconds for a pose, often minutes for an animation)", false);
     dlg.addWidget(dforceBox);
     // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
     // environment and tone mapper always go
@@ -206,7 +217,7 @@ function build(dbb, settings, startPoseOnly) {
     const folderLabel = put(new DzLabel(more));
     folderLabel.text = "Package folder (overwritten if it already holds a package):";
     const folderEdit = put(new DzLineEdit(more));
-    const remembered = String(settings.getStringValue("folderParent", ""));
+    const remembered = savedParent(settings);
     function suggested(kind) {
         return (remembered || App.getDocumentsPath() + "/Ropeway/Exports") + "/" + selectedName(kind);
     }
@@ -249,7 +260,8 @@ function build(dbb, settings, startPoseOnly) {
         const kind = kindNow();
         const slidersOnly = kind === "sliders";
         const whole = kind === "";
-        const folder = String(folderEdit.text).replace(/\\/g, "/").replace(/\/+$/, "");
+        const typed = String(folderEdit.text).replace(/\\/g, "/").replace(/^\s+|[\s\/]+$/g, "");
+        const folder = isFullPath(typed) ? typed : suggested(kind); // emptied, or a name alone: no place to write to
         settings.setStringValue("folderParent", new DzFileInfo(folder).path());
         settings.setBoolValue("activeMorphs", activeBox.checked);
         settings.setStringValue("morphs", morphEdit.text);

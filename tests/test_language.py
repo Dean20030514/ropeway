@@ -12,6 +12,7 @@ import ast
 import importlib.util
 import os
 import re
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +32,8 @@ WORDS = re.compile(r"[A-Za-z]{2,}\S* \(?[A-Za-z]{2,}")
 
 # Not shown to a user: a mistake in the code or a test, not in what the user gave
 INTERNAL = {"7 returned 7", "unknown channel 7", "unknown point kind 7", "the importer returned 7"}
+# dbb_link.js cannot send its reply, or Daz Studio cannot send a package: only Daz Studio shows it
+DAZ_ONLY = {"cannot create folder 7", "cannot write 7", "Blender was not told the outcome: "}
 SAME = {"iFacialMocap", "Daz Studio", "Ropeway", "Mixamo", "CMU", "Genesis 9", "Genesis 8/3"}  # names: the same in Chinese
 
 
@@ -47,7 +50,8 @@ def untranslated(sample):
 
 # ---------------------------------------------------------------- the extension's messages
 
-SHOWN_BY = {"warn", "refuse", "report", "ui", "draw_text", "_say", "_note", "_settle", "_popup", "poll_message_set"}
+SHOWN_BY = {"warn", "refuse", "report", "ui", "draw_text", "_say", "_say_import", "show_message", "_note", "_settle",
+            "_popup", "poll_message_set"}
 LISTS = {"warnings", "problems", "out"}
 
 
@@ -188,8 +192,17 @@ class MessagesTest(unittest.TestCase):
         self.assert_translated(found, 35)
 
     def test_daz_scripts(self):
-        found = [(f"dbb_import.js:{line}", text) for line, text in script_messages(read(SCRIPTS, "dbb_import.js"))]
-        self.assert_translated(found, 40)
+        """What Daz Studio's reply can say: dbb_link.js answers with what it or dbb_import.js throws or warns of."""
+        found = {name: [(f"{name}:{line}", text) for line, text in script_messages(read(SCRIPTS, name))
+                        if text not in DAZ_ONLY] for name in ("dbb_import.js", "dbb_link.js")}
+        self.assert_translated(found["dbb_import.js"], 40)
+        self.assert_translated(found["dbb_link.js"], 4)
+        parts = ["morph A", "morph A (updated)", "shape A (3 sliders)", "pose A (3 channels)",  # dbb_link.js, summary()
+                 "pose A (3 channels, 2 frames)", "displacement map on A", "clothing A", "clothing A (saved)"]
+        cameras = ["camera A", "camera A (new)", "camera A (2 frames)", "camera A (new) (2 frames)"]
+        for loaded in parts + [f"{p} on G9" for p in parts] + cameras + [f"morph A on G9, {c}" for c in cameras]:
+            shown = language.chinese(f"Daz Studio loaded {loaded}")
+            self.assertRegex(shown, r"^DAZ Studio 已载入[^a-z]+$", loaded)
 
 
 class SentencesTest(unittest.TestCase):
@@ -228,6 +241,16 @@ class SentencesTest(unittest.TestCase):
                  "找不到文件或文件夹 'D:/a b/manifest.json'；什么都没有改动"),
                 ("P: 7 levels", "P: 7 levels")):  # no message: as it is
             self.assertEqual(language.chinese(english), zh)
+
+    def test_long_texts(self):
+        """A text no sentence fits is given up soon, however many places it has to split at (plan item 88: the first of
+        these took 29 s)."""
+        for text in ("a: b. " * 100,
+                     "the name of a thing: what it says. " * 50,  # slow without looking for a sentence's words first
+                     "a: b: a: b is a: b instead of a: b at frame a: b. " * 48):  # slow without MOST_JOINTS
+            t0 = time.perf_counter()
+            self.assertEqual(language.chinese(text), text)
+            self.assertLess(time.perf_counter() - t0, 1.0, text[:60])
 
     def test_some(self):
         self.assertEqual(language.some("abc", 3), "a, b, c")

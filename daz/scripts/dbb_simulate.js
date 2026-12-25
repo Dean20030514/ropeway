@@ -6,12 +6,15 @@
 // Daz Studio's dForce simulation, run before an export (root plan item 84). CommonJS module for dbb_export.js:
 // const dforce = require("./dbb_simulate.js");
 // - dforce.moves(node): a simulation moves the node's object (it has a dForce modifier that is not a static surface)
-// - dforce.run(nodes, { animation, limitCm, settle }): simulates the scene as Daz Studio's own Simulate button
-//   does, with the user's settings, for the current frame or (animation) every frame of the play range. Returns
-//   { state: "done" | "none" | "failed", message, objects: [label], seconds }: "none" when nothing among nodes can be
-//   simulated (Daz Studio is then not asked to), "failed" with the reason when Daz Studio says so, when the user
-//   cancelled it in Daz Studio's own progress window, or when an object ended up more than limitCm (LIMIT_CM) from the
-//   shape its pose gives it: the simulation blew up. What was simulated stays in the scene.
+// - dforce.run(nodes, { animation, limitCm, settle }): simulates `nodes` as Daz Studio's own Simulate button does, with
+//   the user's settings, for the current frame or (animation) every frame of the play range. That button simulates the
+//   whole scene and replaces every earlier simulation, so the other visible objects dForce would move are frozen
+//   meanwhile and keep theirs (root plan item 88). Returns { state: "done" | "none" | "failed", message, objects:
+//   [label], seconds }: "none" when nothing among nodes can be simulated (Daz Studio is then not asked to), "failed" with
+//   the reason when Daz Studio says so, when the user cancelled it in Daz Studio's own progress window, or when the
+//   simulation blew up: something a figure wears ended up more than limitCm (LIMIT_CM) from the shape its pose gives it
+//   (a prop may fall as far as it likes), or a vertex has no place any more. What was simulated stays in the scene; the
+//   earlier simulation of nodes is gone as soon as it starts, which `message` (a sentence a line) then says.
 // settle(): dbb_export.js's.
 // A script cannot stop a simulation, and nothing of it runs meanwhile but handlers of the scene's time (DS 6.26,
 // docs/ai/agents/platform-facts.md "Daz: dForce simulation").
@@ -42,6 +45,47 @@ function modifierOf(node) {
 
 function moves(node) {
     return modifierOf(node) !== null;
+}
+
+function frozen(modifier) {
+    return !!(modifier.getFreezeSimulation && modifier.getFreezeSimulation());
+}
+
+// what a simulation of the scene would move besides `items`, with how its "Freeze Simulation" is now
+function othersOf(items) {
+    const sent = {};
+    items.forEach(function (item) { sent[String(item.node.elementID)] = true; });
+    const out = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        const m = sent[String(n.elementID)] || !n.isVisible() ? null : modifierOf(n);
+        if (m && !frozen(m)) {
+            const control = m.getFreezeSimulationControl();
+            const keys = {};
+            for (let k = 0; k < control.getNumKeys(); k++) { keys[String(control.getKeyTime(k))] = true; }
+            out.push({ label: String(n.getLabel()), modifier: m, control: control, keys: keys, locked: control.isLocked() });
+        }
+    }
+    return out;
+}
+
+// whether `other` takes no part in a simulation now
+function freeze(other) {
+    if (other.locked) { other.control.lock(false); }
+    other.modifier.setFreezeSimulation(true);
+    return frozen(other.modifier);
+}
+
+function unfreeze(other) {
+    other.modifier.setFreezeSimulation(false); // which leaves a key when there was none, and one at another time than 0
+    if (!Object.keys(other.keys).length) {
+        other.control.deleteAllKeys(); // the only way to remove the last one; the property is at its default then, off
+    }
+    for (let k = other.control.getNumKeys() - 1; k >= 0; k--) {
+        const t = other.control.getKeyTime(k);
+        if (!other.keys[String(t)]) { other.control.deleteKeys(new DzTimeRange(t, t)); }
+    }
+    if (other.locked) { other.control.lock(true); }
 }
 
 // dForce's settings, or null. Never by the engine's getPropertyHolder() or a property's getOwner() (dbb_export.js's
@@ -99,8 +143,7 @@ function run(nodes, opts) {
         return { node: n, label: String(n.getLabel()), obj: n.getObject ? n.getObject() : null, modifier: modifierOf(n) };
     }).filter(function (item) {
         // a frozen one keeps the shape it has; a hidden one is not simulated
-        return item.modifier && !(item.modifier.getFreezeSimulation && item.modifier.getFreezeSimulation())
-            && item.node.isVisible();
+        return item.modifier && !frozen(item.modifier) && item.node.isVisible();
     });
     function answer(state, message) {
         return { state: state, message: message, objects: items.map(function (item) { return item.label; }),
@@ -108,7 +151,8 @@ function run(nodes, opts) {
     }
     const none = "nothing to simulate: no exported object has a dForce modifier that can move it now";
     if (!items.length) {
-        return answer("none", none);
+        return answer("none", nodes.some(moves)
+            ? "nothing to simulate: the dForce clothing is frozen or hidden, and goes as it looks now" : none);
     }
     const mgr = App.getSimulationMgr();
     const engine = mgr ? mgr.getActiveSimulationEngine() : null;
@@ -134,12 +178,26 @@ function run(nodes, opts) {
     const said = { ended: null, error: "" };
     function onEnd(ok) { said.ended = !!ok; }
     function onError(text) { said.error = String(text).split("\n")[0]; }
+    const gone = "Any earlier simulation of " + items.slice(0, 6).map(function (item) { return item.label; }).join(", ")
+        + (items.length > 6 ? ", ..." : "") + " was cleared";
+    function failed(why) {
+        return answer("failed", why + "\n" + gone + "\n" + CLEAR
+            + " in Daz Studio gives the posed shape back; Simulate makes a new simulation");
+    }
+    const others = othersOf(items);
+    let cleared = false;
     let code = 0;
     let posed = null;
     let draped = null;
     connect(mgr, "simulationFinished(bool)", onEnd);
     connect(mgr, "simulationError(QString)", onError);
     try {
+        const loose = others.filter(function (other) { return !freeze(other); })[0];
+        if (loose) {
+            return answer("failed", loose.label
+                + " is not being sent and could not be kept out of the simulation, so nothing was simulated");
+        }
+        cleared = true;
         // the shape the pose gives, without an earlier simulation's (this one replaces it anyway)
         items.forEach(function (item) { item.modifier.clearSimulationData(); });
         opts.settle();
@@ -152,32 +210,38 @@ function run(nodes, opts) {
         if (code === 0 && said.ended === true) {
             draped = shapes();
         }
+    } catch (e) {
+        if (!cleared) { throw e; }
+        return failed("the simulation failed: " + (e && e.message ? e.message : e));
     } finally {
         disconnect(mgr, "simulationFinished(bool)", onEnd);
         disconnect(mgr, "simulationError(QString)", onError);
         if (was !== wanted) { frames.setValue(was); }
         if (Scene.getTime() !== now) { Scene.setTime(now); }
+        others.forEach(unfreeze); // at the time they were frozen at
     }
     if (code === NO_ITEMS) {
-        return answer("none", none);
+        return answer("none", none + "\n" + gone);
     }
     if (!draped) {
-        return answer("failed", "dForce did not finish"
-            + (said.error ? ": " + said.error : " (it was cancelled, or it failed)"));
+        return failed(said.error ? "dForce did not finish: " + said.error
+            : "dForce did not finish (it was cancelled, or it failed)");
     }
     const limit = opts.limitCm || LIMIT_CM;
     let worst = { cm: 0, label: "", time: now };
     times.forEach(function (t, k) {
         items.forEach(function (item, i) {
             const cm = farthest(posed[k][i], draped[k][i]);
-            if (cm > worst.cm) { worst = { cm: cm, label: item.label, time: t }; }
+            const worn = item.node.getFollowTarget && item.node.getFollowTarget();
+            if (cm > worst.cm && (worn || cm === Infinity)) { worst = { cm: cm, label: item.label, time: t }; }
         });
     });
     if (worst.cm > limit) {
-        return answer("failed", "the dForce simulation blew up: " + worst.label + " is "
-            + (worst.cm === Infinity ? "far" : Math.round(worst.cm) + " cm") + " from its pose"
-            + (opts.animation ? " at frame " + Math.round(worst.time / Scene.getTimeStep()) : "") + " (more than " + limit
-            + " cm). " + CLEAR + " in Daz Studio gives the posed clothing back");
+        const frame = Math.round(worst.time / Scene.getTimeStep());
+        return failed(worst.cm === Infinity
+            ? "the dForce simulation blew up: " + worst.label + " has lost its shape at frame " + frame
+            : "the dForce simulation blew up: " + worst.label + " is " + Math.round(worst.cm) + " cm from its pose at frame "
+                + frame + " (more than " + limit + " cm)");
     }
     return answer("done", "");
 }

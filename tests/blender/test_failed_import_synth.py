@@ -6,7 +6,8 @@
 Studio's Send to Blender, File > Import, the AI tool import_daz_package). Failures are planted before, between and
 after the importer's steps; what must come back: every data-block, the armature a shirt sent alone is attached to (its
 bones, limits, poses, drivers and properties, spec/FORMAT.md "Fitted to a figure not in the package"), the scene
-settings, the selection, the active object and the mode. Negative control: without the taking back, each differs.
+settings, the selection, the active object and the mode. Negative control: without the taking back, each differs. An
+update (plan item 88) says "nothing was changed" only when it was refused before its first change, whatever stopped it.
 
 Run: cargo xtask blender-run --version all tests/blender/test_failed_import_synth.py
 No Daz content involved (crates/dbb-synth). That one more undo then takes back the user's own last step needs a window:
@@ -15,6 +16,7 @@ cargo xtask accept blender 5a.
 
 import importlib
 import os
+import shutil
 import sys
 import tempfile
 import types
@@ -108,10 +110,12 @@ def differences(a, b, path=""):
 
 
 class Planted:
-    """`name` of `where` (a module) replaced by one that fails: `before` it runs, else right after call number `call`."""
+    """`name` of `where` (a module) replaced by one that fails with `error`: `before` it runs, else right after call
+    number `call`."""
 
-    def __init__(self, where, name, call=1, before=False):
+    def __init__(self, where, name, call=1, before=False, error=RuntimeError):
         self.where, self.name, self.call, self.before, self.calls = where, name, call, before, 0
+        self.error = error
 
     def __enter__(self):
         self.real = getattr(self.where, self.name)
@@ -119,10 +123,10 @@ class Planted:
         def fail(*a, **k):
             self.calls += 1
             if self.before:
-                raise RuntimeError("planted failure")
+                raise self.error("planted failure")
             out = self.real(*a, **k)
             if self.calls == self.call:
-                raise RuntimeError("planted failure")
+                raise self.error("planted failure")
             return out
 
         setattr(self.where, self.name, fail)
@@ -295,6 +299,61 @@ def main():
             info["messages"][f"update_{way}"] = message
             checks[f"update_{way}_says_partly"] = "partly changed" in (message or "") \
                 and "nothing was changed" not in (message or "")
+
+        # ... also when it is the importer's own kind of refusal that comes too late (plan item 88)
+        def failure(folder, options):
+            """(message, clean) of an import that fails."""
+            rollback = module("rollback")
+            try:
+                rollback.import_package(rollback.Snapshot(bpy.context), folder, bpy.context, **options)
+            except rollback.Failed as e:
+                return str(e), e.clean
+            return "", None
+
+        family = synth.cube_slider_family()
+        few = write("few", synth.whole_package(synth.slider_split(family, [synth.EXPRESSIONS])))
+        more = write("more", synth.slider_update_package(family, [synth.FACE]))
+        late = {"pose": (posed, update, "update", "_keep_pose", {}),
+                "sliders": (few, more, "update", "_put_morphs", {}),
+                "shape": (figure, figure, "resend", "_said", {"update_figure": True})}
+        for kind, (first, folder, where, name, options) in late.items():
+            user_scene(first)
+            with Planted(module(where), name, error=module("importer").ImportError_):
+                message, clean = failure(folder, options)
+            info["messages"][f"late_{kind}"] = message
+            checks[f"late_refusal_{kind}_says_partly"] = message.startswith("planted failure; ") and \
+                "partly changed" in message and clean is False
+
+        # an update that cannot be read changed nothing, and one whose pose cannot be worked out is refused: a bone the
+        # others hang from, or the figure, scaled to 0 in Daz Studio
+        def flat(m):
+            """The matrix `m` with its three axes scaled to 0."""
+            return [[0.0, 0.0, 0.0, row[3]] for row in m[:3]] + [m[3]]
+
+        def zero(what):
+            manifest, objects = synth.pose_update_package(*synth.cube_posed_package(9))
+            fig = objects["CubeFigure"]
+            if what == "figure":
+                fig["world_matrix"] = flat(fig["world_matrix"])
+            else:
+                row = next(p for p in fig["pose"] if p["bone"] == what)
+                row["world_matrix"] = flat(row["world_matrix"])
+            return write(f"zero_{what}", (manifest, objects))
+
+        broken = write("broken", synth.cube_figure_package())
+        shutil.rmtree(os.path.join(broken, "objects"))
+        parent = next(b["parent"] for b in synth.cube_figure()["skeleton"] if b["name"] == "tip")
+        said = " is scaled to 0 in Daz Studio, so the pose cannot be taken over; nothing was changed"
+        for label, first, folder, words, options in (
+                ("broken", figure, broken, "nothing was changed", {"update_figure": True}),
+                ("zero_bone", posed, zero(parent), f"Cube Figure: {parent}{said}", {}),
+                ("zero_figure", posed, zero("figure"), f"Cube Figure{said}", {})):
+            user_scene(first)
+            before = state()
+            message, clean = failure(folder, options)
+            left = differences(before, state())
+            info["messages"][f"update_{label}"], info["left"][f"update_{label}"] = message, left[:6]
+            checks[f"update_{label}_refused"] = message.endswith(words) and clean is True and left == []
 
         # negative control: without the taking back, the same failures leave things behind
         def control(label, folder, first, where, name, how):

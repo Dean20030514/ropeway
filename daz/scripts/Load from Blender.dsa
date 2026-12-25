@@ -55,7 +55,7 @@
         const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + assetNames(p.request.manifest)
             + "\n\n" + p.request.manifest + "\n\nLoad it?", caption, "&Load", "&Choose File...", "&Cancel");
         if (choice === 0) {
-            return { pending: true };
+            return { offer: p }; // this one, also when a newer one has come meanwhile
         }
         return choice === 1 ? pickFile() : null;
     }
@@ -95,7 +95,7 @@
         }
         let text = lines.join("\n") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (!r.ok) {
-            text = r.put_back ? dbbIn.failureText(r) : "Nothing was loaded.";
+            text = r.put_back ? dbbIn.failureText(r) : "Nothing was loaded." + (r.gone ? "\n\n" + r.gone : "");
         }
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
@@ -120,6 +120,8 @@
     try { // the whole load is one undo step, a failed one is put back (dbb_import.js loadOrPutBack)
         if (opts.claimed) {
             handled = link.handleClaimed(rootPath, opts.claimed);
+        } else if (opts.offer) {
+            handled = link.loadOffered(rootPath, opts.offer);
         } else if (opts.pending) {
             handled = link.loadNewestPending(rootPath);
             if (!handled) {
@@ -129,7 +131,8 @@
             result = dbbIn.loadOrPutBack({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
         }
         if (handled) {
-            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [link.replyText(handled.reply)], timings: { total: 0 } };
+            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], gone: handled.gone || null,
+                warnings: handled.gone ? [] : [handled.message], timings: { total: 0 } };
         }
     } catch (e) {
         result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };

@@ -50,7 +50,7 @@ pyo3::create_exception!(dbb_format.subd, SubdError, PyException);
 pyo3::create_exception!(dbb_format.png, PNGError, PyException);
 pyo3::create_exception!(dbb_format.strands, StrandsError, PyException);
 pyo3::create_exception!(dbb_format.hd, HDError, PyException);
-pyo3::create_exception!(dbb_format.pointcache, CacheError, PyException);
+pyo3::create_exception!(dbb_format.package, CacheError, PyException);
 pyo3::create_exception!(dbb_format.dson, DsonError, PyValueError);
 pyo3::create_exception!(
     dbb_format.dson,
@@ -131,7 +131,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Given<'py> {
 pub(crate) struct Raised(std::cell::RefCell<Option<PyErr>>);
 
 impl Raised {
-    /// Keep ; the crate gets an error it passes back up
+    /// Keep `e`; the crate gets an error it passes back up
     pub(crate) fn keep(&self, e: PyErr) -> Error {
         *self.0.borrow_mut() = Some(e);
         Error::Value("callback failed".into())
@@ -326,7 +326,6 @@ const BUILD: &str = match option_env!("ROPEWAY_MODULE_BUILD") {
 #[pyo3(name = "dbb_format")]
 fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    // by batch of plan item 29: 29.1, 29.2, 29.3
     let subs = [
         axes::module(py)?,
         drivers::module(py)?,

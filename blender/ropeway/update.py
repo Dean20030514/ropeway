@@ -83,12 +83,11 @@ def _set_sliders(rig, family, report):
     return done
 
 
-def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale):
-    """The figure's bones and the bones the figures fitted to it add take the update's pose, as an import poses them
-    (importer.apply_pose, then the user's part on bones with slider parts); the driven channels are driven anew, as
-    their controls hold the user's own part (Genesis 9's twist bones, eyelids, pectorals); the limits are Daz's now
-    (importer.add_limits), and so are the scales the figure has from its shape (sent.py; `figure_scale` the figure's
-    own). Returns how many bones."""
+def _plan_pose(rig, rec, family):
+    """What the update's pose does to the figure's bones and to the bones the figures fitted to it add, worked out
+    before anything changes (importer.ImportError_ when it cannot be): {"bases": importer.pose_bases, "own": fitted
+    figure id -> the bones only it has, "lost": bones `rig` lacks, "moved": bones of clothing whose joint is elsewhere
+    in it}."""
     world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
     order = [b["name"] for b in rec["skeleton"]]
     centers = {}
@@ -108,16 +107,26 @@ def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale):
     pivoted = {p["bone"] for frec in family[1:] for p in frec.get("driven_pivots", [])}
     moved = [n for n, c in centers.items() if n in bones and n not in pivoted and "dbb_center" in bones[n] and max(
         abs(a - b) for a, b in zip(bones[n]["dbb_center"], c)) > importer.FIT_TOLERANCE_CM]
+    keep = [n for n in order if n in bones and n not in moved]
+    return {"bases": importer.pose_bases(rig, rec, world, keep), "own": own, "lost": lost, "moved": moved}
+
+
+def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale, plan):
+    """The figure's bones and the bones the figures fitted to it add take the update's pose (`plan`, _plan_pose), as an
+    import poses them (importer.apply_pose, then the user's part on bones with slider parts); the driven channels are
+    driven anew, as their controls hold the user's own part (Genesis 9's twist bones, eyelids, pectorals); the limits
+    are Daz's now (importer.add_limits), and so are the scales the figure has from its shape (sent.py; `figure_scale`
+    the figure's own). Returns how many bones."""
+    lost, moved = plan["lost"], plan["moved"]
     if lost:
         report.warn(f"{rec['label']}: {len(lost)} bones not in {rig.name}, left out: {some(lost)}")
     if moved:
         report.warn(f"{rec['label']}: {len(moved)} bones of clothing have other joint centres in {rig.name}, left "
                     f"out (send the clothing whole again): {some(moved)}")
-    keep = [n for n in order if n in bones and n not in moved]
     importer.add_limits(rig, rec)  # the limits as Daz has them now (plan item 17.3)
     for frec in family[1:]:
-        importer.add_limits(rig, frec, own.get(frec["id"], set()) - set(moved))
-    importer.apply_pose(rig, rec, world, keep)
+        importer.add_limits(rig, frec, plan["own"].get(frec["id"], set()) - set(moved))
+    importer.apply_pose(rig, plan["bases"])
     values = {}
     for frec in family:
         chain = importer._fitted_chain(frec, objects)
@@ -130,7 +139,7 @@ def _pose(rig, mesh_obj, rec, family, objects, report, figure_scale):
     sent.put_scales(rig, figure_scale, importer.shape_scales(rig, family, objects, values))
     if rec.get("driven_channels"):  # a fitted figure has none (spec/FORMAT.md "Controls")
         importer.add_correctives(rig, mesh_obj, rec, report, importer._fitted_chain(rec, objects), driven_only=True)
-    return len(keep)
+    return len(plan["bases"])
 
 
 def apply_updates(context, pkg, report, animation=True, set_timeline=True):
@@ -141,8 +150,9 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     ordered = pkg.object_list()
     if ordered[0]["update"] == "sliders":  # one kind per package (rule 26)
         return apply_slider_updates(context, pkg, report)
+    importer._object_mode(context)  # an armature in edit mode shows the bones from before it
     roots = [r for r in ordered if r["conform_target"] is None]
-    found = {}
+    found, poses = {}, {}
     for rec in roots:
         mesh_obj, rig, why = importer.find_fitted_figure(context, rec["update_of"])
         if mesh_obj is None:
@@ -150,11 +160,12 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         if any(rig is r for _m, r in found.values()):
             raise importer.ImportError_(f"{rec['label']}: the package updates {rig.name} twice")
         found[rec["id"]] = (mesh_obj, rig)
+        poses[rec["id"]] = _plan_pose(rig, rec, _family(rec, ordered, objects))
     animated = animation and pkg.manifest.get("timeline") is not None and any(r.get("animation") for r in ordered)
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
-    importer._object_mode(context)
     t = time.monotonic()
+    report.changing = True
     frames = None
     if animated:
         from . import animation as anim  # it imports importer
@@ -173,7 +184,8 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         entry["updated"]["set_aside"] = [n for n in aside if n]
         figure_scale = importer.place_figure(rig, rec)
         entry["updated"]["sliders"] = _set_sliders(rig, family, report)
-        entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report, figure_scale)
+        entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report, figure_scale,
+                                          poses[rec["id"]])
         _keep_pose(rig, mesh_obj, family)
         context.view_layer.update()
         if animated:
@@ -326,6 +338,7 @@ def apply_slider_updates(context, pkg, report):
 
     importer._object_mode(context)
     t = time.monotonic()
+    report.changing = True
     out = {}
     for rec, mesh_obj, rig, members in plans:
         merged = [m for _r, _o, m in members]

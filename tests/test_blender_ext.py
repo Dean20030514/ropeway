@@ -237,12 +237,16 @@ class BlenderExtensionTest(unittest.TestCase):
         bridge = constants("transfer.py")
         self.assertEqual(bridge["UNDO_NAME"], "Ropeway import_daz_package")
         text = source("transfer.py")
-        self.assertEqual(import_calls(text), ([], ["import_package", "push_undo"]))
+        # the first push is that of a failure which left something behind (plan item 88), in its `except`
+        self.assertEqual(import_calls(text), ([], ["import_package", "push_undo", "push_undo"]))
+        self.assertIn('        if not e.clean:  # what stayed can be undone\n'
+                      '            tools.push_undo(f"{UNDO_NAME} (failed)")\n', text)
         # negative controls: a push before the import, a missing push and a wrapping operator show up
         pushed_first = text.replace("    snapshot = Snapshot(context)\n",
                                     "    snapshot = Snapshot(context)\n    tools.push_undo(UNDO_NAME)\n")
-        self.assertEqual(import_calls(pushed_first)[1], ["push_undo", "import_package", "push_undo"])
-        self.assertEqual(import_calls(text.replace("    tools.push_undo(UNDO_NAME)\n", ""))[1], ["import_package"])
+        self.assertEqual(import_calls(pushed_first)[1], ["push_undo", "import_package", "push_undo", "push_undo"])
+        self.assertEqual(import_calls(text.replace("    tools.push_undo(UNDO_NAME)\n", ""))[1],
+                         ["import_package", "push_undo"])
         wrapped = text + "\n\nclass DBMCP_OT_x(bpy.types.Operator):\n    pass\n"
         self.assertEqual(import_calls(wrapped)[0], ["DBMCP_OT_x"])
         schema = next(t for t in tooldefs.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
@@ -520,15 +524,14 @@ class BlenderExtensionTest(unittest.TestCase):
     def test_update_report(self):
         """Rule B13 (plan item 25): a package of pose or slider updates adds `update` and, per
         figure it updated, the importer's `updated` to import_daz_package's result, bounded; a whole package adds
-        neither. `updates` (rollback.py) tells an update package by its first object file."""
-        names = {"updates", "bounded", "updated"}
-        body = [n for name in ("transfer.py", "../rollback.py") for n in ast.parse(source(name)).body
-                if isinstance(n, ast.FunctionDef) and n.name in names]
+        neither."""
+        names = {"bounded", "updated"}
+        body = [n for n in ast.parse(source("transfer.py")).body if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual({n.name for n in body}, names)
-        namespace: dict = {"os": os, "json": json, "MAX_ROWS": 50,
+        namespace: dict = {"MAX_ROWS": 50,
                            "tools": types.SimpleNamespace(clip=lambda s, n=200: s if len(s) <= n else s[:n] + "...")}
         exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
-        updated, updates = namespace["updated"], namespace["updates"]
+        updated = namespace["updated"]
 
         pose = {"update": "pose", "objects": {
             "genesis9": {"object": "Genesis 9 Mesh", "updated": {"figure": "Genesis 9 Mesh", "armature": "Genesis 9",
@@ -543,24 +546,6 @@ class BlenderExtensionTest(unittest.TestCase):
         row = updated(many)["updated"][0]
         self.assertEqual((len(row["sliders"]), row["note"], row["deep"]), (50, "x" * 200 + "...", {"a": {"b": "..."}}))
         self.assertEqual(updated({"objects": {"g9": {"object": "Genesis 9 Mesh"}}}), {})
-
-        with tempfile.TemporaryDirectory() as tmp:
-            def written(name, record):
-                with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
-                    json.dump(record, f)
-
-            os.mkdir(os.path.join(tmp, "objects"))
-            self.assertFalse(updates(tmp))  # no manifest
-            written("manifest.json", {"objects": [{"id": "g9", "file": "objects/g9.json"}]})
-            self.assertFalse(updates(tmp))  # no object file: not known to be one
-            for record, expected in (({"id": "g9", "update": "pose"}, True), ({"id": "g9", "update": None}, False),
-                                     ({"id": "g9"}, False)):
-                written("objects/g9.json", record)
-                self.assertIs(updates(tmp), expected, record)
-            written("objects/g9.json", {"id": "g9", "update": "pose"})
-            for manifest in ({"objects": []}, {}, []):
-                written("manifest.json", manifest)
-                self.assertFalse(updates(tmp), manifest)
 
     def test_apply_motion(self):
         """Rule B22 (plan item 51) on stand-ins for the extension's motion module and for Blender: the file, the

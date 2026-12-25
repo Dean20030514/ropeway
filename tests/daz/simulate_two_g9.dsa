@@ -1,0 +1,250 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 88 acceptance (D1, D2, D4): "Run dForce first" simulates what is sent and nothing else. Two Genesis 9
+// with the LVA Shirt of simulate_g9.dsa, the second (150 cm aside) also with G9 Base dForce Pixie Hair (all read only).
+// The whole scene is simulated once, as the user would, and the second figure posed anew, so that simulating it again
+// would show. Then only the first is sent, with `simulate`:
+//   pkg-still   a pose at frame 0;  pkg-locked  with the second shirt's Freeze Simulation locked;
+//   pkg-later   at frame 5, where a changed property gets a key;
+//   pkg-blown   with simulateLimitCm so small that the drape counts as blown up: refused, saying what was cleared;
+//   pkg-frozen  with the first shirt frozen: dForce does not run, and the shirt goes as it hangs.
+// Around each: every vertex of the second figure's shirt and hair stays, and every Freeze Simulation (value, keys,
+// lock), dForce's settings, the time, the ranges and the selection are as before.
+// Last, the control: a simulation of the whole scene does move the second figure's shirt.
+// result.json: ok, checks, failed (the names of the checks that are false), info.
+// Run: cargo xtask daz-run transfer --script tests\daz\simulate_two_g9.dsa --instance SimTwo --timeout 3000
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dforce = require(job.dazScripts + "/dbb_simulate.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const SHIRT = PEOPLE + "Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
+    const HAIR = PEOPLE + "Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf";
+    const STEP = 160, LATER = 5; // 30 fps
+    const SAME_CM = 0.001; // two reads of one shape
+    const MOVED_CM = 0.1; // a simulation shows
+    const out = { ok: false, errors: {}, timings: {}, checks: {}, failed: [], info: { exports: {}, moved: {} } };
+    const step = h.stepper(out);
+    const first = { figure: null, shirt: null };
+    const second = { figure: null, shirt: null, hair: null };
+
+    function finish() {
+        out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+        out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0 && !out.failed.length;
+        h.finish(dbb, dir, out, {});
+    }
+
+    // ---- the scene
+    // merges a file with `onto` selected (null: nothing); the figures it brought
+    function load(file, onto) {
+        const known = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+        Scene.selectAllNodes(false);
+        if (onto) {
+            onto.select(true);
+            Scene.setPrimarySelection(onto);
+        }
+        App.getContentMgr().openFile(file, true);
+        processEvents();
+        const figures = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && n.inherits("DzFigure")) { figures.push(n); }
+        }
+        if (!figures.length) { throw new Error("nothing loaded from " + file); }
+        return figures;
+    }
+    function dForceOf(node) {
+        const o = node.getObject();
+        for (let i = 0; o && i < o.getNumModifiers(); i++) {
+            if (o.getModifier(i).inherits("DzDForceModifier")) { return o.getModifier(i); }
+        }
+        return null;
+    }
+    // what dForce moves among the figures of a file
+    function moving(figures, what) {
+        const found = figures.filter(dforce.moves);
+        out.info[what] = figures.map(function (n) {
+            const m = dForceOf(n);
+            return { label: String(n.getLabel()), type: m ? m.getSimulationObjectType() : null, follows: n.getFollowTarget()
+                ? String(n.getFollowTarget().getLabel()) : null };
+        });
+        if (!found.length) { throw new Error(what + ": nothing that dForce moves"); }
+        return found[0];
+    }
+    function root(figures) {
+        return figures.filter(function (n) { return !n.getFollowTarget(); })[0];
+    }
+
+    // ---- what has to stay
+    function shapeOf(node) {
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const points = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            points[i * 3] = v.x;
+            points[i * 3 + 1] = v.y;
+            points[i * 3 + 2] = v.z;
+        }
+        return points;
+    }
+    function farthest(a, b) {
+        if (a.length !== b.length || !a.length) { return 1e9; }
+        let most = 0;
+        for (let i = 0; i < a.length; i += 3) {
+            const d = Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2]);
+            if (!(d <= most)) { most = d >= 0 ? d : 1e9; } // not a number: lost
+        }
+        return most;
+    }
+    function secondShapes() {
+        return { shirt: shapeOf(second.shirt), hair: shapeOf(second.hair) };
+    }
+    function movedBetween(a, b) {
+        return { shirt: farthest(a.shirt, b.shirt), hair: farthest(a.hair, b.hair) };
+    }
+    // never by the engine's getPropertyHolder(): that loses the settings (probe_sim_settings.dsa)
+    function settings() {
+        return App.getSimulationMgr().getSimulationElementObjects().filter(function (el) {
+            return el.inherits("DzDForceEngineSettings");
+        })[0];
+    }
+    function state() {
+        const s = { time: Scene.getTime(), play: [Scene.getPlayRange().start, Scene.getPlayRange().end],
+            anim: [Scene.getAnimRange().start, Scene.getAnimRange().end],
+            selected: Scene.getSelectedNodeList().map(function (n) { return n.elementID; }),
+            freeze: Object.create(null), dforce: Object.create(null) };
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            const m = n.getObject ? dForceOf(n) : null;
+            if (m) {
+                const c = m.getFreezeSimulationControl();
+                const keys = [];
+                for (let k = 0; k < c.getNumKeys(); k++) { keys.push([c.getKeyTime(k), c.getKeyValue(k)]); }
+                s.freeze[n.elementID + " " + n.getLabel()] = [m.getFreezeSimulation(), c.isLocked(), keys];
+            }
+        }
+        const holder = settings();
+        for (let i = 0; i < holder.getNumProperties(); i++) {
+            const p = holder.getProperty(i);
+            s.dforce[String(p.getName())] = [p.getValue ? p.getValue() : null, p.getNumKeys ? p.getNumKeys() : null];
+        }
+        return s;
+    }
+
+    // sends the first figure alone; the checks that hold every time are named after it
+    function send(name, options) {
+        return step("send_" + name, function () {
+            const before = state();
+            const shapes = secondShapes();
+            const opts = { folder: dir + "/pkg-" + name, nodes: [first.figure], simulate: true };
+            Object.keys(options || {}).forEach(function (k) { opts[k] = options[k]; });
+            const r = dbb.exportPackage(opts);
+            const after = state();
+            const moved = movedBetween(shapes, secondShapes());
+            out.info.moved[name] = moved;
+            out.info.exports[name] = { ok: r.ok, warnings: r.warnings.slice(0, 10), simulation: r.simulation || null,
+                seconds: Math.round(r.timings.total / 100) / 10 };
+            out.checks[name + "_second_shirt_stays"] = moved.shirt <= SAME_CM;
+            out.checks[name + "_second_hair_stays"] = moved.hair <= SAME_CM;
+            out.checks[name + "_settings_back"] = JSON.stringify(before) === JSON.stringify(after);
+            if (!out.checks[name + "_settings_back"]) { out.info["state_" + name] = [before, after]; }
+            return r;
+        });
+    }
+    function ranFor(r) {
+        return !!r && r.ok && !!r.simulation && r.simulation.ran && r.simulation.objects.length === 1
+            && r.simulation.objects[0] === String(first.shirt.getLabel());
+    }
+
+    step("load", function () {
+        first.figure = root(load(PEOPLE + "Genesis 9.duf", null));
+        first.shirt = moving(load(SHIRT, first.figure), "first_shirt");
+        second.figure = root(load(PEOPLE + "Genesis 9.duf", null));
+        second.figure.getXPosControl().setValue(150);
+        second.shirt = moving(load(SHIRT, second.figure), "second_shirt");
+        second.hair = moving(load(HAIR, second.figure), "second_hair");
+        out.checks.two_figures = first.figure.elementID !== second.figure.elementID
+            && first.shirt.getFollowTarget().elementID === first.figure.elementID
+            && second.shirt.getFollowTarget().elementID === second.figure.elementID;
+    });
+    if (!h.noErrors(out)) { finish(); return; }
+
+    step("simulate_all", function () {
+        Scene.setTime(0);
+        [first.figure, second.figure].forEach(function (f) {
+            f.findBone("l_thigh").getXRotControl().setValue(-30);
+            f.findBone("l_upperarm").getZRotControl().setValue(-20);
+        });
+        processEvents();
+        const posed = secondShapes();
+        const frames = settings().findProperty("Frames To Simulate");
+        frames.setValue(0); // Current Frame
+        const r = App.getSimulationMgr().simulate();
+        processEvents();
+        frames.setValue(2); // another choice than the exporter's own, which it has to put back
+        out.info.simulated_all = Number(r.valueOf());
+        out.info.moved.all = movedBetween(posed, secondShapes());
+        out.checks.second_simulated = out.info.simulated_all === 0 && out.info.moved.all.shirt > MOVED_CM;
+        // Daz Studio goes on showing what was simulated; a new simulation would start from this pose
+        second.figure.findBone("l_thigh").getXRotControl().setValue(-10);
+        second.figure.findBone("r_thigh").getXRotControl().setValue(-30);
+        Scene.selectAllNodes(false);
+        first.figure.select(true);
+        Scene.setPrimarySelection(first.figure);
+        processEvents();
+    });
+
+    const still = send("still");
+    out.checks.still_sent = ranFor(still);
+
+    step("lock", function () { dForceOf(second.shirt).getFreezeSimulationControl().lock(true); });
+    out.checks.locked_sent = ranFor(send("locked"));
+    step("unlock", function () { dForceOf(second.shirt).getFreezeSimulationControl().lock(false); });
+
+    step("later", function () { Scene.setTime(LATER * STEP); processEvents(); });
+    out.checks.later_sent = ranFor(send("later"));
+    step("back", function () { Scene.setTime(0); processEvents(); });
+
+    const blown = send("blown", { simulateLimitCm: 0.01 });
+    step("blown_text", function () {
+        const lines = blown.warnings[0].split("\n");
+        out.checks.blown_refused = !blown.ok && !new DzDir(dir + "/pkg-blown").exists();
+        out.checks.blown_says_what_was_cleared = lines.length === 3
+            && lines[0].indexOf("the dForce simulation blew up: " + first.shirt.getLabel() + " is ") === 0
+            && lines[1] === "Any earlier simulation of " + first.shirt.getLabel() + " was cleared"
+            && lines[2].indexOf("Clear Simulation Data in Daz Studio ") === 0;
+    });
+
+    step("freeze", function () { dForceOf(first.shirt).setFreezeSimulation(true); });
+    step("frozen", function () {
+        const hangs = shapeOf(first.shirt);
+        const r = send("frozen");
+        const id = r.objects.filter(function (o) { return o.label === String(first.shirt.getLabel()); })[0].id;
+        out.info.moved.frozen_first = farthest(hangs, shapeOf(first.shirt));
+        out.checks.frozen_keeps_its_drape = r.ok && !r.simulation.ran && out.info.moved.frozen_first <= SAME_CM
+            && new DzFileInfo(dir + "/pkg-frozen/cache/" + id + ".pc2").exists();
+        out.checks.frozen_is_told = r.warnings.some(function (w) {
+            return w === "nothing to simulate: the dForce clothing is frozen or hidden, and goes as it looks now";
+        });
+    });
+    step("thaw", function () { dForceOf(first.shirt).setFreezeSimulation(false); });
+
+    step("control", function () {
+        const shapes = secondShapes();
+        settings().findProperty("Frames To Simulate").setValue(0);
+        App.getSimulationMgr().simulate();
+        processEvents();
+        out.info.moved.control = movedBetween(shapes, secondShapes());
+        out.checks.control_moves = out.info.moved.control.shirt > MOVED_CM;
+    });
+    finish();
+})();

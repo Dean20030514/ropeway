@@ -218,6 +218,17 @@ pub struct State {
     pub shown: String,
 }
 
+impl State {
+    fn has_user_data(&self) -> bool {
+        !self.user_data.is_empty() && Path::new(&self.user_data).is_dir()
+    }
+
+    /// Whether there is something of ours, or of the ones it replaced, to remove.
+    fn something(&self) -> bool {
+        self.installed || !self.old.is_empty() || self.has_user_data()
+    }
+}
+
 /// The JSON a script of ours printed in a background Blender with the user's preferences.
 fn ask(env: &Env, v: Version, exe: &Path, script: &str) -> Step<Value> {
     // without --factory-startup: the preferences say whether an extension is enabled
@@ -270,6 +281,11 @@ pub fn package_zip(package: &Path) -> Option<PathBuf> {
             name.starts_with(&prefix) && name.ends_with(".zip")
         })
         .max()
+}
+
+/// Whether [`install`] will change a Blender's profile (false when it cannot do anything).
+pub fn to_install(env: &Env, package: &Path, blenders: &Blenders) -> bool {
+    env.blender_redirected().is_ok() && !blenders.is_empty() && package_zip(package).is_some()
 }
 
 pub fn install(env: &Env, package: &Path, blenders: &Blenders, record: &mut Map<String, Value>) -> Step<Vec<String>> {
@@ -337,13 +353,22 @@ fn remove_old(env: &Env, v: Version, exe: &Path, old: &[Old]) -> Step<(State, St
     ))
 }
 
-/// Removes our extension and the ones it replaced.
+/// Whether [`uninstall`] will change a Blender's profile (false when it cannot do anything): each Blender is asked.
+pub fn to_remove(env: &Env, blenders: &Blenders) -> bool {
+    env.blender_redirected().is_ok()
+        && blenders.iter().any(|(v, exe)| state(env, *v, exe).is_ok_and(|now| now.something()))
+}
+
+/// Removes our extension and the ones it replaced, from the Blenders that have one of them.
 pub fn uninstall(env: &Env, blenders: &Blenders, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     env.blender_redirected()?;
-    env.blender_closed()?;
     let mut notes = Vec::new();
     for (v, exe) in blenders {
         let mut now = state(env, *v, exe)?;
+        if !now.something() {
+            continue;
+        }
+        env.blender_closed()?;
         let old = std::mem::take(&mut now.old);
         if !old.is_empty() {
             now = remove_old(env, *v, exe, &old)?.0;
@@ -357,9 +382,9 @@ pub fn uninstall(env: &Env, blenders: &Blenders, record: &mut Map<String, Value>
             }
             notes.push(format!("{}：已删除", label(*v)));
         }
-        let user_data = Path::new(&now.user_data);
-        if !now.user_data.is_empty() && user_data.is_dir() {
+        if now.has_user_data() {
             // the extension's own user data, if Blender left it
+            let user_data = Path::new(&now.user_data);
             fs::remove_dir_all(user_data).at(user_data)?;
             notes.push(format!("{}：删除扩展的用户数据 {}", label(*v), now.user_data));
         }

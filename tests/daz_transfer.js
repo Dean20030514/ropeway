@@ -1,0 +1,567 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// The transfer's Daz scripts (daz/scripts) under Node with stand-ins for Daz Studio's objects (root plan item 88): what a
+// live run cannot make happen, or only with the user's own clicks: a cancel after dForce ran, a disk that fails, a
+// package taken while the question was open. Files are real, in a temporary folder. The stand-ins hold only what these
+// cases use, by the names of the DAZ Script reference (DS 6.26 SDK). dbb_simulate.js by itself: tests/daz_simulate.js.
+// Run by crates/ropeway/tests/daz_simulate.rs, or by hand: node tests/daz_transfer.js [another folder of the scripts]
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const SCRIPTS = path.resolve(process.argv[2] || path.join(__dirname, "../daz/scripts")).replace(/\\/g, "/");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ropeway-daz-")).replace(/\\/g, "/");
+const DAZ_TEMP = TMP + "/daz-temp";
+fs.mkdirSync(DAZ_TEMP);
+let made = 0;
+const folder = (name) => TMP + "/" + (++made) + "-" + name;
+
+// ---------------------------------------------------------------- files
+
+const failing = new Set(); // paths nothing can be written to
+
+class DzFile {
+    constructor(file) { this.file = String(file); }
+    exists() { return fs.existsSync(this.file); }
+    open(mode) {
+        this.parts = [];
+        this.writes = !!(mode & DzFile.WriteOnly);
+        if (!this.writes) { return this.exists(); }
+        if (failing.has(this.file) || ((mode & DzFile.NewOnly) && this.exists()) || !fs.existsSync(path.dirname(this.file))) {
+            return false;
+        }
+        fs.writeFileSync(this.file, "");
+        return true;
+    }
+    write(text) { this.parts.push(Buffer.from(text, "latin1")); }
+    writeBytes(b) { this.parts.push(Buffer.from(b)); return b.byteLength; }
+    read() { return fs.readFileSync(this.file, "latin1"); }
+    close() { if (this.writes) { fs.writeFileSync(this.file, Buffer.concat(this.parts)); } }
+    copy(to) { fs.copyFileSync(this.file, to); return true; }
+    remove() {
+        if (!this.exists()) { return false; }
+        fs.unlinkSync(this.file);
+        return true;
+    }
+}
+Object.assign(DzFile, { ReadOnly: 1, WriteOnly: 2, Truncate: 8, NewOnly: 0x40 });
+
+class DzFileInfo {
+    constructor(file) { this.file = String(file); }
+    exists() { return fs.existsSync(this.file); }
+    // QFileInfo: the text before the last "/", "." when there is none
+    path() { return this.file.indexOf("/") < 0 ? "." : this.file.replace(/\/[^\/]*$/, "") || "/"; }
+    lastModified() { return new Date(this.exists() ? fs.statSync(this.file).mtimeMs : 0); }
+}
+
+class DzDir {
+    constructor(dir) { this.dir = String(dir); }
+    exists() { return fs.existsSync(this.dir) && fs.statSync(this.dir).isDirectory(); }
+    mkpath(dir) {
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+    entryList(filters) {
+        return fs.readdirSync(this.dir).filter((n) => fs.statSync(this.dir + "/" + n).isFile()
+            && filters.some((f) => new RegExp("^" + f.replace(/\./g, "\\.").replace(/\*/g, ".*") + "$", "i").test(n)));
+    }
+    remove(name) { return new DzFile(this.dir + "/" + name).remove(); }
+    rename(from, to) {
+        if (fs.existsSync(this.dir + "/" + to) || !fs.existsSync(this.dir + "/" + from)) { return false; }
+        fs.renameSync(this.dir + "/" + from, this.dir + "/" + to);
+        return true;
+    }
+}
+DzDir.Files = 2;
+
+// ---------------------------------------------------------------- the scene
+
+const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: [], DzImageProperty: ["DzProperty"],
+    DzDForceModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzBoolProperty: ["DzNumericProperty"],
+    DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [] };
+const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
+    members);
+const IDENTITY = { m11: 1, m12: 0, m13: 0, m14: 0, m21: 0, m22: 1, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0 };
+const STEP = 160; // 30 fps: DzTime ticks per frame
+
+let scene;
+let nextId = 0;
+
+function property(cls, name, value) {
+    return kind(cls, { getName: () => name, getLabel: () => name, getValue: () => value, getBoolValue: () => !!value,
+        setValue: (v) => { value = v; } });
+}
+
+// what keeps clothing out of `item` (a DzMeshSmoothModifier, collisions on)
+function smoothing(item) {
+    const props = [property("DzBoolProperty", "Enable Smoothing", true), property("DzEnumProperty", "Smoothing Type", 1),
+        property("DzNumericProperty", "Smoothing Iterations", 2), property("DzNumericProperty", "Collision Iterations", 3),
+        property("DzBoolProperty", "Interactive Update", false)];
+    return kind("DzMeshSmoothModifier", { findProperty: (n) => props.filter((p) => p.getName() === n)[0] || null,
+        getCollisionItem: () => item, getName: () => "Mesh Smoothing" });
+}
+
+// A quad in the scene. o: { cls, type (its dForce modifier's, none without), frozen, drape (cm it falls once simulated),
+// draped (now), cached (vertices of the cached mesh), modifiers, texture, follow, graft, bones }
+function node(label, options) {
+    const o = Object.assign({ cls: "DzNode", drape: 6, draped: false, cached: 4, modifiers: [], bones: [] }, options);
+    const base = [[0, 100, 0], [10, 100, 0], [10, 100, 10], [0, 100, 10]];
+    const mesh = { getName: () => label, assetUri: "/data/" + label, getNumVertices: () => 4,
+        getVertex: (i) => ({ x: base[i][0], y: base[i][1], z: base[i][2] }), getNumMaterialGroups: () => 1,
+        getMaterialGroup: () => ({ getName: () => "Cloth" }), getNumFaceGroups: () => 0, getUVs: () => null, getNumFacets: () => 1,
+        getFacet: () => ({ vertIdx1: 0, vertIdx2: 1, vertIdx3: 2, vertIdx4: 3, faceGroupIndex: 0, materialIndex: 0 }) };
+    const image = kind("DzImageProperty", { getLabel: () => "Base Color", getName: () => "Base Color",
+        getValue: () => o.texture ? { getFilename: () => o.texture } : null });
+    const material = { getName: () => "Cloth", getMaterialName: () => "Iray Uber", getNumProperties: () => 1,
+        getProperty: () => image };
+    const shape = { getGeometry: () => mesh, getNumMaterials: () => 1, getMaterial: () => material };
+    if (o.type !== undefined) {
+        o.modifiers.push(kind("DzDForceModifier", { getName: () => "dForce", getSimulationObjectType: () => o.type,
+            getFreezeSimulation: () => !!o.frozen, setFreezeSimulation: (on) => { o.frozen = on; },
+            clearSimulationData: () => { o.draped = false; },
+            getFreezeSimulationControl: () => ({ getNumKeys: () => 0, isLocked: () => false }) }));
+    }
+    const object = { getCurrentShape: () => shape, getNumModifiers: () => o.modifiers.length, getModifier: (i) => o.modifiers[i],
+        forceCacheUpdate: () => {}, getCachedGeom: () => ({ getNumVertices: () => o.cached,
+            getVertex: (i) => ({ x: base[i][0], y: base[i][1] - (o.draped ? o.drape : 0), z: base[i][2] }) }) };
+    const n = kind(o.cls, { o: o, elementID: ++nextId, assetUri: "", getName: () => label.replace(/ /g, "_"),
+        getLabel: () => label, getObject: () => o.cls === "DzBone" ? null : object, isVisible: () => true,
+        getNodeChildren: () => [], getNodeParent: () => null, getWSTransform: () => IDENTITY,
+        getOrigin: () => ({ x: 0, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
+        getNumProperties: () => 0, findProperty: () => null, select: () => {} });
+    if (o.cls === "DzFigure") {
+        Object.assign(n, { getFollowTarget: () => o.follow || null, getAllBones: () => o.bones, getSkinBinding: () => null,
+            isGraftFollowing: () => !!o.graft, getNumWeldPoints: () => 1, getFollowerWeldIndex: () => 0,
+            getFollowTargetWeldIndex: () => 0, getFollowTargetHiddenFaces: () => [] });
+    }
+    scene.nodes.push(n);
+    return n;
+}
+
+function start() {
+    scene = { nodes: [], time: 0, selected: [], simulate: () => {
+        scene.nodes.forEach((n) => { if (n.o.type && !n.o.frozen) { n.o.draped = true; } });
+    }, asked: [], shown: [], status: [], answer: 0, loads: [] };
+    failing.clear();
+}
+
+const framesSetting = property("DzEnumProperty", "Frames To Simulate", 1);
+const manager = { getActiveSimulationEngine: () => ({ inherits: (c) => c === "DzDForceEngine" }),
+    getSimulationElementObjects: () => [{ inherits: (c) => c === "DzDForceEngineSettings", findProperty: () => framesSetting }],
+    simulate() {
+        scene.simulate();
+        manager.end(true);
+        return { valueOf: () => 0 };
+    } };
+const appSettings = {};
+
+Object.assign(globalThis, {
+    DzFile, DzFileInfo, DzDir,
+    Scene: { getTime: () => scene.time, setTime: (t) => { scene.time = t; }, getTimeStep: () => STEP, setTimeStep: () => {},
+        getPlayRange: () => ({ start: 0, end: 2 * STEP }), setPlayRange: () => {}, getAnimRange: () => ({ start: 0, end: 2 * STEP }),
+        setAnimRange: () => {}, getNumNodes: () => scene.nodes.length, getNode: (i) => scene.nodes[i],
+        getSelectedNodeList: () => scene.selected, getNumSelectedNodes: () => scene.selected.length,
+        getSelectedNode: (i) => scene.selected[i], getPrimarySelection: () => scene.selected[0] || null,
+        selectAllNodes: () => {}, setPrimarySelection: () => {}, removeNode: () => true },
+    App: { getTempPath: () => DAZ_TEMP, longVersionString: "6.26.0.0", getSimulationMgr: () => manager,
+        getDocumentsPath: () => TMP + "/documents", showPrompts: () => false, statusLine: (t) => { scene.status.push(t); },
+        getContentMgr: () => ({ getNumContentDirectories: () => 0, contentDirectoryIsMapped: (d) => d !== TMP + "/unmapped" }),
+        getRenderMgr: () => ({ getRenderElementObjects: () => [], getActiveRenderer: () => null,
+            getRenderOptions: () => ({ imageSize: { width: 10, height: 10 }, setAspectRatio: () => {} }) }) },
+    MainWindow: { getViewportMgr: () => { throw new Error("no viewport"); } },
+    MessageBox: { question: (text) => { scene.asked.push(text); return scene.onQuestion ? scene.onQuestion() : 0; },
+        information: (text) => { scene.shown.push(text); }, warning: (text) => { scene.shown.push(text); } },
+    UndoStack: { beginHold() {}, accept() {}, cancel() {}, lock() {}, unlock() {} },
+    DzProcess: class { systemEnvironment() { return ["ROPEWAY_MAILBOX=" + scene.mailbox]; } },
+    DzTimeRange: class { constructor(start, end) { this.start = start; this.end = end; } },
+    Size: class { constructor(width, height) { this.width = width; this.height = height; } },
+    DzAppSettings: class {
+        constructor(group) { this.group = appSettings[group] = appSettings[group] || {}; }
+        getStringValue(k, d) { return k in this.group ? this.group[k] : d; }
+        getBoolValue(k, d) { return k in this.group ? this.group[k] : d; }
+        setStringValue(k, v) { this.group[k] = String(v); }
+        setBoolValue(k, v) { this.group[k] = !!v; }
+    },
+    connect: (sender, signal, slot) => { if (signal.indexOf("simulationFinished") === 0) { manager.end = slot; } },
+    disconnect: () => {}, processEvents: () => {}, sleep: () => {}, setBusyCursor: () => {}, clearBusyCursor: () => {},
+});
+
+const dbb = require(SCRIPTS + "/dbb_export.js");
+const link = require(SCRIPTS + "/dbb_link.js");
+const dbbIn = require(SCRIPTS + "/dbb_import.js");
+const dialog = require(SCRIPTS + "/dbb_dialog.js");
+
+const send = (nodes, options) => dbb.exportPackage(Object.assign({ folder: folder("package"), nodes: nodes }, options));
+const objectOf = (r, i) => JSON.parse(fs.readFileSync(r.folder + "/objects/" + r.objects[i || 0].id + ".json", "utf8"));
+
+// Runs a script of the content library as Daz Studio does; `args`: what it was started with.
+function run(name, args) {
+    const file = SCRIPTS + "/" + name;
+    vm.runInThisContext("(function (require, getArguments, getScriptFileName) {" + fs.readFileSync(file, "utf8") + "\n})",
+        { filename: file })(require, () => args || [], () => file);
+}
+
+// the message box a script showed, a line each
+const box = () => { assert.equal(scene.shown.length, 1); return scene.shown[0].split("\n"); };
+
+const STAYS = "The dForce simulation stays in the scene; Clear Simulation Data removes it";
+
+// ---------------------------------------------------------------- cases
+
+// a mailbox with requests of Blender's; send(name) adds one with a package of its own and gives its paths
+function mailbox() {
+    const root = scene.mailbox = folder("mailbox");
+    fs.mkdirSync(root + "/inbox/daz", { recursive: true });
+    let n = 0;
+    return { root: root, send(name) {
+        const dir = folder("sent-" + name);
+        fs.mkdirSync(dir);
+        const manifest = dir + "/manifest.json";
+        const write = (text) => fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange",
+            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", created: text, assets: [], cameras: [] }));
+        write("first");
+        const id = "20261224T00000" + (++n) + "Z-blender-" + name;
+        const file = root + "/inbox/daz/" + id + ".json";
+        fs.writeFileSync(file, JSON.stringify({ format: "ropeway-mailbox", format_version: "0.1", id: id,
+            created: "2026-12-24T00:00:0" + n + ".000Z", action: "import_package", manifest: manifest, options: {} }));
+        fs.utimesSync(file, new Date(), new Date(Date.now() - 60000 + 1000 * n)); // newer than the one before
+        return { id: id, file: file, manifest: manifest, rewrite: () => write("second"),
+            reply: () => { try { return JSON.parse(fs.readFileSync(root + "/replies/" + id + ".json", "utf8")); }
+                catch (e) { return null; } } };
+    } };
+}
+
+// loadOrPutBack() answers for a package without looking into it, as after a load that worked
+function loads(answer) {
+    const real = dbbIn.loadOrPutBack;
+    dbbIn.loadOrPutBack = (opts) => {
+        scene.loads.push(opts.manifest);
+        return answer || { ok: true, manifest: opts.manifest, morphs: [{ label: "Smile", figure: "Genesis 9", group: "/", value: 1 }],
+            poses: [], warnings: [], put_back: null, timings: { total: 100 } };
+    };
+    return () => { dbbIn.loadOrPutBack = real; };
+}
+
+const cases = {
+    // ---- the export
+    "cancelled after dForce ran: the answer says that it did"() {
+        const shirt = node("Shirt", { type: 1 });
+        const before = send([shirt], { simulate: true, progress: () => false });
+        assert.deepEqual([before.cancelled, before.simulation, shirt.o.draped], [true, null, false]);
+        const r = send([shirt], { simulate: true, progress: (text) => text !== "Writing the package" });
+        assert.deepEqual([r.ok, r.cancelled, r.simulation.ran, r.simulation.objects], [false, true, true, ["Shirt"]]);
+        assert.equal(typeof r.simulation.seconds, "number");
+        assert.deepEqual([shirt.o.draped, fs.existsSync(r.folder)], [true, false]);
+    },
+    "Send to Blender cancelled after dForce ran: the status line says what stays"() {
+        scene.selected = [node("Shirt", { type: 1 })];
+        for (const simulate of [true, false]) {
+            const real = dbb.exportPackage;
+            const ask = dialog.build;
+            dialog.build = () => ({ dlg: { exec: () => true }, accept: () => ({ folder: folder("package"), simulate: simulate }) });
+            dbb.exportPackage = (opts) => real(Object.assign(opts, { progress: (text) => text !== "Writing the package" }));
+            try {
+                run("Send to Blender.dsa");
+            } finally {
+                dbb.exportPackage = real;
+                dialog.build = ask;
+            }
+        }
+        assert.deepEqual(scene.shown, []);
+        assert.deepEqual(scene.status, ["Send to Blender: cancelled, nothing was exported. " + STAYS,
+            "Send to Blender: cancelled, nothing was exported"]);
+    },
+    "an export that breaks off after dForce ran says what stays"() {
+        const shirt = node("Shirt", { type: 1 });
+        const dir = folder("package");
+        failing.add(dir + "/objects/Shirt.json");
+        assert.throws(() => send([shirt], { folder: dir, simulate: true }),
+            (e) => e.message === "cannot write " + dir + "/objects/Shirt.json\n" + STAYS);
+        assert.throws(() => send([shirt], { folder: dir }), (e) => e.message === "cannot write " + dir + "/objects/Shirt.json");
+    },
+    "frozen clothing keeps its drape"() {
+        const r = send([node("Shirt", { type: 1, frozen: true, draped: true })], { simulate: true });
+        assert.equal(objectOf(r).cache.frame_count, 1);
+        assert.ok(fs.statSync(r.folder + "/cache/Shirt.pc2").size > 32);
+        assert.deepEqual([r.simulation.ran, r.simulation.objects], [false, ["Shirt"]]);
+        assert.deepEqual(r.warnings.filter((w) => /simulate/.test(w)),
+            ["nothing to simulate: the dForce clothing is frozen or hidden, and goes as it looks now"]);
+        const plain = send([scene.nodes[0]], {}); // not asked for: as posed
+        assert.equal(objectOf(plain).cache, undefined);
+    },
+    "dForce ran but no result could be read: it still ran"() {
+        const shirt = node("Shirt", { type: 1, cached: 3 }); // a cached mesh of another size than the shirt's
+        const r = send([shirt], { simulate: true });
+        assert.deepEqual([r.ok, r.simulation.ran, r.simulation.objects], [true, true, []]);
+        assert.equal(send([shirt], {}).simulation, null);
+    },
+    "what Blender would not smooth is not warned about"() {
+        const wall = node("Wall");
+        const told = (r) => r.warnings.filter((w) => /keeps it out of/.test(w));
+        const shirt = node("Shirt", { type: 1, modifiers: [smoothing(wall)] });
+        assert.equal(told(send([shirt], {})).length, 1); // the shirt alone: Blender would, but has no wall
+        const draped = send([shirt], { simulate: true });
+        assert.deepEqual([told(draped), objectOf(draped).smoothing.collide], [[], true]);
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        const graft = node("Graft", { cls: "DzFigure", follow: figure, graft: true, modifiers: [smoothing(wall)] });
+        const r = send([figure, graft], {});
+        const record = objectOf(r, r.objects.findIndex((o) => o.id === "Graft"));
+        assert.deepEqual([told(r), record.smoothing, record.graft.vertex_pairs], [[], null, [[0, 0]]]);
+    },
+    "a failed export leaves no old manifest, and an export only takes its own old files away"() {
+        const dir = folder("package");
+        const texture = (name) => { fs.writeFileSync(DAZ_TEMP + "/" + name, name); return DAZ_TEMP + "/" + name; };
+        const shirt = node("Shirt", { type: 1, texture: texture("old \u00e9.png") });
+        assert.ok(send([shirt], { folder: dir, simulate: true }).ok);
+        const files = () => fs.readdirSync(dir, { recursive: true }).map((f) => String(f).replace(/\\/g, "/"))
+            .filter((f) => fs.statSync(dir + "/" + f).isFile()).sort();
+        assert.deepEqual(files(), ["cache/Shirt.pc2", "manifest.json", "objects/Shirt.bin", "objects/Shirt.json",
+            "textures/old \u00e9.png"]);
+        const mine = ["cache/mine.pc2", "hd/mine.bin", "objects/mine.json", "textures/mine.png", "notes.txt"];
+        fs.mkdirSync(dir + "/hd");
+        mine.concat(["hd/Shirt.bin"]).forEach((f) => fs.writeFileSync(dir + "/" + f, "x")); // the last: from an HD export
+        shirt.o.texture = texture("new.png");
+        fs.writeFileSync(dir + "/manifest.json", fs.readFileSync(dir + "/manifest.json", "utf8") // not the exporter's own
+            .replace("{", '{"x": "textures/\\u002e\\u002e\\u002fnotes.txt",'));
+
+        failing.add(dir + "/objects/Shirt.bin");
+        assert.throws(() => send([shirt], { folder: dir }), /cannot write/);
+        assert.deepEqual(files(), mine.concat(["textures/new.png"]).sort());
+
+        failing.clear();
+        assert.ok(send([shirt], { folder: dir }).ok);
+        shirt.o.texture = texture("third.png");
+        assert.ok(send([shirt], { folder: dir }).ok);
+        assert.deepEqual(files(), mine.concat(["manifest.json", "objects/Shirt.bin", "objects/Shirt.json",
+            "textures/third.png"]).sort());
+    },
+    "a refused export: the reason comes first"() {
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        const camera = kind("DzNode", { elementID: ++nextId, getLabel: () => "Null", getObject: () => null });
+        const none = send([camera], {});
+        assert.deepEqual([none.ok, none.warnings.length, none.warnings[0]],
+            [false, 2, "nothing to export: select a figure, a prop, a camera or a light"]);
+        const shirt = node("Shirt", { type: 1 });
+        scene.simulate = () => { throw new Error("Device lost"); };
+        const failed = send([camera, shirt], { simulate: true });
+        assert.deepEqual([failed.ok, failed.warnings.length], [false, 2]);
+        assert.deepEqual(failed.warnings[0].split("\n"), ["the simulation failed: Device lost",
+            "Any earlier simulation of Shirt was cleared",
+            "Clear Simulation Data in Daz Studio gives the posed shape back; Simulate makes a new simulation"]);
+        const sliders = send([camera, figure], { slidersOnly: true, sliders: ["/Pose Controls/Head"] });
+        assert.equal(sliders.warnings[0], "sliders only: tick the pose control groups to add to Genesis 9");
+        const shapes = send([camera, figure], { slidersOnly: true, sliders: ["/Actor/Head"] });
+        assert.equal(shapes.warnings[0], "sliders only: shape groups cannot be added to a figure already in Blender; send the "
+            + "whole figure with them ticked");
+    },
+
+    // ---- the load
+    "Load loads the package the question showed"() {
+        const mail = mailbox();
+        const undo = loads();
+        try {
+            const shown = mail.send("shown");
+            let newer = null;
+            scene.onQuestion = () => { newer = mail.send("newer"); return 0; };
+            run("Load from Blender.dsa");
+            assert.equal(scene.asked.length, 1);
+            assert.ok(scene.asked[0].includes(shown.manifest));
+            assert.deepEqual(scene.loads, [shown.manifest]);
+            assert.deepEqual([shown.reply().ok, fs.existsSync(shown.file)], [true, false]);
+            assert.deepEqual([newer.reply(), fs.existsSync(newer.file)], [null, true]); // still waits
+        } finally {
+            undo();
+        }
+    },
+    "a package gone or changed while the question was open: nothing is loaded"() {
+        const undo = loads();
+        try {
+            for (const [change, says] of [
+                [(p) => fs.unlinkSync(p.file), "The package is not waiting any more: another Daz Studio loaded it, or Blender "
+                    + "took it back"],
+                [(p) => p.rewrite(), "Blender has written this package again since you were asked: run Load from Blender again"],
+            ]) {
+                start();
+                const mail = mailbox();
+                const older = mail.send("older");
+                const shown = mail.send("shown");
+                scene.onQuestion = () => { change(shown); return 0; };
+                run("Load from Blender.dsa");
+                assert.deepEqual(scene.loads, []);
+                assert.deepEqual(box(), ["Nothing was loaded.", "", says]);
+                assert.deepEqual(fs.readdirSync(mail.root + "/inbox/daz").filter((f) => /claim/.test(f)), []);
+                assert.ok(fs.existsSync(older.file));
+            }
+        } finally {
+            undo();
+        }
+    },
+    "a reply that cannot be written: what was loaded is told as loaded"() {
+        const mail = mailbox();
+        const undo = loads();
+        try {
+            const sent = mail.send("one");
+            fs.writeFileSync(mail.root + "/replies", ""); // a file where the folder should be
+            run("Load from Blender.dsa");
+            const text = box();
+            assert.equal(text[0], "Morph Smile on Genesis 9: /, value 1");
+            assert.deepEqual(text.slice(-2), ["Warnings:",
+                "Blender was not told the outcome: cannot create folder " + mail.root + "/replies"]);
+            assert.equal(fs.existsSync(sent.file), false);
+            assert.deepEqual(fs.readdirSync(mail.root + "/inbox/daz"), []);
+        } finally {
+            undo();
+        }
+    },
+    "a request that cannot be read is answered with the reason"() {
+        const mail = mailbox();
+        const sent = mail.send("one");
+        fs.writeFileSync(sent.file, "{}");
+        const handled = link.loadNewestPending(mail.root);
+        assert.equal(handled.result, null);
+        assert.deepEqual([handled.reply.ok, handled.message], [false, sent.reply().error.message]);
+        assert.match(handled.message, /^Daz Studio could not load it: .* is not a mailbox message$/);
+    },
+    "a selected bone stands for its figure"() {
+        const manifest = folder("bones") + ".json";
+        const first = node("Genesis 9", { cls: "DzFigure" });
+        const second = node("Genesis 9", { cls: "DzFigure" });
+        const bone = Object.assign(node("Head", { cls: "DzBone" }), { getSkeleton: () => second });
+        fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange", format_version: dbb.FORMAT_VERSION,
+            direction: "blender_to_daz", assets: [{ type: "displacement", name: "Skin", target_label: "Genesis 9",
+                material: "Torso" }], cameras: [] }));
+        // the figure it chose: the one whose surfaces it then looks through
+        const looked = [];
+        [first, second].forEach((n, i) => {
+            const real = n.getObject;
+            n.getObject = () => { looked.push(i); return real(); };
+        });
+        const why = (selected) => {
+            scene.selected = [selected];
+            looked.length = 0;
+            return dbbIn.loadPackage({ manifest: manifest }).failures[0];
+        };
+        assert.equal(why(bone), "Skin: Genesis 9 has no material Torso");
+        assert.deepEqual([...new Set(looked)], [1]);
+        assert.equal(why(node("Prop")), "Skin: several figures match Genesis 9: select the one to use");
+    },
+    "a failed load warns about nothing that was put back"() {
+        const dir = folder("failed");
+        fs.mkdirSync(dir);
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        scene.selected = [figure];
+        fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange",
+            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: [], content_dirs: [],
+            timeline: { fps: 23.976, start_frame: 0, frame_count: 2, current_frame: 0 },
+            cameras: [{ name: "Cam", label: "Cam", animation: {} }] }));
+        globalThis.DzBasicCamera = function () { throw new Error("no camera"); };
+        const direct = dbbIn.loadPackage({ manifest: dir + "/manifest.json" });
+        assert.ok(direct.warnings.some((w) => /frame rate is 4800/.test(w))); // the load itself does warn
+        const r = dbbIn.loadOrPutBack({ manifest: dir + "/manifest.json" });
+        assert.deepEqual([r.ok, r.failures.length, r.warnings], [false, 1, []]);
+    },
+    "clothing that was saved in part is named"() {
+        const lib = folder("library");
+        fs.mkdirSync(lib);
+        const file = folder("skirt") + ".dsf";
+        fs.writeFileSync(file, JSON.stringify({ asset_info: { contributor: { author: "Me" } } }));
+        const manifest = folder("clothing") + ".json";
+        fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange", format_version: dbb.FORMAT_VERSION,
+            direction: "blender_to_daz", assets: [{ type: "clothing", name: "Skirt", target_label: "Genesis 9", path: file,
+                projection: "figure", face_groups: "figure", content_dir: lib, saved_path: lib + "/People/Skirt.duf" }], cameras: [] }));
+        const figure = node("Genesis 9", { cls: "DzFigure" });
+        scene.selected = [figure];
+        const app = globalThis.App;
+        const wrote = { data: true };
+        let fits = true;
+        globalThis.App = Object.assign({}, app, { getContentMgr: () => Object.assign(app.getContentMgr(), {
+            openFile: () => { node("Skirt"); return true; } }) });
+        globalThis.DzTransferUtility = class {
+            constructor() { // its settings: any setter
+                return new Proxy(this, { get: (t, k) => k === "doTransfer" ? () => fits : k === "getTargetOutputFigure"
+                    ? () => Object.assign(node("Skirt", { cls: "DzFigure", follow: figure }), { getPresentation: () => null })
+                    : () => {} });
+            }
+        };
+        globalThis.DzFileIOSettings = class { setStringValue() {} };
+        globalThis.DzNodeSupportAssetFilter = class {
+            setNode() {} getDefaultOptions() {}
+            doSave() {
+                if (wrote.data) { fs.mkdirSync(lib + "/data/Me/Clothing/Skirt", { recursive: true }); }
+                return { valueOf: () => 7 };
+            }
+        };
+        try {
+            const load = () => dbbIn.failureText(dbbIn.loadOrPutBack({ manifest: manifest }));
+            assert.equal(load(), "Daz Studio could not load the package: Skirt: Daz could not save " + lib + "/People/Skirt.duf "
+                + "(error 7). The scene was put back. The clothing files it saved stay: " + lib + "/data/Me/Clothing/Skirt.");
+            wrote.data = false; // it wrote nothing: what is there is from before
+            assert.equal(load(), "Daz Studio could not load the package: Skirt: Daz could not save " + lib + "/People/Skirt.duf "
+                + "(error 7). The scene was put back.");
+            fits = false;
+            scene.nodes = [figure];
+
+            assert.equal(load(), "Daz Studio could not load the package: Skirt: the Transfer Utility did not fit Skirt to "
+                + "Genesis 9. The scene was put back.");
+        } finally {
+            globalThis.App = app;
+        }
+    },
+
+    // ---- the dialog
+    "an emptied or relative package folder: the suggested one"() {
+        const widget = class {
+            constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
+            addWidget() {} setWidget() {} adjustSize() {} getWidget() { return {}; }
+        };
+        for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
+            "DzPushButton", "DzScrollArea"]) {
+            globalThis[name] = widget;
+        }
+        scene.selected = [node("Shirt")];
+        const groups = { sliderGroups: () => [], shapeGroups: () => [] };
+        const open = (parent) => {
+            const settings = new DzAppSettings("test" + (++made));
+            if (parent !== undefined) { settings.setStringValue("folderParent", parent); }
+            return { settings: settings, d: dialog.build(groups, settings) };
+        };
+        const documents = TMP + "/documents/Ropeway/Exports";
+        for (const [parent, text, chosen] of [
+            [undefined, "", documents + "/Shirt"], ["D:/Out", "", "D:/Out/Shirt"], ["D:/Out", "  ", "D:/Out/Shirt"],
+            ["D:/Out", "Shirt", "D:/Out/Shirt"], ["D:/Out", "sub/Shirt", "D:/Out/Shirt"], ["D:/Out", "C:\\", "D:/Out/Shirt"],
+            [".", "", documents + "/Shirt"], // what an emptied field left in the settings before
+            ["D:/Out", " C:\\Else\\Mine\\ ", "C:/Else/Mine"], ["D:/Out", "//server/share/Mine", "//server/share/Mine"],
+        ]) {
+            const o = open(parent);
+            o.d.widgets.folder.text = text;
+            assert.equal(o.d.accept().folder, chosen, JSON.stringify([parent, text]));
+            assert.equal(o.settings.getStringValue("folderParent", ""), chosen.replace(/\/[^\/]*$/, ""));
+        }
+        assert.deepEqual([dialog.hasSaved(open(".").settings), dialog.hasSaved(open("").settings),
+            dialog.hasSaved(open("D:/Out").settings)], [false, false, true]);
+    },
+};
+
+let bad = 0;
+for (const [name, check] of Object.entries(cases)) {
+    start();
+    try {
+        check();
+        console.log("ok " + name);
+    } catch (e) {
+        bad++;
+        console.log("FAILED " + name + "\n" + (e && e.stack ? e.stack : e));
+    }
+}
+fs.rmSync(TMP, { recursive: true, force: true });
+process.exitCode = bad ? 1 : 0;

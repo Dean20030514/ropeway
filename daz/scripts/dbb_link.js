@@ -8,7 +8,8 @@
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Send to Blender when nobody took it: link.keepUnsent(root, "blender", manifest), Blender's sidebar offers it (M20)
-// - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
+// - Load from Blender: link.newestPending(root) for the question, then link.loadOffered(root, that); without one
+//   link.loadNewestPending(root); a request the plugin claimed: link.handleClaimed(root, claimed)
 // A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
 // one program wins; a rename or a delete is not exclusive on Windows.
 // A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
@@ -474,7 +475,9 @@ function summary(r) {
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed
 // load is put back before the reply says so.
-// Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
+// Returns { reply, result, message } (result: loadPackage's report, or null when the request could not be read;
+// message: the reply's; reply: null when it could not be written, which changes nothing of what was loaded and is one
+// more of result's warnings).
 function handleClaimed(rootPath, claimedPath) {
     const t0 = Date.now();
     let code = "internal";
@@ -507,26 +510,40 @@ function handleClaimed(rootPath, claimedPath) {
     let reply = null;
     try {
         reply = writeReply(rootPath, requestIdOf(claimedPath), code, message, warnings, (Date.now() - t0) / 1000);
+    } catch (e) {
+        warnings.push("Blender was not told the outcome: " + (e && e.message ? e.message : e));
     } finally {
         finish(claimedPath);
     }
-    return { reply: reply, result: result };
+    return { reply: reply, result: result, message: message };
 }
 
-// The newest pending request for Daz, read but not claimed (for asking the user), or null.
+// The newest pending request for Daz that can be read, not claimed (for asking the user; loadOffered() then loads that
+// one), or null: { path, request, manifest: the text of its package's manifest now, null without one }.
 function newestPending(rootPath) {
     const paths = pending(rootPath, "daz", true);
     for (let i = 0; i < paths.length; i++) {
         try {
             const request = readMessage(paths[i]);
             if (request) {
-                return { path: paths[i], request: request };
+                return { path: paths[i], request: request, manifest: util.readText(request.manifest) };
             }
         } catch (e) {
             // skip what cannot be read; the user can still pick a file
         }
     }
     return null;
+}
+
+// Claim and load the request of `offer` (newestPending()'s, which the user was asked about) and never another one:
+// handleClaimed()'s answer, or { gone: why it was not loaded, for the user }.
+function loadOffered(rootPath, offer) {
+    if (util.readText(offer.request.manifest) !== offer.manifest) {
+        return { gone: "Blender has written this package again since you were asked: run Load from Blender again" };
+    }
+    const claimed = claim(offer.path);
+    return claimed ? handleClaimed(rootPath, claimed)
+        : { gone: "The package is not waiting any more: another Daz Studio loaded it, or Blender took it back" };
 }
 
 // Claim and load the newest pending request; null when there is none (or another receiver took it).
@@ -567,6 +584,7 @@ module.exports = {
     writeReply: writeReply,
     handleClaimed: handleClaimed,
     newestPending: newestPending,
+    loadOffered: loadOffered,
     loadNewestPending: loadNewestPending,
     requestPath: requestPath,
     readMessage: readMessage,

@@ -9,7 +9,6 @@
 use crate::num::Num;
 use crate::{Error, Result, axes, subd};
 
-
 pub fn file_name(object_id: &str) -> String {
     format!("hd/{object_id}.bin")
 }

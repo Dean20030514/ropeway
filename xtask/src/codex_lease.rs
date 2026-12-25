@@ -163,7 +163,6 @@ pub fn main(args: &[String]) -> u8 {
     }
     let prepared = (|| -> Result<_, String> {
         let exe = server_exe().ok_or("no ropeway.exe (ROPEWAY_EXE, else ../target/debug/ropeway.exe)")?;
-
         let (node, script) = codex()?;
         let xtask = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
         let base = TempDir::new("dbmcp-codex-lease-").map_err(|e| format!("temporary folder: {e}"))?;
@@ -293,8 +292,10 @@ mod tests {
         let (found, _) = checks(&other, &[100, 200], true, Some("200 rendered"));
         assert!(!found[4].1 && !found[8].1);
         let mut a_job = good.clone(); // the model waits for the job itself, as with a client without tasks
-        a_job[7] = entry(">", call(5, "wait_for_job", "L1"));
-        assert!(!checks(&a_job, &[100, 200], true, Some("100 rendered")).0[6].1);
+        a_job.insert(8, entry(">", call(10, "wait_for_job", "L1"))); // beside the task: all else is as in a good run
+        let (found, _) = checks(&a_job, &[100, 200], true, Some("100 rendered"));
+        let failed: Vec<&str> = found.iter().filter(|(_, ok)| !ok).map(|(name, _)| *name).collect();
+        assert_eq!(failed, ["the long render becomes a task and Codex reads its result, without wait_for_job"]);
         let mut every_second = good;
         every_second[10] = entry("<", working(7, 52));
         assert!(!checks(&every_second, &[100, 200], true, Some("100 rendered")).0[7].1);

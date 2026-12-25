@@ -9,14 +9,16 @@ figure of the same asset, mesh and bones takes its shape, and what was done to i
 Daz sent last, so that the two can be told apart:
 
 - the rest mesh and every shape key move by what changed in Daz: a sculpt on the Basis and the user's own shape keys
-  stay on top. A shape key from Daz is written again only when its deltas changed there; its value, and a shape
-  slider's, becomes Daz's unless the user moved it;
+  stay on top. A shape key from Daz is written again only when its deltas changed there and it still has those sent
+  before: one the user edited stays, with a warning. Its value, and a shape slider's, becomes Daz's unless the user
+  moved it;
 - the rest bones go to the new joint centres, the user's own bones with the bone they hang from; the scales of the
   figure and of its bones (a character's proportions) change by the same factor in the pose and in the keys;
 - the formulas kept on the meshes become the package's, and every driver is made again from them. The pose stays: the
   pose sliders, and what a pose adds to the bones without one, keep what Blender has;
 - a Rigify rig is generated again at the new joints and gets its action, pose, constraints and drivers back;
-- clothing that is not in the package follows the shape sliders only, as "Apply Shape to Rest Pose" moves it.
+- clothing that is not in the package follows the shape sliders only, as "Apply Shape to Rest Pose" moves it. Clothing
+  whose mesh is linked from another file or used by another object stays as it is, with a warning.
 
 The package's pose, animation, materials, HD shapes, props, cameras and lights are left out. Everything is checked
 first: when the figure cannot be updated, importer.ImportError_ says why and nothing changed.
@@ -52,6 +54,15 @@ def _mesh_problem(obj, rec):
         return f"{obj.name} has {len(me.vertices)} vertices, its Daz mesh {n}"
     if dson.topology_fingerprint(n, exporter.mesh_faces(me)) != dson.topology_fingerprint(n, rec["mesh"]["faces"]):
         return f"the faces or the vertex order of {obj.name} are not those of its Daz mesh"
+    return None
+
+
+def _shared(obj):
+    """Why the mesh object `obj` cannot be changed alone, or None."""
+    if any(x.library or x.override_library for x in (obj, obj.data)):
+        return f"{obj.name} is linked from another file"
+    if sum(o.data == obj.data for o in bpy.data.objects) > 1:
+        return f"another object uses the mesh of {obj.name}: make it single-user first"
     return None
 
 
@@ -124,8 +135,8 @@ class _Packages:
         return rec, objects
 
     def shape(self, rig, obj, own):
-        """(rest shape as float32, morph name -> checksum) `obj` came with, or None when its package is not the one it
-        was made from any more: the joints of the bones `own` and half of the vertices must be where it has them."""
+        """The rest shape (float32) `obj` came with, or None when its package is not the one it was made from any more:
+        the joints of the bones `own` and half of the vertices must be where it has them."""
         rec, objects = self.record(obj)
         if rec is None:
             return None
@@ -137,9 +148,13 @@ class _Packages:
         verts = importer._follower_rest(rec, root, importer.Report(None)) if root is not rec else None
         rest = _points(verts if verts is not None else rec["mesh"]["vertices"])
         same = np.abs(rest - importer.rest_coords(obj.data)).reshape(-1, 3).max(axis=1) <= 1e-6
-        if same.mean() < 0.5:
-            return None
-        return rest, {m["name"]: sent.checksum(len(same), m) for m in rec["morphs"]}
+        return rest if same.mean() >= 0.5 else None
+
+    def sums(self, obj):
+        """Morph name -> the sums (sent.sums) of its deltas in the package of `obj`. It may have been written again
+        since: a shape key with deltas Daz sent at any time was not edited."""
+        rec, _objects = self.record(obj)
+        return {m["name"]: sent.morph_sums(len(obj.data.vertices), m) for m in rec["morphs"]} if rec else {}
 
     def scales(self, rig, obj):
         """What sent.scales would have kept on `rig`, the armature of the figure `obj`, or None."""
@@ -220,6 +235,14 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
         members, _by_id = shapes._members(rig)
     except shapes.ShapeError as e:
         refuse(str(e))
+    alone, whys = set(), {}  # clothing nothing is written to, and what is fitted to it: objects, record id -> why
+    for o, k in members:
+        why = whys.get(k["conform_target"]) or (_shared(o) if o != mesh_obj else None)
+        if why:
+            alone.add(o)
+            whys[k["id"]] = why
+            report.warn(f"{k['label']}: not updated ({why})")
+    members = [m for m in members if m[0] not in alone]
     kept_on = {o: k for o, k in members}
 
     def owned(obj, kept):  # the bones it brought
@@ -229,6 +252,8 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
     pairs, ids = [], {rec["id"]: kept_on[mesh_obj]["id"]}
     for r in family:
         obj = mesh_obj if r is rec else update._member_mesh(rig, r)
+        if obj in alone:
+            continue
         why = "it is not on the figure in this scene, or has another mesh" if obj is None or obj not in kept_on else \
             _mesh_problem(obj, r) or _bone_problem(rig, r, kept_on[obj], owned(obj, kept_on[obj])) or \
             _morph_problem(obj, r, r is rec)
@@ -240,7 +265,7 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
         ids[r["id"]] = kept_on[obj]["id"]
         pairs.append((r, obj, kept_on[obj]))
 
-    controls = {c["id"]: c for r, _o, _k in pairs for c in r["controls"] if c["slider"]}
+    controls = {c["id"]: c for r in family for c in r["controls"] if c["slider"]}
     lost = [s["label"] for s in rig.get("dbb_sliders", []) if str(s["id"]) not in controls]
     if lost:
         refuse(f"the package lacks its sliders {some(lost)}: tick the same groups in Daz Studio")
@@ -248,15 +273,18 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
     meshes = []
     for r, obj, kept in pairs:
         old = sent.rest(obj.data)
-        sums = {n: m["sent"] for n, m in _daz_morphs(obj).items() if m.get("sent")}
         if old is None:
-            found = packages.shape(rig, obj, owned(obj, kept))
-            if found is None and not lose_sculpts:
+            old = packages.shape(rig, obj, owned(obj, kept))
+            if old is None and not lose_sculpts:
                 refuse(f"it came from an older version of Ropeway, and the package it came in "
                        f"({obj.get('dbb_package')}) is gone or was written again since, so what was sculpted on the "
                        f"Basis of {obj.name} cannot be kept (shape keys can). Update Anyway in Blender's sidebar goes "
                        "on without it", Unsure)
-            old, sums = found or (importer.rest_coords(obj.data), {})
+            old = importer.rest_coords(obj.data) if old is None else old
+        ours = _daz_morphs(obj)
+        sums = {n: m["sent"] for n, m in ours.items() if isinstance(m.get("sent"), list)}
+        if len(sums) < len(ours):  # from an older version
+            sums = {**packages.sums(obj), **sums}
         verts = importer._follower_rest(r, rec, report) if r is not rec else None
         target = ids.get(r["conform_target"], ids[rec["id"]]) if r is not rec else None
         meshes.append({"record": r, "object": obj, "kept": kept, "old": old, "sums": sums,
@@ -279,7 +307,7 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
     daz = importer.daz_shape(rig)
     now = {str(s["id"]): float(rig.get(s["prop"], s["value"])) for s in rig.get("dbb_sliders", [])}
     return {"rig": rig, "control": control, "meshes": meshes, "family": [m["record"] for m in meshes],
-            "left": [m for m in members if m[0] not in {p[1] for p in pairs}], "scales": noted,
+            "left": [m for m in members if m[0] not in {p[1] for p in pairs}], "alone": alone, "scales": noted,
             "shape": {cid: float(controls[cid]["value"]) for cid in daz},
             "yours": {cid: now[cid] for cid, v in daz.items() if abs(now[cid] - v) > shapes.TOLERANCE},
             "applied": importer.DAZ_SHAPE in rig}
@@ -316,11 +344,27 @@ def _drop_drivers(rig, members):
                 pb.matrix_basis = Matrix.Identity(4)
 
 
+def _change(kb, basis, old, new):
+    """What to do with the shape key `kb` from Daz, `basis` the reference shape: its deltas have the sums `new` in Daz
+    now and had `old` when they came last (None: not known). "rewritten", "kept" (the user edited it, or that cannot be
+    told) or None: nothing."""
+    count = len(kb.points)
+    if old is not None and sent.same(old, new, count):
+        return None  # Daz did not change it
+    points = np.empty(3 * count, dtype=np.float32)
+    kb.points.foreach_get("co", points)
+    now = sent.sums(points - basis)
+    if sent.same(now, new, count):
+        return None
+    return "rewritten" if old is not None and sent.same(now, old, count) else "kept"
+
+
 def _put_keys(obj, rec, sums):
     """The morphs of the record `rec` on the shape keys of `obj`, whose Basis has its new shape: a key Daz changed is
-    written again, a new one added, one the user deleted left out, one the shape does not use any more at 0. Returns
-    their names: {"rewritten", "added", "unused", "yours" (keys whose value the user had set)}."""
-    out = {"rewritten": [], "added": [], "unused": [], "yours": []}
+    written again unless the user edited it (`sums`: name -> the sums of the deltas it came with), a new one added, one
+    the user deleted left out, one the shape does not use any more at 0. Returns their names: {"rewritten", "kept",
+    "added", "unused", "yours" (keys whose value the user had set)}."""
+    out = {"rewritten": [], "kept": [], "added": [], "unused": [], "yours": []}
     if not rec["morphs"] and not _keys(obj):
         return out
     if obj.data.shape_keys is None:
@@ -335,8 +379,10 @@ def _put_keys(obj, rec, sums):
         if was is not None and kb is None:
             continue
         entry = importer.morph_meta(mo, len(obj.data.vertices))
-        if kb is None or sums.get(name) != entry["sent"]:
-            out["added" if kb is None else "rewritten"].append(name)
+        change = "added" if kb is None else _change(kb, basis, sums.get(name), entry["sent"])
+        if change:
+            out[change].append(name)
+        if change in ("added", "rewritten"):
             kb, _made, entry = importer.put_shape_key(obj, mo, basis)
         if was is not None and mo["kind"] == "shape" and kb.path_from_id("value") not in driven:
             if abs(kb.value - float(was.get("value") or 0.0)) <= SAME:
@@ -440,7 +486,8 @@ def _apply(context, p, report):
     """Change the figure as the plan `p` says. Returns the summary for the import report."""
     rig, control, root = p["rig"], p["control"], p["meshes"][0]
     rigify = _Rigify(rig, control) if control is not None else None
-    importer.unlock_shapes(rig)
+    if importer.SHAPE_LOCK in rig:  # else a driver on a shape slider is the user's own
+        importer.unlock_shapes(rig)
     _drop_drivers(rig, [(m["object"], m["kept"]) for m in p["meshes"]] + p["left"])
 
     out = {"figure": root["object"].name, "armature": rig.name, "meshes": {}, "keys": {}}
@@ -513,7 +560,7 @@ def _apply(context, p, report):
     if any(abs(v - p["shape"][cid]) > shapes.TOLERANCE for cid, v in p["yours"].items()) and \
             (control is not None or p["applied"]):
         try:
-            out["applied"] = shapes._apply(context, rig, shapes.plan(rig))["shape"]
+            out["applied"] = shapes._apply(context, rig, shapes.plan(rig, p["alone"]))["shape"]
         except shapes.ShapeError as e:
             report.warn(f"the shape you set in Blender was not applied to the rest pose again: {e}")
     if rigify is not None:
@@ -707,6 +754,9 @@ def _said(p, done, report):
     if yours:
         report.warn(f"{label}: the shape sliders you set in Blender keep their values: {some(yours)}")
     for obj, keys in done["keys"].items():
+        if keys["kept"]:
+            report.warn(f"{obj}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or "
+                        f"from an older version of Ropeway): {some(keys['kept'])}")
         if keys["yours"]:
             report.warn(f"{obj}: shape keys keep the values you gave them: {some(keys['yours'])}")
         if keys["unused"]:
@@ -715,7 +765,7 @@ def _said(p, done, report):
         left = some([o.name for o, _k in p["left"]])
         report.warn(f"{label}: not in the package, so not fitted to the new shape: {left}")
     daz = {m["object"] for m in p["meshes"]} | {o for o, _k in p["left"]}
-    other = [o.name for o in importer.deformed_meshes(p["rig"]) if o not in daz]
+    other = [o.name for o in importer.deformed_meshes(p["rig"]) if o not in daz and o not in p["alone"]]
     if other:
         report.warn(f"{label}: not from Daz Studio, so not fitted to the new shape: {some(other)}")
     bound = [f"{o.name} ({m.name})" for o in daz for m in o.modifiers if getattr(m, BINDS.get(m.type, ""), False)]
@@ -738,10 +788,12 @@ def update_figures(context, pkg, report, lose_sculpts=False):
     packages = _Packages()
     plans = [_plan(context, r, update._family(r, ordered, objects), report, packages, lose_sculpts) for r in roots]
     if len({p["rig"] for p in plans}) != len(plans):
-        raise importer.ImportError_("the package updates one figure twice")
+        raise importer.ImportError_(f"the package has {len(plans)} figures {roots[0]['label']} and this scene only one "
+                                    "to update: send one at a time")
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
     t = time.monotonic()
+    report.changing = True
     view_layer = context.view_layer
     selected, active = list(view_layer.objects.selected), view_layer.objects.active
     for r, p in zip(roots, plans):

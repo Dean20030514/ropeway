@@ -94,6 +94,9 @@ function readManifest(path) {
 
 function rootFigure(node) {
     let n = node;
+    while (n && n.inherits && n.inherits("DzBone")) { // a selected bone stands for its figure
+        n = n.getSkeleton ? n.getSkeleton() : n.getNodeParent();
+    }
     while (n && n.getFollowTarget && n.getFollowTarget()) {
         n = n.getFollowTarget();
     }
@@ -233,7 +236,7 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
         }
         if (!mapped) {
             warnings.push(name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not load "
-                + "this morph with the figure next time; add it in Edit > Preferences > Content Directory Manager");
+                + "this morph with the figure next time; add it in Edit > Preferences > Content > Content Directory Manager");
         }
     }
     // the value is set once every morph of the package is loaded (loadPackage): dialling a figure's morph first would
@@ -852,9 +855,15 @@ function saveClothing(item, asset, author, warnings) {
     const cm = App.getContentMgr();
     if (!cm.contentDirectoryIsMapped(asset.content_dir)) {
         warnings.push(asset.name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not find "
-            + "the saved clothing's files; add it in Edit > Preferences > Content Directory Manager");
+            + "the saved clothing's files; add it in Edit > Preferences > Content > Content Directory Manager");
     }
     new DzDir(dbb.folderOf(asset.saved_path)).mkpath(dbb.folderOf(asset.saved_path));
+    const places = [asset.saved_path, asset.content_dir + "/data/" + author + "/Clothing/" + asset.name];
+    const stamp = function (path) {
+        const f = new DzFileInfo(path);
+        return f.exists() ? String(f.lastModified()) : "";
+    };
+    const before = places.map(stamp);
     const filter = new DzNodeSupportAssetFilter();
     filter.setNode(item);
     const s = new DzFileIOSettings();
@@ -867,7 +876,9 @@ function saveClothing(item, asset, author, warnings) {
     const err = filter.doSave(s, asset.saved_path, "");
     const code = err && err.valueOf ? err.valueOf() : err;
     if (code || !new DzFileInfo(asset.saved_path).exists()) {
-        throw new Error("Daz could not save " + asset.saved_path + " (error " + code + ")");
+        const e = new Error("Daz could not save " + asset.saved_path + " (error " + code + ")");
+        e.saved = places.filter(function (path, i) { return stamp(path) !== before[i]; }); // what it wrote all the same
+        throw e;
     }
     return asset.saved_path;
 }
@@ -933,8 +944,7 @@ function fitClothing(fig, asset, warnings) {
             })[0] || null;
         }
         if (!item) {
-            throw new Error("the Transfer Utility did not fit " + label + " to " + fig.getLabel()
-                + "; it stays in the scene as a prop");
+            throw new Error("the Transfer Utility did not fit " + label + " to " + fig.getLabel());
         }
         if (String(item.getName()) !== asset.name) {
             item.setName(asset.name); // the Transfer Utility appends the vertex count (DS 6.26)
@@ -1303,7 +1313,7 @@ function showCamera(cam, size, warnings) {
 
 function emptyResult(manifest) {
     return { ok: false, manifest: manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [], cameras: [],
-        warnings: [], failures: [], timeline: null, scene: {}, timings: { total: 0 } };
+        warnings: [], failures: [], saved_files: [], timeline: null, scene: {}, timings: { total: 0 } };
 }
 
 // `replaced` (sceneState().replaced) collects the deltas a morph had before this load replaced them.
@@ -1320,6 +1330,7 @@ function loadPackage(opts, replaced) {
     const failed = function (what, e) {
         result.failures.push(what + ": " + e.message);
         result.warnings.push(what + ": " + e.message);
+        result.saved_files = result.saved_files.concat(e.saved || []);
     };
     const useTimeline = function () {
         if (!range) {
@@ -1521,7 +1532,8 @@ function putBack(state) {
 // loadPackage as the user and the AI tools run it (Load from Blender, a package Blender sent, load_from_blender): one
 // undo step (named `undo`), or, when not all of the package loads, the scene as it was and no undo step. Never throws.
 // The result has `put_back` too: null when it loaded, else { problems: what could not be put back }; then `failures`
-// says why and `warnings` the rest.
+// says why, `saved_files` names what is left of clothing that could not be saved whole, and `warnings` is empty: they were
+// about what is no longer there.
 function loadOrPutBack(opts) {
     const state = sceneState();
     let result = null;
@@ -1538,7 +1550,7 @@ function loadOrPutBack(opts) {
     } else {
         UndoStack.cancel();
         result.put_back = { problems: putBack(state) };
-        result.warnings = result.warnings.filter(function (w) { return result.failures.indexOf(w) < 0; });
+        result.warnings = [];
     }
     return result;
 }
@@ -1550,7 +1562,8 @@ function failureText(result) {
         why.push("and " + (result.failures.length - why.length) + " more");
     }
     const left = result.put_back.problems;
-    const saved = result.clothing.filter(function (c) { return c.saved; }).map(function (c) { return c.saved; });
+    const saved = result.clothing.filter(function (c) { return c.saved; }).map(function (c) { return c.saved; })
+        .concat(result.saved_files);
     return "Daz Studio could not load the package: " + (why.join("; ") || "there is nothing in it to load")
         + ". The scene was put back" + (left.length ? ", except " + left.join("; ") : "") + "."
         + (saved.length ? " The clothing files it saved stay: " + saved.join(", ") + "." : "");

@@ -21,6 +21,10 @@ and with the shape baked into the rest shape (`baked`: what Daz sends when the s
   it is refused unless told to go on, then the sculpt is gone and the shape is right;
 - H: one undo step takes the update back;
 - I: clothing that is not in the package follows the shape sliders, and is named;
+- J (plan item 88): a shape key from Daz the user edited stays when Daz changed that morph, and is named; one they did
+  not edit is written again; from an older version without its package every key that differs stays;
+- K (plan item 88): a driver of the user's on a shape slider stays;
+- L (plan item 88): clothing whose mesh another object uses stays as it is, in the package or not, and is named;
 - negative controls: the rest shape not kept, only the reference key moved, the bones not moved, the scales not
   changed: each is off by more than RED.
 """
@@ -665,6 +669,12 @@ def main():
     except package.PackageError as e:
         info["refused_only_clothes"] = f"not written: {e}"
         checks["refused_only_clothes"] = False
+
+    def twins(manifest, objs):
+        objs["Twin"] = dict(objs["ShapeFigure"], id="Twin")
+        manifest["objects"].append(dict(manifest["objects"][0], id="Twin", file="objects/Twin.json"))
+
+    refused("two_for_one", "2 figures Shape Figure and this scene only one to update: send one at a time", edit=twins)
     # a morph Daz sends now comes in; one the user deleted stays away
     r = update(v1, edit=brand_new)
     checks["new_morph_added"] = "BrandNew" in body.data.shape_keys.key_blocks and \
@@ -719,7 +729,8 @@ def main():
     f = load(None)
     forget(f)
     shutil.rmtree(f["meshes"]["ShapeFigure"]["dbb_package"])
-    f["meshes"]["ShapeFigure"].data.shape_keys.reference_key.data[0].co.x += 0.01  # a sculpt that is lost
+    for kb in f["meshes"]["ShapeFigure"].data.shape_keys.key_blocks:  # a sculpt on the Basis that is lost
+        kb.data[0].co.x += 0.01
     r = update(v1, lose_sculpts=True)
     g = load(v1)
     info["older_forced"] = state_error(rest_state(f), rest_state(g))
@@ -758,6 +769,98 @@ def main():
     worst = max(max(errors(f, synth.random_shape(rng), synth.random_shape_pose(rng), v1).values()) for _ in range(4))
     info["left_out_posed_cm"] = worst
     checks["left_out_as_daz"] = worst < TOL_CM
+
+    # -- J: shape keys from Daz the user edited
+    def morphs_changed(bend, look):
+        """Daz Studio has two morphs of the figure otherwise now: BendFixTall moves its points 8 to 11 by `bend` cm in Z
+        (1.5 before), LookTall 24 to 27 by `look` cm in X (2 before)."""
+        def edit(_manifest, objs):
+            for m in objs["ShapeFigure"]["morphs"]:
+                if m["name"] == "BendFixTall":
+                    m["deltas"] = [[i, 0.0, 0.0, bend] for i in range(8, 12)]
+                if m["name"] == "LookTall":
+                    m["deltas"] = [[i, look, 0.0, 0.0] for i in range(24, 28)]
+        return edit
+
+    def edited(older=False):
+        """A figure whose BendFixTall the user edited: point 9 half a centimetre along X; its Basis is sculpted too."""
+        fresh_file()
+        f = load(None)
+        if older:
+            forget(f)
+        body = f["meshes"]["ShapeFigure"]
+        push(body, 0.01)
+        body.data.shape_keys.key_blocks["BendFixTall"].data[9].co.x += 0.005
+        return body
+
+    def moves(body, name, points):
+        """What the shape key `name` moves its `points` by, in Daz cm."""
+        keys = body.data.shape_keys
+        return [cm(keys.key_blocks[name].data[i].co - keys.reference_key.data[i].co) for i in points]
+
+    def close(a, b):
+        return max(abs(x - y) for p, q in zip(a, b, strict=True) for x, y in zip(p, q, strict=True)) < REST_TOL_CM
+
+    def said(r):
+        """(the keys the warning about edited ones names, the report's "kept", its "rewritten")."""
+        words = [w.rsplit(": ", 1)[1] for w in r["warnings"] if "shape keys keep their shape" in w]
+        keys = r["objects"]["ShapeFigure"]["updated"]["keys"][body.name]
+        return words, keys["kept"], keys["rewritten"]
+
+    mine = [[0.0, 0.0, 1.5], [0.5, 0.0, 1.5], [0.0, 0.0, 1.5], [0.0, 0.0, 1.5]]
+    body = edited()
+    r = update(v1, edit=morphs_changed(2.5, 3.0))
+    info["edited_key"] = [moves(body, "BendFixTall", range(8, 12)), moves(body, "LookTall", (24, 27)), r["warnings"]]
+    checks["edited_key_stays"] = close(moves(body, "BendFixTall", range(8, 12)), mine)
+    checks["other_key_written_again"] = close(moves(body, "LookTall", (24, 27)), [[3.0, 0.0, 0.0]] * 2)
+    checks["edited_key_named"] = said(r) == (["BendFixTall"], ["BendFixTall"], ["LookTall"])
+    r = update(v1, edit=morphs_changed(2.5, 3.0))  # nothing new from Daz: nothing to say
+    checks["edited_key_said_once"] = said(r) == ([], [], []) and close(moves(body, "BendFixTall", range(8, 12)), mine)
+    r = update(v1, edit=morphs_changed(3.5, 3.0))
+    checks["edited_key_stays_again"] = said(r) == (["BendFixTall"], ["BendFixTall"], []) and \
+        close(moves(body, "BendFixTall", range(8, 12)), mine)
+    body = edited(older=True)  # what it came with is in its package
+    r = update(v1, edit=morphs_changed(2.5, 3.0))
+    checks["older_edited_key_stays"] = said(r) == (["BendFixTall"], ["BendFixTall"], ["LookTall"]) and \
+        close(moves(body, "BendFixTall", range(8, 12)), mine)
+    body = edited(older=True)  # nobody knows what it came with: Update Anyway
+    shutil.rmtree(body["dbb_package"])
+    r = update(v1, edit=morphs_changed(2.5, 3.0), lose_sculpts=True)
+    info["forced_edited_key"] = [said(r), r["warnings"]]
+    checks["forced_edited_key_stays"] = said(r) == (["BendFixTall, LookTall"], ["BendFixTall", "LookTall"], []) and \
+        close(moves(body, "BendFixTall", range(8, 12)), mine) and \
+        close(moves(body, "LookTall", (24, 27)), [[2.0, 0.0, 0.0]] * 2)
+
+    # -- K: the user's own driver on a shape slider
+    fresh_file()
+    f = load(None)
+    path = importer.prop_path(props[synth.TALL])
+    f["arm"].driver_add(path).driver.expression = "0.25"
+    update(v1)
+    own = f["arm"].animation_data.drivers.find(path)
+    checks["own_slider_driver_stays"] = own is not None and own.driver.expression == "0.25"
+
+    # -- L: clothing whose mesh another object uses
+    for label, edit in (("shared_sent", None), ("shared_left_out", without_sleeve)):
+        fresh_file()
+        f = load(None)
+        sleeve = f["meshes"]["ShapeSleeve"]
+        twin = sleeve.copy()
+        bpy.context.scene.collection.objects.link(twin)
+        for m in [m for m in twin.modifiers if m.type == "ARMATURE"]:
+            twin.modifiers.remove(m)
+        was, drivers_were = key_state(sleeve), drivers_of(sleeve.data.shape_keys)
+        r = update(v1, edit=edit)
+        info[label] = r["warnings"]
+        checks[f"{label}_stays"] = key_state(sleeve) == was and drivers_of(sleeve.data.shape_keys) == drivers_were
+        checks[f"{label}_named"] = [w for w in r["warnings"] if "Shape Sleeve" in w] == [
+            f"Shape Sleeve: not updated (another object uses the mesh of {sleeve.name}: make it single-user first)"]
+        now = rest_state(f)
+        g = load(v1)
+        want = rest_state(g)
+        info[f"{label}_figure"] = max(max(abs(x - y) for x, y in zip(now[k], want[k], strict=True))
+                                      for k in ("ShapeFigure mesh", "bone head"))
+        checks[f"{label}_figure_updated"] = info[f"{label}_figure"] < REST_TOL_CM
 
     # -- negative controls
     def negative(label, target, name, stand_in, kind="baked"):

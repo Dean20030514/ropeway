@@ -48,13 +48,16 @@ or changing its parameters or its result's structure, changes the tools in the s
 
 - `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, simulate,
   poseOnly, slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with
-  `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `simulation`
-  with `ran`, `seconds`, `objects` (labels), `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the
-  tools leave out, returned false before a file was written); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
+  `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, with the reason first when `ok` is false;
+  `timings.total`, `animation`, `simulation` with `ran`, `seconds`, `objects` (labels, none when no cache could be
+  read), null when dForce did not run and nothing went as simulated; `cameras[]` with `id`, `label`, `animated`,
+  `lights[]` with `id`, `label`; `cancelled` only when `progress(text, part)`, which the tools leave out, returned false
+  before a file was written, then with `simulation` too); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
 - `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., undo})` (`loadPackage` in one undo step named
-  `undo`, or the scene as it was) and its result, `failureText(result)`, `readManifest`, `FORMAT_VERSION`,
+  `undo`, or the scene as it was) and its result (after a failure `warnings` is empty, they were about what was put
+  back, and `saved_files` lists what clothing saved in part left), `failureText(result)`, `readManifest`, `FORMAT_VERSION`,
   `PLUGIN_VERSION`.
 
 Both modules must be of the plugin's own version (`PLUGIN_VERSION`), else the tools answer `failed`: after a version bump

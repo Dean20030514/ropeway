@@ -2124,8 +2124,10 @@ fn test_bridge_version() {
             same_msg!(sub; got.k("out").k("error").k("code"), "failed");
             let message = got.k("out").k("error").k("message");
             is_in!(format!("Ropeway's Daz scripts installed in Daz Studio ({module}) {words}"), message, sub);
-            is_in!(concat!("this plugin is version 0.1.0. The user can run ropeway.exe from the current Ropeway release package, ",
-                           "which installs the Daz scripts and the Blender extension together"), message, sub);
+            // installing the scripts alone would not do: the plugin is out of step too, and Daz Studio holds its file open
+            is_in!(concat!("this plugin is version 0.1.0. The user can close Daz Studio and then run ropeway.exe from the ",
+                           "current Ropeway release package, which installs the plugin, the Daz scripts and the Blender ",
+                           "extension together"), message, sub);
             same_msg!(sub; pluck(got.k("bridge"), "call"), ["require"]);
             same_msg!(sub; json!([got.k("cursor"), got.k("undo")]), [[], []]);
             assert!(!exists(&format!("{out}/new")), "{sub}");

@@ -1048,7 +1048,13 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 备份：`文档\Ropeway 备份\20261224-153704\`（154 个文件，逐个比过哈希）：旧的插件、脚本、服务器、`install.json`、两个 Blender 的扩展和 `userpref.blend`、`menus.dsx`。
 - 装的时候 AI 客户端开着，旧服务器改名为 `ropeway-old-20261224-153723-57456-0.exe` 留在服务器文件夹里，客户端重开后再安装时会删掉。
 - 检查：装之前 `cargo xtask build-daz-plugin`、`cargo xtask build-release`、`cargo xtask accept install --only fresh --no-daz` 都退出 0；装之后 `ropeway status`“没有发现问题。”。新插件在隔离的 DAZ 里：`accept link --quick --plugin`（82 秒）、`accept daz 19`（`20261224-154008-Item19`，用仓库里的工具脚本）、`accept daz 2 --only tools`（`item2-20261224-154249`，用编进插件的那份）都通过；插件里编入的工具脚本和仓库里的逐字节相同。
-- 没有做：没有打开用户真实的 DAZ 和有窗口的 Blender（第 74 项的那次同意不延续）；`status` 只在后台启动了两个 Blender。
+- 真实环境里的实测（2026-12-24 16:48–16:50；用户被问“要我打开你真实的 DAZ 和 Blender 实测一次互传，测完关掉吗？”，答“你来开，测完关掉”。空场景，自己生成的一个 20 厘米立方体，场景和文件都没有保存；脚本、截图和前后两份快照在 `work\real-install\20261224-9ded1ba\live\`）：
+  - DAZ 6.26.2026.30901 载入新插件（`F0C37C1C`），没有弹出任何提示；菜单和第 74 项验收时逐项相同；主窗口还是中文。
+  - `get_app_info`：Claude Code、Cursor、Codex 三份真实配置里登记的命令各起一次服务器，DAZ（24 个工具）、Blender 5.2.6 和 5.3.1（26 个工具）都答了。
+  - DAZ → Blender：立方体送到 5.2.6 和 5.3.1，自动导入，都是 8 个顶点、0.2 米，两边都没有警告。Blender → DAZ：两个版本各送一台相机，都在 0.3 秒内到了 DAZ。
+  - `Send to Blender...` 的新对话框打开看过后取消；正文是英文（`DAZ汉化` 还没补）。
+  - 关掉后比了 502 项（配置文件、已装的文件、`HKCU\Software\DAZ\Studio6` 的值）：Blender 两个版本一个都没变；DAZ 退出时重写的 `menus.dsx`、`actions.dsx`、`toolbars.dsx`、`layout.dsx`、`RecentFiles.txt` 放回了实测前的样子。留下的只有 DAZ 自己的日志、`dazstudio.dau`、`local.dzwb`、启动次数，和新对话框的大小位置（`WindowGeometries\RopewaySendToBlender`，四个值，打开对话框就会记）。
+- 没有做：真实环境里没有传过角色、衣服和动画，也没有跑 dForce（这些只在隔离的 DAZ 里测过）；Claude 桌面版和 dsh 里的实际调用没有试。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

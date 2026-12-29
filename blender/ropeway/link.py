@@ -19,7 +19,7 @@ import time
 
 import bpy
 
-from . import exporter, importer, resend, rollback
+from . import exporter, importer, picture, resend, rollback
 from .ai import tools
 from .dbb_format import mailbox
 from .language import some
@@ -111,7 +111,9 @@ def looked(result):
 def import_request(request, lose_sculpts=False):
     """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's world,
     exposure, camera and render size become the package's when the scene has nothing from Daz Studio yet, or when the
-    request says so, and with the exposure the view's colors, unless the preferences say not to. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message, warnings)."""
+    request says so, and with the exposure the view's colors, unless the preferences say not to. What else becomes of the
+    scene: picture.after_import. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message,
+    warnings)."""
     warnings, unsure_of = [], None
     try:
         folder = os.path.dirname(request["manifest"])
@@ -127,6 +129,7 @@ def import_request(request, lose_sculpts=False):
                 match_colors=bool(opts.get("match_colors", getattr(addon and addon.preferences, "match_colors", True))),
                 update_figure=bool(opts.get("update_figure", False)),
                 update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts)
+            notes, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -139,7 +142,8 @@ def import_request(request, lose_sculpts=False):
                    "materials": f"Blender updated {looked(result)} materials of {labels}",
                    "shape and materials": f"Blender updated the shape and {looked(result)} materials of {labels}"}.get(
             result.get("update"), f"Blender imported {what}: {labels}")
-        warnings = [str(w) for w in result["warnings"]]
+        message = "; ".join([message, *notes])
+        warnings = [str(w) for w in result["warnings"]] + more
     except rollback.Failed as e:
         ok, message = False, f"Blender could not import it: {e}"
         if isinstance(e.__cause__, resend.Unsure):

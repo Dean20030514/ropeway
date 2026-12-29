@@ -9,7 +9,7 @@
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
 //                       simulation: false, simulate: false, poseOnly: false, slidersOnly: false, allCameras: false,
-//                       allLights: false })
+//                       allLights: false, view: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
 // animation: { fps, frames, objects, caches } or null, simulation: { ran, seconds, objects: [label] } or null, cameras:
 // [{ id, label, animated }], lights: [{ id, label }] }.
@@ -19,7 +19,8 @@
 // first (dbb_simulate.js), for the exported objects alone, which nothing can stop: nothing is exported when that fails,
 // and clothing it does not move (frozen, hidden) goes as it looks now.
 // Cameras among the nodes go as cameras (plan item 19.1, spec/FORMAT.md "Cameras");
-// allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
+// allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected; view (root plan item
+// 122): what the user sees in the viewport as a camera "Daz View", unless that is a camera of the scene. Lights among the
 // nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
 // updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, spec/FORMAT.md "Lights
 // and environment"): a scene Daz has not rendered yet may have neither node, and the package then goes without them,
@@ -3024,6 +3025,20 @@ function viewportCamera() {
     }
 }
 
+// the camera record of the viewport's own view (root plan item 122): the same name each time, so that Blender knows it
+const VIEW_NAME = "Daz View";
+
+function ownView() {
+    // What the user sees when no camera of the scene shows it: the viewport's perspective view, which is no node of the
+    // scene. Also when a light's view or one from the side is shown, which are no pictures. Null: a camera of the scene
+    // shows it, or there is no viewport.
+    const shown = viewportCamera();
+    if (!shown || (isCamera(shown) && !shown.isViewCamera())) {
+        return null;
+    }
+    return MainWindow.getViewportMgr().getViewCamera(DzCamera.PerspectiveCamera) || null;
+}
+
 function packageBone(node, parent, bone, warnings) {
     // parent_bone of what hangs from `bone` of `parent`. Hair written as strands has no bones in the package: what
     // hangs from one hangs from the hair itself
@@ -3759,7 +3774,16 @@ function exportPackageNow(opts, made) {
             }
         });
     }
-    const cameraEntries = cameraNodes.map(function (n) { return { node: n, camera: true }; });
+    const view = opts.view && !update ? ownView() : null;
+    if (opts.view && !update && !view) { // a camera of the scene shows the picture: that one
+        sceneCameras().forEach(function (n) {
+            const now = viewportCamera();
+            if (now && nodeKey(n) === nodeKey(now) && !cameraNodes.some(function (c) { return nodeKey(c) === nodeKey(n); })) {
+                cameraNodes.push(n);
+            }
+        });
+    }
+    const cameraEntries = cameraNodes.concat(view ? [view] : []).map(function (n) { return { node: n, camera: true }; });
     const lightEntries = lightNodes.map(function (n) { return { node: n, light: true }; });
     if (update) {
         roots = poseRoots(roots, warnings, what);
@@ -3822,6 +3846,10 @@ function exportPackageNow(opts, made) {
     const cameraRecords = [];
     cameraEntries.forEach(function (c) {
         const rec = cameraRecord(c.node, c.id, exportedId, warnings);
+        if (rec && c.node === view) {
+            rec.name = rec.label = VIEW_NAME;
+            rec.active = true;
+        }
         if (rec) {
             cameraRecords.push(rec);
             c.record = rec;

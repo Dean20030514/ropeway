@@ -906,6 +906,11 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
 Plan item 19.1: a `daz_to_blender` package can carry Daz Studio's cameras (`Manifest.cameras`), those selected or given
 to the exporter, and with its option `allCameras` every camera in the scene; a package may hold cameras only.
 
+Root plan item 122: with the option `view` what the user sees in the viewport is the active camera. A camera of the scene
+goes as itself. Else the viewport's perspective view, which is no node of the scene, goes as a camera named and labelled
+`Daz View` with `parent` null: also while the viewport shows a light's view or one from the side, which are no pictures.
+Nothing is made in the Daz scene.
+
 - `world_matrix` is the camera node's `getWSTransform()` (not moved by the node's origin, unlike
   `Object.world_matrix`): the camera sits at its translation and looks down its local -Z axis with +Y up, as Blender's
   cameras do. `parent` and `parent_bone` say what it hangs on in Daz; `world_matrix` already holds where that puts it.

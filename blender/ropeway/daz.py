@@ -32,7 +32,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, props, \
+from . import arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
     rigify_rig, rollback, sculpts, sent, shapes
 from .ai import tools
 from .dbb_format import dson, ifacialmocap, retarget
@@ -55,6 +55,9 @@ TRANSLATIONS = {
         "交换包带有动画时，按 DAZ Studio 播放范围逐帧打关键帧",
     "Use Daz Frame Rate": "使用 DAZ 帧率",
     "Set Active Camera": "设为当前相机",
+    "Render with Cycles": "改用 Cycles 渲染",
+    "Render this scene with Cycles, which shows Daz Studio's lights as Iray does":
+        "用 Cycles 渲染这个场景：DAZ 的灯光在 Cycles 里和 Iray 一样",
     "Set World and Exposure": "设置世界环境和曝光",
     ("Light the scene with the package's Iray environment as its world, and give it the exposure of "
      "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
@@ -599,6 +602,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     def execute(self, context):
         path = self.filepath
         folder = path if os.path.isdir(path) else os.path.dirname(path)
+        first = not importer.has_daz_content(context.scene)
         try:
             result = rollback.import_package(rollback.Snapshot(context), folder, context,
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
@@ -615,6 +619,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 if name in bpy.data.objects:
                     importer.set_limits(bpy.data.objects[name], False)
         link.forget_unsent(link.mailbox_root(), os.path.join(folder, "manifest.json"))
+        notes, _warnings = picture.after_import(context, result, first)
         what, seconds = importer.what_imported(result), result["timings"]["total"]
         done = {"pose": f"Posed {what} in {seconds:.1f} s",
                 "sliders": f"Added sliders to {what} in {seconds:.1f} s",
@@ -623,6 +628,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 "shape and materials": f"Updated the shape and {link.looked(result)} materials of {what} in "
                                        f"{seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
+        done = "; ".join([done, *notes])
         link.show_message(done, result["warnings"])
         _say_import(self, True, done, result["warnings"])
         return {"FINISHED"}
@@ -1224,6 +1230,11 @@ class DBB_PT_link(bpy.types.Panel):
             on = bool(importer.limits_state(rig))
             layout.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
                             icon="CON_ROTLIMIT", depress=on)
+        if picture.wants_cycles(context.scene):
+            col = layout.column(align=True)
+            draw_text(col, context, "Daz Studio's lights look right in Cycles only: how they fade, light profiles and "
+                                    "spot lights with a shape", "INFO")
+            col.operator(DBB_OT_use_cycles.bl_idname, icon="SHADING_RENDERED")
         if link.last_message() and not (last and link.last_message().endswith(last[0])):
             draw_text(layout, context, link.last_message())
         if link.unsure() is not None:  # root plan item 83
@@ -1235,6 +1246,22 @@ class DBB_PT_link(bpy.types.Panel):
                 draw_text(col, context, w, "ERROR")
             if len(warnings) > SHOWN_WARNINGS:
                 draw_text(col, context, f"... and {len(warnings) - SHOWN_WARNINGS} more (in the system console)", "BLANK1")
+
+
+class DBB_OT_use_cycles(bpy.types.Operator):
+    """Render this scene with Cycles, which shows Daz Studio's lights as Iray does"""
+
+    bl_idname = "scene.dbb_use_cycles"
+    bl_label = "Render with Cycles"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        try:
+            context.scene.render.engine = "CYCLES"
+        except TypeError:  # its add-on is off
+            _say(self, "ERROR", "Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences")
+            return {"CANCELLED"}
+        return {"FINISHED"}
 
 
 class DBB_OT_reset_sliders(bpy.types.Operator):
@@ -1851,7 +1878,7 @@ def menu_func_export(self, context):
 
 CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
            DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
-           DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
+           DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_use_cycles,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_export_engine, DBB_OT_face_live_start,

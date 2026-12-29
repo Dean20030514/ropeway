@@ -94,7 +94,7 @@ function saved(dbb, settings, poseOnly) {
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
         poseOnly: poseOnly, slidersOnly: false, updateFigure: false, updateMaterials: false,
-        replaceLook: false, send: settings.getBoolValue("send", true) };
+        samePicture: false, replaceLook: false, send: settings.getBoolValue("send", true) };
 }
 
 function build(dbb, settings, startPoseOnly) {
@@ -192,16 +192,10 @@ function build(dbb, settings, startPoseOnly) {
         return animated ? "Often takes minutes, and replaces its earlier simulation."
             : "Takes seconds, and replaces its earlier simulation; it does not follow the pose there.";
     }
-    // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
-    // environment and tone mapper always go
-    const camBox = checkBox(dlg, "Export every camera in the scene, not only the selected ones",
-        settings.getBoolValue("allCameras", false));
-    camBox.visible = dbb.sceneCameras().length > 0;
-    dlg.addWidget(camBox);
-    const lightBox = checkBox(dlg, "Export every light in the scene, not only the selected ones",
-        settings.getBoolValue("allLights", false));
-    lightBox.visible = dbb.sceneLights().length > 0;
-    dlg.addWidget(lightBox);
+    // root plan item 122: every camera and light, the view, the environment and the exposure with one tick; asked for each
+    // time, since the user goes on working on them in Blender
+    const pictureBox = checkBox(dlg, "Same picture in Blender: this scene's lights, cameras, view, environment and exposure", false);
+    dlg.addWidget(pictureBox);
 
     // ---- the control groups kept adjustable in Blender; [{ key, box }]
     function groupList(title, groups, columns, textOf, ticked) {
@@ -247,8 +241,10 @@ function build(dbb, settings, startPoseOnly) {
     const hd = settings.getBoolValue("hd", false);
     const activeMorphs = settings.getBoolValue("activeMorphs", false);
     const morphNames = String(settings.getStringValue("morphs", ""));
-    const advanced = checkBox(dlg, "Advanced options (HD detail, morphs, folder)",
-        settings.getBoolValue("advanced", false) || hd || activeMorphs || !!parseList(morphNames).length);
+    const allCameras = settings.getBoolValue("allCameras", false);
+    const allLights = settings.getBoolValue("allLights", false);
+    const advanced = checkBox(dlg, "Advanced options (HD detail, cameras, lights, morphs, folder)",
+        settings.getBoolValue("advanced", false) || hd || allCameras || allLights || activeMorphs || !!parseList(morphNames).length);
     dlg.addWidget(advanced);
     const more = new DzGroupBox(dlg);
     more.title = "Advanced";
@@ -259,6 +255,12 @@ function build(dbb, settings, startPoseOnly) {
         return widget;
     }
     const hdBox = put(checkBox(more, "Export HD detail (the subdivided shape of HD morphs that are on; large files)", hd));
+    // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
+    // environment and tone mapper always go
+    const camBox = put(checkBox(more, "Export every camera in the scene, not only the selected ones", allCameras));
+    camBox.visible = dbb.sceneCameras().length > 0;
+    const lightBox = put(checkBox(more, "Export every light in the scene, not only the selected ones", allLights));
+    lightBox.visible = dbb.sceneLights().length > 0;
     const lookBox = put(checkBox(more, "Use this scene's lighting, exposure and camera in Blender (without this, only the "
         + "first package in a Blender scene sets them)", false));
     const activeBox = put(checkBox(more, "Export every morph that is not at 0 as a shape key", activeMorphs));
@@ -306,7 +308,8 @@ function build(dbb, settings, startPoseOnly) {
             choosing = false;
         }
         dforceText.text = dforceWords(dforceList.currentItem, animBox.checked);
-        [dforceBox, camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
+        [dforceBox, pictureBox, hdBox].forEach(function (b) { b.enabled = whole; });
+        [camBox, lightBox, lookBox].forEach(function (b) { b.enabled = whole && !pictureBox.checked; }); // it says all three
         [updateShape, updateMaterials].forEach(function (b) { b.enabled = kind === "shape"; });
         animBox.enabled = whole || kind === "pose";
         // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
@@ -316,7 +319,7 @@ function build(dbb, settings, startPoseOnly) {
         if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
         folderKind = kind;
     }
-    [wholeButton, poseButton, slidersButton, shapeButton, animBox].forEach(function (b) {
+    [wholeButton, poseButton, slidersButton, shapeButton, animBox, pictureBox].forEach(function (b) {
         connect(b, "toggled(bool)", follow);
     });
     connect(dforceList, "currentIndexChanged(int)", function () {
@@ -331,6 +334,7 @@ function build(dbb, settings, startPoseOnly) {
         const kind = kindNow();
         const slidersOnly = kind === "sliders";
         const whole = kind === "";
+        const picture = pictureBox.checked && whole;
         const drape = dforceList.currentItem; // FOLLOW, KEEP or RUN
         const typed = String(folderEdit.text).replace(/\\/g, "/").replace(/^\s+|[\s\/]+$/g, "");
         const folder = isFullPath(typed) ? typed : suggested(kind); // emptied, or a name alone: no place to write to
@@ -362,15 +366,15 @@ function build(dbb, settings, startPoseOnly) {
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
             animation: animBox.checked && (whole || kind === "pose"), simulation: drape === KEEP && whole,
             simulate: drape === RUN && whole,
-            allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
+            samePicture: picture, allCameras: picture || (camBox.checked && whole), allLights: picture || (lightBox.checked && whole),
             poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape" && updateShape.checked,
             updateMaterials: kind === "shape" && updateMaterials.checked,
-            replaceLook: lookBox.checked && whole, send: sendBox.checked };
+            replaceLook: picture || (lookBox.checked && whole), send: sendBox.checked };
     }
 
     return { dlg: dlg, accept: accept, follow: follow, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
         shape: shapeButton, updateShape: updateShape, updateMaterials: updateMaterials, whatText: whatText,
-        animation: animBox, dforceBox: dforceBox, dforce: dforceList, dforceText: dforceText, cameras: camBox, lights: lightBox,
+        animation: animBox, dforceBox: dforceBox, dforce: dforceList, dforceText: dforceText, picture: pictureBox, cameras: camBox, lights: lightBox,
         poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
         look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }

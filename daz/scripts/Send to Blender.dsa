@@ -12,12 +12,14 @@
 // While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
 // behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, simulate, poseOnly, allCameras, allLights, updateFigure, updateMaterials, replaceLook,
+// animation, simulation, simulate, poseOnly, allCameras, allLights, samePicture, updateFigure, updateMaterials, replaceLook,
 // send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
 // control and shape groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out);
 // animation: export the play range frame by frame; simulation: the shape of every simulated object at every frame, or
 // now (dForce results); simulate (root plan item 84): run dForce for that first; replaceLook: Blender takes this scene's
-// environment, exposure, camera and render size also when it has content from Daz Studio already; updateFigure (root plan
+// environment, exposure, camera and render size also when it has content from Daz Studio already; samePicture (root plan
+// item 122): what the viewport shows goes as a camera "Daz View", and the package's cameras and lights take the place of
+// those of the same names in Blender (the dialog's tick sets allCameras, allLights and replaceLook with it); updateFigure (root plan
 // item 83): Blender gives the figure it already has the shape of this whole package instead of importing it again, and
 // with updateMaterials (plan item 100), or by that alone, the materials nobody edited there;
 // poseOnly (plan item 14.2): only the
@@ -55,6 +57,7 @@
             }
             // without these Blender takes the world, exposure, camera and render size from the first package only (M18)
             const options = opts.replaceLook ? { set_world: true, set_camera: true } : {};
+            if (opts.samePicture) { options.replace_scene = true; }
             if (opts.updateFigure) { options.update_figure = true; }
             if (opts.updateMaterials) { options.update_materials = true; }
             return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", options, 0, 0,
@@ -193,7 +196,7 @@
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
             animation: !!opts.animation, simulation: !!opts.simulation, simulate: !!opts.simulate,
             poseOnly: !!opts.poseOnly, slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras,
-            allLights: !!opts.allLights,
+            allLights: !!opts.allLights, view: !!opts.samePicture,
             contentDirs: opts.contentDirs || null, progress: progress ? progress.at : null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {

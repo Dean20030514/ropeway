@@ -46,7 +46,7 @@ conventions and the shared decisions are there. Paths are from the repository ro
 changing its parameters or its result's structure, changes the tools in the same commit (user decision 2026-12-06):
 
 - `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, simulate,
-  poseOnly, slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with
+  poseOnly, slidersOnly, allCameras, allLights, view, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with
   `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, with the reason first when `ok` is false;
   `timings.total`, `animation`, `simulation` with `ran`, `seconds`, `objects` (labels, none when no cache could be
   read), null when dForce did not run and nothing went as simulated; `cameras[]` with `id`, `label`, `animated`,

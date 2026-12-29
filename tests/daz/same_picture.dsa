@@ -1,0 +1,140 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 122 acceptance, Daz side: one tick in the options dialog, one send. Three boxes made here (no Daz
+// content but the Iray Uber preset, read only), a spot light, a point light and a camera nobody looks through; the
+// viewport shows the perspective view. The boxes are plain grey.
+// Written into the run folder:
+//   iray.png         what Iray renders of the perspective view;
+//   mail/            a mailbox nobody listens to: Send to Blender leaves its request there, with the package's path;
+//   iray-shot.png, mail-shot/   the same once the viewport looks through the scene's camera.
+// Self-checking for Daz's half: nothing new in the scene, the view is a camera "Daz View" in the first package and none
+// in the second.
+// Run: cargo xtask daz-run transfer --script tests\daz\same_picture.dsa --instance SamePicture --timeout 600
+// then: cargo xtask blender-run --version all tests/blender/same_picture.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const UBER = "C:/Users/Public/Documents/My DAZ 3D Library/Shader Presets/Iray/DAZ Uber/!Iray Uber Base.duf";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const link = require(job.dazScripts + "/dbb_link.js");
+    const out = { ok: false, timings: {}, info: { settings: {}, lights: {} }, errors: {}, checks: {} };
+    const step = h.stepper(out);
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    settings.setStringValue("folderParent", dir + "/packages");
+    const persp = MainWindow.getViewportMgr().getViewCamera(DzCamera.PerspectiveCamera);
+    let shot = null;
+
+    function put(node, places) {
+        Object.keys(places).forEach(function (k) { node["get" + k + "Control"]().setValue(places[k]); });
+        return node;
+    }
+    function add(node, name, places) {
+        node.setName(name);
+        node.setLabel(name);
+        Scene.addNode(node);
+        return put(node, places);
+    }
+    function nodes() {
+        const list = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) { list.push(String(Scene.getNode(i).getName())); }
+        return list;
+    }
+    function grey(node) {
+        iray.selectOnly(node);
+        const shape = node.getObject().getCurrentShape();
+        shape.getMaterial(0).select(true);
+        App.getContentMgr().openFile(UBER, true);
+        processEvents();
+        const mat = node.getObject().getCurrentShape().getMaterial(0), log = out.info[node.getName()] = {};
+        [["Base Mixing", 0], ["Glossy Layered Weight", 0], ["Metallicity", 0]].forEach(function (w) {
+            iray.setProp([mat], w[0], w[1], log);
+        });
+        (iray.findIn([mat], "Diffuse Color") || iray.findIn([mat], "Base Color")).setColorValue(new Color(186, 186, 186));
+        return node;
+    }
+    function aim(cam, from, at) {
+        cam.setWSPos(new DzVec3(from[0], from[1], from[2]));
+        cam.aimAt(new DzVec3(at[0], at[1], at[2]));
+    }
+
+    // the dialog as a user leaves it with the one tick, then Send to Blender with what it gives; the picture first
+    function send(name, camera) {
+        const log = out.info.settings[name] = {};
+        iray.render(camera, dir + "/iray" + name + ".png", log, [900, 600]);
+        MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(camera);
+        Scene.selectAllNodes(false);
+        ["Floor", "Tall", "Low"].forEach(function (n) { Scene.findNode(n).select(true); });
+        const before = nodes();
+        const d = dialog.build(dbb, settings, undefined);
+        d.widgets.picture.checked = true;
+        for (let i = 0; i < 5; i++) { processEvents(); }
+        const off = [d.widgets.cameras, d.widgets.lights, d.widgets.look].map(function (b) { return b.enabled; });
+        const o = d.accept();
+        o.mailbox = dir + "/mail" + name;
+        o.contentDirs = ["C:/none"];
+        const script = new DzScript();
+        if (!script.loadFromFile(job.dazScripts + "/Send to Blender.dsa") || !script.execute([o])) {
+            throw new Error("Send to Blender did not run");
+        }
+        const request = link.readMessage(link.unsentPath(o.mailbox, "blender"));
+        const manifest = JSON.parse(require(job.dazScripts + "/dbb_util.js").readText(request.manifest));
+        out.info["sent" + name] = { options: request.options, off: off, lights: manifest.lights.map(function (l) { return l.name; }),
+            cameras: manifest.cameras.map(function (c) { return [c.name, c.active, c.focal_length]; }) };
+        out.checks["nothing_new_in_the_scene" + name] = JSON.stringify(nodes()) === JSON.stringify(before);
+        return out.info["sent" + name];
+    }
+
+    step("scene", function () {
+        put(grey(g9.box(dir, "Floor", "Floor")), { YPos: -26, XScale: 60, ZScale: 60 });
+        put(grey(g9.box(dir, "Tall", "Tall")), { XPos: -25, YPos: 5, YRot: 30, YScale: 2 });
+        put(grey(g9.box(dir, "Low", "Low")), { XPos: 30, YPos: 5, ZPos: 20, YRot: -15, XScale: 2 });
+        const key = add(new DzSpotLight(), "Key", {}), fill = add(new DzPointLight(), "Fill", { XPos: 120, YPos: 90, ZPos: 120 });
+        aim(key, [-150, 220, 160], [0, 10, 0]);
+        shot = add(new DzBasicCamera(), "Shot", {});
+        aim(shot, [160, 60, 140], [0, 15, 0]);
+        aim(persp, [-60, 90, 230], [5, 15, 0]);
+        persp.getFocalLengthControl().setValue(50);
+        [[key, 120000], [fill, 40000]].forEach(function (l) {
+            const log = out.info.lights[l[0].getName()] = {};
+            iray.setProp([l[0]], "Photometric Mode", true, log);
+            iray.setProp([l[0]], "Flux", l[1], log);
+        });
+    });
+    step("iray", function () {
+        const rm = App.getRenderMgr();
+        rm.setActiveRenderer(rm.findRenderer("DzIrayRenderer"));
+        const env = new DzEnvironmentNode(), tm = new DzTonemapperNode();
+        Scene.addNode(env);
+        Scene.addNode(tm);
+        const hs = iray.renderHolders().concat([env, tm]), log = out.info.settings.iray = {};
+        [["Auto Headlamp", 0], ["Rendering Quality Enable", false], ["Max Samples", 300], ["Max Time", 90],
+            ["Post Denoiser Enable", false], ["Environment Mode", 3], ["Tone Mapping Enable", true],
+            ["Draw Ground", false]].forEach(function (w) { iray.setProp(hs, w[0], w[1], log); });
+        out.info.tones = {};
+        ["Film ISO", "Shutter Speed", "Aperture", "cm2 Factor", "Burn Highlights", "Crush Blacks", "Gamma"].forEach(function (k) {
+            const p = iray.findIn([tm], k);
+            out.info.tones[k] = p ? p.getValue() : null;
+        });
+    });
+    step("view", function () {
+        const sent = send("", persp);
+        out.checks.the_view_is_a_camera = JSON.stringify(sent.cameras) === JSON.stringify([["Shot", false, 65], ["Daz View", true, 50]]);
+        out.checks.both_lights = JSON.stringify(sent.lights) === JSON.stringify(["Key", "Fill"]);
+        out.checks.one_tick = sent.off.every(function (e) { return !e; }) && sent.options.set_world && sent.options.set_camera
+            && sent.options.replace_scene;
+    });
+    step("shot", function () {
+        const sent = send("-shot", shot);
+        out.checks.the_scenes_own_camera = JSON.stringify(sent.cameras) === JSON.stringify([["Shot", true, 65]]);
+    });
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 6 && !out.failed.length;
+    h.finish(dbb, dir, out);
+})();

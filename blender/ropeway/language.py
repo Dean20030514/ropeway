@@ -253,6 +253,11 @@ MESSAGES = {
     "Blender updated {#} materials of {}": "Blender 已更新 {0} 个材质：{1}",
     "Blender updated the shape and {#} materials of {}": "Blender 已更新身材和 {0} 个材质：{1}",
     "Blender imported {*}: {}": "Blender 已导入{0}：{1}",
+    "{#} cameras and lights sent before gave way to these": "{0} 个以前发来的相机和灯光已换成这次的",
+    "the new file's own {,} hidden, unchanged": "新建文件自带、没动过的 {0} 已藏起来（没有删）",
+    "lights sent before that are not in this package still shine: {,}": "以前发来、这个包里没有的灯光还亮着：{0}",
+    ("Daz Studio's lights look right in Cycles only: how they fade, light profiles and spot lights with a shape"):
+        "DAZ 的灯光只有在 Cycles 里才对：光的衰减、IES 光域网、有形状的聚光灯",
     "Blender could not import it: {*}": "Blender 导入不了：{0}",
     "Sent from Daz Studio at {}, not imported yet: {}": "DAZ Studio 在 {0} 发来，还没有导入：{1}",
     "The package from Daz Studio is gone: send it again": "DAZ Studio 发来的交换包已经不在了：请重新发送",

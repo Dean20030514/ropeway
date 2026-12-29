@@ -130,14 +130,21 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   names, as its manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
   `subdivision`, `animation`, `set_timeline`, `set_camera`, `set_world`, `match_colors`, `update_figure`,
-  `update_materials`; Daz
+  `update_materials`, `replace_scene`; Daz
   Studio: `morphs`, `pose`); receivers ignore options they do not know. `update_figure` and `update_materials` (false
   when left out; the dialog's "New shape or materials", with "Its shape" and "Its materials") give the figures already in the
   scene the shape and the materials of a whole package instead of importing it (`FORMAT.md` "Shape updates", "Material
   updates"). Without `set_camera` and `set_world` Blender makes the package's camera, render size,
   world and exposure the scene's only while the scene has nothing from Daz Studio (no object with `dbb_id`,
   `dbb_camera` or `dbb_light`): the first package sets them, later ones leave them to the user (user decision
-  2026-12-24). Send to Blender gives both as true when its user ticked that. With the exposure goes the view transform
+  2026-12-24). Send to Blender gives both as true when its user ticked that. `replace_scene` (false when left out; root
+  plan item 122, the dialog's "Same picture"): the package's cameras and lights take the place of those that came from
+  Daz Studio before under the same names (`dbb_camera`, `dbb_light`), with their Blender names, their collections and
+  what points at them; lights from Daz Studio that the package does not have stay, and a warning names those that shine.
+  When the scene had nothing from Daz Studio, the cube and the light of Blender's own new file, and its camera when the
+  package has one, are hidden in the viewport and in renders, never deleted, if nobody touched them (name, place, shape,
+  values, material; no modifier, constraint, animation, parent, child or custom property); the `message` names them. Both
+  are in the import's undo step (`blender/ropeway/picture.py`). With the exposure goes the view transform
   (`match_colors`, `FORMAT.md` "ToneMapping"), unless the request or, without it, the extension's preferences say not
   to. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be
   read, or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block,

@@ -698,3 +698,10 @@ the content folders they name are still in `work`.
   refused for its version, not for its direction.
 
 - Plan item 8.1's `work/to-daz-graft/job.json`: `{"packages": [<52 expected.json>, <53 expected.json>]}`.
+
+## Plan item 122, the same picture with one tick
+
+- Run: generated data: `node tests/daz_transfer.js` ("one tick for the same picture in Blender", "the view the user sees goes as a camera of its own ...", "the tick reaches Blender ..."), `cargo xtask blender-run --version all tests/blender/test_same_picture_synth.py`;
+  live, no Daz content but the Iray Uber preset, a minute and a half: `daz-run transfer --script tests\daz\same_picture.dsa --instance SamePicture --timeout 300`, then `cargo xtask blender-run --version all tests/blender/same_picture.py -- --run work/daz-runs/<run>`; the dialog: `send_dialog.dsa` (item 80's section)
+- Exit: 0 Blender's pictures of its new file, after the import and the click on Render with Cycles, against Iray's of what the viewport showed: 1.3 and 1.9 steps of 255 apart on average in blocks of 20 pixels (limits 4, and 12 for 99 of 100 blocks); with the new file's own cube and light back many times that; a second send leaves every camera and light once
+- The Blender test shades the boxes flat: an import smooths every mesh over all its edges, Daz Studio only up to its materials' Angle (89.9 when nobody changed it), and the boxes' edges differed by up to 75 steps. Under about 40 of 255 Blender is 4 to 5 steps darker, since Daz Studio's defaults lay no curve (gamma 2.2 against sRGB, `test_colors_synth.py`)

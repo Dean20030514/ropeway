@@ -91,8 +91,9 @@ const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: 
     DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzMorph: ["DzModifier"],
     DzFloatProperty: ["DzNumericProperty"], DzBoolProperty: ["DzNumericProperty"],
     DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [], DzPushNode: ["DzNode"], DzGroupNode: ["DzNode"],
-    DzInstanceNode: ["DzNode"], DzPointLight: ["DzLight", "DzNode"], DzColorProperty: ["DzProperty"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
-const EMPTY = ["DzBone", "DzPointLight", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
+    DzInstanceNode: ["DzNode"], DzPointLight: ["DzLight", "DzCamera", "DzNode"], DzBasicCamera: ["DzCamera", "DzNode"],
+    DzColorProperty: ["DzProperty"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
+const EMPTY = ["DzBone", "DzPointLight", "DzBasicCamera", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
 const IDENTITY = { m11: 1, m12: 0, m13: 0, m14: 0, m21: 0, m22: 1, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0 };
@@ -214,11 +215,30 @@ function node(label, options) {
     return n;
 }
 
+// A camera with the properties a record reads; `own`: one of the viewports' own views, no node of the scene
+function camera(label, own, values) {
+    const n = node(label, { cls: "DzBasicCamera" });
+    const props = Object.assign({ "Focal Length": 65, "Frame Width": 36, "Depth of Field": 200, Aperature: 22, Perspective: 1 }, values);
+    n.findProperty = (name) => name in props ? property("DzFloatProperty", name, props[name]) : null;
+    n.isViewCamera = () => !!own;
+    if (own) { scene.nodes.pop(); }
+    return n;
+}
+
 function start() {
     scene = { nodes: [], time: 0, selected: [], simulate: () => {
         scene.nodes.forEach((n) => { if (n.o.type && !n.o.frozen) { n.o.draped = true; } });
     }, asked: [], shown: [], status: [], answer: 0, loads: [], render: [] };
     failing.clear();
+}
+
+class Widget {
+    constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
+    addWidget() {} addItem() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
+}
+for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
+    "DzPushButton", "DzScrollArea", "DzComboBox"]) {
+    globalThis[name] = Widget;
 }
 
 const framesSetting = property("DzEnumProperty", "Frames To Simulate", 1);
@@ -245,7 +265,12 @@ Object.assign(globalThis, {
         openFile: () => true }),
         getRenderMgr: () => ({ getRenderElementObjects: () => scene.render, getActiveRenderer: () => null,
             getRenderOptions: () => ({ imageSize: { width: 10, height: 10 }, setAspectRatio: () => {} }) }) },
-    MainWindow: { getViewportMgr: () => { throw new Error("no viewport"); } },
+    MainWindow: { getViewportMgr: () => {
+        if (!scene.view) { throw new Error("no viewport"); }
+        return { getActiveViewport: () => ({ get3DViewport: () => ({ getCamera: () => scene.view.shown }) }),
+            getViewCamera: (type) => type === DzCamera.PerspectiveCamera ? scene.view.perspective : null };
+    } },
+    DzCamera: { PerspectiveCamera: 6 },
     MessageBox: { question: (text) => { scene.asked.push(text); return scene.onQuestion ? scene.onQuestion() : 0; },
         information: (text) => { scene.shown.push(text); }, warning: (text) => { scene.shown.push(text); } },
     UndoStack: { beginHold() {}, accept() {}, cancel() {}, lock() {}, unlock() {} },
@@ -736,14 +761,6 @@ const cases = {
         }
     },
     "a second whole package of one name leaves the files of the first"() {
-        const widget = class {
-            constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
-            addWidget() {} addItem() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
-        };
-        for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
-            "DzPushButton", "DzScrollArea", "DzComboBox"]) {
-            globalThis[name] = widget;
-        }
         const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [],
             dforceItems: () => [] };
         const settings = new DzAppSettings("test" + (++made));
@@ -948,16 +965,82 @@ const cases = {
         }
     },
 
-    // ---- the dialog
-    "an emptied or relative package folder: the suggested one"() {
-        const widget = class {
-            constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
-            addWidget() {} addItem() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
+    "the view the user sees goes as a camera of its own, never as a node of the scene"() {
+        const perspective = camera("PerspectiveView", true, { "Focal Length": 40 }), top = camera("TopView", true, { Perspective: 0 });
+        const own = camera("Camera 1"), lamp = node("Lamp", { cls: "DzPointLight" }), shirt = node("Shirt");
+        const shown = (what, options) => {
+            scene.view = { shown: what, perspective: perspective };
+            const r = send([shirt], Object.assign({ view: true }, options));
+            return JSON.parse(fs.readFileSync(r.folder + "/manifest.json", "utf8")).cameras || [];
         };
-        for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
-            "DzPushButton", "DzScrollArea", "DzComboBox"]) {
-            globalThis[name] = widget;
+        const row = (c) => [c.name, c.label, c.active, c.perspective, c.focal_length, c.parent];
+        const view = ["Daz View", "Daz View", true, true, 40, null];
+        assert.deepEqual(shown(perspective).map(row), [view]);
+        assert.deepEqual(shown(top).map(row), [view]); // a view from the side shows no perspective: the perspective view then
+        assert.deepEqual(shown(lamp).map(row), [view]); // nor does what a light sees
+        assert.deepEqual(shown(own).map(row), [["Camera_1", "Camera 1", true, true, 65, null]]); // a camera of the scene is one already
+        assert.deepEqual(shown(perspective, { allCameras: true }).map((c) => [c.name, c.active]), [["Camera_1", false], ["Daz View", true]]);
+        assert.deepEqual(shown(perspective, { view: false }), []);
+        const figure = node("Figure", { cls: "DzFigure" });
+        assert.deepEqual(shown(perspective, { nodes: [figure], poseOnly: true }), []);
+        scene.view = null; // no viewport: nothing to see, and the rest goes
+        assert.ok(send([shirt], { view: true }).ok);
+        assert.equal(scene.nodes.length, 4);
+    },
+
+    // ---- the dialog
+    "one tick for the same picture in Blender"() {
+        scene.selected = [node("Shirt")];
+        const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [{}], sceneLights: () => [{}],
+            dforceItems: () => [] };
+        const settings = new DzAppSettings("test" + (++made));
+        settings.setStringValue("folderParent", "D:/Out");
+        const look = (w) => ["cameras", "lights", "look"].map((k) => w[k].enabled);
+        const got = (d) => { const r = d.accept(); return [r.samePicture, r.allCameras, r.allLights, r.replaceLook]; };
+        const d = dialog.build(groups, settings), w = d.widgets;
+        assert.deepEqual([w.picture.checked, w.picture.enabled, w.more.visible], [false, true, false]);
+        assert.deepEqual(got(d), [false, false, false, false]);
+        w.picture.checked = true;
+        d.follow();
+        assert.deepEqual(look(w), [false, false, false]); // it says all three
+        assert.deepEqual(got(d), [true, true, true, true]);
+        // never remembered, and the one-click send does not take it over
+        assert.equal(dialog.build(groups, settings).widgets.picture.checked, false);
+        assert.deepEqual(["samePicture", "allCameras", "allLights", "replaceLook"].map((k) => !!dialog.saved(groups, settings, false)[k]),
+            [false, false, false, false]);
+        w.pose.checked = true;
+        d.follow();
+        assert.deepEqual([w.picture.enabled].concat(got(d)), [false, false, false, false, false]); // an update has no picture
+        w.pose.checked = false;
+        // the two for every camera and every light are under Advanced, which opens when one is ticked
+        w.picture.checked = false;
+        w.lights.checked = true;
+        d.follow();
+        assert.deepEqual([look(w), got(d)], [[true, true, true], [false, false, true, false]]);
+        const again = dialog.build(groups, settings).widgets;
+        assert.deepEqual([again.lights.checked, again.advanced.checked, again.more.visible], [true, true, true]);
+    },
+    "the tick reaches Blender: its cameras and lights give way to these"() {
+        const asked = [];
+        const [ask, sends, root] = [dialog.build, link.sendPackage, link.root];
+        link.root = () => "";
+        link.sendPackage = (_root, _to, _manifest, options) => { asked.push(options); return { state: "not_listening" }; };
+        const perspective = camera("PerspectiveView", true);
+        scene.view = { shown: perspective, perspective: perspective };
+        scene.selected = [node("Shirt")];
+        try {
+            for (const samePicture of [true, false]) {
+                dialog.build = () => ({ dlg: { exec: () => true }, accept: () => ({ folder: folder("package"), samePicture: samePicture,
+                    replaceLook: samePicture, send: true }) });
+                run("Send to Blender.dsa");
+            }
+        } finally {
+            [dialog.build, link.sendPackage, link.root] = [ask, sends, root];
         }
+        assert.deepEqual(asked, [{ set_world: true, set_camera: true, replace_scene: true }, {}]);
+        assert.deepEqual(scene.shown.map((t) => /Daz View \(camera\)/.test(t)), [true, false]);
+    },
+    "an emptied or relative package folder: the suggested one"() {
         scene.selected = [node("Shirt")];
         const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [{}],
             dforceItems: () => [{}] };

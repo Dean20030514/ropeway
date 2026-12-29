@@ -70,7 +70,7 @@
         const looks = {};
         function look(name) {
             settle();
-            looks[name] = { hd: w.hd.enabled, cameras: w.cameras.enabled,
+            looks[name] = { hd: w.hd.enabled, picture: w.picture.enabled, cameras: w.cameras.enabled, lights: w.lights.enabled,
                 animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
                 hidden: [w.dforceBox, w.cameras, w.lights].map(function (b) { return b.hidden; }), text: String(w.whatText.text),
                 shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
@@ -105,6 +105,10 @@
         w.whole.checked = true;
         w.advanced.checked = false;
         look("whole");
+        w.picture.checked = true;
+        look("picture");
+        const picture = d.accept();
+        w.picture.checked = false;
         out.info.looks = looks;
         out.info.groups = [w.poseGroups.length, w.shapeGroups.length];
         const c = out.checks;
@@ -131,6 +135,10 @@
             [[true, true], [true, true]], [[true, false], [true, true]], [[true, true], [true, false]],
             [[false, true], [false, true]]]) && !materials.updateFigure && materials.updateMaterials
             && shape.updateFigure && !shape.updateMaterials;
+        // root plan item 122: one tick for every camera and light, the view, the environment and the exposure
+        c.picture_choice = looks.start.picture && !looks.pose.picture && looks.whole.cameras && looks.whole.lights
+            && !looks.picture.cameras && !looks.picture.lights && !looks.picture.look && looks.picture.hd && picture.samePicture
+            && picture.allCameras && picture.allLights && picture.replaceLook && !dialog.saved(dbb, settings, false).allCameras;
         c.whole_again = same(looks.whole.radio, [true, false, false, false]) && looks.whole.hd && looks.whole.cameras
             && looks.whole.folder === looks.start.folder;
         w.animation.checked = false;
@@ -248,6 +256,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 24 && !out.failed.length;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 25 && !out.failed.length;
     h.finish(util, dir, out);
 })();

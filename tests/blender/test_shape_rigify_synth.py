@@ -253,6 +253,14 @@ def main():
     checks["negative_old_twist"] = ok and info["negative_old_twist_cm"][0] > RED
     remove(t)
 
+    # F: the rig deleted in the 3D viewport, where Rigify's metarig keeps it in the file: Reset Daz Sliders frees the shape
+    x = load(None, "deleted")
+    importer.activate(bpy.context, x["rig"], "OBJECT")
+    name = x["rig"].name
+    bpy.ops.object.delete(use_global=False)
+    checks["deleted_in_the_viewport"] = name in bpy.data.objects and importer.shape_lock(x["arm"]) == name
+    checks["reset_unlocks"] = op(x, "dbb_reset_sliders") == {"FINISHED"} and importer.shape_lock(x["arm"]) is None
+
     _ext.finish(args, checks, info)
 
 

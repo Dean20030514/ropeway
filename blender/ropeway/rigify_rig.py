@@ -46,7 +46,7 @@ import bpy
 from bpy_extras import anim_utils
 from mathutils import Matrix, Vector
 
-from . import importer
+from . import importer, rig_pair
 from .dbb_format import pose
 from .language import some
 
@@ -54,10 +54,13 @@ HELPER_PREFIX = "DBB-"
 LOCAL_PREFIX = "DBL-"
 SWING_PREFIX = "DBS-"  # Genesis 8 and 3: the whole turn of a limb bone cut in two (`_share_turn`)
 HELPER_COLLECTION = "DBB Helpers"
-CONSTRAINT = "DBB Rigify"
+CONSTRAINT = rig_pair.RIGIFY
 TWIST = "forearm_twist"  # forearm twist controls, forearm_twist.L/.R
 TWIST_CONSTRAINT = "DBB forearm twist"
 SIDES = (("l_", ".L"), ("r_", ".R"))
+METARIG = "dbb_metarig"  # on the metarig: the name of the Daz armature it was made for (`_clear_deleted`)
+# on a Daz armature: JSON, the F-curves (path, index) that were muted already when a transfer muted the rest (`_asleep`)
+MUTED = "dbb_rigify_muted"
 FINGERS = (("index", "f_index"), ("mid", "f_middle"), ("ring", "f_ring"), ("pinky", "f_pinky"))
 HAND_PARTS = ("palm.", "thumb.", "f_")
 # the metarig bone the thumb hangs from: Genesis 9's thumb hangs from the hand, Rigify's human metarig puts it under
@@ -203,8 +206,9 @@ def check(daz_rig):
     if daz_rig is None or daz_rig.type != "ARMATURE":
         problems.append("select the armature of a figure imported from Daz")
         return problems
-    if daz_rig.get("dbb_rigify") and bpy.data.objects.get(daz_rig["dbb_rigify"]):
-        problems.append(f"{daz_rig.name} already has the Rigify rig {daz_rig['dbb_rigify']}")
+    rig = control_rig(daz_rig)
+    if rig is not None:
+        problems.append(f"{daz_rig.name} already has the Rigify rig {rig.name}")
     changed = importer.changed_shapes(daz_rig)
     if changed:  # the rig is made from the rest skeleton, which is at the shape sent (plan item 21.1)
         problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz ({some(changed)}): "
@@ -232,6 +236,7 @@ def build_metarig(context, daz_rig, collection):
     if meta is daz_rig or meta.type != "ARMATURE":
         raise RigifyError("Rigify did not add its human metarig")
     meta.name = f"{daz_rig.name} metarig"
+    meta[METARIG] = daz_rig.name
     for c in list(meta.users_collection):
         c.objects.unlink(meta)
     collection.objects.link(meta)
@@ -374,6 +379,7 @@ def attach(context, daz_rig, rig):
     """
     _, follow = plan(daz_rig)
     halves, turned = twist_of(older(daz_rig)), turned_only(daz_rig)
+    let_go(daz_rig)
     bones = daz_rig.data.bones
     above = {name: bones[name].parent.name if bones[name].parent else None for name in follow}
     between = [above[name] for name in turned if above[name] not in follow]
@@ -699,11 +705,13 @@ def add_rigify(context, daz_rig):
     the hand and its fingers' first segments keep their controls' twist (plan item 17.4, `finger_twist`; the rig's
     "dbb_rigify_version" is RIG_VERSION). Returns a summary dict; "rigify_enabled" says this call enabled Rigify,
     "daz_limits_off" how many bones had their limits turned off, "finger_twist" how many segments got the twist,
-    "knee_start" the legs that got a start bend (`knees_forward`)."""
+    "knee_start" the legs that got a start bend (`knees_forward`). Of a rig the figure had before and that was deleted,
+    what is left goes, and the keys it had taken over play again (root plan item 117)."""
     enabled = ensure_rigify() if daz_rig is not None and daz_rig.type == "ARMATURE" else False
     problems = check(daz_rig)
     if problems:
         raise RigifyError("; ".join(problems))
+    _clear_deleted(daz_rig)
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
     meta = build_metarig(context, daz_rig, collection)
     rig = generate(context, meta)
@@ -715,6 +723,9 @@ def add_rigify(context, daz_rig):
     count = attach(context, daz_rig, rig)
     limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
     shapes_locked = importer.lock_shapes(daz_rig, rig.name)  # plan item 21.1; 21.2 rebuilds the rig instead
+    for fc in _asleep(daz_rig, native_curves(daz_rig)):
+        fc.mute = False
+    daz_rig.pop(MUTED, None)
     meta.hide_set(True)
     importer.activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
@@ -724,9 +735,63 @@ def add_rigify(context, daz_rig):
 
 # ---------------------------------------------------------------- rebuilt at a new rest shape (plan item 21.2b)
 
-def control_rig(daz_rig):
-    """The Rigify rig `add_rigify` made for `daz_rig`, or None."""
-    return bpy.data.objects.get(daz_rig.get("dbb_rigify") or "") if daz_rig is not None else None
+control_rig = rig_pair.control_rig
+
+
+def let_go(daz_rig):
+    """Remove every Rigify constraint of `daz_rig`, whatever it targets. Returns the objects they targeted."""
+    held = [(pb, c) for pb in daz_rig.pose.bones for c in pb.constraints if c.name.startswith(CONSTRAINT)]
+    targets = {c.target for _pb, c in held if c.target is not None}
+    for pb, c in held:
+        pb.constraints.remove(c)
+    return targets
+
+
+def untie(daz_rig):
+    """Before the bones of `daz_rig` get a pose, keys or a shape: when it has no Rigify rig (any more), it lets go of the
+    one it still follows. That is one deleted in the 3D viewport, which goes on posing the bones from outside the scene,
+    or the rig of the figure it is a copy of."""
+    if control_rig(daz_rig) is None:
+        let_go(daz_rig)
+
+
+def _clear_deleted(daz_rig):
+    """Remove what is left in the file of a Rigify rig that `daz_rig` had: the rig and its metarig deleted in the 3D
+    viewport (each keeps the other), or the hidden metarig of a rig that was deleted for good."""
+    data = bpy.data
+    gone = [o for o in let_go(daz_rig) if not o.users_scene and rig_pair.rigged_figure(o) is None]
+    metas = [a for a in data.armatures if getattr(a, "rigify_target_rig", None) in gone]
+    objects = gone + [o for o in data.objects if o.type == "ARMATURE" and (o.data in metas or (
+        o.get(METARIG) == daz_rig.name and o.data.rigify_target_rig is None and o.name in bpy.context.view_layer.objects
+        and o.hide_get()))]
+    armatures = {*metas, *(o.data for o in objects)}
+    for o in objects:
+        data.objects.remove(o)
+    for a in armatures:
+        if a.users == 0 or a in metas:
+            data.armatures.remove(a)
+
+
+@contextlib.contextmanager
+def scaled_along(context, daz_rig, rig):
+    """The figure `daz_rig` gets another place and size inside: its Rigify rig (or None) then grows or shrinks with it,
+    about the figure's origin. Where it stands stays; the pose put on the controls next moves them (`match_pose`)."""
+    context.view_layer.update()
+    figure, control = daz_rig.matrix_world.copy(), rig.matrix_world.copy() if rig is not None else None
+    yield
+    if rig is None:
+        return
+    context.view_layer.update()
+
+    def factors(now, before):
+        return Vector([a / b if b else 1.0 for a, b in zip(now.to_scale(), before.to_scale())])
+
+    grown = factors(daz_rig.matrix_world, figure)
+    one = Vector((1.0, 1.0, 1.0))
+    # a rig hung on something that was scaled has the new size already
+    if (grown - one).length > 1e-6 and (factors(rig.matrix_world, control) - one).length < 1e-6:
+        rig.matrix_world = figure @ Matrix.Diagonal((*grown, 1.0)) @ figure.inverted_safe() @ control
+        context.view_layer.update()
 
 
 def metarig_of(rig):
@@ -799,6 +864,7 @@ def bake_to_daz(context, daz_rig):
     bones = followed_bones(daz_rig)
     names = {pb.name for pb in bones}
     halves = twist_of(older(daz_rig))
+    daz_rig.pop(MUTED, None)  # those keys are replaced, or stay muted for good
     curves = _curves(rig)
     frames = None
     if curves:
@@ -884,10 +950,7 @@ def rebuild(context, daz_rig):
             if action.name not in kept:
                 action.use_fake_user = True
                 kept.append(action.name)
-    for pb in daz_rig.pose.bones:  # `attach` adds them again, for the new helpers
-        con = pb.constraints.get(CONSTRAINT)
-        if con is not None:
-            pb.constraints.remove(con)
+    let_go(daz_rig)  # `attach` ties it again, to the new helpers
     collection = (old.users_collection[0] if old is not None and old.users_collection else
                   daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection)
     hidden = rig.hide_get()
@@ -1120,10 +1183,36 @@ def is_posed(daz_rig):
                for j in range(4))
 
 
+def native_curves(daz_rig):
+    """The F-curves of `daz_rig`'s own action that a Rigify rig takes the place of: every channel of a bone it moves,
+    of a bone it only turns the rotation (`turned_only`), unless a formula reads that very channel (Genesis 8's
+    metatarsals follow their toes, importer.read_channels_below)."""
+    follow, turned = plan(daz_rig)[1], turned_only(daz_rig)
+    ad = daz_rig.animation_data
+    paths = [t.data_path for fc in (ad.drivers if ad and turned else ()) for v in fc.driver.variables
+             if v.type == "SINGLE_PROP" for t in v.targets if t.id == daz_rig and t.data_path.endswith("]")]
+    read = {(p.rsplit("[", 1)[0], int(p.rsplit("[", 1)[1][:-1])) for p in paths if p[-2].isdigit()}
+
+    def replaced(fc):
+        name = _bone_of(fc.data_path)
+        return name in follow and (name not in turned or (
+            "rotation" in fc.data_path.rsplit(".", 1)[-1] and (fc.data_path, fc.array_index) not in read))
+
+    return [fc for fc in _curves(daz_rig) if replaced(fc)]
+
+
 def has_animation(daz_rig):
-    """Whether bones of `daz_rig` that its Rigify rig moves have keys of their own, still in use."""
-    followed = {pb.name for pb in followed_bones(daz_rig)}
-    return any(_bone_of(fc.data_path) in followed and not fc.mute for fc in _curves(daz_rig))
+    """Whether bones of `daz_rig` that its Rigify rig moves are being animated by keys of their own (`native_curves`)."""
+    return any(not fc.mute for fc in native_curves(daz_rig))
+
+
+def _asleep(daz_rig, native):
+    """The curves among `native` (`native_curves`) that an earlier `transfer_animation` muted, not the user."""
+    noted = daz_rig.get(MUTED)
+    if noted is None:
+        return []
+    others = {tuple(x) for x in json.loads(noted)}
+    return [fc for fc in native if fc.mute and (fc.data_path, fc.array_index) not in others]
 
 
 def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_native=True):
@@ -1135,16 +1224,21 @@ def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_
     limbs' IK/FK switches are left at FK (user decision 2026-12-07), where the animation is the Daz one; switched
     by keys of their own, they are left to those. With mute_native the followed bones' F-curves on the Daz armature
     are muted afterwards (Rigify's constraints override them anyway); the other bones' keys (face, twist bones) keep
-    working. The frame range defaults to the range of those F-curves. Returns a report: frames, controls keyed, the
+    working. Those an earlier transfer muted play again first: the animation is taken anew, with what was keyed since
+    (another motion). The frame range defaults to the range of those F-curves. Returns a report: frames, controls keyed, the
     limbs aligned, the largest distance (cm) of a followed bone's head, tail or a point off its axis from its keyed
     place at FK, and of its head (its joint) at IK, the most rounds an IK alignment took, and the time taken."""
     import time
 
     t0 = time.monotonic()
     m = _Matcher(context, daz_rig)
-    native = [fc for fc in _curves(daz_rig) if m.overrides(fc)]
+    native = native_curves(daz_rig)
     if not native:
         raise RigifyError(f"{daz_rig.name} has no keys on the bones the Rigify rig moves")
+    was_muted = [fc.mute for fc in native]
+    for fc in _asleep(daz_rig, native) or (native if all(was_muted) else ()):
+        fc.mute = False
+    done = False
     if frame_start is None or frame_end is None:
         lo = min(fc.range()[0] for fc in native)
         hi = max(fc.range()[1] for fc in native)
@@ -1190,11 +1284,16 @@ def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_
                     fc.keyframe_points.remove(kp, fast=True)
             for kp in fc.keyframe_points:
                 kp.interpolation = "LINEAR"
+            fc.mute = False  # keying a muted curve leaves it muted
             fc.update()
             report["keys"] += len(fc.keyframe_points)
         if mute_native:
+            daz_rig[MUTED] = json.dumps([[fc.data_path, fc.array_index] for fc in native if fc.mute])
             for fc in native:
                 fc.mute = True
+        else:
+            daz_rig.pop(MUTED, None)
+        done = True
         report["muted_native_curves"] = len(native) if mute_native else 0
         m.switch_was = {pb.name: 1.0 for pb in m.switches}  # done: the limbs stay at FK
         report["switches_at_fk"] = sorted(m.switch_was)
@@ -1202,6 +1301,8 @@ def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_
         m.end()
         for fc in switch_curves:
             fc.mute = False
+        for fc, muted in zip(native, was_muted) if not done else ():
+            fc.mute = muted
         scene.frame_set(frame_was[0], subframe=frame_was[1])
     report["seconds"] = time.monotonic() - t0
     return report
@@ -1239,9 +1340,11 @@ class _Matcher:
 
     def __init__(self, context, daz_rig):
 
-        rig = bpy.data.objects.get(daz_rig.get("dbb_rigify", "")) if daz_rig else None
+        rig = control_rig(daz_rig)
         if rig is None:
             raise RigifyError("the armature has no Rigify control rig (Object > Add Rigify Control Rig (Daz))")
+        if rig.name not in context.view_layer.objects:
+            raise RigifyError(f"{rig.name} is not in this view layer")
         self.context, self.daz_rig, self.rig = context, daz_rig, rig
         _, self.follow = plan(daz_rig)
         # of a limb bone cut in two the control stands for the Twist bone, which has the whole turn; its Bend bone's
@@ -1291,14 +1394,10 @@ class _Matcher:
                                  for k in ("ctrl_bones", "tail_bones", "extra_ctrls")
                                  for b in json.loads(p.get(k) or "[]") if b in rig.pose.bones}.values())
         self.switch_was = {pb.name: pb[SWITCH] for pb in self.switches}
-        ad = daz_rig.animation_data
-        paths = [t.data_path for fc in (ad.drivers if ad and self.turned else ()) for v in fc.driver.variables
-                 if v.type == "SINGLE_PROP" for t in v.targets if t.id == daz_rig and t.data_path.endswith("]")]
-        self.read = {(p.rsplit("[", 1)[0], int(p.rsplit("[", 1)[1][:-1])) for p in paths if p[-2].isdigit()}
         # the Rigify and slider constraints of the Daz bones, off while their own pose is read: Rigify's pose takes
         # the place of it, and the sliders' parts come after it as they come after the keys
         self.daz_cons = [c for pb in daz_rig.pose.bones for c in pb.constraints
-                         if (c.name == CONSTRAINT or c.name.startswith(importer.SLIDER_CONSTRAINT)) and not c.mute]
+                         if c.name.startswith((CONSTRAINT, importer.SLIDER_CONSTRAINT)) and not c.mute]
         # meshes the armature deforms need no evaluating while matching
         self.meshes = [o for o in context.view_layer.objects if o.type == "MESH" and not o.hide_viewport and any(
             md.type == "ARMATURE" and md.object is daz_rig for md in o.modifiers)]
@@ -1335,17 +1434,6 @@ class _Matcher:
         finally:
             for c in self.daz_cons:
                 c.mute = False
-
-    def overrides(self, fc):
-        """Whether the Rigify rig takes the place of what F-curve `fc` of the Daz armature does: a channel of a bone it
-        moves, for a bone it only turns a rotation (`turned_only`), unless a formula reads that very channel (Genesis
-        8's metatarsals follow their toes, importer.read_channels_below)."""
-        name = _bone_of(fc.data_path)
-        if name not in self.follow:
-            return False
-        if name not in self.turned:
-            return True
-        return "rotation" in fc.data_path.rsplit(".", 1)[-1] and (fc.data_path, fc.array_index) not in self.read
 
     def wanted(self):
         """Followed bone -> where the Daz bone's pose (evaluated inside `own_pose`) puts it, in the rig's space; for a

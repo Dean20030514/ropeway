@@ -97,7 +97,7 @@ D.batch_remove([x for x in (_arm, _arm.data, _act) if x is not None])
 // the transfer's apply_motion fails after it wrote the keys and set the timeline: its Rigify step is the last
 const PLANT: &str = "import sys, types\n_m = sys.modules[_EXTENSION + '.motion']\n_m._dbmcp_saved = _m.rigify_rig\n\
                      def _boom(*a, **k):\n    raise RuntimeError('planted after the keys')\n\
-                     _m.rigify_rig = types.SimpleNamespace(control_rig=_boom)\nTrue";
+                     _m.rigify_rig = types.SimpleNamespace(control_rig=_boom, untie=lambda figure: None)\nTrue";
 const UNPLANT: &str = "import sys\n_m = sys.modules[_EXTENSION + '.motion']\n_m.rigify_rig = _m._dbmcp_saved\n\
                        del _m._dbmcp_saved\nTrue";
 

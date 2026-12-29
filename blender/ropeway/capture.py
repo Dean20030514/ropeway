@@ -34,6 +34,7 @@ def write_keys(obj, path, index, frames, values):
     obj.keyframe_insert(path, index=index, frame=frames[0])  # makes the action, its slot and the curve if needed
     ad = obj.animation_data
     fc = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves.find(path, index=max(index, 0))
+    fc.mute = False  # rigify_rig.transfer_animation muted it, or the user: what is written now is to be seen
     points = fc.keyframe_points
     lo, hi = min(frames) - 1e-6, max(frames) + 1e-6
     for k in range(len(points) - 1, -1, -1):
@@ -69,7 +70,7 @@ def head_channels(rig, rotations):
     if names is None:
         return "head rotation needs the neck and head bones of Genesis 9 (neck1, neck2, head) or of Genesis 8 and 3 " \
                "(neckLower, neckUpper, head)"
-    if any(rig.pose.bones[b].constraints.get(rigify_rig.CONSTRAINT) for b in names):
+    if rigify_rig.control_rig(rig) is not None:
         return "a Rigify rig poses the neck and head: head rotation is left out (key its neck and head controls)"
     limits = [_limits(rig.pose.bones[b]) for b in names]
     rest = {b: rig.data.bones[b].matrix_local.to_quaternion() for b in names}
@@ -128,6 +129,7 @@ def import_capture(context, rig, path, start_frame, swap_sides=False, neutral_ro
         keyed += 1
     head_bones = []
     if head:
+        rigify_rig.untie(rig)
         channels = head_channels(rig, cap["head"]) if cap["head"] else "the file has no head rotation"
         if isinstance(channels, str):
             warnings.append(channels)

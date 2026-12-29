@@ -181,7 +181,8 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     for rec in roots:
         mesh_obj, rig = found[rec["id"]]
         family = importer.figure_family(rec, ordered, objects)
-        control = bpy.data.objects.get(rig.get("dbb_rigify") or "")
+        control = rigify_rig.control_rig(rig)
+        rigify_rig.untie(rig)
         entry = {"object": mesh_obj.name, "vertices": 0, "faces": 0, "morphs": 0,
                  "updated": {"figure": mesh_obj.name, "armature": rig.name}}
         # an action would hide the pose; the shape keys' would play morphs the update does not carry
@@ -189,7 +190,8 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         aside += [_set_aside(o.data.shape_keys, f"{o.name}'s shape keys", report) for o in importer.deformed_meshes(rig)
                   if o.data.shape_keys is not None]
         entry["updated"]["set_aside"] = [n for n in aside if n]
-        figure_scale = importer.place_figure(rig, rec)
+        with rigify_rig.scaled_along(context, rig, control):
+            figure_scale = importer.place_figure(rig, rec)
         entry["updated"]["sliders"] = _set_sliders(rig, family, report)
         entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report, figure_scale,
                                           poses[rec["id"]])
@@ -389,8 +391,7 @@ def apply_slider_updates(context, pkg, report):
 def _onto_controls(context, rig, control, animated, frames, report):
     """The Daz bones' pose (or keys) onto the Rigify rig's controls. Returns a summary."""
     try:
-        if animated and any(rigify_rig._bone_of(fc.data_path) in rigify_rig.plan(rig)[1]
-                            for fc in rigify_rig._curves(rig)):
+        if animated and rigify_rig.has_animation(rig):
             action, old = _new_action(control, f"{control.name} Daz")
             done = rigify_rig.transfer_animation(context, rig, int(round(frames[0])), int(round(frames[-1])))
             return {"action": action.name, "previous_action": old, "frames": done["frames"],

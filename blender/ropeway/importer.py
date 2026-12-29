@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import cameras, collide, hair, hdshape, lighting, looks, sent, shading
+from . import cameras, collide, hair, hdshape, lighting, looks, rig_pair, sent, shading
 from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
 from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
 from .language import some
@@ -1135,7 +1135,7 @@ def daz_rig(obj, wanted):
     """The Daz armature `obj` stands for (itself, the armature its mesh is parented to, or the one a Rigify rig poses)
     when `wanted(armature)`, else None."""
     if obj is not None and obj.get("dbb_figure"):
-        obj = bpy.data.objects.get(obj["dbb_figure"])
+        obj = rig_pair.rigged_figure(obj)
     return next((o for o in (obj, getattr(obj, "parent", None))
                  if o is not None and o.type == "ARMATURE" and wanted(o)), None)
 
@@ -1776,11 +1776,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             if n:
                 report.warn(f"{rec['label']}: {n} control inputs read bones of {fitted['label']}; they stay at rest")
             continue
-        control_rig = bpy.data.objects.get(rig.get("dbb_rigify") or "")
+        control = rig_pair.control_rig(rig)
         own = [b["name"] for b in rec["skeleton"] if b["name"] not in rig.data.bones]
-        if control_rig is not None and own:
+        if control is not None and own:
             report.warn(f"{rec['label']}: its own bones ({some(own)}) follow the Daz bones; the Rigify rig "
-                        f"{control_rig.name} has no controls for them")
+                        f"{control.name} has no controls for them")
         rid = ATTACHED_ROOT + rig.name
         objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
         rec["conform_target"] = rid

@@ -278,7 +278,7 @@ def apply_shape(context, rig):
     active = view_layer.objects.active.name if view_layer.objects.active else None
     view_layer.update()
     held = _bone_children(rig) + _bone_children(control)
-    baked = rigify_rig.bake_to_daz(context, rig) if control is not None else None
+    baked = rigify_rig.bake_to_daz(context, rig) if control is not None else rigify_rig.untie(rig)
     out = _apply(context, rig, p)
     if control is not None:
         out["baked"] = baked

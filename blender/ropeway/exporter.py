@@ -21,7 +21,7 @@ import time
 import bpy
 import numpy as np
 
-from . import bake, cameras as camera_export, hdshape, importer, sculpts, sent
+from . import bake, cameras as camera_export, hdshape, importer, rig_pair, sculpts, sent
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.5.0"
@@ -37,7 +37,7 @@ class ExportError_(Exception):
 def figure_parts(obj):
     """(mesh object, armature object or None) for a selected imported mesh or armature, or the Rigify rig on it."""
     if obj is not None and obj.get("dbb_figure"):  # a Rigify rig stands for the Daz armature it poses
-        obj = bpy.data.objects.get(obj["dbb_figure"])
+        obj = rig_pair.rigged_figure(obj)
     if obj is None:
         raise ExportError_("select a mesh or armature imported from Daz")
     if obj.type == "ARMATURE":

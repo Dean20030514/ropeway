@@ -425,6 +425,7 @@ def apply_motion(context, motion, figure, mapping=None, in_place=False, frame_st
     stats = {"bones": len(affected), "hip": hip_moved, "evaluations": 0, "steps_max": 0, "residual_deg": 0.0,
              "unsettled_frames": 0}
     jac = {}  # _settle's estimates, kept over the frames
+    rigify_rig.untie(figure)
     hidden, shown, muted = [], [], []
     try:
         for o in list(figure.children) + list(motion.children):  # their meshes need no evaluation meanwhile

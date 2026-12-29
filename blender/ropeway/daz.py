@@ -1244,7 +1244,7 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
     def execute(self, context):
         rig = importer.slider_rig(context.active_object)
         locked = importer.shape_lock(rig)
-        if locked and bpy.data.objects.get(locked) is None:  # the Rigify rig that locked the shape is gone
+        if locked and rigify_rig.control_rig(rig) is None:  # the Rigify rig that locked the shape is gone
             importer.unlock_shapes(rig)
             locked = None
         for s in slider_items(rig):

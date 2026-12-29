@@ -312,8 +312,6 @@ def _plan(context, rec, family, report, packages, lose_sculpts):
     control = rigify_rig.control_rig(rig)
     if control is not None:
         try:
-            if control.name not in context.view_layer.objects:
-                raise rigify_rig.RigifyError(f"{control.name} is not in this view layer")
             rigify_rig.check_rebuild(context, rig)
         except rigify_rig.RigifyError as e:
             refuse(str(e))
@@ -504,6 +502,7 @@ def _apply(context, p, report):
     """Change the figure as the plan `p` says. Returns the summary for the import report."""
     rig, control, root = p["rig"], p["control"], p["meshes"][0]
     rigify = _Rigify(rig, control) if control is not None else None
+    rigify_rig.untie(rig)
     if importer.SHAPE_LOCK in rig:  # else a driver on a shape slider is the user's own
         importer.unlock_shapes(rig)
     _drop_drivers(rig, [(m["object"], m["kept"]) for m in p["meshes"]] + p["left"])

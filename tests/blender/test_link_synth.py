@@ -49,7 +49,7 @@ def main():
         mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
         checks["background_does_not_listen"] = not listen.is_listening()
         # cargo xtask blender-run keeps every test away from the user's shared mailbox
-        shared = mb.default_root({k: v for k, v in os.environ.items() if k not in mb.ENVS})
+        shared = mb.default_root({k: v for k, v in os.environ.items() if k != mb.ENV})
         info["shared_mailbox"] = shared
         info["default_mailbox"] = mb.default_root()
         checks["shared_mailbox_out_of_reach"] = shared.replace("\\", "/").endswith("/.ropeway/mailbox") \

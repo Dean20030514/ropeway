@@ -16,8 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// The environment variables the installer reads, besides the mailbox's (`mailbox::ENVS`) and the older names it
-/// speaks of (`old::RENAMED`).
+/// The environment variables the installer reads, besides the mailbox's (`mailbox::ENV`).
 const VARS: [&str; 12] = [
     "APPDATA",
     "BLENDER_USER_RESOURCES",
@@ -54,15 +53,14 @@ pub struct Env<'w> {
     pub today: String,
     /// this program: what `install` copies
     pub exe: PathBuf,
-    /// [`VARS`] and the others; tests give their own
+    /// [`VARS`] and the mailbox's; tests give their own
     pub vars: BTreeMap<String, String>,
 }
 
 /// The environment variables the installer reads, as this process has them.
 pub fn process_vars() -> BTreeMap<String, String> {
     VARS.iter()
-        .chain(&mailbox::ENVS)
-        .chain(crate::old::RENAMED.iter().map(|(old, _)| old))
+        .chain([&mailbox::ENV])
         .filter_map(|name| std::env::var_os(name).map(|v| (name.to_string(), v.to_string_lossy().into_owned())))
         .collect()
 }
@@ -113,7 +111,7 @@ impl<'w> Env<'w> {
         self.app_data("APPDATA", "Roaming")
     }
 
-    /// The temporary folder, where Ferry's mailbox was (its plugins asked GetTempPath, which reads %TMP% first).
+    /// The temporary folder: [`remove_program_folder`] moves a program that still runs there.
     pub fn temp(&self) -> PathBuf {
         if self.sandbox { self.local().join("Temp") } else { std::env::temp_dir() }
     }

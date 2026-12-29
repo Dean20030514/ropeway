@@ -926,9 +926,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 
 ### The Daz plugin (`daz\plugin`, DS6 SDK)
 
-- One plugin for both sides since root plan item 70, `dsp_Ropeway.dll`; before it `dsp_DazBlenderBridge.dll`
-  (the transfer's) and `dsp_DazBlenderMCP.dll` (the AI tools'). Neither old DLL may be in `plugins` with it: they
-  register the same action classes.
+- One plugin for both sides since root plan item 70, `dsp_Ropeway.dll`.
 - Build: `cargo xtask build-daz-plugin --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
   `build\daz-plugin\Release\dsp_Ropeway.dll` and runs the C++ tests). The user installed the SDK
   with DAZ Install Manager into the Public content library: `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio
@@ -948,9 +946,9 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   (the user clicks UAC), with no Daz running; then compare hashes with the build. Every Daz instance, the user's real
   one included, loads it.
 - It always listens for AI tool calls; for packages (`inbox/daz`) only while it finds `Load from Blender.dsa`:
-  `ROPEWAY_SCRIPTS` (a folder; older name `DBB_SCRIPTS`) when set, else `Scripts/Ropeway/Load from Blender.dsa` in the
-  content directories. Its one presence `daz-<pid>.json` lists `import_package` only then. `ROPEWAY_LISTEN=0` (older
-  name `DBMCP_LISTEN`) stops both.
+  `ROPEWAY_SCRIPTS` (a folder) when set, else `Scripts/Ropeway/Load from Blender.dsa` in the
+  content directories. Its one presence `daz-<pid>.json` lists `import_package` only then. `ROPEWAY_LISTEN=0`
+  stops both.
 - `daz-run` here sets the scripts variables to the repository's scripts for a job with `"plugin": true`, else to a
   missing folder with `ROPEWAY_LISTEN` 0, so other tests are not raced; `accept daz-check link-g9` checks Daz saw them.
 - Its log lines start with `Ropeway: ` (plugin ... started, listening on, loading request, request ... done, stopped
@@ -982,8 +980,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the release's, so no UAC). `xtask/src/accept/transfer/real_daz.rs` looks in the `ContentDir<n>` registry values and the
   installer's record (`%USERPROFILE%\.ropeway\install.json` since root plan item 72); `accept menu`, `accept link
   --installed` and `accept install` (without `--no-daz`) exit 2 with that message before starting anything. Runs with `ROPEWAY_SCRIPTS` (`accept link` without
-  `--installed`, `daz-run` by default) are not affected: the plugin takes the variable first. Scripts installed by 0.4.0
-  and older are in `Scripts/DazBlenderBridge`, where `dsp_Ropeway.dll` does not look, so they stop nothing.
+  `--installed`, `daz-run` by default) are not affected: the plugin takes the variable first.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
   although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
   mapping by `findFile()`, not by the return value.

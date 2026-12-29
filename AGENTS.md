@@ -28,11 +28,9 @@ paths are from the repository root. Read the plan (`docs/ai/agents/plan.md`) bef
   asking in chat first, every time. Real Daz profile: `%APPDATA%\DAZ 3D\Studio6\`, `HKCU\Software\DAZ\Studio6`. Real
   Blender profile: `%APPDATA%\Blender Foundation\Blender\<version>\`.
 - Daz plugins go into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (admin rights), which the user's real Daz loads too.
-  Copying, replacing or removing any file there, our `dsp_Ropeway.dll` included, needs approval in chat every time (the
-  standing approval of 2026-12-05 was for the transfer's old DLL; changing the DLL alone leaves it out of step with the
-  scripts, the extension and the server). The two DLLs it replaced, `dsp_DazBlenderBridge.dll` and
-  `dsp_DazBlenderMCP.dll`, are never there with it: they register the same actions. The user clicks the UAC prompt,
-  never you.
+  Copying, replacing or removing any file there, our `dsp_Ropeway.dll` included, needs approval in chat every time
+  (changing the DLL alone leaves it out of step with the scripts, the extension and the server). The user clicks the UAC
+  prompt, never you.
 - The DS6 SDK is Daz's licensed code: keep it outside the repository, never committed, never uploaded. Downloading it is
   the user's own step (their Daz account). Downloading a Qt devkit needs approval, and Qt 6.10.3 msvc2022_64 is here
   twice already, in `%USERPROFILE%\Qt` (ours) and `%USERPROFILE%\Dev\Qt` (DAZ汉化's): never download a third copy.
@@ -63,15 +61,11 @@ paths are from the repository root. Read the plan (`docs/ai/agents/plan.md`) bef
   running Daz (exit 3) that is not yours, `daz-run`'s `newItems` included, may be the user's or another session's: leave
   it and ask.
 - Every Daz instance loads every plugin in that `plugins` folder, ours included, and ours listens on the user's mailbox
-  `%USERPROFILE%\.ropeway\mailbox` (builds from before plan item 69, which `accept install` still installs into its
-  throwaway homes, on `%TEMP%\DazBlenderBridge\mailbox` and `%USERPROFILE%\.dazblendermcp\mailbox`). Every test instance
-  therefore sets `ROPEWAY_MAILBOX` and both older names, `DBB_MAILBOX` and `DBMCP_MAILBOX`, to scratch folders (never
-  the defaults) and `ROPEWAY_SCRIPTS` with its older name `DBB_SCRIPTS` to an empty folder unless it tests the
-  transfer's scripts; the transfer's that do not test the plugin also set `ROPEWAY_LISTEN` and `DBMCP_LISTEN` to 0 (no
-  presence, no claims, neither tool calls nor packages). `daz-run` does this, old names too (for the old builds `accept
-  install` runs); DAZ汉化's set the four old names, which our plugin therefore keeps recognising with their meaning (user
-  decisions 2026-12-05, 2026-12-07 and 2026-12-23: for at least one more version, a new name wins). A Blender test, or a
-  server started by hand (`--mailbox`), never uses the default mailbox either.
+  `%USERPROFILE%\.ropeway\mailbox`. Every test instance therefore sets `ROPEWAY_MAILBOX` to a scratch folder (never the
+  default), `ROPEWAY_SCRIPTS` to an empty folder unless it tests the transfer's scripts, and, unless it tests the
+  plugin, `ROPEWAY_LISTEN` to 0 (no presence, no claims, neither tool calls nor packages). `daz-run` does this, and
+  DAZ汉化's instances do. A Blender test, or a server started by hand (`--mailbox`), never uses the default mailbox
+  either.
 - Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only),
   never the user's profile. Create that folder before starting Blender: one that does not exist is ignored, and Blender
   reads the user's real preferences and add-ons instead. The AI tools' runs also set their own `TEMP`/`TMP`, for that
@@ -98,7 +92,7 @@ one at a time (below).
 | A DAZ Script in an isolated Daz (heavy) | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--then-check <check>]` (exit 3 = a Daz is open: ask, never close it) |
 | A live acceptance (heavy) | `cargo xtask accept` lists them; the commands of each plan item: index below |
 | The release package (heavy) | `cargo xtask build-release [--no-blender-build]` into `release\`; installs nothing |
-| Installer, package, migration (heavy) | `cargo xtask accept install [--only fresh,ferry,mcp,both,window] [--no-daz]` |
+| Installer and package (heavy) | `cargo xtask accept install [--only fresh,window] [--no-daz]` |
 
 - `build-release` refuses a DLL older than `daz\plugin`, versions that differ, a changelog without an entry, and a
   `THIRD-PARTY-NOTICES.md` whose crate table is not what ships (its unit test checks the table too: update it with a
@@ -108,9 +102,8 @@ one at a time (below).
   real Blenders. Tests add `--home <temp> --content-dir <temp> --daz-plugins <temp>` and set `CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`, `DSH_HOME` and `BLENDER_USER_RESOURCES`; a step whose location is not redirected is refused.
 - `accept install` installs, uses, repairs and removes the release zip in throwaway homes (into `work\install-runs\`;
-  three isolated Daz runs without `--no-daz`) and migrates from Ferry 0.4.0 (`release\Ferry-0.4.0`) and DazBlenderMCP's
-  last build (`work\real-install\20261216-cd7af55`): keep those two folders. Its Daz part, `accept menu` and `accept
-  link --installed` exit 2 while `Scripts\Ropeway` is in a real content directory, as it is since 2026-12-24.
+  isolated Daz runs without `--no-daz`). Its Daz part, `accept menu` and `accept link --installed` exit 2 while
+  `Scripts\Ropeway` is in a real content directory, as it is since 2026-12-24.
 - CI (`.github\workflows\ci.yml`, Linux) runs `cargo xtask check --require-blender`. The server and most of `accept` are
   Windows only. Blender's folders: `xtask/src/blender.rs`, `ROPEWAY_BLENDER_ROOT`.
 
@@ -157,10 +150,10 @@ one at a time (below).
   Chinese: DAZ汉化 translates it at paint time (user decision 2026-12-05, its plan item 6). Menu titles, menu paths and
   action names stay English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add duplicate
   menus. The MCP server's messages to clients are not Daz UI.
-- Its isolated instances rely on `DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS` (at our `daz\scripts` when they test our
-  dialogs) and `DBMCP_LISTEN` (Safety above; its `live-testing.md` sends its agents to these files for them), and its
-  runtime check on the painted strings of `daz\scripts`: tell its session before one stops working or that folder moves,
-  and say so in the report.
+- Its isolated instances rely on `ROPEWAY_MAILBOX`, `ROPEWAY_LISTEN` and `ROPEWAY_SCRIPTS` (at our `daz\scripts` when
+  they test our dialogs; its `live-testing.md` sends its agents to these files for them), and its runtime check on the
+  painted strings of `daz\scripts`: tell its session before one stops working or that folder moves, and say so in the
+  report.
 - A new Daz Studio release (it tracks them in its plan item 3) means rebuilding and re-testing the plugin.
 
 ## Conventions
@@ -170,7 +163,7 @@ one at a time (below).
   `*.dbb_*`, the `dbb_*` properties in `.blend` files, the author name and content folders `DazBlenderBridge`, the
   setting groups `DazBlenderBridge/SendToBlender` and `/LoadFromBlender`, the exchange format's name. So do crates and
   modules (`dbb_format`, `dbmcp_tools.dsa`) and the tool results' field `bridge_version`. Other old names belong only in
-  history and in the installer's migration code.
+  history. Nothing looks for the two products before this one (user decision 2026-12-29, plan item 120).
 - "plan item N": 55 and up are the shared plan's. Lower numbers have two meanings: `mcp N` (the AI tools) and `Ferry N`
   (the transfer). Write the prefix in new text; which one an old comment without it means is in `history.md` 怎么查. The
   user's answers: grep `已答复 AQ：`, `mcp 已答复 N：` or `Ferry 已答复 N：` there (`history.md "已答复" N` is a Ferry one).
@@ -208,8 +201,7 @@ one at a time (below).
 - 2026-12-23 (plan item 70): the AI scripts switch is under `Connect > Ropeway`; `File > Send To` and all action names
   stay.
 - 2026-12-23 (plan item 71): operator ids and `.blend` property names stay. One zip with the `.pyd` and the `.abi3.so`,
-  no wheel (2026-12-17). The extension does nothing while `dbb_bridge` or `dazblender_mcp` is enabled: they register the
-  same operators.
+  no wheel (2026-12-17).
 - 2026-12-23 (plan item 72): one release zip without any `.cmd`: `ropeway.exe` is double-clicked for a menu and also
   takes commands. It installs everything by default; the second menu entry leaves the AI clients out, and `--skip` any
   part. One read-only check, `status`; `diagnose` is another name for it.

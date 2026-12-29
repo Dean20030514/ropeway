@@ -10,13 +10,10 @@
 - listen.py: the one listener on the mailbox (spec/MAILBOX.md) for both.
 - dbb_format: the compiled module (crates/dbb-format-py): the exchange format and the mailbox.
 
-This file loads the compiled module and registers the preferences and the parts above, unless something stands in the
-way. A module that does not load makes enabling fail with the reason. Two things leave the extension enabled but idle,
-with a notice in the sidebar and the preferences (raising instead would make Blender drop it from the preferences, and
-the restart it asks for would not bring it back):
-
-- Blender still runs the module of the version before an update (Windows does not unload it before Blender quits);
-- one of the two extensions this one replaces is enabled: both would register the same operators.
+This file loads the compiled module and registers the preferences and the parts above. A module that does not load makes
+enabling fail with the reason. While Blender still runs the module of the version before an update (Windows does not
+unload it before Blender quits), the extension is enabled but idle, with a notice in the sidebar and the preferences:
+raising instead would make Blender drop it from the preferences, and the restart it asks for would not bring it back.
 """
 
 import importlib
@@ -30,9 +27,7 @@ from . import language
 from .language import draw_text, ui
 
 BUILD_FILE = "dbb_format.build"  # written by `cargo xtask build-blender-ext`: the build of the module next to it
-OLD_EXTENSIONS = {"dbb_bridge": "Ferry", "dazblender_mcp": "DazBlenderMCP"}  # what this extension replaces, by id
 RESTART = "Restart Blender to finish updating Ropeway"
-REPLACES = "Ropeway replaces these extensions: disable or uninstall them, then restart Blender"
 
 
 def _popup(title, message):
@@ -79,7 +74,7 @@ def _load_module():
 
 
 _module = _load_module()
-_problem = (None, "")  # what register() found: RESTART or REPLACES, and a detail
+_problem = (None, "")  # what register() found: RESTART and a detail
 _parts = ()  # the modules register() registered, in order
 _cli = None
 
@@ -94,19 +89,11 @@ def expected_build(folder=None):
         return None
 
 
-def old_extensions():
-    """The names of the extensions this one replaces that are enabled in Blender's preferences, whether they are loaded
-    yet or not: Blender enables extensions one after the other as it starts."""
-    ids = {key.rpartition(".")[2] for key in bpy.context.preferences.addons.keys()}
-    return [name for old, name in OLD_EXTENSIONS.items() if old in ids]
-
-
 def _find_problem():
     expected, loaded = expected_build(), getattr(_module, "BUILD", None)
     if expected not in (None, loaded):
         return RESTART, f"compiled module {loaded}, installed {expected}"
-    old = old_extensions()
-    return (REPLACES, ", ".join(old)) if old else (None, "")
+    return None, ""
 
 
 def _listen_changed(_self, _context):
@@ -145,13 +132,8 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
 
 
 def _draw_problem(layout, context):
-    what, detail = _problem
-    if what is None:
-        return
-    col = layout.column(align=True)
-    draw_text(col, context, what, "ERROR")
-    if what == REPLACES:
-        col.label(text=detail, translate=False)
+    if _problem[0] is not None:
+        draw_text(layout.column(align=True), context, _problem[0], "ERROR")
 
 
 class ROPEWAY_PT_notice(bpy.types.Panel):
@@ -204,7 +186,7 @@ def register():
         bpy.utils.register_class(ROPEWAY_PT_notice)
         command = _refuse
         print(": ".join(_problem))
-        _popup("Ropeway", ". ".join(t for t in _problem if t) if _problem[0] == REPLACES else _problem[0])
+        _popup("Ropeway", _problem[0])
     language.register(__package__, *tables)
     _cli = bpy.utils.register_cli_command("ropeway", command)
 

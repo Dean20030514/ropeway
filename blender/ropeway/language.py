@@ -286,8 +286,6 @@ MESSAGES = {
         "Ropeway 的编译模块（dbb_format）没能载入：{0}。它只支持 64 位 Windows 和 Linux（这里是 {1}）。在 Windows 上，"
         "可能是智能应用控制或杀毒软件拦住了它（见 README）。",
     "Restart Blender to finish updating Ropeway": "重启 Blender 以完成 Ropeway 的更新",
-    "Ropeway replaces these extensions: disable or uninstall them, then restart Blender":
-        "Ropeway 取代了下面的扩展：请停用或卸载它们，然后重启 Blender",
 
     # ---- importing (importer.py, animation.py, hair.py, cameras.py)
     "{}: not a daz_to_blender package": "{0}：不是 DAZ 发给 Blender 的交换包",

@@ -29,10 +29,7 @@ pub const GONE_CHECK_S: f64 = 1.0; // how often a waiting sender looks at the re
 pub const MAX_RESULT_BYTES: u64 = 20 * 1024 * 1024;
 pub const CLAIM: &str = ".claim";
 pub const STOP: &str = ".stop"; // M17
-/// M1: the variables that move the mailbox, the first one set winning; the two old names are the ones each side had
-/// before the mailboxes became one.
-pub const ENVS: [&str; 3] = [ENV, "DBMCP_MAILBOX", "DBB_MAILBOX"];
-pub const ENV: &str = "ROPEWAY_MAILBOX";
+pub const ENV: &str = "ROPEWAY_MAILBOX"; // M1: moves the mailbox
 const RETRY_DELAYS: [f64; 6] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.4]; // M2: sharing violations on Windows are retried
 
 /// The programs a server talks to: its short name and the name written into presences (M6).
@@ -52,7 +49,7 @@ impl std::fmt::Display for MailboxError {
     }
 }
 
-/// The folder one of `ENVS` names, else `<home>/.ropeway/mailbox` (M1).
+/// The folder `ENV` names, else `<home>/.ropeway/mailbox` (M1).
 pub fn default_root() -> PathBuf {
     root_from(|name| std::env::var_os(name))
 }
@@ -64,7 +61,7 @@ pub fn root_from(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
 
 /// `root_from()` for the user whose folder is `home`.
 pub fn root_in(home: &Path, get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
-    match ENVS.iter().find_map(|name| get(name).filter(|v| !v.is_empty())) {
+    match get(ENV).filter(|v| !v.is_empty()) {
         Some(folder) => absolute(Path::new(&folder)),
         None => home.join(".ropeway").join("mailbox"),
     }
@@ -880,18 +877,12 @@ mod tests {
 
     #[test]
     fn the_folder_of_the_environment() {
-        // rule M1: the new name wins over the old ones, an empty value counts as not set, and without any it is one
-        // folder under the user's own
+        // rule M1: an empty value counts as not set, and without one it is a folder under the user's own
         let from = |set: &[(&str, &str)]| {
             root_from(|name| set.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v)))
         };
         let shown = |p: PathBuf| slashed(&p);
         let at = |p: &str| shown(absolute(Path::new(p)));
-        let all = [("DBB_MAILBOX", "/b"), ("DBMCP_MAILBOX", "/m"), ("ROPEWAY_MAILBOX", "/r")];
-        assert_eq!(shown(from(&all)), at("/r"));
-        assert_eq!(shown(from(&all[..2])), at("/m"));
-        assert_eq!(shown(from(&all[..1])), at("/b"));
-        assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", ""), ("DBB_MAILBOX", "/b")])), at("/b"));
         assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", "/r/")])), at("/r")); // one folder, one text
         assert_eq!(shown(root_in(Path::new("/u"), |_| None)), "/u/.ropeway/mailbox");
         assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", "/a/../b/./c")])), at(if cfg!(windows) { "/b/c" } else { "/a/../b/c" }));

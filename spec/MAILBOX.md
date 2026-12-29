@@ -34,9 +34,8 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   unsent/daz/<id>.json               A package Blender sent that no Daz Studio has loaded (M20)
 ```
 
-- **M1 Folder.** `$ROPEWAY_MAILBOX` when set and not empty (every program, tests too), else `$DBMCP_MAILBOX`, else
-  `$DBB_MAILBOX` (the names from before this format, read for at least one version more; each of them moves every
-  program, not only the side it was made for), else `<home>/.ropeway/mailbox`. On Windows `<home>` is `%USERPROFILE%`,
+- **M1 Folder.** `$ROPEWAY_MAILBOX` when set and not empty (every program, tests too), else
+  `<home>/.ropeway/mailbox`. On Windows `<home>` is `%USERPROFILE%`,
   or, when that is not set, the profile folder Windows names; never `HOME` or `HOMEDRIVE`, which some shells set for
   one end only. Not under the system temp folder or AppData: packaged (MSIX) clients such as the Claude and Codex
   desktop apps may redirect what the servers they start write there, and Daz Studio and Blender would not see it.

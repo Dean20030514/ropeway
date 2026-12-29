@@ -8,8 +8,8 @@ conventions and the shared decisions are there. Paths are from the repository ro
   tests): import it relatively (`from .dbb_format import ...`), never from `build/python/` by path.
 - An `ImportError` raised while the extension loads needs a `name` (Blender's `addon_utils.enable` fails on `None`). An
   exception in `register()` makes Blender drop the extension and its preferences: what only a restart or the user can
-  mend (`_find_problem` in `__init__.py`: an old extension enabled, the module of an earlier version still loaded)
-  leaves it enabled and idle instead.
+  mend (`_find_problem` in `__init__.py`: the module of an earlier version still loaded) leaves it enabled and idle
+  instead.
 - An extension updated in a running Blender (measured 2026-12-17 and 2026-12-23 on 5.2.6 and 5.3.1: the new files are
   installed, the old module stays loaded, importing it again gives the old one without an error) compares the loaded
   build with `dbb_format.build` and asks for a restart instead of working.

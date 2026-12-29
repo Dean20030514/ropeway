@@ -138,10 +138,7 @@ class PydTest(unittest.TestCase):
             mailbox.Listener(self.root, "maya", _mailbox.DAZ, {}, tool_error=ai.ToolError)
         with self.assertRaises(TypeError):
             mailbox.Listener(self.root, "daz", _mailbox.DAZ, {})  # with tools, tool_error is required
-        for name in ("ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"):  # rule M1, the old names too
-            self.assertEqual(mailbox.default_root({name: self.root}), os.path.abspath(self.root))
-        self.assertEqual(mailbox.default_root({"DBB_MAILBOX": "elsewhere", "ROPEWAY_MAILBOX": self.root}),
-                         os.path.abspath(self.root))
+        self.assertEqual(mailbox.default_root({"ROPEWAY_MAILBOX": self.root}), os.path.abspath(self.root))  # rule M1
         self.assertTrue(mailbox.default_root({}).endswith(os.path.join(".ropeway", "mailbox")))
 
     def test_requests_as_the_spec_has_them(self):
@@ -174,19 +171,17 @@ class PydTest(unittest.TestCase):
 
     def test_build_check(self):
         # the extension does nothing with a loaded module that is not the build installed with it (an update without a
-        # restart) or while an extension it replaces is enabled. Its functions, run here with stand-ins for bpy
+        # restart). Its functions, run here
         dest = _mailbox.assemble_extension(_mailbox.mailbox_root(self))
         path = os.path.join(dest, "__init__.py")
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
-        names = ("BUILD_FILE", "OLD_EXTENSIONS", "RESTART", "REPLACES")
-        functions = ("expected_build", "old_extensions", "_find_problem")
+        names = ("BUILD_FILE", "RESTART")
+        functions = ("expected_build", "_find_problem")
         body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in functions) or (
             isinstance(n, ast.Assign) and n.targets[0].id in names)]
         self.assertEqual(len(body), len(names) + len(functions))
-        addons = {"bl_ext.user_default.ropeway": None, "io_scene_fbx": None}
-        ns = {"os": os, "__file__": path, "bpy": types.SimpleNamespace(
-            context=types.SimpleNamespace(preferences=types.SimpleNamespace(addons=addons)))}
+        ns = {"os": os, "__file__": path}
         exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)  # our own source
         expected = ns["expected_build"]()
         self.assertRegex(expected, r"^\d+\.\d+\.\d+-[0-9a-f]{16}$")
@@ -203,12 +198,6 @@ class PydTest(unittest.TestCase):
         self.assertEqual(problem("0.1.0-0000000000000000"),
                          (ns["RESTART"], f"compiled module 0.1.0-0000000000000000, installed {expected}"))
         self.assertIsNone(ns["expected_build"](self.root), "no build file: the repository's own module")
-        for old, name in (("bl_ext.user_default.dbb_bridge", "Ferry"), ("bl_ext.x.dazblender_mcp", "DazBlenderMCP")):
-            addons[old] = None
-            self.assertEqual(problem(expected), (ns["REPLACES"], name))
-            self.assertEqual(problem("other")[0], ns["RESTART"], "a restart comes first")
-            del addons[old]
-        self.assertEqual(problem(expected), (None, ""))
 
     def test_blender_busy_reason(self):
         # rule B2: the Blender extension's listen.busy(), run here with stand-ins for bpy, gives the running job, else

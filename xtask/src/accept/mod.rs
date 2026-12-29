@@ -54,8 +54,8 @@ use crate::live::blender::blender_exe;
 use crate::util;
 
 pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]: the tools AI assistants call
-       cargo xtask accept install [--zip <release zip>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]
-      root plan item 72: the release zip installed, used, moved to from the old products and removed
+       cargo xtask accept install [--zip <release zip>] [--only fresh,window] [--no-daz] [--keep]
+      root plan item 72: the release zip installed, used, repaired and removed
   blender 3 [--only window,background] [--versions 5.2,5.3]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]

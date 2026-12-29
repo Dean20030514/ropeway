@@ -2,15 +2,15 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The preferences of the installed extension, and of the two it replaced, before and after an install (`accept
-install`, root plan item 72; Ferry plan item 24 acceptance 3 before it).
+"""The preferences of the installed extension, before and after it is installed again (`accept install`, root plan item
+72).
 
     ROPEWAY_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
         [--set <file.json>] --out <file.json>
 
-Runs in the profile the installers wrote (ROPEWAY_BLENDER_PROFILES, preferences loaded). --set: a file with
-{"<extension>": {"<preference>": <value>}}, saved into the profile's preferences first. --out gets
-{"addons": {"<extension>": {"<preference>": <value>}}} of those of the three that are enabled.
+Runs in the profile the installer wrote (ROPEWAY_BLENDER_PROFILES, preferences loaded). --set: a file with
+{"ropeway": {"<preference>": <value>}}, saved into the profile's preferences first. --out gets
+{"addons": {"ropeway": {"<preference>": <value>}}}, without "ropeway" when it is not enabled.
 """
 
 import json
@@ -19,8 +19,7 @@ import sys
 
 import bpy
 
-KEPT = {"ropeway": ("content_dir", "listen_for_daz", "listen_for_ai"),
-        "dbb_bridge": ("content_dir", "listen_for_daz"), "dazblender_mcp": ("listen_for_ai",)}
+KEPT = {"ropeway": ("content_dir", "listen_for_daz", "listen_for_ai")}
 
 
 def args():

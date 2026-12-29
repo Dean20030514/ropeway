@@ -18,7 +18,7 @@ DAZ Studio 6 和 Blender 5.2+ 之间的索道，一个发布包，两样用处�
 
 ## 安装、使用和卸载
 
-解除 `Ropeway-<版本>.zip` 的锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`：直接按回车全装，选 2 只装互传，选 3 检查哪里不对，选 4 卸载。装着旧版 Ferry 或 DazBlenderMCP 的直接装新的。步骤、更新、手动安装、检查和排错、每个功能怎么用，见[《安装与使用》](docs/安装与使用.md)（发布包里也有）。
+解除 `Ropeway-<版本>.zip` 的锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`：直接按回车全装，选 2 只装互传，选 3 检查哪里不对，选 4 卸载。步骤、更新、手动安装、检查和排错、每个功能怎么用，见[《安装与使用》](docs/安装与使用.md)（发布包里也有）。
 
 DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码签名：Windows 11 的 Smart App Control（智能应用控制）开着时会拦下它们，见《安装与使用》第 8 节。
 

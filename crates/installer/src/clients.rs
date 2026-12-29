@@ -20,17 +20,11 @@ use std::time::{Duration, SystemTime};
 
 /// The registered server names, one per app (`--app`).
 pub const NAMES: [&str; 2] = ["daz", "blender"];
-/// The programs of ours before this one: DazBlenderMCP's server and, until its 0.2.0, the Python one.
-const OLD_EXE: &str = "dbmcp.exe";
-const OLD_SERVER_SCRIPT: &str = "dbmcp_server.py";
 /// The server answers a call within about 50 s; longer ones become jobs (SERVER.md S17).
 const TOOL_TIMEOUT_S: i128 = 120;
 /// The lines around what the installer writes into a configuration that is no JSON.
 pub const BEGIN: &str = "# >>> Ropeway: written by its installer, removed by its uninstaller";
 pub const END: &str = "# <<< Ropeway";
-/// DazBlenderMCP's.
-pub const OLD_BEGIN: &str = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd";
-pub const OLD_END: &str = "# <<< DazBlenderMCP";
 
 // ---- text and files -------------------------------------------------------------------------------------------------
 
@@ -119,20 +113,19 @@ fn newline_of(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
-/// (`text` without the installer's marked block, DazBlenderMCP's too, and the blank line append_block() put before it,
-/// the lines inside that block: "" when there is none).
+/// (`text` without the installer's marked block and the blank line append_block() put before it, the lines inside that
+/// block: "" when there is none).
 pub fn split_block(text: &str) -> Step<(String, String)> {
-    let (mut out, mut block, mut inside) = (Vec::<&str>::new(), String::new(), None);
+    let (mut out, mut block, mut inside) = (Vec::<&str>::new(), String::new(), false);
     for line in split_lines(text) {
-        let end = [(BEGIN, END), (OLD_BEGIN, OLD_END)].into_iter().find(|(begin, _)| bare(line) == *begin);
-        if let Some((_, end)) = end {
-            inside = Some(end);
+        if bare(line) == BEGIN {
+            inside = true;
             if out.last().is_some_and(|l| l.trim().is_empty()) {
                 out.pop();
             }
-        } else if let Some(end) = inside {
-            if bare(line) == end {
-                inside = None;
+        } else if inside {
+            if bare(line) == END {
+                inside = false;
             } else {
                 block.push_str(line);
             }
@@ -140,7 +133,7 @@ pub fn split_block(text: &str) -> Step<(String, String)> {
             out.push(line);
         }
     }
-    if inside.is_some() {
+    if inside {
         return refused("安装程序的标记行（# >>> 和 # <<<）不成对（有人改过这一段），没有改动，请手动检查");
     }
     Ok((out.concat(), block))
@@ -197,28 +190,17 @@ pub fn command_of(server: &Value) -> String {
     }
 }
 
-fn runs(server: &Value, exe: &str) -> bool {
-    let command = command_of(server);
-    server.is_object() && command.rsplit(['\\', '/']).next().unwrap_or_default().eq_ignore_ascii_case(exe)
-}
-
-/// A registration of DazBlenderMCP's server: dbmcp.exe, or the Python one before it.
-pub fn is_old(server: &Value) -> bool {
-    runs(server, OLD_EXE) || server.is_object() && args_of(server).iter().any(|a| a.ends_with(OLD_SERVER_SCRIPT))
-}
-
-/// A registration of this project's server, an old one too.
+/// A registration of this project's server.
 pub fn is_ours(server: &Value) -> bool {
-    runs(server, EXE) || is_old(server)
+    let command = command_of(server);
+    server.is_object() && command.rsplit(['\\', '/']).next().unwrap_or_default().eq_ignore_ascii_case(EXE)
 }
 
-/// The arguments of one of our registrations that the user added: all but `serve`, `--app <app>` and what started the
-/// Python server.
+/// The arguments of one of our registrations that the user added: all but `serve` and `--app <app>`.
 pub fn added_args(server: &Value) -> Vec<String> {
     let args = args_of(server);
-    let script = args.iter().position(|a| a.ends_with(OLD_SERVER_SCRIPT)).map_or(0, |i| i + 1);
     let mut added = Vec::new();
-    let mut rest = args[script..].iter().peekable();
+    let mut rest = args.iter().peekable();
     rest.next_if(|a| *a == "serve");
     while let Some(arg) = rest.next() {
         if arg == "--app" {
@@ -1106,7 +1088,6 @@ mod tests {
     use super::*;
     use crate::tests::{Fake, temp};
 
-    const PY: &str = r"C:\Program Files\Py 3\python.exe";
     const SERVER_EXE: &str = r"C:\Users\张 三\.ropeway\server\ropeway.exe";
 
     fn ours() -> Entries {
@@ -1256,7 +1237,6 @@ model = \"gpt-6-mini\"
             ("dotted keys", "mcp_servers.daz.command = \"uvx\"\n".to_string()),
             ("inline table", "[mcp_servers]\ndaz = { command = \"uvx\" }\n".to_string()),
             ("unpaired marker", format!("{BEGIN}\n[mcp_servers.daz]\ncommand = \"x\"\n")),
-            ("unpaired old marker", format!("{OLD_BEGIN}\n[mcp_servers.daz]\ncommand = \"x\"\n{END}\n")),
         ] {
             assert!(matches!(codex_text(Some(&text), &ours()), Err(Refused(_))), "{label}");
         }
@@ -1443,19 +1423,12 @@ model = \"gpt-6-mini\"
     }
 
     #[test]
-    fn our_registrations_old_and_new() {
-        let new = json!({"command": SERVER_EXE, "args": ["serve", "--app", "daz"]});
-        assert!(is_ours(&new) && !is_old(&new));
+    fn our_registrations_are_known_by_their_program() {
+        assert!(is_ours(&json!({"command": SERVER_EXE, "args": ["serve", "--app", "daz"]})));
+        assert!(is_ours(&json!({"command": EARLIER, "args": ["serve", "--app", "daz"]})));
         assert!(is_ours(&json!({"command": r"C:\USERS\ZHANG~1\ROPEWA~1\server\ROPEWAY.EXE"})));
-        for old in [
-            json!({"command": r"C:\Users\x\.dazblendermcp\server\dbmcp.exe", "args": ["serve", "--app", "daz"]}),
-            json!({"command": r"C:\USERS\ZHANG~1\DAZBLE~1\server\DBMCP.EXE"}),
-            json!({"command": PY, "args": ["-I", r"C:\x\server\dbmcp_server.py", "--app", "daz"]}),
-        ] {
-            assert!(is_ours(&old) && is_old(&old), "{old}");
-        }
         assert!(!is_ours(&json!({"command": "uvx", "args": ["daz-mcp-server"]})));
-        assert!(!is_ours(&json!("ropeway.exe")) && !is_ours(&json!("dbmcp.exe")));
+        assert!(!is_ours(&json!("ropeway.exe")));
     }
 
     #[test]
@@ -1464,33 +1437,30 @@ model = \"gpt-6-mini\"
         assert_eq!(added(json!(["serve", "--app", "daz"])), Vec::<String>::new());
         assert_eq!(added(json!(["--app=daz"])), Vec::<String>::new());
         assert_eq!(added(json!(["serve", "--app", "daz", "--mailbox", "D:\\m"])), ["--mailbox", "D:\\m"]);
-        assert_eq!(
-            added(json!(["-I", "C:\\x\\dbmcp_server.py", "--app", "daz", "--mailbox", "m"])),
-            ["--mailbox", "m"]
-        );
     }
 
-    const OLD_SERVER: &str = r"C:\Users\张 三\.dazblendermcp\server\dbmcp.exe";
+    /// Where an earlier Ropeway had its server.
+    const EARLIER: &str = r"D:\张 三\Ropeway 0.4\ropeway.exe";
 
-    /// What DazBlenderMCP 0.2.0 wrote into a configuration with markers, `lines` its own.
-    fn old_block(lines: &str) -> String {
-        format!("{OLD_BEGIN}\n{lines}{OLD_END}\n")
+    /// What an earlier Ropeway wrote into a configuration with markers, `lines` its own.
+    fn earlier_block(lines: &str) -> String {
+        format!("{BEGIN}\n{lines}{END}\n")
     }
 
     #[test]
-    fn codex_takes_an_old_entry_over_with_what_the_user_added() {
+    fn codex_takes_an_earlier_entry_over_with_what_the_user_added() {
         let old = format!(
             "model = \"gpt-6\"\n\n{}\n[mcp_servers.daz.tools.run_daz_script]\napproval_mode = \"approve\"\n",
-            old_block(&format!(
+            earlier_block(&format!(
                 "[mcp_servers.daz]\ncommand = {0}\nargs = [\"serve\", \"--app\", \"daz\", \"--mailbox\", \"D:\\\\m\"]\n\
                  startup_timeout_sec = 30\ntool_timeout_sec = 120\nenabled_tools = [\"a\", \"b\"]\n\
-                 env = {{ \"DBMCP_X\" = \"1\" }}\n\
+                 env = {{ \"MINE\" = \"1\" }}\n\
                  [mcp_servers.blender]\ncommand = {0}\nargs = [\"serve\", \"--app\", \"blender\"]\n",
-                toml_str(OLD_SERVER)
+                toml_str(EARLIER)
             ))
         );
         let new = codex_text(Some(&old), &ours()).unwrap();
-        assert!(new.contains(BEGIN) && !new.contains(OLD_BEGIN), "{new}");
+        assert!(new.matches(BEGIN).count() == 1 && !new.contains("Ropeway 0.4"), "{new}");
         let data = table(&new);
         let server = |name: &str| toml::to_json(get(&data, &["mcp_servers", name]));
         assert_eq!(
@@ -1498,7 +1468,7 @@ model = \"gpt-6-mini\"
             json!({
                 "command": SERVER_EXE, "args": ["serve", "--app", "daz", "--mailbox", "D:\\m"],
                 "startup_timeout_sec": 30, "tool_timeout_sec": 120, "enabled_tools": ["a", "b"],
-                "env": {"DBMCP_X": "1"}, "tools": {"run_daz_script": {"approval_mode": "approve"}},
+                "env": {"MINE": "1"}, "tools": {"run_daz_script": {"approval_mode": "approve"}},
             })
         );
         assert_eq!(server("blender")["args"], json!(["serve", "--app", "blender"]));
@@ -1514,9 +1484,9 @@ model = \"gpt-6-mini\"
     }
 
     #[test]
-    fn json_clients_take_an_old_entry_over_with_what_the_user_added() {
+    fn json_clients_take_an_earlier_entry_over_with_what_the_user_added() {
         let old = json!({"mcpServers": {
-            "blender": {"type": "stdio", "command": OLD_SERVER, "args": ["serve", "--app", "blender", "--mailbox", "m"],
+            "blender": {"type": "stdio", "command": EARLIER, "args": ["serve", "--app", "blender", "--mailbox", "m"],
                         "env": {"K": "v"}, "disabled": true},
             "daz": {"command": "uvx", "args": ["daz-mcp"], "env": {"DAZ_PORT": "18811"}},
         }});
@@ -1546,24 +1516,24 @@ model = \"gpt-6-mini\"
     }
 
     #[test]
-    fn dsh_takes_an_old_entry_over_with_what_the_user_added() {
+    fn dsh_takes_an_earlier_entry_over_with_what_the_user_added() {
         let item = |name: &str, more: &str| {
             format!(
                 "- insert:\n    - id: mcp-{name}\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        \
-                 serverName: {name}\n        transport: stdio\n        command: '{OLD_SERVER}'\n        args: ['serve', \
+                 serverName: {name}\n        transport: stdio\n        command: '{EARLIER}'\n        args: ['serve', \
                  '--app', '{name}']\n        toolLoading: on-demand\n        toolCallTimeoutMs: 120000\n{more}"
             )
         };
-        let env = "        env:\n          DBMCP_X: '1'\n          Y: 'two words'\n";
-        let old = format!("{DSH_WITHOUT_DAZ}\n{}", old_block(&(item("daz", env) + &item("blender", ""))));
+        let env = "        env:\n          MINE: '1'\n          Y: 'two words'\n";
+        let old = format!("{DSH_WITHOUT_DAZ}\n{}", earlier_block(&(item("daz", env) + &item("blender", ""))));
         let new = dsh_text(Some(&old), &ours()).unwrap();
-        assert!(new.contains(BEGIN) && !new.contains(OLD_BEGIN), "{new}");
-        assert_eq!(new.matches(env).count(), 1, "{new}");
+        assert_eq!((new.matches(BEGIN).count(), new.matches(env).count()), (1, 1), "{new}");
         assert!(new.find(env).unwrap() < new.find("serverName: blender").unwrap());
-        assert!(dsh_servers(&new).iter().filter(|(n, _)| NAMES.contains(&n.as_str())).all(|(_, s)| !is_old(s)));
+        let servers = dsh_servers(&new);
+        assert!(NAMES.iter().all(|n| servers[*n]["command"] == SERVER_EXE), "{new}");
         assert_eq!(dsh_text(Some(&new), &ours()).unwrap(), new);
         assert_eq!(dsh_text(Some(&new), &none()).unwrap(), DSH_WITHOUT_DAZ);
-        assert_eq!(dsh_text(Some(&old), &none()).unwrap(), DSH_WITHOUT_DAZ); // the uninstaller knows the old block too
+        assert_eq!(dsh_text(Some(&old), &none()).unwrap(), DSH_WITHOUT_DAZ); // without an install in between too
     }
 
     #[test]

@@ -2,14 +2,12 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// What every source of the plugin uses: its lines in Daz Studio's log and its environment variables.
+// What every source of the plugin uses: its lines in Daz Studio's log.
 #pragma once
 
 #include <dzapp.h>
 
 #include <QString>
-
-#include <initializer_list>
 
 namespace ropeway {
 
@@ -27,19 +25,6 @@ inline void note(const QString &text, bool warning = false)
         dzApp->log(line);
     }
     dzApp->flushLogBuffer();
-}
-
-// The first of the environment variables `names` that is set and not empty (the new name first, then the old ones);
-// `value` gets its value. Null: none is.
-inline const char *firstSet(std::initializer_list<const char *> names, QString *value)
-{
-    for (const char *name : names) {
-        *value = qEnvironmentVariable(name);
-        if (!value->isEmpty()) {
-            return name;
-        }
-    }
-    return nullptr;
 }
 
 }  // namespace ropeway

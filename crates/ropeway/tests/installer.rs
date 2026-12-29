@@ -29,7 +29,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const BEGIN: &str = "# >>> Ropeway: written by its installer, removed by its uninstaller";
 const END: &str = "# <<< Ropeway";
 const DLL: &str = "dsp_Ropeway.dll";
-const OLD_DLLS: [&str; 2] = ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"];
 const NAMES: [&str; 2] = ["daz", "blender"];
 const HOME_PREFIX: &str = "ropeway 安装 ";
 /// What claude.cmd sets for `stub_claude`: the folder of claude.cmd, where it logs the calls.
@@ -258,8 +257,8 @@ fn stub_bin(dirs: &mut Vec<TempDir>) -> PathBuf {
 #[derive(Clone)]
 struct Env(Vec<(String, OsString)>);
 
-const DROP: [&str; 8] = ["CODEX_HOME", "DSH_HOME", "ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX", "CLAUDE_CONFIG_DIR",
-    "BLENDER_USER_RESOURCES", "PATH"];
+const DROP: [&str; 6] = ["CODEX_HOME", "DSH_HOME", "ROPEWAY_MAILBOX", "CLAUDE_CONFIG_DIR", "BLENDER_USER_RESOURCES",
+    "PATH"];
 
 impl Env {
     fn with(mut self, key: &str, value: impl Into<OsString>) -> Env {
@@ -578,10 +577,6 @@ fn skips_while_blender_or_daz_runs() {
     assert!(out.contains("– DAZ 插件：跳过。DAZ Studio 正开着"), "{out}");
     assert!(out.contains("安装完成，有 1 步跳过"), "{out}");
     assert!(!plugins.join(DLL).exists());
-    // root plan item 70: one plugin took the place of two, which Daz Studio cannot have beside it; item 72: it removes them
-    for old in OLD_DLLS {
-        write(&plugins.join(old), "old plugin");
-    }
     let (code, out, err) = run(&with("install", ""), &env);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("✓ DAZ 插件"), "{out}");
@@ -754,68 +749,44 @@ fn install_registers_everywhere_and_uninstall_takes_it_away() {
     assert!(data["projects"]["E:/game"]["mcpServers"].get("daz").is_some()); // a project's own entry is only reported
 }
 
-/// A stand-in for the Python that DazBlenderMCP's first installer registered: the installer tells the old server by its
-/// script, so only the path matters.
-fn python_exe(home: &Path) -> PathBuf {
-    let python = home.join("Python 3.15").join("python.exe");
-    write(&python, "");
-    python
-}
-
 #[test]
-fn an_old_dazblendermcp_is_replaced() {
-    // what DazBlenderMCP's installer left: its server (dbmcp.exe, or the Python one before) and its registrations
-    let python_server = |home: &Path, folder: &Path| {
-        let (python, script) = (python_exe(home), folder.join("dbmcp_server.py"));
-        write(&script, "# the Python server\n");
-        write(&folder.join("dbmcp").join("server.py"), "\n");
-        (python, vec!["-I".to_string(), pstring(&script)])
-    };
-    let exe_server = |_: &Path, folder: &Path| {
-        let exe = folder.join("dbmcp.exe");
-        write(&exe, "the old server");
-        (exe, vec!["serve".to_string()])
-    };
-    type Old = Box<dyn Fn(&Path, &Path) -> (PathBuf, Vec<String>)>;
-    let cases: [(&str, Old); 2] = [("Python", Box::new(python_server)), ("dbmcp.exe", Box::new(exe_server))];
-    sub_tests(cases.into_iter().map(|(name, make)| (name.to_string(), make)), |make| {
-        let mut t = Flow::new();
-        let old = t.home.join(".dazblendermcp");
-        let (command, args) = make(&t.home, &old.join("server"));
-        let servers: Map<String, Value> = NAMES
-            .iter()
-            .map(|n| {
-                let args: Vec<&str> = args.iter().map(String::as_str).chain(["--app", n, "--allow-something"]).collect();
-                (n.to_string(), json!({"command": ps(&command), "args": args, "env": {"MINE": "1"}}))
-            })
-            .collect();
-        write(&t.cursor, &json!({"mcpServers": servers}).to_string());
-        write(&old.join("install.json"),
-            &json!({"version": "0.2.0", "clients": ["cursor"], "blenders": []}).to_string());
-        let (code, out, err) = t.status(&[]);
-        assert_eq!(code, 1, "{out}{err}");
-        assert!(out.contains("✗ Cursor（Grok Build）：daz 登记的是旧版 DazBlenderMCP 的服务器"), "{out}");
-        assert!(out.contains("✗ 旧版 DazBlenderMCP 还没有清理完"), "{out}");
-        let (code, shown) = t.action("install", &[]);
-        assert_eq!(code, 0, "{shown}");
-        let lines: Vec<&str> = t.out.lines().collect();
-        let at = lines.iter().position(|l| *l == "✓ 登记到 Cursor（Grok Build）").unwrap_or_else(|| panic!("{}", t.out));
-        assert!(!lines[at + 1].contains("替换了原来的"), "{}", t.out); // it was ours
-        assert_eq!(names_in(&t.server), ["ropeway.exe"]);
-        assert!(!old.exists(), "{}", t.out);
-        let cursor = parse(&read(&t.cursor))["mcpServers"].clone();
-        let mut names: Vec<&String> = cursor.as_object().unwrap().keys().collect();
-        names.sort();
-        assert_eq!(names, ["blender", "daz"]);
-        for name in NAMES {
-            assert!(same_file(Path::new(cursor[name]["command"].as_str().unwrap()), &t.installed));
-            // what the user had added goes with it
-            assert_eq!(cursor[name]["args"], json!(["serve", "--app", name, "--allow-something"]));
-            assert_eq!(cursor[name]["env"], json!({"MINE": "1"}));
-        }
-        let (_, out, _) = t.status(&[]);
-        assert!(!out.contains("DazBlenderMCP"), "{out}");
-    });
+fn an_earlier_registration_is_replaced() {
+    // an earlier Ropeway, registered from another folder, with an argument and a variable of the user's
+    let mut t = Flow::new();
+    let earlier = t.home.join("Ropeway 0.4").join("ropeway.exe");
+    write(&earlier, "the earlier server");
+    let servers: Map<String, Value> = NAMES
+        .iter()
+        .map(|n| {
+            let args = ["serve", "--app", n, "--allow-something"];
+            (n.to_string(), json!({"command": ps(&earlier), "args": args, "env": {"MINE": "1"}}))
+        })
+        .collect();
+    write(&t.cursor, &json!({"mcpServers": servers}).to_string());
+    // with the server installed, but not registered in Cursor again
+    let (code, shown) = t.action("install", &["--clients", "codex"]);
+    assert_eq!(code, 0, "{shown}");
+    let (code, out, err) = t.status(&[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("✗ Cursor（Grok Build）：daz 登记的是另一份服务器"), "{out}");
+    let (code, shown) = t.action("install", &[]);
+    assert_eq!(code, 0, "{shown}");
+    let lines: Vec<&str> = t.out.lines().collect();
+    let at = lines.iter().position(|l| *l == "✓ 登记到 Cursor（Grok Build）").unwrap_or_else(|| panic!("{}", t.out));
+    assert!(!lines[at + 1].contains("替换了原来的"), "{}", t.out); // it was ours
+    assert_eq!(names_in(&t.server), ["ropeway.exe"]);
+    let cursor = parse(&read(&t.cursor))["mcpServers"].clone();
+    let mut names: Vec<&String> = cursor.as_object().unwrap().keys().collect();
+    names.sort();
+    assert_eq!(names, ["blender", "daz"]);
+    for name in NAMES {
+        assert!(same_file(Path::new(cursor[name]["command"].as_str().unwrap()), &t.installed));
+        // what the user had added goes with it
+        assert_eq!(cursor[name]["args"], json!(["serve", "--app", name, "--allow-something"]));
+        assert_eq!(cursor[name]["env"], json!({"MINE": "1"}));
+    }
+    let (_, out, _) = t.status(&[]);
+    assert!(out.contains("✓ Cursor（Grok Build）：daz 和 blender 已登记"), "{out}");
 }
 
 /// A process killed when dropped.
@@ -974,7 +945,7 @@ impl Setup {
         let installed = server.join("ropeway.exe");
         let version = version();
         let blender = json!({"installed": true, "enabled": true, "loaded": true, "version": version, "folder": "x",
-            "user_data": "", "old": []});
+            "user_data": ""});
         let bin = stub_bin(&mut dirs);
         let env = environ(&home, Some(&claude), true, &[&bin]);
         let common = vec![a("--home"), a(&home), a("--program-files"), a(&pf), a("--daz-plugins"), a(&plugins),
@@ -1143,14 +1114,6 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
         ("Claude desktop's blender is gone", change(|s| s.edit_json("desktop", |v| {
             v.shift_remove("blender").expect("blender");
         })), "Claude 桌面版：blender 没有登记", INSTALL),
-        ("Cursor's blender is the old Python server", change(|s| {
-            let python = python_exe(&s.home);
-            let script = s.home.join("old").join("dbmcp_server.py");
-            s.edit_json("cursor", |v| {
-                v["blender"]["command"] = json!(pstring(&python));
-                v["blender"]["args"] = json!(["-I", pstring(&script), "--app", "blender"]);
-            });
-        }), "Cursor（Grok Build）：blender 登记的是旧版 DazBlenderMCP 的服务器", "会换成 ropeway.exe"),
         ("Blender 5.3 has no extension", change(|s| {
             for key in ["installed", "enabled", "loaded"] {
                 s.blender[key] = json!(false);
@@ -1164,23 +1127,14 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             "Blender 5.3：扩展已启用，但载入失败", "Ropeway could not load"),
         ("Blender 5.3 has an older extension", change(|s| s.blender["version"] = json!("0.1.0")),
             "Blender 5.3：扩展是 0.1.0，应该是 ", INSTALL),
-        ("Blender 5.3 still has both old extensions", change(|s| s.blender["old"] = json!([
-            {"repo": "user_default", "id": "dazblender_mcp", "enabled": true},
-            {"repo": "user_default", "id": "dbb_bridge", "enabled": false}])),
-            "还启用着，Ropeway 扩展在它停用前不工作", "会把它换掉"),
         ("the Daz scripts are not there", change(|s| fs::remove_file(&s.script).unwrap()), "DAZ 脚本：DAZ Studio 的内容目录（",
             INSTALL),
         ("the Daz scripts are of another version", change(|s| write(&s.script, "// others\n")), "DAZ 脚本：",
             "用同一个发布包"),
         ("the Daz plugin is not there", change(|s| fs::remove_file(s.plugins.join(DLL)).unwrap()),
             "DAZ 插件：没有安装", "弹出 UAC 时点“是”"),
-        ("an old Daz plugin is there too", change(|s| write(&s.plugins.join(OLD_DLLS[0]), "old")),
-            "里还有旧插件 dsp_DazBlenderBridge.dll", INSTALL),
         ("the Daz plugin differs", change(|s| s.replace(&s.plugins.join(DLL), "the", "an old")),
             "与发布包里的不同（别的版本）", "用同一个发布包"),
-        ("Ferry's files are left", change(|s| {
-            write(&s.home.join("AppData").join("Local").join("Ferry").join("install.json"), "{}");
-        }), "旧版 Ferry 还没有清理完", "会把它换掉"),
         // plan item 29b: sample events only, Smart App Control is off on this machine
         ("Smart App Control blocked the Daz plugin", change(|s| s.ci = Some(vec![sac_block(s)])),
             "被智能应用控制拦下，DAZ Studio 载入不了它", "它不给单个程序开例外"),
@@ -1216,8 +1170,6 @@ fn notes() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             write(&log, "2026-12-17 16:04:59 [INFO] :: +++ Daz Studio 6.26 starting +++\n");
             utime(&log, 1_800_000_000.0 - 86_400.0 * 400.0);
         }), "! DAZ 日志：插件是在", "重开 DAZ Studio 才会载入"),
-        ("an old variable's name", change(|s| s.env = s.env.clone().with("DBB_SCRIPTS", "x")),
-            "! 环境变量 DBB_SCRIPTS 是旧名字，现在还认", "ROPEWAY_SCRIPTS"),
     ]
 }
 

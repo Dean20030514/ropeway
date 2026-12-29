@@ -186,6 +186,23 @@ fn what_is_cited_is_there() {
     assert!(bad.is_empty(), "{} citations:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// The names the environment variables had in the two products before this one. A clean-up from a list missed one of the
+/// five and about twenty places (root plan item 120); a test instance that sets only an old one listens on the user's own
+/// mailbox.
+const OLD_VARIABLES: [&str; 5] = ["DBB_MAILBOX", "DBB_SCRIPTS", "DBMCP_MAILBOX", "DBMCP_LISTEN", "DBMCP_SCRIPTS"];
+
+#[test]
+fn no_old_variable_name_is_left() {
+    let records = |p: &str| p.starts_with(ARCHIVE) || [HISTORY, PLAN, "CHANGELOG.md"].contains(&p);
+    let mut bad = Vec::new();
+    for (path, text) in texts().iter().filter(|(p, _)| !records(p)) {
+        for (i, line) in text.lines().enumerate() {
+            bad.extend(OLD_VARIABLES.iter().filter(|v| line.contains(**v)).map(|v| format!("{path}:{}: {v}", i + 1)));
+        }
+    }
+    assert!(bad.is_empty(), "{} old names:\n{}", bad.len(), bad.join("\n"));
+}
+
 #[test]
 fn numbers_are_read_as_they_are_written() {
     let read = ["21 ", "21.2), ", "9.3a;", "29d's", "116"].map(number);

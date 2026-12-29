@@ -10,12 +10,12 @@
 //! --then-check `<item>` runs `<this program> accept daz-check <item> <run folder>` (plan item 37: the Rust checks
 //! replacing tests/daz/check_*.py). leftAfterCleanup lists only this run's instance (Mc<Name>).
 //!
-//! The plugin (the installed dsp_Ropeway.dll) listens on <run folder>\dazblender-mailbox (ROPEWAY_MAILBOX and its two
-//! old names), never the user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 besides (spec/SERVER.md D1).
+//! The plugin (the installed dsp_Ropeway.dll) listens on <run folder>\dazblender-mailbox (ROPEWAY_MAILBOX), never the
+//! user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 besides (spec/SERVER.md D1).
 //! --repo-scripts sets ROPEWAY_TOOL_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the
 //! DLL's built-in copy. ROPEWAY_SCRIPTS names a missing folder, so the plugin takes no packages;
-//! --transfer-scripts sets it to that folder instead (the transfer's Daz scripts, for export_to_blender). Each variable
-//! is set under its old name too, and the check gets the same ones.
+//! --transfer-scripts sets it to that folder instead (the transfer's Daz scripts, for export_to_blender). The check
+//! gets the same variables.
 
 use crate::{daz_plugin, util};
 use super::driver::{Cleanup, Extra, Run, RunKind, Takes};
@@ -47,23 +47,19 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
     // a scratch mailbox of this run, never the user's (%USERPROFILE%\.ropeway\mailbox)
     let mailbox = run.run_dir.join("dazblender-mailbox");
     set.extend(util::mailbox_env(&mailbox));
-    for name in util::LISTEN.map(String::from) {
-        if no_listen {
-            set.push((name, "0".into()));
-        } else {
-            unset.push(name);
-        }
+    if no_listen {
+        set.push((util::LISTEN.into(), "0".into()));
+    } else {
+        unset.push(util::LISTEN.into());
     }
     let scripts = run.extras.flag("--repo-scripts").then(|| daz_plugin::source().join("scripts"));
-    for name in util::TOOL_SCRIPTS.map(String::from) {
-        match &scripts {
-            Some(s) => set.push((name, s.into())),
-            None => unset.push(name),
-        }
+    match &scripts {
+        Some(s) => set.push((util::TOOL_SCRIPTS.into(), s.into())),
+        None => unset.push(util::TOOL_SCRIPTS.into()),
     }
     // the transfer's scripts: none, so no packages, unless --transfer-scripts gives them
     let transfer = run.extras.path("--transfer-scripts").map_or_else(|| run.run_dir.join("no-dbb-scripts"), |p| p.to_path_buf());
-    set.extend(util::SCRIPTS.map(|name| (name.to_string(), transfer.clone().into())));
+    set.push((util::SCRIPTS.into(), transfer.clone().into()));
     summary.insert("dbbScripts".into(), json!(transfer.to_string_lossy()));
     summary.insert("mailbox".into(), json!(mailbox.to_string_lossy()));
     summary.insert("dbmcpListen".into(), json!(if no_listen { "0" } else { "unset" }));
@@ -94,26 +90,17 @@ mod tests {
         let get = |set: &[(String, OsString)], k: &str| set.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let mut s = Map::new();
         let (set, unset) = env(&options(&[]), &mut s);
-        for name in ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"] {
-            assert_eq!(get(&set, name), Some(run_dir.join("dazblender-mailbox").into()), "{name}");
-        }
-        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
-            assert_eq!(get(&set, name), Some(run_dir.join("no-dbb-scripts").into()), "{name}");
-        }
-        assert_eq!(unset, ["ROPEWAY_LISTEN", "DBMCP_LISTEN", "ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"]);
+        assert_eq!(get(&set, "ROPEWAY_MAILBOX"), Some(run_dir.join("dazblender-mailbox").into()));
+        assert_eq!(get(&set, "ROPEWAY_SCRIPTS"), Some(run_dir.join("no-dbb-scripts").into()));
+        assert_eq!(unset, ["ROPEWAY_LISTEN", "ROPEWAY_TOOL_SCRIPTS"]);
         assert_eq!((&s["dbmcpListen"], &s["dbmcpScripts"]), (&json!("unset"), &json!("built in")));
         let o = options(&["--no-listen", "--repo-scripts", "--transfer-scripts", r"C:\other\scripts"]);
         let (set, unset) = env(&o, &mut s);
         assert_eq!(get(&set, "ROPEWAY_LISTEN"), Some("0".into()));
-        assert_eq!(get(&set, "DBMCP_LISTEN"), Some("0".into()));
         let repo_scripts = util::root().join(r"daz\plugin\scripts");
         assert!(repo_scripts.join("dbmcp_tools.dsa").is_file());
-        for name in ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"] {
-            assert_eq!(get(&set, name), Some(repo_scripts.clone().into()), "{name}");
-        }
-        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
-            assert_eq!(get(&set, name), Some(r"C:\other\scripts".into()), "{name}");
-        }
+        assert_eq!(get(&set, "ROPEWAY_TOOL_SCRIPTS"), Some(repo_scripts.clone().into()));
+        assert_eq!(get(&set, "ROPEWAY_SCRIPTS"), Some(r"C:\other\scripts".into()));
         assert!(unset.is_empty());
         assert_eq!(s["dbmcpScripts"], json!(repo_scripts.to_string_lossy()));
     }

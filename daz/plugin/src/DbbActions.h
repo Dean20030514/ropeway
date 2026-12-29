@@ -21,8 +21,8 @@ namespace dbb {
 // "Scripts/Ropeway/<fileName>": where the scripts sit in a content directory.
 QString scriptPath(const QString &fileName);
 
-// The script `fileName` (such as "Load from Blender.dsa"): in the folder $ROPEWAY_SCRIPTS (older name $DBB_SCRIPTS)
-// names when that is set (tests), else scriptPath(fileName) in Daz Studio's native and built-in content directories.
+// The script `fileName` (such as "Load from Blender.dsa"): in the folder $ROPEWAY_SCRIPTS names
+// when that is set (tests), else scriptPath(fileName) in Daz Studio's native and built-in content directories.
 // Empty when it is not there.
 QString findScript(const QString &fileName);
 

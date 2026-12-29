@@ -44,7 +44,7 @@ pub fn run(run: &mut Run, with_daz: bool) {
 }
 
 /// The state before the install: old `daz` registrations (DazScriptServer's) and entries of other servers.
-pub fn seed(h: &Home) {
+fn seed(h: &Home) {
     // Claude Code 2.1.337 checks servers in `claude mcp list` only in a trusted folder: trust the one it runs in
     let mut projects = Map::new();
     projects.insert("E:/game".into(), json!({"mcpServers": {"daz": old()}}));

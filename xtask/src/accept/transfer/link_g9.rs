@@ -18,8 +18,8 @@
 //!   - what Daz shows, as in plan item 4 (`load-g9`): the morph's deltas, slider and one modifier, every bone of the
 //!     pose, every preset channel reached, the only warning the "not a Daz content directory" one.
 //!
-//! Once: the instance's default mailbox is the test mailbox (ROPEWAY_MAILBOX from daz-run), its two old names say the
-//! same and ROPEWAY_LISTEN is 0 unless the plugin is to listen, and without those the default would be in the user's
+//! Once: the instance's default mailbox is the test mailbox (ROPEWAY_MAILBOX from daz-run),
+//! ROPEWAY_LISTEN is 0 unless the plugin is to listen, and without that variable the default would be in the user's
 //! folder, found with and without USERPROFILE; the plugin is listed by Daz and has exactly one valid presence, which
 //! offers packages and tool calls (job "plugin"), or none at all (otherwise); with nobody listening or only a stale
 //! presence nothing is written ("not_listening"); a presence that never claims gets its request withdrawn; nothing
@@ -201,12 +201,9 @@ pub fn main(args: Vec<String>) -> u8 {
     let mailbox = norm(text(at(&job, "mailbox")));
     c.check("default_is_test_mailbox", truthy(&paths["envMailbox"])
         && ["envMailbox", "defaultRoot", "root"].iter().all(|name| path(name) == mailbox));
-    // and keeps every plugin that is installed off the user's mailbox, by the old names too
-    c.check("old_names_are_test_mailbox", items(&paths["envOldMailboxes"]).len() == 2
-        && items(&paths["envOldMailboxes"]).iter().all(|m| norm(text(m)) == mailbox));
     // the plugin listens only when the job wants it
     let listen = if plugin { Value::Null } else { json!("0") };
-    c.check("listens_as_asked", [&paths["envListen"], &paths["envDbmcpListen"]].iter().all(|v| **v == listen));
+    c.check("listens_as_asked", paths["envListen"] == listen);
     // without them the default is in the user's folder (spec/MAILBOX.md M1), which Daz also knows without USERPROFILE
     c.check("fallback_in_home", truthy(&paths["envHome"]) && path("homePath") == path("envHome")
         && path("homeRoot") == norm(&format!("{}/.ropeway/mailbox", text(&paths["envHome"]))));

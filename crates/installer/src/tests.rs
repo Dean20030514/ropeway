@@ -11,8 +11,7 @@ mod status;
 
 use super::*;
 use crate::blender::{EXT_ID, find};
-use crate::daz::{DLL, OLD_DLLS, Scripts};
-use crate::env::read_json;
+use crate::daz::{DLL, Scripts};
 use crate::world::{Ran, STATE};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -60,8 +59,8 @@ fn make_package(root: &Path) -> PathBuf {
 }
 
 /// The outside world of a test: `real` stands for the user's real Daz Studio, reached only through the registry;
-/// Blender is simulated on the files of BLENDER_USER_RESOURCES/<version>: its extensions' folders, `prefs.json` (what
-/// is enabled) and `values.json` (the preferences set in each).
+/// Blender is simulated on the files of BLENDER_USER_RESOURCES/<version>: its extensions' folders and `prefs.json`
+/// (what is enabled).
 pub struct Fake {
     pub real: PathBuf,
     pub running: RefCell<BTreeSet<String>>,
@@ -82,8 +81,6 @@ pub struct Fake {
     pub desktop: Option<SystemTime>,
     /// the extension is enabled but did not load (its compiled module blocked)
     pub ext_blocked: Cell<bool>,
-    /// Blender says it removed an old extension, but it is still there
-    pub old_stays: Cell<bool>,
     /// Daz Studio's settings
     pub settings: RefCell<BTreeMap<String, String>>,
     /// the commands Blenders registered to open a .blend file, Steam's folder and the Store's Blender packages
@@ -108,7 +105,6 @@ impl Default for Fake {
             ci_events: RefCell::new(Ok(Vec::new())),
             desktop: None,
             ext_blocked: Cell::new(false),
-            old_stays: Cell::new(false),
             settings: RefCell::default(),
             registered: RefCell::default(),
             steam: RefCell::default(),
@@ -188,15 +184,6 @@ impl Profile {
         write(&self.0.join("prefs.json"), serde_json::to_string(&enabled).unwrap());
     }
 
-    /// {extension key: {preference: value}}: the preferences that were set.
-    fn values(&self) -> serde_json::Map<String, Value> {
-        read_json(&self.0.join("values.json"))
-    }
-
-    fn set_values(&self, values: &Value) {
-        write(&self.0.join("values.json"), values.to_string());
-    }
-
     fn put(&self, repo: &str, id: &str, version: &str, enabled: bool) {
         write(&self.extension(repo, id).join("blender_manifest.toml"), version);
         self.enable(&format!("bl_ext.{repo}.{id}"), enabled);
@@ -223,57 +210,27 @@ impl Fake {
             profile.put("user_default", id, version, true);
         } else if let Some([target, ..]) = after("remove") {
             let (repo, id) = target.split_once('.').unwrap();
-            if id == EXT_ID || !self.old_stays.get() {
-                let _ = fs::remove_dir_all(profile.extension(repo, id));
-                profile.enable(&format!("bl_ext.{repo}.{id}"), false);
-            }
-        } else if let Some([script, ..]) = after("--python-expr") {
-            let state = if script.contains("addon_utils") { self.state(profile) } else { moved_preferences(profile) };
-            return format!("Blender 5.2.6\n{STATE}{state}\n");
+            let _ = fs::remove_dir_all(profile.extension(repo, id));
+            profile.enable(&format!("bl_ext.{repo}.{id}"), false);
+        } else if after("--python-expr").is_some() {
+            return format!("Blender 5.2.6\n{STATE}{}\n", self.state(profile));
         }
         String::new()
     }
 
     fn state(&self, profile: &Profile) -> Value {
         let (enabled, folder) = (profile.enabled(), profile.0.join("extensions").join("user_default"));
-        let manifest = |repo: &str, id: &str| profile.extension(repo, id).join("blender_manifest.toml");
-        let mut old = Vec::new();
-        for repo in ["blender_org", "user_default"] {
-            for id in ["dbb_bridge", "dazblender_mcp"] {
-                let on = enabled.contains(&format!("bl_ext.{repo}.{id}"));
-                if on || manifest(repo, id).is_file() {
-                    old.push(json!({"repo": repo, "id": id, "enabled": on}));
-                }
-            }
-        }
+        let manifest = profile.extension("user_default", EXT_ID).join("blender_manifest.toml");
         let user_data = profile.extension(".user", "user_default").join(EXT_ID);
         json!({
             "enabled": enabled.iter().any(|e| e == OURS),
-            "installed": manifest("user_default", EXT_ID).is_file(),
+            "installed": manifest.is_file(),
             "loaded": enabled.iter().any(|e| e == OURS) && !self.ext_blocked.get(),
-            "version": fs::read_to_string(manifest("user_default", EXT_ID)).ok(),
+            "version": fs::read_to_string(manifest).ok(),
             "folder": show(&folder),
             "user_data": if user_data.is_dir() { show(&user_data) } else { String::new() },
-            "old": old,
         })
     }
-}
-
-/// What the script that moves the preferences does: from each enabled old extension what is set there and not in ours.
-fn moved_preferences(profile: &Profile) -> Value {
-    let mut values = profile.values();
-    let mut moved = Vec::new();
-    for key in profile.enabled().iter().filter(|k| *k != OURS) {
-        for (name, value) in values.get(key).and_then(Value::as_object).cloned().unwrap_or_default() {
-            let ours = values.entry(OURS).or_insert(json!({}));
-            if ours.get(&name).is_none() {
-                ours[&name] = value;
-                moved.push(name);
-            }
-        }
-    }
-    profile.set_values(&Value::Object(values));
-    json!({ "moved": moved })
 }
 
 impl World for Fake {
@@ -672,7 +629,7 @@ fn install_puts_each_part_in_place() {
         (record["plugin"].as_str().unwrap(), record["blenders"].as_array().unwrap().len()),
         (show(&c.plugins().join(DLL)).as_str(), 2)
     );
-    assert!(out.contains("安装完成。") && !out.contains("旧版"), "{out}");
+    assert!(out.contains("安装完成。"), "{out}");
     c.assert_real_untouched();
     // again: nothing is copied that is there, nothing is asked of an administrator
     let (code, out) = run(&env, &INSTALL_IT);
@@ -855,172 +812,7 @@ fn a_server_in_use_is_moved_aside() {
     assert_eq!(files_under(&env.server_dir()), [EXE]);
 }
 
-// ---- moving over from Ferry and DazBlenderMCP -----------------------------------------------------------------------
-
-const OLD_SCRIPTS: &str = "DazBlenderBridge";
-
-/// What Ferry 0.4.0's and DazBlenderMCP 0.2.0's installers left, in the redirected places: records, scripts, plugins,
-/// extensions (Ferry's enabled and with preferences, in 5.2; both in 5.3, DazBlenderMCP's from another repository and
-/// not enabled), mailboxes, a server and its registration in Codex.
-fn old_versions(c: &Case, env: &Env) -> PathBuf {
-    let scripts = c.root().join("content").join("Scripts").join(OLD_SCRIPTS);
-    write(&scripts.join("Send to Blender.dsa"), "// send 0.4.0\n");
-    write(&scripts.join("dbb_only_then.js"), "// 0.4.0\n");
-    for dll in OLD_DLLS {
-        write(&c.plugins().join(dll), "MZ old");
-    }
-    let digest = |name: &str| sha256::file(&scripts.join(name)).unwrap();
-    let files = json!({"Send to Blender.dsa": digest("Send to Blender.dsa"),
-                       "dbb_only_then.js": digest("dbb_only_then.js")});
-    let ferry = json!({"scripts": {"folder": show(&scripts), "files": files}, "version": "0.4.0",
-                       "plugin": show(&c.plugins().join(OLD_DLLS[0])), "installed": "2026-12-11 19:31:00"});
-    write(&env.local().join("Ferry").join("install.json"), serde_json::to_string_pretty(&ferry).unwrap());
-    let old_home = env.home.join(".dazblendermcp");
-    write(&old_home.join("install.json"), r#"{"version": "0.2.0"}"#);
-    write(&old_home.join("server").join("dbmcp.exe"), "MZ dbmcp 0.2.0");
-    write(&old_home.join("mailbox").join("inbox").join("x.json"), "{}");
-    write(&env.temp().join(OLD_SCRIPTS).join("mailbox").join("inbox").join("y.json"), "{}");
-    let command = show(&old_home.join("server").join("dbmcp.exe")).replace('\\', "\\\\");
-    let table =
-        |app: &str| format!("[mcp_servers.{app}]\ncommand = \"{command}\"\nargs = [\"serve\", \"--app\", \"{app}\"]\n");
-    let codex = env.home.join(".codex").join("config.toml");
-    write(
-        &codex,
-        format!(
-            "model = \"gpt-6\"\n\n# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd\n{}\n{}\
-             # <<< DazBlenderMCP\n",
-            table("daz"),
-            table("blender")
-        ),
-    );
-    c.profile("5.2").put("user_default", "dbb_bridge", "0.4.0", true);
-    c.profile("5.2").set_values(&json!({"bl_ext.user_default.dbb_bridge": {"content_dir": "D:\\Mine"}}));
-    c.profile("5.3").put("user_default", "dbb_bridge", "0.4.0", true);
-    c.profile("5.3").put("blender_org", "dazblender_mcp", "0.2.0", false);
-    codex
-}
-
-#[test]
-fn an_install_takes_over_from_both_old_versions() {
-    let c = Case::new();
-    let env = c.env(&ALL);
-    let codex = old_versions(&c, &env);
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert_eq!(code, 0, "{out}");
-    // it says beforehand what goes
-    let announced = |product: &str| {
-        let line = out.lines().find(|l| l.starts_with(&format!("  旧版 {product}：换掉并删除 ")));
-        line.unwrap_or_else(|| panic!("{product}\n{out}")).to_string()
-    };
-    let (ferry, mcp) = (announced("Ferry"), announced("DazBlenderMCP"));
-    for part in [OLD_DLLS[0], "DAZ 脚本", "Blender 5.2 的扩展 Ferry", "Blender 5.3 的扩展 Ferry", "mailbox"] {
-        assert!(ferry.contains(part), "{part}\n{ferry}");
-    }
-    for part in [OLD_DLLS[1], "Blender 5.3 的扩展 DazBlenderMCP", "Codex 里的登记", ".dazblendermcp"] {
-        assert!(mcp.contains(part), "{part}\n{mcp}");
-    }
-    // nothing of them is left
-    assert_eq!(files_under(&c.plugins()), [DLL]);
-    assert_eq!(files_under(&c.root().join("content")).len(), 2);
-    assert!(!c.scripts().with_file_name(OLD_SCRIPTS).exists());
-    for v in VERSIONS {
-        assert_eq!(c.profile(v).enabled(), [OURS]);
-        assert_eq!(files_under(&c.profile(v).0.join("extensions")).len(), 1);
-    }
-    let removed: Vec<String> =
-        c.world.blender_commands("remove").iter().map(|cmd| cmd.last().unwrap().clone()).collect();
-    assert_eq!(removed, ["user_default.dbb_bridge", "blender_org.dazblender_mcp", "user_default.dbb_bridge"]);
-    assert_eq!(c.profile("5.2").values()[OURS], json!({"content_dir": "D:\\Mine"}));
-    assert!(out.contains("Blender 5.2：删除旧扩展 Ferry，偏好设置搬了过来"), "{out}");
-    for folder in [env.local().join("Ferry"), env.home.join(".dazblendermcp"), env.temp().join(OLD_SCRIPTS)] {
-        assert!(!folder.exists(), "{}\n{out}", folder.display());
-    }
-    let text = fs::read_to_string(&codex).unwrap();
-    assert!(!text.contains("dbmcp") && !text.contains("DazBlenderMCP"), "{text}");
-    assert_eq!(text.matches(&show(&env.installed_exe()).replace('\\', "\\\\")).count(), 2, "{text}");
-    assert!(text.starts_with("model = \"gpt-6\"\n"), "{text}");
-    c.assert_real_untouched();
-    // the next time there is nothing old to speak of, and the uninstall leaves nothing
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert!(code == 0 && !out.contains("旧"), "{out}");
-    assert_eq!(run(&env, &REMOVE_IT).0, 0);
-    assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
-}
-
-/// The uninstall takes the old versions away as well, without an install in between.
-#[test]
-fn an_uninstall_removes_both_old_versions() {
-    let c = Case::new();
-    let env = c.env(&ALL);
-    let codex = old_versions(&c, &env);
-    let (code, out) = run(&env, &REMOVE_IT);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(&c.plugins()), Vec::<String>::new());
-    assert_eq!(files_under(&c.root().join("content")), Vec::<String>::new());
-    for v in VERSIONS {
-        assert_eq!(files_under(&c.profile(v).0.join("extensions")), Vec::<String>::new());
-    }
-    assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
-    let kept: Vec<String> = files_under(&env.home).into_iter().filter(|f| !f.starts_with(".codex")).collect();
-    assert_eq!(kept, Vec::<String>::new(), "{out}");
-}
-
-/// The old versions' records and files stay while a part of them does.
-#[test]
-fn an_old_version_not_replaced_yet_keeps_its_files() {
-    // a step the user left out
-    let c = Case::new();
-    let env = c.env(&ALL);
-    old_versions(&c, &env);
-    let (code, out) = run(&env, &["install", "--yes", "--skip", "plugin"]);
-    assert_eq!(code, 0, "{out}");
-    let ferry = env.local().join("Ferry").join("install.json");
-    let line = out.lines().find(|l| l.starts_with("– 清理旧版 Ferry：跳过。")).unwrap_or_else(|| panic!("{out}"));
-    assert!(line.contains(OLD_DLLS[0]) && line.contains("还没有都换掉"), "{line}");
-    assert!(ferry.is_file() && out.contains("– 清理旧版 DazBlenderMCP：跳过。"), "{out}");
-    // a program that still runs the old version
-    let c = Case::new();
-    let env = c.env(&ALL);
-    old_versions(&c, &env);
-    let presence = env.temp().join(OLD_SCRIPTS).join("mailbox").join("presence").join("daz-4711.json");
-    write_presence(&presence, 1.0);
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("– 清理旧版 Ferry：跳过。DAZ Studio（进程 4711）还载入着旧版"), "{out}");
-    assert!(out.contains("✓ 清理旧版 DazBlenderMCP"), "{out}");
-    assert!(presence.is_file() && env.local().join("Ferry").join("install.json").is_file());
-    write_presence(&presence, 30.0);
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert!(code == 0 && out.contains("✓ 清理旧版 Ferry"), "{out}");
-    assert!(!presence.exists() && !env.local().join("Ferry").exists());
-}
-
-#[test]
-fn an_old_script_the_user_changed_stays() {
-    let c = Case::new();
-    let env = c.env(&ALL);
-    old_versions(&c, &env);
-    let edited = c.scripts().with_file_name(OLD_SCRIPTS).join("dbb_only_then.js");
-    write(&edited, "// mine");
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("旧版 Ferry：") && out.contains("dbb_only_then.js（装好后被改过，留着）"), "{out}");
-    assert_eq!(files_under(edited.parent().unwrap()), ["dbb_only_then.js"]);
-    assert!(!env.local().join("Ferry").exists(), "{out}"); // all that Ferry put there is gone
-}
-
-#[test]
-fn an_old_extension_that_stays_is_a_failure() {
-    let c = Case::new();
-    let env = c.env(&ALL);
-    old_versions(&c, &env);
-    c.world.old_stays.set(true);
-    let (code, out) = run(&env, &INSTALL_IT);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("✗ Blender 扩展：没有完成。Blender 5.2 的旧扩展 Ferry 没删掉"), "{out}");
-    assert!(out.contains("在 Blender 的 编辑 > 偏好设置 > 获取扩展 里卸载它"), "{out}");
-    assert!(env.local().join("Ferry").is_dir() && env.home.join(".dazblendermcp").is_dir());
-}
+// ---- an extension that does not load, a Daz Studio that is gone -----------------------------------------------------
 
 #[test]
 fn an_extension_that_does_not_load_is_a_failure() {
@@ -1355,7 +1147,7 @@ fn the_menu_comes_back_after_a_check() {
 // ---- as administrator -----------------------------------------------------------------------------------------------
 
 #[test]
-fn the_hidden_command_touches_the_three_plugins_only() {
+fn the_hidden_command_touches_our_plugin_only() {
     let t = Tmp(temp("admin"));
     let (plugins, src, other) = (t.0.join("plugins"), t.0.join("pkg").join(DLL), t.0.join("pkg").join("other.dll"));
     write(&src, "MZ plugin");
@@ -1364,7 +1156,7 @@ fn the_hidden_command_touches_the_three_plugins_only() {
         crate::main(&[vec![daz::AS_ADMIN.to_string()], args.iter().map(|p| show(p)).collect()].concat())
     };
     let fill = || {
-        for name in OLD_DLLS.iter().chain(&["dsp_Other.dll"]) {
+        for name in [DLL, "dsp_Other.dll"] {
             write(&plugins.join(name), "MZ");
         }
     };
@@ -1385,6 +1177,7 @@ fn the_hidden_command_touches_the_three_plugins_only() {
     }
     fs::remove_dir_all(t.0.join("not plugins")).unwrap();
     assert_eq!(files_under(&t.0), before);
+    assert_eq!(fs::read(plugins.join(DLL)).unwrap(), b"MZ");
     assert_eq!(run(&[&plugins, &src]), 0);
     assert_eq!(files_under(&plugins), ["dsp_Other.dll", DLL]);
     assert_eq!(fs::read(plugins.join(DLL)).unwrap(), b"MZ plugin");
@@ -1551,16 +1344,31 @@ fn content_directories_from_the_registry() {
 }
 
 #[test]
-fn a_record_ferry_wrote_is_read() {
-    // as 0.3.0's install.py wrote it, printed by Python 3.15 (json.dump, ensure_ascii=False, indent=1)
-    let text = "{\n \"scripts\": {\n  \"folder\": \"C:\\\\Users\\\\张三\\\\Documents\\\\DAZ 3D\\\\Studio\\\\My Library\\\\Scripts\\\\DazBlenderBridge\",\n  \"files\": {\n   \"Send to Blender.dsa\": \"ab\",\n   \"dbb_export.js\": \"cd\"\n  }\n },\n \"old_scripts\": [],\n \"plugin\": \"C:\\\\Program Files\\\\DAZ 3D\\\\DAZStudio6\\\\plugins\\\\dsp_DazBlenderBridge.dll\",\n \"blenders\": [\n  \"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 5.2\\\\blender.exe\"\n ],\n \"version\": \"0.3.0\",\n \"installed\": \"2026-12-08 10:00:00\"\n}";
+fn a_record_is_read_as_it_was_written() {
+    let text = r#"{
+  "scripts": {
+    "folder": "C:\\Users\\张三\\Documents\\DAZ 3D\\Studio\\My Library\\Scripts\\Ropeway",
+    "files": {
+      "Send to Blender.dsa": "ab",
+      "dbb_export.js": "cd"
+    }
+  },
+  "old_scripts": [],
+  "plugin": "C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins\\dsp_Ropeway.dll",
+  "blenders": [
+    "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"
+  ],
+  "version": "0.5.0",
+  "installed": "2026-12-24 10:00:00"
+}
+"#;
     let (world, home) = (Fake::default(), Tmp(temp("record")));
     let env = home_env(&world, &home.0);
-    write(&env.local().join("Ferry").join("install.json"), text);
-    let record = old::ferry_record(&env);
+    write(&env.home.join(".ropeway").join("install.json"), text);
+    let record = env.read_record();
     let scripts = Scripts::all(&record).unwrap();
     assert_eq!(scripts.len(), 1);
-    assert!(scripts[0].folder.ends_with("Scripts\\DazBlenderBridge") && scripts[0].folder.contains("张三"));
+    assert!(scripts[0].folder.ends_with("Scripts\\Ropeway") && scripts[0].folder.contains("张三"));
     assert_eq!(
         scripts[0].files,
         [("Send to Blender.dsa", "ab"), ("dbb_export.js", "cd")].map(|(a, b)| (a.into(), b.into()))

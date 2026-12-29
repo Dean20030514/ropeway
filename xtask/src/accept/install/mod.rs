@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept install [--zip <zip>] [--g9 <package>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]`,
-//! from any folder: root plan item 72's acceptance, the release zip installed, used, moved to and removed in throwaway
-//! homes (heavy: Blender 5.2 and 5.3 many times in the background; without --no-daz three isolated Daz Studio runs).
+//! `cargo xtask accept install [--zip <zip>] [--g9 <package>] [--only fresh,window] [--no-daz] [--keep]`, from any
+//! folder: root plan item 72's acceptance, the release zip installed, used, repaired and removed in throwaway homes
+//! (heavy: Blender 5.2 and 5.3 many times in the background; without --no-daz three isolated Daz Studio runs).
 //!
 //! The zip (default release/Ropeway-<version>.zip) is checked against its .sha256 and unzipped into a folder whose path
 //! has spaces and Chinese, under work/install-runs/. Each part below has a home of its own there, and every
@@ -19,17 +19,11 @@
 //!            items and a G9 round trip work with the installed files only; the installed extension imports a G9
 //!            package exactly as the repository's. A compiled module that does not load is found by `status` and
 //!            mended by installing again, which keeps the preferences. Uninstalled: nothing left.
-//!   ferry    (migrate.rs) over Ferry 0.4.0 (release/Ferry-0.4.0), installed by its own install.cmd
-//!   mcp      over DazBlenderMCP 0.2.0's last build (work/real-install/20261216-cd7af55), by its own installer
-//!   both     over both together, as in the user's real setup, with a script the user changed and a program of the old
-//!            version still listening
-//!            After each: nothing of the old one left, its preferences, registrations' env and arguments moved over.
 //!   window   (window.rs) ropeway.exe opened by Explorer as a double click does: it gets a window of its own, shows the
 //!            menu, does what is typed and stays until Enter
-//! The user's real registrations, Blender profiles, Daz plugins and scripts folders, ~/.ropeway, ~/.dazblendermcp and
-//! %LOCALAPPDATA%\Ferry are compared before and after. Without --no-daz the release's DLL must be the one in Daz's
-//! plugins folder (putting it there needs the user's approval) and our scripts in no real content directory
-//! (`real_daz`). --keep keeps the throwaway folders.
+//! The user's real registrations, Blender profiles, Daz plugins and scripts folders and ~/.ropeway are compared before
+//! and after. Without --no-daz the release's DLL must be the one in Daz's plugins folder (putting it there needs the
+//! user's approval) and our scripts in no real content directory (`real_daz`). --keep keeps the throwaway folders.
 //!
 //! Writes work/install-runs/<time>.json; exit 0 = every check passed, 1 = one failed, 2 = usage or something
 //! missing, 3 = Daz Studio or Blender is open (never closed here).
@@ -37,7 +31,6 @@
 mod clients;
 mod daz;
 mod fresh;
-mod migrate;
 mod window;
 
 pub use daz::check_main;
@@ -64,8 +57,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const USAGE: &str = "usage: cargo xtask accept install [--zip <release zip>] [--g9 <package folder>] \
-                     [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]";
-const PARTS: [&str; 5] = ["fresh", "ferry", "mcp", "both", "window"];
+                     [--only fresh,window] [--no-daz] [--keep]";
+const PARTS: [&str; 2] = ["fresh", "window"];
 const EXE: &str = "ropeway.exe";
 /// The MCP servers' names in the clients.
 const NAMES: [&str; 2] = ["daz", "blender"];
@@ -160,11 +153,8 @@ fn real_state() -> Map<String, Value> {
         PathBuf::from(INSTALLED)];
     files.extend(below(&home.join(".dsh").join("profiles"), "", &["cordis.patch.yml"]));
     let plugins = files[2].parent().expect("the plugins folder").to_path_buf();
-    let mut folders = vec![plugins, home.join(".ropeway"), home.join(".ropeway").join("server"),
-        home.join(".dazblendermcp"), home.join(".dazblendermcp").join("server"), local.join("Ferry")];
-    for dir in transfer::real_content_dirs() {
-        folders.extend(["Ropeway", "DazBlenderBridge"].map(|n| dir.join("Scripts").join(n)));
-    }
+    let mut folders = vec![plugins, home.join(".ropeway"), home.join(".ropeway").join("server")];
+    folders.extend(transfer::real_content_dirs().iter().map(|dir| dir.join("Scripts").join("Ropeway")));
     for v in VERSIONS {
         let profile = roaming.join("Blender Foundation").join("Blender").join(v);
         folders.push(profile.join("extensions").join("user_default"));
@@ -222,7 +212,7 @@ impl Home {
         let mut env: Env = [("CLAUDE_CONFIG_DIR", &self.claude), ("CODEX_HOME", &self.codex), ("DSH_HOME", &self.dsh),
             ("BLENDER_USER_RESOURCES", &self.blender), ("TEMP", &self.temp), ("TMP", &self.temp)]
             .iter().map(|(n, p)| (n.to_string(), Some(p.as_os_str().to_owned()))).collect();
-        env.extend(mailbox::ENVS.map(|n| (n.to_string(), None)));
+        env.push((mailbox::ENV.to_string(), None));
         env.extend(changes.iter().map(|(n, v)| (n.to_string(), v.clone())));
         env
     }
@@ -345,12 +335,8 @@ impl Run {
             clients.sort();
             // Cursor gets the 8.3 form of a path with spaces: compare files, not paths
             let ok = clients == ["claude", "claude desktop", "codex", "cursor", "dsh desktop", "dsh web"]
-                && rows.iter().all(|r| {
-                    let starts = json!(["serve", "--app", app]);
-                    let args = r["args"].as_array().cloned().unwrap_or_default();
-                    json!(args.iter().take(3).collect::<Vec<_>>()) == starts
-                        && same_file(Path::new(r["command"].as_str().unwrap_or("")), &h.server())
-                });
+                && rows.iter().all(|r| r["args"] == json!(["serve", "--app", app])
+                    && same_file(Path::new(r["command"].as_str().unwrap_or("")), &h.server()));
             self.check(&format!("{what}: `{app}` is that server in Claude Code, Claude desktop, Codex, Cursor and both \
                 dsh profiles"), ok, reg[app].clone());
         }
@@ -387,7 +373,7 @@ impl Run {
             if missing.is_empty() { json!(tail(&out, 2500)) } else { json!(missing) });
     }
 
-    /// tests/blender/ext_prefs.py in `h`'s profile of `version`: the preferences of the extensions there, after `set`
+    /// tests/blender/ext_prefs.py in `h`'s profile of `version`: the preferences of the extension there, after `set`
     /// ({extension: {preference: value}}).
     fn preferences(&self, h: &Home, version: &str, set: &Value) -> Value {
         let (given, out) = (h.base.join("prefs-set.json"), h.base.join("prefs.json"));
@@ -418,7 +404,7 @@ impl Run {
     }
 }
 
-/// {app: [{"client", "command", "args", "env"}]} as each client's configuration has it now.
+/// {app: [{"client", "command", "args"}]} as each client's configuration has it now.
 fn registered(h: &Home) -> Value {
     let servers = |v: Option<Value>| or_empty(get(&or_empty(v.unwrap_or(Value::Null)), "mcpServers"));
     let codex = clients::toml_json(&read(&h.codex_toml()).unwrap_or_default());
@@ -432,7 +418,7 @@ fn registered(h: &Home) -> Value {
     let rows = |app: &str| -> Vec<Value> {
         let here = sources.iter().filter(|(_, s)| s.get(app).is_some());
         here.map(|(client, s)| json!({"client": client, "command": get(&s[app], "command"),
-            "args": get(&s[app], "args"), "env": get(&s[app], "env")})).collect()
+            "args": get(&s[app], "args")})).collect()
     };
     json!({"daz": rows("daz"), "blender": rows("blender")})
 }
@@ -570,9 +556,6 @@ pub fn main(args: Vec<String>) -> u8 {
         if wants("fresh") {
             fresh::run(&mut run, !no_daz);
         }
-        for part in ["ferry", "mcp", "both"].into_iter().filter(|p| wants(p)) {
-            migrate::run(&mut run, part);
-        }
         if wants("window") {
             window::run(&mut run);
         }
@@ -643,8 +626,8 @@ mod tests {
     #[test]
     fn options_are_taken_by_name() {
         let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let o = options(args(&["--no-daz", "--g9", r"C:\g", "--only", "ferry,window"])).unwrap();
-        assert_eq!(o, Options { zip: None, g9: Some(PathBuf::from(r"C:\g")), parts: args(&["ferry", "window"]),
+        let o = options(args(&["--no-daz", "--g9", r"C:\g", "--only", "window,fresh"])).unwrap();
+        assert_eq!(o, Options { zip: None, g9: Some(PathBuf::from(r"C:\g")), parts: args(&["window", "fresh"]),
             no_daz: true, keep: false });
         assert_eq!(options(Vec::new()).unwrap().parts, PARTS);
         for wrong in [&["--zip"][..], &["--no-blender"], &["--only", "fresh,daz"]] {

@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The installer in `ropeway.exe` (root plan item 72): `ropeway install`, `uninstall` and `status`, and the menu a
-//! double click on the program in the unzipped release package opens. It replaced Ferry's `ferry-install.exe`,
-//! DazBlenderMCP's `dbmcp install` and the five `.cmd` files that started them.
+//! double click on the program in the unzipped release package opens.
 //!
 //! Five parts, any of which `--skip` leaves out:
 //!
@@ -14,7 +13,6 @@
 //! - `plugin`: `dsp_Ropeway.dll`, into Daz Studio's `plugins` folder, as administrator (daz.rs)
 //! - `blender`: the extension `ropeway`, into every Blender from 5.2 on (blender.rs)
 //!
-//! Each part takes over from Ferry (to 0.4.0) and DazBlenderMCP (to 0.2.0); when all have, their own files go (old.rs).
 //! A step that changes something in Daz Studio or Blender needs that program closed: a user who can answer is asked to
 //! close it, nothing here ever does, and the steps of one that still runs are skipped. What was installed is recorded in
 //! `%USERPROFILE%\.ropeway\install.json`. `status` (status.rs) is read only.
@@ -28,7 +26,6 @@ pub mod blender;
 pub mod clients;
 pub mod daz;
 pub mod env;
-pub mod old;
 pub mod report;
 pub mod server;
 pub mod status;
@@ -43,7 +40,6 @@ pub(crate) use dazblender_mailbox::{mailbox, text};
 use blender::Blenders;
 use clients::{CLIENTS, Client};
 use env::{BLENDER, DAZ_STUDIO, Env, Program, abspath, show};
-use old::PRODUCTS;
 use report::{Kind, Report};
 use serde_json::json;
 use std::cell::OnceCell;
@@ -121,7 +117,7 @@ pub const USAGE: &str = "用法：ropeway install|uninstall|status [--skip 部�
 
 pub const HELP: &str = "Ropeway 的安装、卸载和检查。双击发布包里的 ropeway.exe 有同样的菜单。
 
-  install                   安装，或换成这个发布包的版本；旧版 Ferry 和 DazBlenderMCP 会一起换掉
+  install                   安装，或换成这个发布包的版本
   uninstall                 卸载
   status                    只读检查：装好了没有，哪里不对，怎么修（diagnose 是同一个命令）
 
@@ -317,17 +313,6 @@ fn wait_closed(env: &Env, args: &Args, report: &mut Report, changes: &dyn Fn(Pro
     }
 }
 
-/// The lines that say what of Ferry and DazBlenderMCP is here and will go.
-fn announce_old(env: &Env, report: &mut Report) {
-    for product in PRODUCTS {
-        let mut found = old::parts(env, product);
-        found.extend(old::files(env, product).iter().map(|p| show(p)));
-        if !found.is_empty() {
-            report.say(&format!("  旧版 {}：换掉并删除 {}", product.name(), found.join("、")));
-        }
-    }
-}
-
 fn versions(blenders: &Blenders) -> String {
     let found: Vec<String> = blenders.iter().map(|((a, b), _)| format!("{a}.{b}")).collect();
     if found.is_empty() { "（没找到 Blender 5.2 或更新的版本）".to_string() } else { found.join("、") }
@@ -366,7 +351,6 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
         let names = here.iter().map(|c| c.label()).collect();
         report.say(&format!("  登记到：{}", or_none(names, "（没检测到 AI 客户端）")));
     }
-    announce_old(env, report);
     if !go_ahead(env, args, report) {
         return 1;
     }
@@ -374,11 +358,8 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
         if program == BLENDER {
             return args.has("blender") && blender::to_install(env, package, &blenders);
         }
-        let scripts = || {
-            daz::scripts_to_install(env, package, &env.read_record())
-                || daz::scripts_to_remove(env, &old::ferry_record(env))
-        };
-        args.has("scripts") && scripts() || args.has("plugin") && daz::plugin_to_install(env, package)
+        args.has("scripts") && daz::scripts_to_install(env, package, &env.read_record())
+            || args.has("plugin") && daz::plugin_to_install(env, package)
     });
     let mut record = env.read_record();
     if args.has("server") {
@@ -402,18 +383,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
         }
     }
     if args.has("scripts") {
-        report.step(
-            "DAZ 脚本",
-            daz::install_scripts(env, package, &mut record).and_then(|mut notes| {
-                let mut ferry = old::ferry_record(env);
-                if ferry.contains_key("scripts") {
-                    notes.extend(
-                        daz::uninstall_scripts(env, &mut ferry)?.into_iter().map(|n| format!("旧版 Ferry：{n}")),
-                    );
-                }
-                Ok(notes)
-            }),
-        );
+        report.step("DAZ 脚本", daz::install_scripts(env, package, &mut record));
     }
     if args.has("plugin") {
         report.step("DAZ 插件", daz::install_plugin(env, package, &mut record));
@@ -432,19 +402,8 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     record.insert("installed".into(), json!(format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")));
     if let Err(why) = env.write_record(&record) {
         report.add(Kind::Fail, format!("安装记录：没有写好。{}", why.text()), &[]);
-        return finish(report, args); // the old versions' records stay until ours is there
     }
-    clean_old(env, report);
     finish(report, args)
-}
-
-/// Removes the old versions' own files, when there are any.
-fn clean_old(env: &Env, report: &mut Report) {
-    for product in PRODUCTS {
-        if !old::files(env, product).is_empty() {
-            report.step(&format!("清理旧版 {}", product.name()), old::clean(env, product));
-        }
-    }
 }
 
 pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
@@ -460,7 +419,6 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
         going.push("本机文件");
     }
     report.say(&format!("  删除：{}", going.join("、")));
-    announce_old(env, report);
     if !go_ahead(env, args, report) {
         return 1;
     }
@@ -470,26 +428,15 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
         if program == BLENDER {
             return blender::to_remove(env, &blenders);
         }
-        let scripts = || [env.read_record(), old::ferry_record(env)].iter().any(|r| daz::scripts_to_remove(env, r));
-        args.has("scripts") && scripts() || args.has("plugin") && daz::plugin_to_remove(env)
+        args.has("scripts") && daz::scripts_to_remove(env, &env.read_record())
+            || args.has("plugin") && daz::plugin_to_remove(env)
     });
     let mut record = env.read_record();
     for client in here {
         report.step(&format!("从 {} 移除登记", client.label()), client.uninstall(env));
     }
     if args.has("scripts") {
-        report.step(
-            "DAZ 脚本",
-            daz::uninstall_scripts(env, &mut record).and_then(|mut notes| {
-                let mut ferry = old::ferry_record(env);
-                if ferry.contains_key("scripts") {
-                    notes.extend(
-                        daz::uninstall_scripts(env, &mut ferry)?.into_iter().map(|n| format!("旧版 Ferry：{n}")),
-                    );
-                }
-                Ok(notes)
-            }),
-        );
+        report.step("DAZ 脚本", daz::uninstall_scripts(env, &mut record));
     }
     if args.has("plugin") {
         report.step("DAZ 插件", daz::uninstall_plugin(env, &mut record));
@@ -502,7 +449,6 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
             report.add(Kind::Note, format!("微软商店版的 {store}：安装程序运行不了它。{how}"), &[]);
         }
     }
-    clean_old(env, report);
     if args.all_parts() && report.count(Kind::Fail) + report.count(Kind::Skip) == 0 {
         report.step("本机文件", server::remove_data(env));
     } else {

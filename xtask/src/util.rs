@@ -23,23 +23,20 @@ pub fn cargo() -> OsString {
     env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
 }
 
-/// The variables that move the mailbox (spec/MAILBOX.md M1), all to `folder`, for a program a check starts: a build
-/// from before root plan item 69 reads only one of the two old names.
-pub fn mailbox_env(folder: &Path) -> [(String, OsString); 3] {
-    dazblender_mailbox::mailbox::ENVS.map(|name| (name.to_string(), folder.into()))
+/// The variable that moves the mailbox (spec/MAILBOX.md M1) to `folder`, for a program a check starts.
+pub fn mailbox_env(folder: &Path) -> [(String, OsString); 1] {
+    [(dazblender_mailbox::mailbox::ENV.to_string(), folder.into())]
 }
 
-/// The variables whose value 0 keeps the Daz plugin from listening (spec/SERVER.md D1): the name since root
-/// plan item 69, and the one before it. This and the two below are always set under both names: an installed plugin
-/// from before item 70 reads only the old ones.
+/// The variable whose value 0 keeps the Daz plugin from listening (spec/SERVER.md D1).
 #[cfg(windows)]
-pub const LISTEN: [&str; 2] = ["ROPEWAY_LISTEN", "DBMCP_LISTEN"];
-/// The variables that name the folder of the transfer's Daz scripts (`daz_scripts`).
+pub const LISTEN: &str = "ROPEWAY_LISTEN";
+/// The variable that names the folder of the transfer's Daz scripts (`daz_scripts`).
 #[cfg(windows)]
-pub const SCRIPTS: [&str; 2] = ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"];
-/// The variables that name a folder whose dbmcp_tools.dsa runs in place of the plugin's built-in one.
+pub const SCRIPTS: &str = "ROPEWAY_SCRIPTS";
+/// The variable that names a folder whose dbmcp_tools.dsa runs in place of the plugin's built-in one.
 #[cfg(windows)]
-pub const TOOL_SCRIPTS: [&str; 2] = ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"];
+pub const TOOL_SCRIPTS: &str = "ROPEWAY_TOOL_SCRIPTS";
 
 /// The transfer's Daz scripts, installed as Scripts\Ropeway in a content directory (root plan item 70).
 #[cfg(windows)]

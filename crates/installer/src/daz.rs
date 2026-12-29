@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Daz Studio's side: the DAZ Scripts in its first content directory and the plugin in its `plugins` folder, and what
-//! was installed there before them.
+//! Daz Studio's side: the DAZ Scripts in its first content directory and the plugin in its `plugins` folder.
 
 use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, show};
 use crate::report::{At, Refused, Skipped, Step, refused, skipped};
@@ -15,10 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const DLL: &str = "dsp_Ropeway.dll";
-/// The two plugins it replaced, Ferry's and DazBlenderMCP's: Daz Studio cannot have them beside it, they register the
-/// same actions and answer the same requests.
-pub const OLD_DLLS: [&str; 2] = ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"];
-/// The hidden command this program starts itself with as administrator, for these three DLLs alone:
+/// The hidden command this program starts itself with as administrator, for this DLL alone:
 /// `__plugins <folder> [<DLL to copy>]`.
 pub const AS_ADMIN: &str = "__plugins";
 const ERROR_INVALID_PARAMETER: i32 = 87;
@@ -99,7 +95,6 @@ pub fn package_scripts(package: &Path) -> Step<Vec<(String, String)>> {
 }
 
 /// One recorded install of the scripts: its folder and (file name, sha256) of the files put there, in record order.
-/// Ferry's install.json has the same form.
 pub struct Scripts {
     pub folder: String,
     pub files: Vec<(String, String)>,
@@ -245,7 +240,7 @@ fn remove_files(folder: &Path, files: &[(String, String)]) -> Step<(usize, Vec<S
     Ok((removed, kept))
 }
 
-/// The scripts `record` lists (ours, or Ferry's), all of them where this run may remove them.
+/// The scripts `record` lists, all of them where this run may remove them.
 fn removable(env: &Env, record: &Map<String, Value>) -> Step<Vec<Scripts>> {
     let entries = Scripts::all(record)?;
     if entries.is_empty() {
@@ -306,42 +301,28 @@ pub fn plugins(env: &Env) -> Step<PathBuf> {
     Ok(root.join("plugins"))
 }
 
-/// The plugins ours replaced that are still in `plugins`.
-pub fn old_plugins(plugins: &Path) -> Vec<&'static str> {
-    OLD_DLLS.into_iter().filter(|name| plugins.join(name).is_file()).collect()
-}
-
-/// Our plugin and those, as far as they are in `plugins`.
-fn all_plugins(plugins: &Path) -> Vec<&'static str> {
-    let ours = plugins.join(DLL).is_file().then_some(DLL);
-    ours.into_iter().chain(old_plugins(plugins)).collect()
-}
-
 /// Whether [`install_plugin`] will change a file (false when it cannot do anything).
 pub fn plugin_to_install(env: &Env, package: &Path) -> bool {
     let src = package_plugin(package);
-    src.is_file() && plugins(env).is_ok_and(|p| !old_plugins(&p).is_empty() || !same(&p.join(DLL), &src))
+    src.is_file() && plugins(env).is_ok_and(|p| !same(&p.join(DLL), &src))
 }
 
 /// Whether [`uninstall_plugin`] will remove a file (false when it cannot do anything).
 pub fn plugin_to_remove(env: &Env) -> bool {
-    plugins(env).is_ok_and(|p| !all_plugins(&p).is_empty())
+    plugins(env).is_ok_and(|p| p.join(DLL).is_file())
 }
 
-/// In `plugins`: takes the plugins of `gone` away, then puts `src` there as ours. The old ones go first: a Daz Studio
-/// started in between never sees both.
-fn change(plugins: &Path, src: Option<&Path>, gone: &[&str]) -> io::Result<()> {
-    for name in gone {
-        remove_if_there(&plugins.join(name))?;
-    }
+/// In `plugins`: puts `src` there as our plugin, or takes ours away.
+fn change(plugins: &Path, src: Option<&Path>) -> io::Result<()> {
+    let dll = plugins.join(DLL);
     match src {
-        Some(src) => copyfile(src, &plugins.join(DLL)),
-        None => Ok(()),
+        Some(src) => copyfile(src, &dll),
+        None => remove_if_there(&dll),
     }
 }
 
-/// `__plugins <folder> [<DLL to copy>]`, run as administrator: what [`change`] does, for our three DLLs alone. The exit
-/// code is Windows' error code.
+/// `__plugins <folder> [<DLL to copy>]`, run as administrator: what [`change`] does, for our DLL alone. The exit code
+/// is Windows' error code.
 pub fn as_admin(args: &[String]) -> i32 {
     let (folder, src) = match args {
         [folder] => (Path::new(folder), None),
@@ -353,8 +334,7 @@ pub fn as_admin(args: &[String]) -> i32 {
     if !plugins || src.is_some_and(|s| !ours(s)) {
         return ERROR_INVALID_PARAMETER;
     }
-    let gone: Vec<&str> = if src.is_some() { OLD_DLLS.to_vec() } else { [&[DLL], &OLD_DLLS[..]].concat() };
-    match change(folder, src, &gone) {
+    match change(folder, src) {
         Ok(()) => 0,
         Err(e) => e.raw_os_error().filter(|c| *c != 0).unwrap_or(1),
     }
@@ -362,13 +342,10 @@ pub fn as_admin(args: &[String]) -> i32 {
 
 /// Does [`change`], as administrator when Windows wants that, and looks at the result on disk.
 fn change_checked(env: &Env, plugins: &Path, src: Option<&Path>) -> Step<()> {
-    let gone: Vec<&str> = if src.is_some() { OLD_DLLS.to_vec() } else { [&[DLL], &OLD_DLLS[..]].concat() };
-    let there = |names: &[&str]| -> Vec<String> {
-        names.iter().map(|n| plugins.join(n)).filter(|p| p.is_file()).map(|p| show(&p)).collect()
-    };
+    let dll = plugins.join(DLL);
     env.daz_closed()?;
     let mut why = String::new();
-    if let Err(e) = change(plugins, src, &gone) {
+    if let Err(e) = change(plugins, src) {
         if e.kind() != io::ErrorKind::PermissionDenied {
             env.daz_closed()?;
             return Err(Refused(format!("{}：{e}", show(plugins))));
@@ -384,42 +361,36 @@ fn change_checked(env: &Env, plugins: &Path, src: Option<&Path>) -> Step<()> {
             }
         }
     }
-    let left = there(&gone);
-    let missing = src.is_some_and(|src| !same(src, &plugins.join(DLL)));
-    if left.is_empty() && !missing {
+    if src.map_or(!dll.is_file(), |src| same(src, &dll)) {
         return Ok(());
     }
     // a Daz Studio that started after the first look (while the UAC prompt was up, a sibling project's test instance
-    // too) has the DLLs loaded, and a loaded DLL refuses both, to an administrator as well: then it is for later
+    // too) has the DLL loaded, and a loaded DLL refuses both, to an administrator as well: then it is for later
     env.daz_closed()?;
-    if missing {
-        return refused(format!("插件没有复制到 {}{why}", show(&plugins.join(DLL))));
+    match src {
+        Some(_) => refused(format!("插件没有复制到 {}{why}", show(&dll))),
+        None => refused(format!("{} 没有删掉{why}", show(&dll))),
     }
-    refused(format!("{} 没有删掉{why}", left.join("、")))
 }
 
-/// Puts the package's plugin into Daz Studio and takes the two it replaced away.
+/// Puts the package's plugin into Daz Studio.
 pub fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     let src = package_plugin(package);
     if !src.is_file() {
         return refused(format!("发布包里没有 {}", show(&Path::new("daz").join(DLL))));
     }
     let plugins = plugins(env)?;
-    let (dst, old) = (plugins.join(DLL), old_plugins(&plugins));
+    let dst = plugins.join(DLL);
     record.insert("plugin".into(), Value::from(show(&dst)));
-    if old.is_empty() && same(&dst, &src) {
+    if same(&dst, &src) {
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
     }
     change_checked(env, &plugins, Some(&src))?;
-    let mut notes = vec![format!("{}（DAZ Studio 下次启动时加载）", show(&dst))];
-    if !old.is_empty() {
-        notes.push(format!("删除旧插件 {}", old.join("、")));
-    }
-    Ok(notes)
+    Ok(vec![format!("{}（DAZ Studio 下次启动时加载）", show(&dst))])
 }
 
-/// Takes our plugin away, and the two it replaced. Without a Daz Studio it is done too, unless the DLL we recorded is
-/// still there: a skipped step keeps our own files as well, and this one could never be done later.
+/// Takes our plugin away. Without a Daz Studio it is done too, unless the DLL we recorded is still there: a skipped
+/// step keeps our own files as well, and this one could never be done later.
 pub fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     let recorded = record.get("plugin").and_then(Value::as_str).is_some_and(|dll| Path::new(dll).is_file());
     let plugins = match plugins(env) {
@@ -429,10 +400,11 @@ pub fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<
         }
         found => found?,
     };
-    let there = all_plugins(&plugins);
-    if !there.is_empty() {
+    let dll = plugins.join(DLL);
+    let there = dll.is_file();
+    if there {
         change_checked(env, &plugins, None)?;
     }
     record.shift_remove("plugin");
-    Ok(there.into_iter().map(|name| show(&plugins.join(name))).collect())
+    Ok(there.then(|| show(&dll)).into_iter().collect())
 }

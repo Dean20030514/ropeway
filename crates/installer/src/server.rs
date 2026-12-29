@@ -4,10 +4,10 @@
 
 //! The server's files: this program copied to `%USERPROFILE%\.ropeway\server`, where the AI clients start it.
 
-use crate::env::{Env, aside, remove_program_folder, same_bytes, show};
-use crate::old;
+use crate::env::{Env, aside, read_json, remove_program_folder, same_bytes, show};
 use crate::report::{At, Step, refused, skipped};
-use crate::{EXE, NAME_EXE};
+use crate::{EXE, NAME_EXE, mailbox};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -57,12 +57,34 @@ pub fn version(env: &Env, exe: &Path) -> Result<String, String> {
     }
 }
 
+/// The programs listening on the mailbox `root`, of any version: ("DAZ Studio", process id) of each presence updated in
+/// the last 20 s.
+fn listeners(root: &Path) -> Vec<(&'static str, i64)> {
+    let files = fs::read_dir(root.join("presence")).into_iter().flatten().filter_map(Result::ok);
+    let mut found: Vec<(&str, i64)> = files
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let (app, pid) = name.strip_suffix(".json")?.split_once('-')?;
+            let (_, label) = mailbox::APPS.iter().find(|(a, _)| *a == app)?;
+            let updated = read_json(&e.path()).get("updated").and_then(Value::as_str).and_then(mailbox::parse_utc)?;
+            (mailbox::now() - updated <= mailbox::STALE_S).then_some((*label, pid.parse().ok()?))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// "DAZ Studio（进程 12）、Blender（进程 34）".
+fn said(listeners: &[(&str, i64)]) -> String {
+    listeners.iter().map(|(app, pid)| format!("{app}（进程 {pid}）")).collect::<Vec<_>>().join("、")
+}
+
 /// Removes everything under `%USERPROFILE%\.ropeway`, the mailbox too, once nothing listens on it.
 pub fn remove_data(env: &Env) -> Step<Vec<String>> {
     let data = env.data();
-    let live = old::listeners(&data.join("mailbox"));
+    let live = listeners(&data.join("mailbox"));
     if !live.is_empty() {
-        return skipped(format!("{}还在用 {}：关掉后再运行一次", old::said(&live), show(&data)));
+        return skipped(format!("{}还在用 {}：关掉后再运行一次", said(&live), show(&data)));
     }
     let mut notes = vec![show(&data)];
     notes.extend(remove_program_folder(&data, &env.temp())?);

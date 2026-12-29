@@ -724,11 +724,8 @@ class ModulesTest(unittest.TestCase):
         daz = {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": "0.0.1-test"}
         root = tempfile.mkdtemp(prefix="dbb-core-mailbox-")
         self.addCleanup(shutil.rmtree, root, True)
-        self.assertEqual(M.ENVS, ("ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"))
-        for name in M.ENVS:
-            self.assertEqual(os.path.normcase(M.default_root({name: root})), os.path.normcase(root))
-        self.assertEqual(os.path.normcase(M.default_root({"ROPEWAY_MAILBOX": root, "DBB_MAILBOX": "elsewhere"})),
-                         os.path.normcase(root))
+        self.assertEqual(M.ENV, "ROPEWAY_MAILBOX")
+        self.assertEqual(os.path.normcase(M.default_root({M.ENV: root})), os.path.normcase(root))
         home = os.environ["USERPROFILE" if sys.platform == "win32" else "HOME"]
         self.assertEqual(M.default_root({"ROPEWAY_MAILBOX": ""}), os.path.join(home, ".ropeway", "mailbox"))
         with self.assertRaisesRegex(ValueError, r"app must be one of \('daz', 'blender'\), not \"maya\""):

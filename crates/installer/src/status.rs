@@ -9,19 +9,17 @@
 //!
 //! The parts checked: the server, the clients' registrations, each Blender's extension, Daz Studio's scripts and
 //! plugin, what Daz Studio's last start wrote about the plugin in its `log.txt`, Smart App Control's state, block
-//! events (3077) of Code Integrity naming the plugin or the extension's compiled module, the programs listening, and
-//! what is left of Ferry and DazBlenderMCP. The idea of the Daz checks follows daz-script-server PR #91's `verify.py`
-//! (AGPL: the idea only, no code).
+//! events (3077) of Code Integrity naming the plugin or the extension's compiled module, and the programs listening.
+//! The idea of the Daz checks follows daz-script-server PR #91's `verify.py` (AGPL: the idea only, no code).
 
 use crate::blender::{self, Blenders, EXT_ID, State};
-use crate::clients::{self, CLIENTS, Client, NAMES, args_of, command_of, is_old, is_ours};
+use crate::clients::{self, CLIENTS, Client, NAMES, args_of, command_of, is_ours};
 use crate::daz::{self, DLL, Scripts};
 use crate::env::{Env, same_bytes, same_file, same_path, show, shown_time, utc_time, written};
-use crate::old::{self, PRODUCTS, Product};
 use crate::report::{Kind, Report};
 use crate::text::plain;
 use crate::world::{CI_BLOCKED, CI_LOG};
-use crate::{Args, EXE, INSTALL, VERSION, mailbox, server};
+use crate::{Args, INSTALL, VERSION, mailbox, server};
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,9 +52,6 @@ fn registration_problem(env: &Env, server: Option<&Value>, name: &str) -> Option
     if !is_ours(server) {
         let shown: String = command.chars().take(200).collect();
         return Some((format!("登记的是别的程序（{shown}）"), format!("{INSTALL}，会换成 Ropeway 的")));
-    }
-    if is_old(server) {
-        return Some(("登记的是旧版 DazBlenderMCP 的服务器".to_string(), format!("{INSTALL}，会换成 {EXE}")));
     }
     if !Path::new(&command).is_file() {
         return Some((format!("登记的服务器不存在：{command}"), INSTALL.to_string()));
@@ -204,11 +199,9 @@ fn check_blenders(
 }
 
 fn check_extension(report: &mut Report, label: &str, s: &State, version: &str) {
-    let old = blender::names(&s.old);
     if !s.installed {
-        let had = if old.is_empty() { String::new() } else { format!("，装着旧扩展 {old}") };
         return report.fail(
-            format!("{label}：没有安装扩展{had}"),
+            format!("{label}：没有安装扩展"),
             format!("{CLOSE_AND_INSTALL}（装了新版本的 Blender 后要再运行一次）"),
         );
     }
@@ -222,17 +215,6 @@ fn check_extension(report: &mut Report, label: &str, s: &State, version: &str) {
         return report.fail(
             format!("{label}：扩展已启用，但载入失败（多半是编译模块被 Windows 拦下）"),
             format!("打开 {label} 看弹窗“Ropeway could not load”写的原因；也看下面“代码完整性”一项"),
-        );
-    }
-    if !old.is_empty() {
-        let what = if s.old.iter().any(|o| o.enabled) {
-            format!("旧扩展 {old} 还启用着，Ropeway 扩展在它停用前不工作")
-        } else {
-            format!("旧扩展 {old} 还装着")
-        };
-        return report.fail(
-            format!("{label}：{what}"),
-            format!("{CLOSE_AND_INSTALL}，会把它换掉；或者在 Blender 的 编辑 > 偏好设置 > 获取扩展 里卸载 {old}"),
         );
     }
     if s.version != version {
@@ -297,7 +279,7 @@ fn check_scripts(env: &Env, report: &mut Report, package: &Path, record: &Map<St
     report.add(Kind::Ok, format!("DAZ 脚本：{folder}，{count} 个文件都在，与{source}相同"), &[]);
 }
 
-/// The plugin DLL against the package's, and no old one beside it; the installed file when there is one.
+/// The plugin DLL against the package's; the installed file when there is one.
 fn check_plugin(env: &Env, report: &mut Report, package: &Path) -> Option<PathBuf> {
     let plugins = match daz::plugins(env) {
         Ok(plugins) => plugins,
@@ -306,12 +288,9 @@ fn check_plugin(env: &Env, report: &mut Report, package: &Path) -> Option<PathBu
             return None;
         }
     };
-    let (dst, src, old) = (plugins.join(DLL), daz::package_plugin(package), daz::old_plugins(&plugins));
+    let (dst, src) = (plugins.join(DLL), daz::package_plugin(package));
     let admin = format!("{CLOSE_AND_INSTALL}，弹出 UAC 时点“是”");
-    if !old.is_empty() {
-        let what = format!("{} 里还有旧插件 {}，不能和 {DLL} 同时装着", show(&plugins), old.join("、"));
-        report.fail(format!("DAZ 插件：{what}"), admin);
-    } else if !dst.is_file() {
+    if !dst.is_file() {
         report.fail(format!("DAZ 插件：没有安装（{}）", show(&dst)), admin);
     } else if !src.is_file() {
         report.add(Kind::Ok, format!("DAZ 插件：已安装（{}）", show(&dst)), &[]);
@@ -535,7 +514,7 @@ fn check_code_integrity(env: &Env, report: &mut Report, files: &[Loaded]) {
     }
 }
 
-// ---- the programs that run, and the old versions ----------------------------------------------------------------------
+// ---- the programs that run ------------------------------------------------------------------------------------------
 
 fn check_running(env: &Env, report: &mut Report, version: &str) {
     let root = env.mailbox_root();
@@ -566,39 +545,6 @@ fn check_running(env: &Env, report: &mut Report, version: &str) {
     }
 }
 
-fn check_old(env: &Env, report: &mut Report) {
-    for product in PRODUCTS {
-        let live = old::listeners(&product.mailbox(env));
-        if !live.is_empty() {
-            report.fail(
-                format!(
-                    "{}载入的还是旧版 {}：和 Ropeway 用的信箱不同，两边互相看不见",
-                    old::said(&live),
-                    product.name()
-                ),
-                CLOSE_AND_INSTALL,
-            );
-        }
-        // the plugin, the extension and the registrations have their own lines above
-        let mut left: Vec<String> = old::files(env, product).iter().map(|p| show(p)).collect();
-        if product == Product::Ferry {
-            left.extend(old::parts(env, product).into_iter().filter(|p| p.starts_with("DAZ 脚本")));
-        }
-        if !left.is_empty() {
-            report.fail(
-                format!("旧版 {} 还没有清理完：{}", product.name(), left.join("、")),
-                format!("{CLOSE_AND_INSTALL}，会把它换掉"),
-            );
-        }
-    }
-    for (name, now) in old::RENAMED {
-        if env.var(name).is_some() {
-            let title = format!("环境变量 {name} 是旧名字，现在还认；改名叫 {now}，以后的版本可能不认旧名字");
-            report.add(Kind::Note, title, &[]);
-        }
-    }
-}
-
 // ---- the command ----------------------------------------------------------------------------------------------------
 
 /// Runs every check and prints the report: 1 when a problem was found.
@@ -625,7 +571,6 @@ pub fn status(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i3
     }
     check_code_integrity(env, report, &files);
     check_running(env, report, &version);
-    check_old(env, report);
     let problems = report.count(Kind::Fail);
     if problems == 0 {
         report.say("没有发现问题。");

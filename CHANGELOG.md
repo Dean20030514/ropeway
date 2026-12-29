@@ -9,16 +9,15 @@
 ### 合成一个产品
 
 - Ferry 和 DazBlenderMCP 合成 **Ropeway**：一个发布包 `Ropeway-<版本>.zip`、一个安装程序。解压后双击 `ropeway.exe`，在菜单里选安装、只装互传、检查或卸载，取代原来的两个发布包和里面的五个 `.cmd`；也可以用命令行（`ropeway install|uninstall|status`，原来的 `diagnose` 并进了 `status`）。
-- 装着 Ferry 0.4.0 及更早、DazBlenderMCP 0.2.0 及更早的直接装新的，不用先卸载：旧插件、旧扩展、旧脚本会被换掉（你改过的脚本留着），旧扩展的偏好设置搬进新扩展，AI 客户端里的登记改指 `%USERPROFILE%\.ropeway\server\ropeway.exe`，你自己加的环境变量和参数带过来。见《安装与使用》1.4 节。安装记录从 `%LOCALAPPDATA%\Ferry` 换到 `%USERPROFILE%\.ropeway`；`--skip` 的名字改成 `server`、`clients`、`scripts`、`plugin`、`blender`。
-- DAZ 插件合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：`File > Send To` 下的菜单项和自动载入不变，AI 工具的开关从 Connect > DazBlenderMCP 换到 Connect > Ropeway（装过旧版本的 DAZ 可能还显示旧名，开关照样能用）。旧插件不能和它同时装着，安装时会换掉。
+- 不认旧版：安装程序不再查找和删除 Ferry 0.4.0 及更早、DazBlenderMCP 0.2.0 及更早留下的东西，旧的环境变量名也不认了（两个旧产品都没有公开发布过）。`--skip` 的名字是 `server`、`clients`、`scripts`、`plugin`、`blender`。
+- DAZ 插件合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：`File > Send To` 下的菜单项和自动载入不变，AI 工具的开关从 Connect > DazBlenderMCP 换到 Connect > Ropeway（装过旧版本的 DAZ 可能还显示旧名，开关照样能用）。旧插件不能和它同时装着。
 - Blender 扩展合成一个 `ropeway`（界面上叫 Ropeway），取代 `dbb_bridge` 和 `dazblender_mcp`，侧栏从 Daz 和 MCP 两个标签变成一个 Ropeway 标签。要留意：
-  - 对 Blender 来说这是一个新扩展。安装程序会把旧扩展的偏好设置（DAZ 内容目录、接收开关）搬过来，再卸载旧扩展；不用安装程序、自己从磁盘装扩展的，要先在 编辑 > 偏好设置 > 获取扩展 里卸载旧的再重启 Blender，偏好设置也要重新填。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
   - 原来绑在按钮和菜单项上的快捷键照旧能用（操作的名字没改）。
   - Blender 开着时更新扩展，要重启才用上新版本，没重启时扩展不工作并写明原因。
   - 后台监听的命令从 `blender -b --command dbmcp` 改成 `blender -b --command ropeway`。扩展里编译好的模块只有一个 `dbb_format.pyd`；它被 Windows 或杀毒软件拦下时扩展整个载入不了，Blender 会弹窗写明原因。
 - DAZ 脚本换到内容目录的 `Scripts\Ropeway`（以前是 `Scripts\DazBlenderBridge`），内容库里也在 Scripts > Ropeway 下。
 - 信箱换到用户文件夹下的 `.ropeway\mailbox`，互传和 AI 工具共用一个文件夹、一套规则（以前一个在系统临时文件夹下的 `DazBlenderBridge\mailbox`，一个在 `.dazblendermcp\mailbox`）。DAZ 和 Blender 两边要一起更新：新旧版本互相看不见，会提示对方没在接收。
-- 环境变量改名：`ROPEWAY_MAILBOX`（换信箱位置）、`ROPEWAY_LISTEN`（设为 0 时 DAZ 插件完全不监听，自动载入也停）、`ROPEWAY_SCRIPTS`（换互传脚本的文件夹）、`ROPEWAY_TOOL_SCRIPTS`（换 AI 工具脚本的文件夹）；旧名 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBMCP_LISTEN`、`DBB_SCRIPTS`、`DBMCP_SCRIPTS` 还认。DAZ 端一个没有界面的设置（`DazBlenderBridge/Link` 里的 `mailbox`）去掉了。
+- 环境变量改名：`ROPEWAY_MAILBOX`（换信箱位置）、`ROPEWAY_LISTEN`（设为 0 时 DAZ 插件完全不监听，自动载入也停）、`ROPEWAY_SCRIPTS`（换互传脚本的文件夹）、`ROPEWAY_TOOL_SCRIPTS`（换 AI 工具脚本的文件夹）。DAZ 端一个没有界面的设置（`DazBlenderBridge/Link` 里的 `mailbox`）去掉了。
 - 界面、提示和撤销记录里的名字都换成 Ropeway：AI 工具在 DAZ 和 Blender 撤销列表里的步骤叫“Ropeway <工具名>”，AI 客户端里两个服务器显示为“Ropeway for DAZ Studio”“Ropeway for Blender”（登记的名字仍是 `daz` 和 `blender`）。DAZ 端没指定位置的交换包、渲染图写到 `文档\DAZ 3D\Studio6\Ropeway\` 下（以前是同一处的 `DazBlenderBridge\` 和 `DazBlenderMCP\`，旧文件夹不动）。写进内容目录的文件夹名 `DazBlenderBridge`（形变、姿势、服装、身材预设和贴图）不改，旧场景照常找得到。
 
 ### 改动

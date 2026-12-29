@@ -45,8 +45,8 @@ QString scriptPath(const QString &fileName)
 
 QString findScript(const QString &fileName)
 {
-    QString folder;  // tests: the repository's scripts, or none
-    if (ropeway::firstSet({"ROPEWAY_SCRIPTS", "DBB_SCRIPTS"}, &folder)) {
+    const QString folder = qEnvironmentVariable("ROPEWAY_SCRIPTS");  // tests: the repository's scripts, or none
+    if (!folder.isEmpty()) {
         const QString path = QDir::cleanPath(QDir::fromNativeSeparators(folder) + QStringLiteral("/") + fileName);
         return QFileInfo::exists(path) ? path : QString();
     }

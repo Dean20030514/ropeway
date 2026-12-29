@@ -23,7 +23,6 @@ const util = require("./dbb_util.js");
 
 const FORMAT = "ropeway-mailbox";
 const VERSION = "0.1";
-const ENVS = ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"]; // the old names count while the new one is not set (M1)
 const ACTION = "import_package";
 const INBOX = { blender: "inbox/blender", daz: "inbox/daz" };
 const APP_NAMES = { blender: "Blender", daz: "DAZ Studio" };
@@ -76,7 +75,7 @@ function homeRoot() {
 }
 
 function defaultRoot() {
-    return slashes(ENVS.map(env).filter(function (v) { return v !== ""; })[0] || homeRoot());
+    return slashes(env("ROPEWAY_MAILBOX") || homeRoot()); // M1
 }
 
 // The mailbox folder: `custom` (tests), else the default.

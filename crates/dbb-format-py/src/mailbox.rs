@@ -133,8 +133,7 @@ fn all_to_py<'py>(py: Python<'py>, values: &[Value]) -> PyResult<Bound<'py, PyLi
 
 // ---------------------------------------------------------------- the folder and the sender's side
 
-/// The mailbox folder (M1): the first of `ENVS` that `environ` (default `os.environ`) has and that is not empty, else
-/// `<home>/.ropeway/mailbox`.
+/// The mailbox folder (M1): the one `ENV` names in `environ` (default `os.environ`), else `<home>/.ropeway/mailbox`.
 #[pyfunction]
 #[pyo3(signature = (environ = None))]
 fn default_root(py: Python<'_>, environ: Option<Bound<'_, PyAny>>) -> PyResult<String> {
@@ -142,13 +141,8 @@ fn default_root(py: Python<'_>, environ: Option<Bound<'_, PyAny>>) -> PyResult<S
         Some(environ) => environ,
         None => py.import("os")?.getattr("environ")?,
     };
-    let mut found = Vec::new();
-    for name in M::ENVS {
-        let value: Option<OsString> = environ.call_method1("get", (name,))?.extract()?;
-        found.push((name, value));
-    }
-    let root = M::root_from(|name| found.iter().find(|(n, _)| *n == name).and_then(|(_, v)| v.clone()));
-    Ok(path_text(&root))
+    let value: Option<OsString> = environ.call_method1("get", (M::ENV,))?.extract()?;
+    Ok(path_text(&M::root_from(|_| value.clone())))
 }
 
 /// Read and check a message ("Presence", "Request" or "Reply"); unknown fields are allowed.
@@ -464,7 +458,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("FORMAT", records::FORMAT)?;
     m.add("VERSION", records::VERSION)?;
     m.add("ENV", M::ENV)?;
-    m.add("ENVS", PyTuple::new(py, M::ENVS)?)?;
     m.add("CLAIM_WAIT_S", M::CLAIM_WAIT_S)?;
     m.add("MailboxError", py.get_type::<MailboxError>())?;
     m.add_class::<PyListener>()?;

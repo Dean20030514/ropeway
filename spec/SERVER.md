@@ -273,11 +273,10 @@ frames by `tests/daz/hand_and_pose.dsa`), and D2's busy reasons for a dialog (it
 to D21 also by `crates/ropeway/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
-- **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` (or, while it is not set, its old
-  name `DBMCP_LISTEN=0`) keeps the plugin from listening at all: no presence, no claims, nothing written into the
-  mailbox, for the transfer's packages too. `ROPEWAY_TOOL_SCRIPTS=<folder>` (older name `DBMCP_SCRIPTS`) runs
+- **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` keeps the plugin from listening at all: no presence, no claims, nothing written into the
+  mailbox, for the transfer's packages too. `ROPEWAY_TOOL_SCRIPTS=<folder>` runs
   `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the repository's script). Test instances of
-  the transfer that test neither end of the transfer and DAZ汉化's set one of the two `LISTEN` names to 0 and the
+  the transfer that test neither end of the transfer and DAZ汉化's set it to 0 and the
   mailbox to a scratch folder; the AI tools' own set only the mailbox.
 - **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
   It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
@@ -403,9 +402,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
   needs Iray's `Max Time` anyway.
 - **D11 Sending to Blender.** `export_to_blender` writes an exchange package with the transfer's own exporter,
-  `dbb_export.js`. The plugin finds it and hands the tool script its folder: `ROPEWAY_SCRIPTS` (older name
-  `DBB_SCRIPTS`) when it is set, else `Scripts/Ropeway` in the native and built-in content directories
-  (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is `failed`,
+  `dbb_export.js`. The plugin finds it and hands the tool script its folder: `ROPEWAY_SCRIPTS` when it
+  is set, else `Scripts/Ropeway` in the native and built-in content directories; without it the call is `failed`,
   saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts of another version than the plugin's
   (the module's `PLUGIN_VERSION`, older, newer or none), telling the user to close Daz Studio and then run `ropeway.exe`
   from the current release package, which installs the plugin, the Daz scripts and the Blender extension together; both
@@ -669,8 +667,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
 
 The extension `ropeway` (`../blender/ropeway`, Blender 5.2 and later; `cargo xtask build-blender-ext` puts the compiled
 module `dbb_format` into it) is the listener (M4 to M15) in every Blender that has it enabled, for these tools and for
-Daz Studio's packages (M16 to M19). It is one extension for both since root plan item 71: while one of the two it
-replaced (`dbb_bridge`, `dazblender_mcp`) is enabled, or after an update until Blender is restarted, it registers its
+Daz Studio's packages (M16 to M19). After an update, until Blender is restarted, it registers its
 preferences and a notice only and does not listen (`tests/blender/test_update_synth.py`). Its tools (`ai/`) are
 Python on Blender's main thread. B1 to B23 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,

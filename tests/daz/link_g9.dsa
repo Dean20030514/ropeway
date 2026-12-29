@@ -70,8 +70,7 @@
         out.info.paths = {
             homeRoot: link.homeRoot(), defaultRoot: link.defaultRoot(), root: link.root(""),
             homePath: String(new DzDir(App.getHomePath()).homePath()), envHome: env("USERPROFILE"),
-            envMailbox: env("ROPEWAY_MAILBOX"), envOldMailboxes: [env("DBMCP_MAILBOX"), env("DBB_MAILBOX")],
-            envListen: env("ROPEWAY_LISTEN"), envDbmcpListen: env("DBMCP_LISTEN"),
+            envMailbox: env("ROPEWAY_MAILBOX"), envListen: env("ROPEWAY_LISTEN"),
         };
     });
 

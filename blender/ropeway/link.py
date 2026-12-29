@@ -44,7 +44,7 @@ def sender():
 
 
 def mailbox_root():
-    """The mailbox folder: `$ROPEWAY_MAILBOX` (or its old name `$DBB_MAILBOX`), else %USERPROFILE%\\.ropeway\\mailbox,
+    """The mailbox folder: `$ROPEWAY_MAILBOX`, else %USERPROFILE%\\.ropeway\\mailbox,
     the folder Daz Studio's side finds too (no preference: a folder set only in Blender left the two programs unable to
     see each other)."""
     return mailbox.default_root()
@@ -53,7 +53,7 @@ def mailbox_root():
 def package_root():
     """Where a package for Daz Studio goes that belongs to no imported one: the system temp folder, or beside a mailbox
     that the environment moved (tests)."""
-    if any(os.environ.get(name) for name in mailbox.ENVS):
+    if os.environ.get(mailbox.ENV):
         return os.path.join(os.path.dirname(mailbox_root()), "to-daz")
     return os.path.join(tempfile.gettempdir(), "Ropeway", "to-daz")
 

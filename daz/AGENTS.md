@@ -42,8 +42,8 @@ conventions and the shared decisions are there. Paths are from the repository ro
 ## Interfaces the AI tools call
 
 `dbmcp_tools.dsa` loads `dbb_export.js` and `dbb_import.js` from the folder the plugin gives it (`scripts` of its job:
-`Scripts\Ropeway` in the content directories, or the folder `ROPEWAY_SCRIPTS`, older name `DBB_SCRIPTS`, names). Renaming one of these,
-or changing its parameters or its result's structure, changes the tools in the same commit (user decision 2026-12-06):
+`Scripts\Ropeway` in the content directories, or the folder `ROPEWAY_SCRIPTS` names). Renaming one of these, or
+changing its parameters or its result's structure, changes the tools in the same commit (user decision 2026-12-06):
 
 - `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, simulate,
   poseOnly, slidersOnly, allCameras, allLights, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with

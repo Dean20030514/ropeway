@@ -300,44 +300,6 @@ fn a_blender_extension() {
     line(&out, "✗ Blender 5.3：扩展是 0.4.9，应该是 0.5.0");
 }
 
-/// Ours does nothing while one of the two it replaced is enabled (root plan item 71), and an old plugin beside ours
-/// registers the same actions (item 70).
-#[test]
-fn what_is_left_of_the_old_versions() {
-    let c = installed();
-    let env = c.env(&ALL);
-    c.profile("5.2").put("user_default", "dbb_bridge", "0.4.0", true);
-    c.profile("5.3").put("user_default", "dazblender_mcp", "0.2.0", false);
-    write(&c.plugins().join(OLD_DLLS[1]), "MZ old");
-    let (code, out) = status(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    let (what, fix) = line(&out, "✗ Blender 5.2：");
-    assert!(what.ends_with("旧扩展 Ferry 还启用着，Ropeway 扩展在它停用前不工作"), "{out}");
-    assert!(fix.starts_with(FIX) && fix.ends_with("编辑 > 偏好设置 > 获取扩展 里卸载 Ferry"), "{out}");
-    assert!(line(&out, "✗ Blender 5.3：").0.ends_with("旧扩展 DazBlenderMCP 还装着"), "{out}");
-    let what = format!("还有旧插件 {}，不能和 dsp_Ropeway.dll 同时装着", OLD_DLLS[1]);
-    assert!(line(&out, "✗ DAZ 插件：").0.ends_with(&what), "{out}");
-    // their own files, before and after they are replaced
-    let c = Case::new();
-    let mut env = c.env(&ALL);
-    old_versions(&c, &env);
-    for (name, value) in [("DBB_MAILBOX", "D:\\box"), ("DBMCP_LISTEN", "1")] {
-        env.vars.insert(name.into(), value.into());
-    }
-    let presence = env.home.join(".dazblendermcp").join("mailbox").join("presence").join("blender-12.json");
-    write_presence(&presence, 2.0);
-    let (code, out) = status(&c, &env);
-    assert_eq!(code, 1, "{out}");
-    assert!(line(&out, "✗ Blender 5.2：没有安装扩展").0.ends_with("装着旧扩展 Ferry"), "{out}");
-    line(&out, "✗ Codex：daz 登记的是旧版 DazBlenderMCP 的服务器");
-    line(&out, "✗ Blender（进程 12）载入的还是旧版 DazBlenderMCP：和 Ropeway 用的信箱不同，两边互相看不见");
-    let ferry = line(&out, "✗ 旧版 Ferry 还没有清理完：").0;
-    assert!(ferry.contains(&show(&env.local().join("Ferry"))) && ferry.contains("DAZ 脚本 "), "{out}");
-    line(&out, "✗ 旧版 DazBlenderMCP 还没有清理完：");
-    line(&out, "! 环境变量 DBB_MAILBOX 是旧名字，现在还认；改名叫 ROPEWAY_MAILBOX");
-    line(&out, "! 环境变量 DBMCP_LISTEN 是旧名字，现在还认；改名叫 ROPEWAY_LISTEN");
-}
-
 #[test]
 fn smart_app_control() {
     let c = Case::new();

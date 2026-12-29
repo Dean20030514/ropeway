@@ -15,11 +15,10 @@
 // It also adds the menu items File > Send To > Send to Blender, Send Pose to Blender, Send to Blender... and Load from
 // Blender... (DbbActions.h) and the switch Connect > Ropeway > Allow AI Scripts (DbmcpScriptsAction.h).
 //
-// Environment (tests and sibling repositories); the first name set counts, the ones in brackets are the older names:
-// ROPEWAY_MAILBOX moves the mailbox (M1, older names there); ROPEWAY_LISTEN=0 [DBMCP_LISTEN] keeps the plugin from
-// listening at all (no presence, no claims; the menu items work); ROPEWAY_SCRIPTS [DBB_SCRIPTS] names the folder of the
-// transfer's scripts; ROPEWAY_TOOL_SCRIPTS [DBMCP_SCRIPTS] names a folder whose dbmcp_tools.dsa is run in place of the
-// built-in one (live tests of the repository's script without reinstalling the DLL).
+// Environment (tests and sibling repositories): ROPEWAY_MAILBOX moves the mailbox (M1); ROPEWAY_LISTEN=0 keeps the plugin
+// from listening at all (no presence, no claims; the menu items work); ROPEWAY_SCRIPTS names the folder of the transfer's
+// scripts; ROPEWAY_TOOL_SCRIPTS names a folder whose dbmcp_tools.dsa is run in place of the built-in one (live tests of
+// the repository's script without reinstalling the DLL).
 #include "DbbActions.h"
 #include "DbmcpBusy.h"
 #include "DbmcpScriptsAction.h"
@@ -78,19 +77,10 @@ QJsonObject reasonOf(const char *kind)
     return QJsonObject{{QStringLiteral("kind"), QString::fromLatin1(kind)}};
 }
 
-// The variable that says not to listen, or null
-const char *listeningOff()
-{
-    QString value;
-    const char *name = ropeway::firstSet({"ROPEWAY_LISTEN", "DBMCP_LISTEN"}, &value);
-    return value == QLatin1String("0") ? name : nullptr;
-}
-
 // The tool script to run in place of the built-in one, or empty
 QString toolScriptPath()
 {
-    QString folder;
-    ropeway::firstSet({"ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"}, &folder);
+    const QString folder = qEnvironmentVariable("ROPEWAY_TOOL_SCRIPTS");
     return folder.isEmpty() ? QString()
                             : QDir::cleanPath(QDir::fromNativeSeparators(folder) + QLatin1Char('/')
                                               + QLatin1String(kToolScript));
@@ -145,9 +135,9 @@ protected:
     void startup() override
     {
         DzPlugin::startup();
-        if (const char *off = listeningOff()) {
-            note(QStringLiteral("plugin %1 started, not listening (%2=0)")
-                     .arg(QStringLiteral(ROPEWAY_PLUGIN_VERSION), QLatin1String(off)));
+        if (qEnvironmentVariable("ROPEWAY_LISTEN") == QLatin1String("0")) {
+            note(QStringLiteral("plugin %1 started, not listening (ROPEWAY_LISTEN=0)")
+                     .arg(QStringLiteral(ROPEWAY_PLUGIN_VERSION)));
             return;
         }
         m_timer = std::make_unique<QTimer>();

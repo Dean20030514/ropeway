@@ -17,7 +17,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 
 - `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets the mailbox to a temporary folder
-  (`ROPEWAY_MAILBOX` and both older names): Export to
+  (`ROPEWAY_MAILBOX`): Export to
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
   requests in the user's shared mailbox (then `%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the
   same day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.

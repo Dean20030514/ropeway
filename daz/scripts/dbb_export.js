@@ -503,9 +503,11 @@ function instanceRecord(instance, id, targetId, parentIdOf, warnings) {
     return rec;
 }
 
+const MOVE_CONTROLS = ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot", "Scale", "XScale", "YScale", "ZScale"];
+
 function hasMoves(node) {
     // whether the node's place, turn or size has keys of its own
-    return ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot", "Scale", "XScale", "YScale", "ZScale"].some(function (k) {
+    return MOVE_CONTROLS.some(function (k) {
         const p = node["get" + k + "Control"] ? node["get" + k + "Control"]() : null;
         return !!p && p.getNumKeys() > 1;
     });
@@ -3525,6 +3527,87 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
     return { timeline: tl, byKey: byKey, caches: cacheByKey, cameras: cameraAnims };
 }
 
+function changesInRange(prop, range) {
+    // whether a property's keys give it more than one value in the play range
+    const n = prop && prop.getNumKeys ? prop.getNumKeys() : 0;
+    if (n < 2) {
+        return false;
+    }
+    const times = [range.start, range.end];
+    for (let i = 0; i < n; i++) {
+        const t = prop.getKeyTime(i);
+        if (t > range.start && t < range.end) {
+            times.push(t);
+        }
+    }
+    const at = function (t) {
+        if (prop.inherits("DzColorProperty")) {
+            const c = prop.inherits("DzFloatColorProperty") ? prop.getFloatColorValue(t) : prop.getColorValue(t);
+            return [c.red, c.green, c.blue].join(" ");
+        }
+        return String(prop.getValue(t));
+    };
+    const first = at(times[0]);
+    return times.some(function (t) { return at(t) !== first; });
+}
+
+function warnStill(entries, lights, exportedId, warnings) {
+    // Root plan item 116: what is animated in the play range and goes only as it is at the current frame: lights (their
+    // settings, and their moves, those of what holds them and is not exported included), materials, Iray's environment
+    // and tone mapping. In Daz Studio 6 the first can be keyed by hand; materials and render settings only by a script,
+    // until the scene is opened again (tests/daz/still_warnings.dsa).
+    const range = Scene.getPlayRange();
+    function changing(element, into) {
+        const found = [];
+        animatedProperties(element, found);
+        found.forEach(function (p) {
+            const label = String(p.getLabel ? p.getLabel() : p.getName());
+            if (into.indexOf(label) < 0 && changesInRange(p, range)) {
+                into.push(label);
+            }
+        });
+    }
+    function moves(node, into) {
+        changing({ getNumProperties: function () { return MOVE_CONTROLS.length; }, getProperty: function (i) {
+            const get = "get" + MOVE_CONTROLS[i] + "Control";
+            return node[get] ? node[get]() : null;
+        } }, into);
+    }
+    function warn(what, names) {
+        if (names.length) {
+            warnings.push(what + " is animated, but only sent as at the current frame: " + names.slice(0, 6).join(", ")
+                + (names.length > 6 ? ", ..." : ""));
+        }
+    }
+    lights.forEach(function (l) {
+        const names = [];
+        changing(l.node, names);
+        for (let n = l.node.getNodeParent(); n && !exportedId(n); n = n.getNodeParent()) {
+            if (n.inherits("DzBone") && n.getSkeleton && exportedId(n.getSkeleton())) {
+                break; // goes with that bone in Blender
+            }
+            moves(n, names);
+        }
+        warn("the light " + l.node.getLabel(), names);
+    });
+    entries.forEach(function (e) {
+        const geo = e.reference ? null : geometryOf(e.node);
+        const names = [];
+        for (let i = 0; geo && i < geo.shape.getNumMaterials(); i++) {
+            changing(geo.shape.getMaterial(i), names);
+        }
+        warn("a material of " + e.node.getLabel(), names);
+    });
+    const names = [];
+    const holders = renderHolders();
+    holders.forEach(function (h) { changing(h, names); });
+    const sun = propValue(renderProp(holders, "SS Sun Direction"), null);
+    if (sun && sun.getNodeParent) {
+        moves(sun, names);
+    }
+    warn("Iray's environment or tone mapping", names);
+}
+
 // Daz Studio's content directories in its Content Directory Manager's order, absolute with "/" (spec/FORMAT.md
 // Manifest.content_dirs, plan item 12.2): "Blender to Daz" saves into the first that exists when the user set none.
 // `given` (exportPackage's opts.contentDirs) replaces them: tests list folders of their own, never the user's.
@@ -4001,6 +4084,9 @@ function exportPackageNow(opts, made) {
                 rec.animation = anim.cameras[rec.id];
             }
         });
+        if (!update) {
+            warnStill(entries, lightEntries, exportedId, warnings);
+        }
         timings.animation = Date.now() - t;
     } else if (cached.length) {
         anim = stillCaches(cached, warnings);

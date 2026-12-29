@@ -48,6 +48,7 @@
 - 场景里有两个一样的人物时，只发姿势、更新体形或材质、单独送衣服，都按 DAZ 里的名字（“Genesis 9”“Genesis 9 (2)”）对上各自的那个，两个可以一起发。以前要先在 Blender 里选中，一起发会被拒绝。
 - 第一次从 DAZ 导入时，场景的颜色和明暗也跟 DAZ 的 Iray 出图一致：视图变换从 Blender 默认的 AgX 换成 Standard，并照 DAZ 的 Burn Highlights、Crush Blacks 和 Gamma 调好曲线（以前只换曝光，画面发灰）。很亮的地方会更早变成纯白；更喜欢 AgX 的，在导入窗口或扩展的偏好设置里关掉“颜色和 DAZ Studio 一致”。AI 工具 `import_daz_package`、`send_to_blender` 有同样的选项 `match_colors`。
 - 身上有 Geograft 的人物，长在身体上的 Strand-Based 头发和 dForce 头发也跟着头皮动。以前会提示“strands not bound”，头发留在原地不动；这样导入过的人物要重新导入一次。
+- 带动画发送时，灯光、材质、环境或色调映射在播放范围里有变化的，结果里点名提醒：它们只带当前帧的样子。以前一声不吭。
 - 几处小改动：
   - DAZ 的发送对话框里，dForce 衣服和道具怎么过去是一个列表：跟着 Blender 里的姿势动、保持在 DAZ 里模拟好的形状（不带动画时也行）、先跑一次 dForce 再保持。要发送的东西里没有 dForce 时不出现。
   - 人物已经在 Blender 场景里又整个发送一次时，结果里写明这次又多造了一个，以及想改原来那个该选哪一项。

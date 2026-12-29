@@ -665,6 +665,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   at frame 25 (1.0, 3.8 degrees); bones and morph values agreed. With Blender's preserve volume off: 0.012 cm at the
   wrist and 0.74 cm elsewhere. Daz's blended dual quaternion skinning with scale is not modelled (plan item 3's known
   limitation); `anim_g9.dsa` keys no bone scale since.
+- **What else can have keys** (20261229-041342-B7, a script's `setValue(t, v)`): `canAnimate()` is true for a light's
+  colour, intensity, flux, temperature, spread, beam exponent, size and `Illumination`, and their keys are saved with the
+  scene. It is false for every property of an Iray Uber material and of the Environment and Tonemapper nodes. A
+  material's keys can still be made after `setCanAnimate(true)` and `getValue()` follows them, but the saved scene has
+  none of them; the render settings' stay at one key. There is no aniMate pane or action in 6.26.
 - Runs: probe 20261207-005646-Anim; `anim_g9.dsa` 20261207-010626-Anim (13 frames, no shirt), 20261207-011153-Anim
   (play range not widened: 31 frames), 20261207-011820-Anim (the scaled wrist), then the passing run below.
 

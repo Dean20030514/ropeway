@@ -1,0 +1,91 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 116 acceptance (self-checking, no Daz content but the Iray Uber preset): what is animated and goes only
+// as it is at the current frame is named in the result of a send. A square and a spot light, with its animation:
+//   still     nothing keyed: no such line
+//   keyed     two keys on the light and two on the material (Daz's own panes cannot key a material; a script can, until
+//             the scene is opened again): a line for each, no more
+//   held      the light under a group that turns: the turn is named too
+//   one       one frame only: no such line
+//   constant  two keys of one value: no such line
+// Run: cargo xtask daz-run transfer --script tests\daz\still_warnings.dsa --instance Still --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const UBER = "C:/Users/Public/Documents/My DAZ 3D Library/Shader Presets/Iray/DAZ Uber/!Iray Uber Base.duf";
+    const out = { ok: false, errors: {}, timings: {}, info: { said: {} }, checks: {} };
+    const step = h.stepper(out);
+    const LAST = 10 * Scene.getTimeStep();
+    const GOES = " is animated, but only sent as at the current frame: ";
+
+    function surfaceOf(node) { return node.getObject().getCurrentShape().getMaterial(0); }
+    function key(prop, first, last) {
+        prop.setValue(0, first);
+        prop.setValue(LAST, last);
+    }
+    function said(name, nodes, animation) {
+        const r = dbb.exportPackage({ folder: dir + "/pkg-" + name, nodes: nodes, animation: animation });
+        if (!r.ok) { throw new Error(name + ": " + r.warnings.join("; ")); }
+        out.info.said[name] = r.warnings;
+        return r.warnings.filter(function (w) { return w.indexOf(GOES) >= 0; });
+    }
+
+    step("run", function () {
+        Scene.clear();
+        processEvents();
+        Scene.setAnimRange(new DzTimeRange(0, LAST));
+        Scene.setPlayRange(new DzTimeRange(0, LAST));
+        Scene.setTime(0);
+        const obj = dir + "/square.obj";
+        dbb.writeText(obj, ["g square", "usemtl s", "v -50 0 -50", "v 50 0 -50", "v 50 0 50", "v -50 0 50",
+            "vt 0 0", "vt 1 0", "vt 1 1", "vt 0 1", "f 4/4 3/3 2/2 1/1", ""].join("\n"));
+        const square = iray.importObj(obj);
+        square.setLabel("Square");
+        iray.selectOnly(square);
+        surfaceOf(square).select(true);
+        App.getContentMgr().openFile(UBER, true);
+        processEvents();
+        const lamp = new DzSpotLight();
+        lamp.setLabel("Lamp");
+        Scene.addNode(lamp);
+        const both = [square, lamp];
+
+        out.checks.still = said("still", both, true).length === 0;
+
+        const flux = lamp.findProperty("Flux");
+        const luminance = surfaceOf(square).findProperty("Luminance");
+        out.info.byHand = { flux: flux.canAnimate(), luminance: luminance.canAnimate() };
+        key(flux, 1500, 3000);
+        luminance.setCanAnimate(true);
+        key(luminance, 0, 5000);
+        out.info.keys = [flux.getNumKeys(), luminance.getNumKeys()];
+        const keyed = said("keyed", both, true);
+        out.checks.keyed = keyed.length === 2 && keyed[0] === "the light Lamp" + GOES + flux.getLabel()
+            && keyed[1] === "a material of Square" + GOES + luminance.getLabel();
+
+        const group = new DzGroupNode();
+        group.setLabel("Holder");
+        Scene.addNode(group);
+        group.addNodeChild(lamp, true);
+        key(group.getYRotControl(), 0, 90);
+        const held = said("held", both, true);
+        out.checks.held = held.length === 2
+            && held[0] === "the light Lamp" + GOES + flux.getLabel() + ", " + group.getYRotControl().getLabel();
+        out.checks.one = said("one", both, false).length === 0;
+
+        key(group.getYRotControl(), 90, 90);
+        key(flux, 1500, 1500);
+        key(luminance, 5000, 5000);
+        out.info.sameKeys = [flux.getNumKeys(), luminance.getNumKeys()];
+        out.checks.constant = said("constant", both, true).length === 0;
+    });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 5
+        && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+    h.finish(dbb, dir, out, {});
+})();

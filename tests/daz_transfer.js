@@ -91,8 +91,8 @@ const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: 
     DzDForceModifier: ["DzModifier"], DzDForceHairGenerationModifier: ["DzModifier"], DzMeshSmoothModifier: ["DzModifier"], DzMorph: ["DzModifier"],
     DzFloatProperty: ["DzNumericProperty"], DzBoolProperty: ["DzNumericProperty"],
     DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [], DzPushNode: ["DzNode"], DzGroupNode: ["DzNode"],
-    DzInstanceNode: ["DzNode"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
-const EMPTY = ["DzBone", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
+    DzInstanceNode: ["DzNode"], DzPointLight: ["DzLight", "DzNode"], DzColorProperty: ["DzProperty"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
+const EMPTY = ["DzBone", "DzPointLight", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
 const IDENTITY = { m11: 1, m12: 0, m13: 0, m14: 0, m21: 0, m22: 1, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0 };
@@ -115,6 +115,15 @@ function smoothing(item) {
         getCollisionItem: () => item, getName: () => "Mesh Smoothing" });
 }
 
+// a property with a key a frame, each value for one of them (a colour: [r, g, b])
+function keyed(name, values) {
+    const at = (t) => values[Math.round((t === undefined ? scene.time : t) / STEP)];
+    const colour = Array.isArray(values[0]);
+    return kind(colour ? "DzColorProperty" : "DzFloatProperty", { getName: () => name, getLabel: () => name + " (label)",
+        getNumKeys: () => values.length, getKeyTime: (i) => i * STEP, getValue: at,
+        getColorValue: (t) => ({ red: at(t)[0], green: at(t)[1], blue: at(t)[2] }), elementID: ++nextId });
+}
+
 // a morph of a quad: lifts vertex 0 by `lift` cm at 1. o: { value, uri, group, locked }
 function morph(name, lift, options) {
     const o = Object.assign({ value: 0, uri: "/data/DAZ%203D/Morphs/" + name + ".dsf#" + name, group: "/Morphs", locked: false },
@@ -132,7 +141,7 @@ function morph(name, lift, options) {
 // centre (the x of it and its items), size, target, single, items (the x of an instance group's) }
 function node(label, options) {
     const o = Object.assign({ cls: "DzNode", drape: 6, draped: false, cached: 4, modifiers: [], bones: [], hidden: [],
-        faces: 1, hiddenFaces: [], skin: [], children: [], x: 0, centre: 0, size: 1, items: [] },
+        faces: 1, hiddenFaces: [], skin: [], children: [], x: 0, centre: 0, size: 1, items: [], keyed: [] },
         options);
     const at = (x, size) => Object.assign({}, IDENTITY, { m11: size, m22: size, m33: size, m14: x });
     const base = [[0, 100, 0], [10, 100, 0], [10, 100, 10], [0, 100, 10]];
@@ -148,8 +157,8 @@ function node(label, options) {
         } };
     const image = kind("DzImageProperty", { getLabel: () => "Base Color", getName: () => "Base Color",
         getValue: () => o.texture ? { getFilename: () => o.texture } : null });
-    const material = { getName: () => "Cloth", getMaterialName: () => "Iray Uber", getNumProperties: () => 1,
-        getProperty: () => image };
+    const material = { getName: () => "Cloth", getMaterialName: () => "Iray Uber", getNumProperties: () => 1 + o.keyed.length,
+        getProperty: (i) => i ? o.keyed[i - 1] : image };
     // Daz's own marking, on the mesh it is given: a bone's own faces (its option `skin`)
     const shape = { getGeometry: () => mesh, getNumMaterials: () => 1, getMaterial: () => material,
         setFacetsForNodeVisibility: (figure, target, isRender) => {
@@ -173,7 +182,8 @@ function node(label, options) {
         getNodeChildren: (all) => o.children.concat(all ? [].concat(...o.children.map((k) => k.getNodeChildren(true))) : []),
         getNodeParent: () => o.parent || null, getWSTransform: () => at(o.x, o.size),
         getOrigin: () => ({ x: o.centre, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
-        getNumProperties: () => 0, findProperty: () => null, select: () => {},
+        getNumProperties: () => EMPTY.includes(o.cls) ? o.keyed.length : 0, getProperty: (i) => o.keyed[i],
+        findProperty: () => null, select: () => {},
         addDataItem: (item) => { o.items = (o.items || []).concat([item]); },
         findDataItem: (name) => (o.items || []).filter((i) => i.name === name)[0] || null });
     o.children.forEach((k) => { k.o.parent = n; });
@@ -207,7 +217,7 @@ function node(label, options) {
 function start() {
     scene = { nodes: [], time: 0, selected: [], simulate: () => {
         scene.nodes.forEach((n) => { if (n.o.type && !n.o.frozen) { n.o.draped = true; } });
-    }, asked: [], shown: [], status: [], answer: 0, loads: [] };
+    }, asked: [], shown: [], status: [], answer: 0, loads: [], render: [] };
     failing.clear();
 }
 
@@ -232,7 +242,7 @@ Object.assign(globalThis, {
     App: { getTempPath: () => DAZ_TEMP, longVersionString: "6.26.0.0", getSimulationMgr: () => manager,
         getDocumentsPath: () => TMP + "/documents", showPrompts: () => false, statusLine: (t) => { scene.status.push(t); },
         getContentMgr: () => ({ getNumContentDirectories: () => 0, contentDirectoryIsMapped: (d) => d !== TMP + "/unmapped" }),
-        getRenderMgr: () => ({ getRenderElementObjects: () => [], getActiveRenderer: () => null,
+        getRenderMgr: () => ({ getRenderElementObjects: () => scene.render, getActiveRenderer: () => null,
             getRenderOptions: () => ({ imageSize: { width: 10, height: 10 }, setAspectRatio: () => {} }) }) },
     MainWindow: { getViewportMgr: () => { throw new Error("no viewport"); } },
     MessageBox: { question: (text) => { scene.asked.push(text); return scene.onQuestion ? scene.onQuestion() : 0; },
@@ -322,6 +332,30 @@ function loads(answer) {
 
 const cases = {
     // ---- the export
+    "what is animated and goes only as it is now is named"() {
+        const moving = keyed("YRotate", [0, 45, 90]);
+        const lamp = node("Lamp", { cls: "DzPointLight", keyed: [keyed("Intensity", [1, 0.5, 0]),
+            keyed("Color", [[255, 0, 0], [255, 0, 0], [0, 0, 255]]), keyed("Flux", [1500, 1500, 1500])] });
+        const holder = node("Holder", { cls: "DzGroupNode", children: [lamp] });
+        holder.getYRotControl = () => moving;
+        const still = node("Still", { cls: "DzPointLight", keyed: [keyed("Intensity", [1, 1, 1])] });
+        const wall = node("Wall", { keyed: [keyed("Luminance", [0, 0, 5]), keyed("Glossiness", [1, 1, 1])] });
+        const env = { findProperty: () => null, getNumProperties: () => 1, getProperty: () => keyed("Environment Intensity", [1, 2, 3]) };
+        scene.render = [env];
+        const said = (nodes, options) => send(nodes, options).warnings.filter((w) => w.includes("animated"));
+        const goes = " is animated, but only sent as at the current frame: ";
+        assert.deepEqual(said([lamp, still, wall], { animation: true }), [
+            "the light Lamp" + goes + "Intensity (label), Color (label), YRotate (label)",
+            "a material of Wall" + goes + "Luminance (label)",
+            "Iray's environment or tone mapping" + goes + "Environment Intensity (label)"]);
+        assert.deepEqual(said([lamp, still, wall]), []); // one frame was asked for
+        // what holds the light goes too: the light is on it in Blender
+        const stand = node("Stand", { children: [node("Bulb", { cls: "DzPointLight" })] });
+        stand.getYRotControl = () => moving;
+        scene.render = [];
+        assert.deepEqual(said([stand, stand.o.children[0]], { animation: true }), []);
+        assert.deepEqual(said([stand.o.children[0]], { animation: true }), ["the light Bulb" + goes + "YRotate (label)"]);
+    },
     "cancelled after dForce ran: the answer says that it did"() {
         const shirt = node("Shirt", { type: 1 });
         const before = send([shirt], { simulate: true, progress: () => false });

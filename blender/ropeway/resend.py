@@ -221,7 +221,7 @@ def _find(context, rec, refuse):
     if not named:
         refuse(f"{why}, so there is nothing to update: send the whole figure")
     if len(named) > 1:
-        chosen = importer.selected_figures(context, named)
+        chosen = importer.meant_figures(context, named, label)
         if len(chosen) != 1:
             refuse(f"{len(named)} figures {label} are in this scene: select the one to update")
         named = chosen

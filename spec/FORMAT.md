@@ -320,8 +320,9 @@ animation of figures already imported, without their meshes.
   fitted figures' controls may lack links Daz makes only when a morph is dialled (see "Sliders"); after a whole export
   in the same session they are there.
 - Reader: each `update_of` figure is found as a `fitted_to` figure is (see "Fitted to a figure not in the package":
-  the same name, `asset_url` and vertex count, bone centres and rest-shape samples within 0.001 cm, the selected one
-  when several fit). When one is not found the reader changes nothing and says to send the whole figure first. On the
+  the same name, `asset_url` and vertex count, bone centres and rest-shape samples within 0.001 cm; when several fit,
+  the only one imported under the same `label`, else the selected one). When one is not found the reader changes nothing
+  and says to send the whole figure first. On the
   figure's armature: the armature object takes `world_matrix`; every bone of the update and of the figures fitted to
   it that the armature has takes its `pose` as on import (bones with slider parts the user's part); every slider
   Control the armature has a property for takes its `value`, except shape sliders: the shape stays what the user set
@@ -385,7 +386,7 @@ in File > Import). Their materials: "Material updates", with it or alone.
   shape kept ("Fitted to a figure not in the package"), so a sculpt does not make the reader refuse a later update or
   clothing.
 - The figure is the one with the same name, `asset_url` and vertex count, whatever its shape: the only one in the scene,
-  or the selected one. Before anything changes the reader refuses, saying why, when there is none or several; when its
+  else the only one imported under the same `label`, else the selected one. Before anything changes the reader refuses, saying why, when there is none or several; when its
   mesh has other faces or another vertex order, its bones other names, parents, axes or rotation orders; when the package
   lacks a slider the figure has, a `shape` or `expression` morph it was imported with, or every `corrective` one; when a
   new morph has the name of a shape key of the user's; when its data is linked or shared, or its armature is hidden. A

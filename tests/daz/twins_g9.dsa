@@ -1,0 +1,80 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 111 acceptance, Daz side: two Genesis 9 of one shape (read only), which only their labels tell apart.
+// pkg-whole has both at rest; then, as pose updates: pkg-both (a random pose each, the second selected first),
+// pkg-second (the second alone, posed anew) and pkg-renamed (the same again with the second's label changed). What Daz
+// showed of both bodies (cached geometry at base resolution, cm) in truth.json, per package and figure.
+// Run: cargo xtask daz-run transfer --script tests\daz\twins_g9.dsa --instance Twins --timeout 1200
+// then: cargo xtask blender-run --version all tests/blender/check_twins_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = {};
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out) && ["pkg-whole", "pkg-both", "pkg-second", "pkg-renamed"].every(function (k) {
+            return out.exports[k] && out.exports[k].ok;
+        });
+        h.finish(dbb, dir, out, { "truth.json": truth });
+    }
+
+    const figures = step("load", function () {
+        const list = [];
+        [false, true].forEach(function (merge) {
+            const before = {};
+            for (let i = 0; i < Scene.getNumSkeletons(); i++) { before[Scene.getSkeleton(i).elementID] = merge; }
+            Scene.selectAllNodes(false); // with a figure selected Daz asks whether to apply the file to it
+            App.getContentMgr().openFile(G9, merge);
+            processEvents();
+            for (let i = 0; i < Scene.getNumSkeletons(); i++) {
+                const s = Scene.getSkeleton(i);
+                if (!before[s.elementID] && s.inherits("DzFigure") && !s.getFollowTarget()) { list.push(s); }
+            }
+        });
+        if (list.length !== 2) { throw new Error(list.length + " figures loaded"); }
+        list[1].getXPosControl().setValue(80);
+        return list;
+    });
+    if (!figures) {
+        finish();
+        return;
+    }
+    out.info.labels = figures.map(function (f) { return String(f.getLabel()); });
+    const recs = figures.map(function (f) { return g9.recorder(f, { family: "fixed", atBase: "set", asciiJson: dbb.asciiJson }); });
+
+    let seed = 11100;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    function turn(i, amp) {
+        figures[i].getAllBones().forEach(function (b) {
+            ["X", "Y", "Z"].forEach(function (a) { b["get" + a + "RotControl"]().setValue(amp * rnd()); });
+        });
+    }
+    function send(name, nodes, poseOnly) {
+        processEvents();
+        truth[name] = step("truth_" + name, function () {
+            return figures.map(function (f, i) { return JSON.parse(recs[i].baseCached(f)); });
+        });
+        const r = step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false,
+                poseOnly: poseOnly });
+        });
+        out.exports[name] = r ? { ok: r.ok, warnings: r.warnings.slice(0, 20), total_ms: r.timings.total } : null;
+    }
+
+    send("pkg-whole", figures, false);
+    step("poses", function () { turn(0, 15); turn(1, 25); });
+    send("pkg-both", [figures[1], figures[0]], true);
+    step("pose_second", function () { turn(1, 10); });
+    send("pkg-second", [figures[1]], true);
+    step("rename", function () { turn(1, 20); figures[1].setLabel("Hero"); });
+    send("pkg-renamed", [figures[1]], true);
+    finish();
+})();

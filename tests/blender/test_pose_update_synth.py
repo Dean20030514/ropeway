@@ -392,12 +392,98 @@ def rigify_checks(tmp, checks, info):
     checks["rigify_animation_moves"] = spread > 1.0
 
 
+def labelled(objs, label, twin=False):
+    """(manifest, objects) with the cube figure under Daz's label `label`; `twin`: with ids of its own, for a package of
+    two figures."""
+    ids = {i: i + "_2" for i in objs[1]} if twin else {}
+
+    def of(x, key=""):
+        if isinstance(x, dict):
+            return {k: of(v, k) for k, v in x.items()}
+        if isinstance(x, list):
+            return [of(v, key) for v in x]
+        if key == "file" and twin:
+            return x.replace(".json", "_2.json")
+        return ids.get(x, x) if key in ("id", "parent", "conform_target") else x
+
+    m, o = of(objs[0]), {ids.get(i, i): of(x) for i, x in objs[1].items()}
+    fig = o[ids.get("CubeFigure", "CubeFigure")]
+    fig["label"] = label
+    if fig.get("update_of"):
+        fig["update_of"]["label"] = label
+    return m, o
+
+
+def together(*packages):
+    """One package of the figures of several."""
+    m, o = copy.deepcopy(packages[0])
+    for more, objs in packages[1:]:
+        m["objects"] += more["objects"]
+        o.update(objs)
+    return m, o
+
+
+def twin_checks(tmp, checks, info):
+    """Root plan item 111: two figures of one character with one shape are told apart by Daz's labels."""
+    base = synth.cube_figure_package(sliders=True, shirt=True)
+    first, second = "Cube Figure", "Cube Figure (2)"
+    posed = {f: synth.pose_update_package(*synth.cube_posed_package(f)) for f in POSE_FRAMES}
+    refs = {}
+    for f in POSE_FRAMES:
+        importer = fresh()
+        _a, cube, shirt = parts(importer.import_package(write(tmp, f"twin-ref{f}", *synth.cube_posed_package(f)),
+                                                        bpy.context), "CubeFigure", "CubeShirt")
+        refs[f] = [evaluated_vertices(cube), evaluated_vertices(shirt)]
+    f1, f2 = POSE_FRAMES[0], POSE_FRAMES[-1]
+
+    def both():
+        importer = fresh()
+        made = [parts(importer.import_package(write(tmp, f"twin-{i}", *labelled(base, label)), bpy.context),
+                      "CubeFigure", "CubeShirt") for i, label in enumerate((first, second))]
+        for ob in bpy.context.selected_objects:
+            ob.select_set(False)
+        bpy.context.view_layer.objects.active = None
+        return importer, made
+
+    def off(figure, f):
+        return max(max_error(evaluated_vertices(ob), want) for ob, want in zip(figure[1:], refs[f]))
+
+    # each alone, nothing selected; the label also beats a selection left on the other one
+    importer, (a, b) = both()
+    was = [evaluated_vertices(ob) for ob in a[1:]]
+    a[0].select_set(True)
+    importer.import_package(write(tmp, "twin-second", *labelled(posed[f2], second)), bpy.context)
+    err, kept = off(b, f2), max(max_error(evaluated_vertices(ob), w) for ob, w in zip(a[1:], was))
+    info["twin_alone"] = err, kept
+    checks["twin_posed_by_its_label"] = err < TOL_CM and kept == 0.0
+
+    # both in one package, in the other order and with different poses
+    importer, (a, b) = both()
+    for name, one, two in (("twins", f1, f2), ("twins-swapped", f2, f1)):
+        objs = together(labelled(posed[two], second, twin=True), labelled(posed[one], first))
+        r = importer.import_package(write(tmp, name, *objs), bpy.context)
+        err = [off(a, one), off(b, two)]
+        info[name] = err, {k: v["updated"]["armature"] for k, v in r["objects"].items()}
+        checks[name.replace("-", "_") + "_each_its_own"] = max(err) < TOL_CM and len(r["objects"]) == 2
+    checks["twin_poses_differ"] = max_error(refs[f1][0], refs[f2][0]) > 1.0
+
+    # renamed in Daz since: as before, refused until one is selected (they show f2 and f1 now)
+    mid = POSE_FRAMES[1]
+    renamed = write(tmp, "twin-renamed", *labelled(posed[mid], "Hero"))
+    ok, why = refused(importer, renamed, "2 figures Hero fit: select the one")
+    info["twin_renamed"] = why
+    b[0].select_set(True)
+    importer.import_package(renamed, bpy.context)
+    checks["twin_renamed_as_before"] = ok and off(b, mid) < TOL_CM and off(a, f2) < TOL_CM and off(a, mid) > 0.1
+
+
 def main():
     args = _ext.script_args()
     checks, info = {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         cube_checks(tmp, checks, info)
         rigify_checks(tmp, checks, info)
+        twin_checks(tmp, checks, info)
     _ext.finish(args, checks, info)
 
 

@@ -5,7 +5,8 @@
 """Hair strands on the generated cube (plan item 8.2): the hair curves have the file's strands and points at rest, the
 strands on the cube's top face move rigidly with the `upper` bone when posed and with the Stretch shape key, roots on
 a side face that bends stay on it, with the cube subdivided (the binding reads vertices from before subdivision);
-materials, radius, one surface for Cycles and EEVEE, and EEVEE's ray tracing switched on.
+materials, radius, one surface for Cycles and EEVEE, and EEVEE's ray tracing switched on. The same on a cube that wears
+a geograft (root plan item 112), also after its shape was updated, and hair that grows on the graft itself.
 
 Run: cargo xtask blender-run --version all tests/blender/test_strands_synth.py
 No Daz content involved (crates/dbb-synth).
@@ -58,6 +59,75 @@ def mesh_vertices(obj, subdivision):
 
 def err_cm(a, b):
     return max((p - q).length for p, q in zip(a, b)) * 100.0 if len(a) == len(b) and a else float("inf")
+
+
+def graft_checks(tmp, checks, info):
+    """Root plan item 112: hair on a figure that a geograft is welded to (it hides the face 9 of the strands stand on)."""
+    counts, _mats, points = synth.cube_hair_strands()
+    rest = [Vector(axes.point_to_blender(points[i:i + 3])) for i in range(0, len(points), 3)]
+    n = sum(counts[:TOP])
+    roots = [sum(counts[:s]) for s in range(TOP)]
+    lift = (0.5, 1.0, -0.25)  # what the update adds to the top's vertices, Daz cm
+
+    def write(name, move=None, surface="CubeFigure"):
+        manifest, objects = synth.cube_figure_package(graft=True, hair=True)
+        objects["CubeHair"]["strands"]["surface"] = surface
+        for oid, moved in (("CubeFigure", range(8, 12)), ("CubeCap", range(5))) if move else ():
+            for v in moved:
+                at = objects[oid]["mesh"]["vertices"][v]
+                objects[oid]["mesh"]["vertices"][v] = [a + b for a, b in zip(at, move)]
+        folder = os.path.join(tmp, name)
+        package.write_package(folder, manifest, objects)
+        synth.write_cube_hair(folder, objects)
+        return folder, objects
+
+    def load(folder):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        importer = _ext.install()
+        report = importer.import_package(folder, bpy.context)
+        got = {k: bpy.data.objects[report["objects"][k]["object"]] for k in ("CubeHair", "CubeFigure", "CubeCap")}
+        return importer, report, got, bpy.data.objects[report["armatures"]["CubeFigure"]]
+
+    def off(hair, arm, shift=Vector()):
+        """(roots of the strands on the top face, all their points) against where `upper` carries them, cm."""
+        got, upper = curve_points(hair)[:n], arm.pose.bones["upper"]  # it updates the scene: before the bone is read
+        deform = arm.matrix_world @ upper.matrix @ upper.bone.matrix_local.inverted() @ arm.matrix_world.inverted()
+        want = [deform @ (p + shift) for p in rest[:n]]
+        return err_cm([got[i] for i in roots], [want[i] for i in roots]), err_cm(got, want)
+
+    folder, objects = write("grafted")
+    importer, report, made, arm = load(folder)
+    hair, cube = made["CubeHair"], made["CubeFigure"]
+    info["graft_warnings"], strands = report["warnings"], report["objects"]["CubeHair"].get("strands") or {}
+    checks["graft_bound"] = not any("not bound" in w for w in report["warnings"]) and \
+        strands.get("surface") == cube.name and abs(strands.get("root_distance_max_cm", 0.0) - 0.2) < 1e-4
+    checks["graft_modifiers"] = [m.name for m in cube.modifiers][-3:] == [
+        importer.GRAFT_MODIFIER, importer.hair.ANCHOR_MODIFIER, "Subdivision"] and \
+        all(m.show_viewport for m in cube.modifiers)
+    idx, sign = importer.channel_map(next(b for b in objects["CubeFigure"]["skeleton"] if b["name"] == "upper"))["x"]
+    upper = arm.pose.bones["upper"]
+    info["graft_imported_cm"] = off(hair, arm)
+    upper.rotation_euler[idx] = sign * math.radians(70.0)
+    info["graft_posed_cm"] = off(hair, arm)
+    checks["graft_follows"] = max(info["graft_imported_cm"] + info["graft_posed_cm"]) < TOL_CM
+
+    # the shape changed in Daz since: the roots stay on their points of the skin
+    updated = importer.import_package(write("grafted-new", lift)[0], bpy.context, update_figure=True)
+    info["graft_update"] = updated["warnings"]
+    moved = Vector(axes.point_to_blender(lift))
+    info["graft_updated_cm"] = off(hair, arm, moved)
+    checks["graft_updated"] = max(info["graft_updated_cm"]) < TOL_CM and max(off(hair, arm)) > 0.5
+
+    # a graft with hair of its own (its surface is the graft, which is welded and not drawn itself); about Z, which no
+    # corrective of the cap reads
+    _i, report, made, arm = load(write("on-graft", surface="CubeCap")[0])
+    upper = arm.pose.bones["upper"]
+    upper.rotation_euler[idx] = 0.0
+    idx, sign = importer.channel_map(next(b for b in objects["CubeFigure"]["skeleton"] if b["name"] == "upper"))["z"]
+    upper.rotation_euler[idx] = sign * math.radians(40.0)
+    info["on_graft"] = report["warnings"], report["objects"]["CubeHair"].get("strands"), off(made["CubeHair"], arm)
+    checks["hair_of_the_graft"] = max(info["on_graft"][2]) < TOL_CM and \
+        info["on_graft"][1]["surface"] == made["CubeCap"].name
 
 
 def main():
@@ -181,6 +251,7 @@ def main():
         checks["negative_controls"] = info["negative_no_anchor_error_cm"] > 0.1 and \
             info["negative_no_modifier_error_cm"] > 0.1
         top_check("restored")
+        graft_checks(tmp, checks, info)
 
     _ext.finish(args, checks, info)
 

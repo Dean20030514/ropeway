@@ -115,8 +115,11 @@ def main():
                 "meshes": {oid: bpy.data.objects[r["objects"][oid]["object"]] for oid in OBJECTS
                            if oid in r["objects"]}}
 
-    def load(own, kind="sliders", user=None):
-        return figure(importer.import_package(write(kinds[kind](own, user)), bpy.context))
+    def load(own, kind="sliders", user=None, label=None):
+        objs = kinds[kind](own, user)
+        if label:
+            objs[1]["ShapeFigure"]["label"] = label
+        return figure(importer.import_package(write(objs), bpy.context))
 
     def update(own, kind="sliders", edit=None, **options):
         objs = kinds[kind](own)
@@ -610,6 +613,15 @@ def main():
     was = rest_state(f)
     update(v1)
     checks["selected_one_updated"] = rest_state(f) == was and state_error(rest_state(g), was)[0] > RED
+    # root plan item 111: with Daz's labels to tell them apart, the one of that label, whatever is selected
+    remove(g)
+    g = load(None, label="Shape Figure (2)")
+    f["meshes"]["ShapeFigure"].select_set(True)
+
+    def second(_manifest, objs):
+        objs["ShapeFigure"]["label"] = "Shape Figure (2)"
+    update(v1, edit=second)
+    checks["labelled_one_updated"] = rest_state(f) == was and state_error(rest_state(g), was)[0] > RED
     remove(g)
     refused("hidden", "hidden or cannot be selected", lambda: arm.hide_set(True), lambda: arm.hide_set(False))
     refused("no_select", "hidden or cannot be selected", lambda: setattr(arm, "hide_select", True),

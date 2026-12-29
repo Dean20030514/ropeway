@@ -74,9 +74,11 @@ def build_strands_object(rec, folder, collection, report, images):
 # ------------------------------------------------------------------ binding
 
 def _rest_surface(surface):
-    """(vertices, vertices of the triangles, matrix_world) of the surface as it is evaluated now, without subdivision;
-    None when the evaluated mesh does not have the base mesh's vertices."""
-    saved = [m for m in surface.modifiers if m.type == "SUBSURF" and m.show_viewport]
+    """(vertices, vertices of the triangles, matrix_world) of the surface as it is evaluated now, without subdivision
+    and without the geografts welded to it: the weld keeps the surface's own vertices first and in their order, which is
+    what ANCHOR is read by after it. None when the evaluated mesh does not have the base mesh's vertices."""
+    from .importer import GRAFT_MODIFIER  # it imports this module
+    saved = [m for m in surface.modifiers if m.show_viewport and (m.type == "SUBSURF" or m.name == GRAFT_MODIFIER)]
     for m in saved:
         m.show_viewport = False
     try:
@@ -221,11 +223,11 @@ def setup_strands(objects, made, built, report):
             report.warn(f"{rec['label']}: surface {surface_id} not imported; the strands stay where they are")
             continue
         obj["dbb_strand_surface"] = surface
-        add_anchor(surface)
         distances = bind(obj, surface, counts, points)
         if distances is None:
             report.warn(f"{rec['label']}: surface {surface.name} has other vertices than its mesh; strands not bound")
             continue
+        add_anchor(surface)
         build_follow(obj, surface)
         entry["strands"].update(surface=surface.name, root_distance_max_cm=max(distances) * 100.0,
                                 root_distance_median_cm=statistics.median(distances) * 100.0)

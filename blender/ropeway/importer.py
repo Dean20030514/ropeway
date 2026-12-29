@@ -637,7 +637,7 @@ def find_fitted_figure(context, fitted):
         return None, None, (f"{fitted['label']} in this scene has another shape ({why}): changed in Daz Studio since, "
                             f"or exported with other morphs")
     if len(fits) > 1:
-        chosen = selected_figures(context, fits)
+        chosen = meant_figures(context, fits, fitted["label"])
         if len(chosen) != 1:
             return None, None, f"{len(fits)} figures {fitted['label']} fit: select the one to attach to"
         fits = chosen
@@ -645,8 +645,12 @@ def find_fitted_figure(context, fitted):
     return obj, rig, None
 
 
-def selected_figures(context, figures):
-    """Those of `figures` ((figure mesh, armature) pairs) the user has selected or active."""
+def meant_figures(context, figures, label):
+    """Those of `figures` ((figure mesh, armature) pairs) that one called `label` in Daz Studio can be: the only one that
+    had this label when it was imported ("Genesis 9 (2)"), else those the user has selected or active."""
+    same = [f for f in figures if f[0].get("dbb_label") == label]
+    if len(same) == 1:
+        return same
     active = context.view_layer.objects.active
     return [f for f in figures if f[0].select_get() or f[1].select_get() or active in f]
 

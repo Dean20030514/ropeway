@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """A Daz figure for a game engine: an FBX file for Unity or Unreal, and next to it what drives its corrective shapes
-(root plan item 114, spec/ENGINE.md).
+(root plan item 114, spec/ENGINE.md); its materials as pictures: engine_textures.py.
 
 Blender's own FBX export of an imported figure loses every shape key without a word (its Subdivision, collision and
 geograft modifiers), scales the skeleton by 100 and brings helper bones along. Here copies are exported, from a scene of
@@ -22,8 +22,9 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import arkit_bake, capture, exporter, hidden, importer, rigify_rig
+from . import arkit_bake, capture, engine_textures, exporter, hidden, importer, rigify_rig
 from .dbb_format import engine, sliders
+from .engine_textures import EngineError
 from .language import some
 
 TARGETS = {"UNITY": "Unity", "UNREAL": "Unreal Engine"}
@@ -35,10 +36,6 @@ LEAST_M = 1e-5  # ... and some vertex by more than this (0.001 cm), or the mesh 
 TURNED = 1e-5  # a slider that changes a bone's matrix by more turns it
 ROOT = "root"  # the armature object: Unreal makes its root bone from it
 Y_UP = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))  # Blender's axes to the file's
-
-
-class EngineError(ValueError):
-    pass
 
 
 # ------------------------------------------------------------------ what goes out
@@ -301,13 +298,13 @@ class _Joined:
     """The mesh of the file `mesh` stands for: what its parts are made one from (engine.join)"""
 
     def __init__(self, mesh):
-        parts = mesh.parts
+        parts = self.parts = mesh.parts
         self.offsets, total = {}, 0
         for o in parts:
             self.offsets[o.name] = total
             total += len(o.data.vertices)
         sizes, corners, same, drop = [], [], [], []
-        uv, self.smooth, slots, self.materials = [], [], [], []
+        self.smooth, slots, self.materials = [], [], []
         for o in parts:
             me = o.data
             n = len(me.loops)
@@ -332,21 +329,29 @@ class _Joined:
             self.smooth.append(flat)
             slots.append(slot + len(self.materials))
             self.materials += [s.material for s in o.material_slots] or [None]
-            layer = next((x for x in me.uv_layers if x.active_render), None)
-            at = np.zeros(2 * n, dtype=np.float32)
-            if layer is not None:
-                layer.uv.foreach_get("vector", at)
-            uv.append(at.reshape(-1, 2))
         j = engine.join(np.concatenate(sizes).astype(np.uint32), np.concatenate(corners).astype(np.uint32),
                         np.concatenate(same).astype(np.int32), np.concatenate(drop).astype(np.uint8))
-        self.verts, faces, self.sizes, loops, self.corners = (
+        self.verts, faces, self.sizes, self.loops, self.corners = (
             np.asarray(j[k], dtype=np.uint32) for k in ("verts", "faces", "sizes", "loops", "corners"))
         self.index = np.full(total, -1, dtype=np.int64)  # a vertex of the parts -> the mesh's, -1 for one it has not
         self.index[self.verts] = np.arange(len(self.verts))
-        self.smooth, self.uv = np.concatenate(self.smooth)[faces], np.concatenate(uv)[loops]
+        self.smooth, self.uv = np.concatenate(self.smooth)[faces], self.uv_map()
         used, self.slots = np.unique(np.concatenate(slots)[faces], return_inverse=True)
         self.materials = [self.materials[i] for i in used]
         self.triangles = int((self.sizes.astype(np.int64) - 2).sum())
+
+    def uv_map(self, name=None):
+        """Where its corners are in the UV map `name`; in the one that is drawn, for None and where a part has no such map"""
+        uv = []
+        for o in self.parts:
+            layers = o.data.uv_layers
+            layer = layers.get(name) if name is not None else None
+            layer = layer or next((x for x in layers if x.active_render), None)
+            at = np.zeros(2 * len(o.data.loops), dtype=np.float32)
+            if layer is not None:
+                layer.uv.foreach_get("vector", at)
+            uv.append(at.reshape(-1, 2))
+        return np.concatenate(uv)[self.loops]
 
     def points(self, by_object):
         return np.concatenate([by_object[n] for n in self.offsets])[self.verts]
@@ -544,6 +549,10 @@ class _Copies:
             other.name = f"ropeway {len(self.renamed)}"
         return name
 
+    def name_of(self, data):
+        """The user's name of `data`, whatever it is called meanwhile"""
+        return next((name for other, name in self.renamed if other == data), data.name)
+
     def add(self, name, data_of, make):
         data = make(self.named(data_of, name))
         self.data.append((data_of, data))
@@ -659,47 +668,20 @@ def _write_fbx(context, scene, path, animation):
             raise EngineError(f"Blender's FBX export failed: {str(e).strip()}") from None
 
 
-def _pictures(materials):
-    """The images the node trees of `materials` read"""
-    found, trees = set(), [m.node_tree for m in materials if m is not None and m.node_tree is not None]
-    seen = set()
-    while trees:
-        tree = trees.pop()
-        if tree in seen:
-            continue
-        seen.add(tree)
-        for node in tree.nodes:
-            if node.type == "TEX_IMAGE" and node.image is not None:
-                found.add(node.image)
-            elif node.type == "GROUP" and node.node_tree is not None:
-                trees.append(node.node_tree)
-    return found
-
-
-def _largest(images):
-    """(width, height) of the largest of `images`; one Blender has not loaded is not kept in memory for it"""
-    best = (0, 0)
-    for image in images:
-        loaded = image.has_data
-        size = tuple(image.size)
-        if not loaded and not image.is_dirty and image.packed_file is None:
-            image.buffers_free()
-        best = max(best, size, key=lambda s: s[0] * s[1])
-    return best
-
-
 def companion(path):
     """Where the JSON file of the FBX file `path` goes"""
     return os.path.splitext(path)[0] + ".correctives.json"
 
 
-def export(context, rig, path, target="UNITY", arkit=True, correctives=True, others=False, animation=False):
+def export(context, rig, path, target="UNITY", arkit=True, correctives=True, others=False, animation=False, textures=0):
     """Write the figure of the Daz armature `rig` to the FBX file `path` for `target` (a key of TARGETS), and what drives
     its correctives beside it. `arkit`: the ARKit names as shape keys; `correctives`: the pose correctives; `others`: the
-    figure's other face and pose sliders; `animation`: the scene's frame range, baked. Returns a dict: "path",
-    "correctives" (the JSON file), "meshes" [{"name", "triangles", "materials", "shapes", "bones"}], "materials",
-    "largest_texture", "shape_keys", "bones", "frames", "warnings", "seconds". Raises EngineError; whatever happens, the
-    scene stays as it is, and a file that was there stays until the new one is whole."""
+    figure's other face and pose sliders; `animation`: the scene's frame range, baked; `textures`: the materials painted as
+    pictures of at most so many pixels across (0: the file has the figure's own pictures). Returns a dict: "path",
+    "correctives" (the JSON file), "pictures" (theirs, None without), "meshes" [{"name", "triangles", "materials", "shapes",
+    "bones"}], "materials", "largest_texture", "shape_keys", "bones", "frames", "warnings", "seconds", "painting_seconds".
+    Raises EngineError; whatever happens, the scene stays as it is, and a file that was there stays until the new one is
+    whole."""
     t0 = time.monotonic()
     if not os.path.isdir(os.path.dirname(path)):
         raise EngineError(f"The folder {os.path.dirname(path)} does not exist")
@@ -758,8 +740,15 @@ def export(context, rig, path, target="UNITY", arkit=True, correctives=True, oth
     stem = os.path.splitext(os.path.basename(path))[0]
     part = os.path.join(os.path.dirname(path), f"{stem}.part.fbx")
     entries, report, materials = [], [], set()
-    copies = _Copies(stem)
+    copies, painter, painting = _Copies(stem), None, 0.0
     try:
+        if textures:
+            t = time.monotonic()
+            painter = engine_textures.Painter(copies, target, textures, path)
+            for m, j in zip(meshes, joined):
+                painter.paint(m.name, j, j.points(base))
+            warnings += painter.warnings()
+            painting = time.monotonic() - t
         with _selection_kept(context):
             arm = _make_armature(context, copies, skeleton, y_up)
         for m, j, its in zip(meshes, joined, shapes):
@@ -789,12 +778,17 @@ def export(context, rig, path, target="UNITY", arkit=True, correctives=True, oth
         try:
             _write_fbx(context, copies.scene, part, animation)
             os.replace(part, path)
+            if painter is not None:
+                painter.keep()
         except OSError as e:
             raise EngineError(f"{path} cannot be written: {e.strerror}") from None
         finally:
             if os.path.exists(part):
                 os.remove(part)
+        count, biggest = len(materials), engine_textures.largest(materials - {d for _c, d in copies.data})
     finally:
+        if painter is not None:
+            painter.remove()
         copies.remove()
         context.view_layer.update()
     orders, at = skeleton.orders, skeleton.at
@@ -808,7 +802,10 @@ def export(context, rig, path, target="UNITY", arkit=True, correctives=True, oth
     if target == "UNITY" and most > UNITY_BONES:
         warnings.append(f"In Unity, set Skin Weights in the model's Rig tab to Custom with at least {most} bones: Unity keeps "
                         f"{UNITY_BONES} otherwise")
-    return {"path": path, "correctives": companion(path), "meshes": report, "materials": len(materials),
-            "largest_texture": _largest(_pictures(materials)), "shape_keys": len({k for r in report for k in r["shapes"]}),
-            "bones": len(skeleton.names), "frames": last - first + 1 if animation else 0, "warnings": warnings,
-            "seconds": round(time.monotonic() - t0, 1)}
+    if painter is not None:
+        biggest = max(biggest, painter.largest, key=lambda s: s[0] * s[1])
+    return {"path": path, "correctives": companion(path), "pictures": painter.companion() if painter is not None else None,
+            "meshes": report, "materials": count, "largest_texture": biggest,
+            "shape_keys": len({k for r in report for k in r["shapes"]}), "bones": len(skeleton.names),
+            "frames": last - first + 1 if animation else 0, "warnings": warnings,
+            "seconds": round(time.monotonic() - t0, 1), "painting_seconds": round(painting, 1)}

@@ -236,6 +236,154 @@ pub fn join(sizes: &[u32], corners: &[u32], same: &[i32], drop: &[bool]) -> Resu
     Ok(out)
 }
 
+// ------------------------------------------------------------------ pictures
+
+/// How the materials of a mesh share baked pictures (plan item 115): Daz lays a body out over several UV tiles, one or
+/// more materials on each, and a picture holds the tile 0 to 1
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tiles {
+    /// the UVs of the file: each face moved by whole tiles into 0 to 1, a material that repeats its picture as a whole
+    pub uv: Vec<f32>,
+    /// the picture of each material
+    pub pictures: Vec<u32>,
+    /// whether faces of a material reach over the edge of a tile, so that its picture has to repeat
+    pub repeats: Vec<bool>,
+    /// the faces to paint, one as often as it reaches into a tile, and by how many tiles its UVs of the file move for it
+    pub faces: Vec<u32>,
+    pub moves: Vec<[i32; 2]>,
+}
+
+/// A UV this little over the edge of a tile is on it
+const TILE_EDGE: f64 = 1e-3;
+/// Points across a tile where materials are looked for that lie over each other
+const COVER: usize = 1024;
+/// Tiles across which one face is painted at most
+const REACH: i32 = 8;
+
+/// Shares pictures among the materials of a mesh with the UVs `uv` (of the corners of its faces, `sizes` corners each),
+/// `slots` being the material of each face and `kinds` what a material's pictures hold: those of one kind on one tile
+/// share one, unless they lie over each other.
+pub fn tiles(uv: &[f32], sizes: &[u32], slots: &[u32], kinds: &[u32]) -> Result<Tiles> {
+    let bad = || Error::Index("a face corner without a UV or a face without a material".into());
+    let corners: usize = sizes.iter().map(|&n| n as usize).sum();
+    if uv.len() != 2 * corners || slots.len() != sizes.len() || slots.iter().any(|&m| m as usize >= kinds.len()) {
+        return Err(bad());
+    }
+    let mut out = Tiles { uv: uv.to_vec(), repeats: vec![false; kinds.len()], ..Default::default() };
+    // each face's corners and the tile it is on
+    let mut spans = Vec::with_capacity(sizes.len());
+    let mut at = 0usize;
+    for (&n, &m) in sizes.iter().zip(slots) {
+        let to = at + n as usize;
+        let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for c in uv[2 * at..2 * to].chunks_exact(2) {
+            for i in 0..2 {
+                low[i] = low[i].min(f64::from(c[i]));
+                high[i] = high[i].max(f64::from(c[i]));
+            }
+        }
+        let tile: [f64; 2] = std::array::from_fn(|i| (0.5 * (low[i] + high[i])).floor());
+        out.repeats[m as usize] |= (0..2).any(|i| low[i] < tile[i] - TILE_EDGE || high[i] > tile[i] + 1.0 + TILE_EDGE);
+        spans.push((at, to, low, high, tile));
+        at = to;
+    }
+    // where a material starts, and its one tile
+    let mut first = vec![[f64::MAX; 2]; kinds.len()];
+    let mut only: Vec<Option<Option<[i64; 2]>>> = vec![None; kinds.len()];
+    for (s, &m) in spans.iter().zip(slots) {
+        let m = m as usize;
+        let tile = s.4.map(|x| x as i64);
+        for i in 0..2 {
+            first[m][i] = first[m][i].min((s.2[i] + TILE_EDGE).floor());
+        }
+        only[m] = Some(match only[m] {
+            None => Some(tile),
+            Some(t) => t.filter(|&t| t == tile),
+        });
+    }
+    let mut covers: Vec<Vec<u64>> = vec![Vec::new(); kinds.len()];
+    for (f, (&(from, to, low, high, tile), &m)) in spans.iter().zip(slots).enumerate() {
+        let m = m as usize;
+        let back = if out.repeats[m] { first[m] } else { tile };
+        for c in out.uv[2 * from..2 * to].chunks_exact_mut(2) {
+            for i in 0..2 {
+                c[i] = (f64::from(c[i]) - back[i]) as f32;
+            }
+        }
+        let range = |i: usize| -> std::ops::RangeInclusive<i32> {
+            if !out.repeats[m] {
+                return 0..=0;
+            }
+            let from = (low[i] - back[i] + TILE_EDGE).floor() as i32;
+            let to = ((high[i] - back[i] - TILE_EDGE).ceil() as i32 - 1).max(from);
+            if to - from < REACH {
+                return from..=to;
+            }
+            let middle = from + (to - from) / 2 - REACH / 2; // a face over so many tiles fills the ones in its middle
+            middle..=middle + REACH - 1
+        };
+        for v in range(1) {
+            for u in range(0) {
+                out.faces.push(f as u32);
+                out.moves.push([-u, -v]);
+            }
+        }
+        if !out.repeats[m] && only[m].flatten().is_some() {
+            if covers[m].is_empty() {
+                covers[m] = vec![0; COVER * COVER / 64];
+            }
+            cover(&mut covers[m], &out.uv[2 * from..2 * to]);
+        }
+    }
+    let count = |c: &[u64]| c.iter().map(|w| w.count_ones() as usize).sum::<usize>();
+    let mut shared: Vec<(u32, [i64; 2], u32, Vec<u64>)> = Vec::new(); // kind, tile, picture, what is on it
+    let mut pictures = 0u32;
+    for m in 0..kinds.len() {
+        let mine = std::mem::take(&mut covers[m]);
+        let tile = if out.repeats[m] { None } else { only[m].flatten() };
+        let with = tile.and_then(|t| {
+            shared.iter_mut().find(|(kind, at, _, theirs)| {
+                let both: usize = mine.iter().zip(theirs.iter()).map(|(a, b)| (a & b).count_ones() as usize).sum();
+                (*kind, *at) == (kinds[m], t) && 100 * both <= count(&mine).min(count(theirs))
+            })
+        });
+        if let Some((_, _, picture, theirs)) = with {
+            out.pictures.push(*picture);
+            theirs.iter_mut().zip(&mine).for_each(|(a, b)| *a |= b);
+            continue;
+        }
+        out.pictures.push(pictures);
+        if let Some(t) = tile {
+            shared.push((kinds[m], t, pictures, mine));
+        }
+        pictures += 1;
+    }
+    Ok(out)
+}
+
+/// Marks in `grid` the points of a tile that the face with the corners `uv` lies over
+fn cover(grid: &mut [u64], uv: &[f32]) {
+    let p = |i: usize| [f64::from(uv[2 * i]) * COVER as f64 - 0.5, f64::from(uv[2 * i + 1]) * COVER as f64 - 0.5];
+    for i in 1..(uv.len() / 2).saturating_sub(1) {
+        let t = [p(0), p(i), p(i + 1)];
+        let range = |k: usize| {
+            let low = t.iter().map(|c| c[k]).fold(f64::MAX, f64::min).ceil().max(0.0);
+            let high = t.iter().map(|c| c[k]).fold(f64::MIN, f64::max).floor().min(COVER as f64 - 1.0);
+            (low as usize, if high < low { None } else { Some(high as usize) })
+        };
+        let ((x0, Some(x1)), (y0, Some(y1))) = (range(0), range(1)) else { continue };
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let side = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (y as f64 - a[1]) - (b[1] - a[1]) * (x as f64 - a[0]);
+                let s = [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])];
+                if s.iter().all(|&s| s >= 0.0) || s.iter().all(|&s| s <= 0.0) {
+                    grid[(y * COVER + x) / 64] |= 1 << ((y * COVER + x) % 64);
+                }
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ weights
 
 /// The bone weights of a mesh: (vertex, bone, weight) by vertex, the heaviest first, each vertex's adding up to 1
@@ -430,6 +578,45 @@ mod tests {
         assert_eq!((j.sizes, j.corners, j.loops), (vec![3], vec![0, 1, 2], vec![0, 1, 3]));
         assert!(join(&[3], &[0, 1, 2], &[1, 0, -1], &[false]).is_err());
         assert!(join(&[3], &[0, 1, 9], &[-1, -1, -1], &[false]).is_err());
+    }
+
+    /// the corners of a square from (u, v), `size` across
+    fn square(u: f32, v: f32, size: f32) -> [f32; 8] {
+        [u, v, u + size, v, u + size, v + size, u, v + size]
+    }
+
+    #[test]
+    fn materials_of_one_tile_share_a_picture() {
+        // 0 and 1 side by side on the tile 3, 2 over 0, 3 of another kind, 4 on the tile 0
+        let uv = [
+            square(3.0, 0.0, 0.5),
+            square(3.5, 0.0, 0.5),
+            square(3.25, 0.25, 0.25),
+            square(3.0, 0.5, 0.25),
+            square(0.0, 0.5, 0.25),
+        ]
+        .concat();
+        let t = tiles(&uv, &[4; 5], &[0, 1, 2, 3, 4], &[0, 0, 0, 1, 0]).unwrap();
+        assert_eq!(t.pictures, [0, 0, 1, 2, 3]);
+        assert_eq!(t.uv[..8], square(0.0, 0.0, 0.5));
+        assert_eq!(t.uv[8..16], square(0.5, 0.0, 0.5));
+        assert_eq!(t.uv[32..], square(0.0, 0.5, 0.25));
+        assert_eq!((t.faces, t.moves, t.repeats), (vec![0, 1, 2, 3, 4], vec![[0, 0]; 5], vec![false; 5]));
+        assert!(tiles(&uv, &[4; 5], &[0, 1, 2, 3, 5], &[0; 5]).is_err());
+        assert!(tiles(&uv, &[4; 4], &[0; 4], &[0]).is_err());
+    }
+
+    #[test]
+    fn a_picture_that_repeats_is_painted_whole() {
+        // one face from -1.5 to 0.5 across and 2 to 3 up: it reaches into three tiles; another inside its last one
+        let uv = [[-1.5, 2.0, 0.5, 2.0, 0.5, 3.0, -1.5, 3.0], square(0.25, 2.25, 0.5)].concat();
+        let t = tiles(&uv, &[4, 4], &[0, 0], &[0]).unwrap();
+        assert_eq!((&t.repeats[..], &t.pictures[..]), (&[true][..], &[0][..]));
+        assert_eq!(t.uv, [[0.5, 0.0, 2.5, 0.0, 2.5, 1.0, 0.5, 1.0], square(2.25, 0.25, 0.5)].concat());
+        assert_eq!((t.faces, t.moves), (vec![0, 0, 0, 1], vec![[0, 0], [-1, 0], [-2, 0], [-2, 0]]));
+        // 20 tiles across: the eight in the middle
+        let t = tiles(&[0.0, 0.0, 20.0, 0.0, 20.0, 1.0, 0.0, 1.0], &[4], &[0], &[0]).unwrap();
+        assert_eq!((t.moves.len(), t.moves[0], t.moves[7]), (8, [-5, 0], [-12, 0]));
     }
 
     #[test]

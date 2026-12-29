@@ -33,7 +33,8 @@ from dbb_format import package  # noqa: E402
 
 CHINESE = re.compile(r"[\u4e00-\u9fff]")
 # names that are the same in Chinese
-SAME = {"iFacialMocap", "Daz Studio", "Ropeway", "", "1024 px", "2048 px", "4096 px", "8192 px", "512 px"}
+SAME = {"iFacialMocap", "Daz Studio", "Ropeway", "Unity", "Unreal Engine", "", "1024 px", "2048 px", "4096 px",
+        "8192 px", "512 px", "2K", "4K"}
 
 
 def module(name):

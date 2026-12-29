@@ -1,7 +1,8 @@
 # A figure for a game engine (version 1)
 
 What **File > Export > Daz Figure for Unity or Unreal** writes (`blender/ropeway/engine.py`, `crates/dbb-format/src/engine.rs`,
-root plan item 114): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective shapes.
+root plan items 114 and 115): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
+shapes, and with pictures (2K unless told otherwise) `<name>.materials.json` and the folder `Textures`.
 `tests/blender/_engine.py` reads both the way described here, without the extension's code.
 
 **Nothing here was tried in Unity or Unreal.** The files are read back and compared with the figure in Blender; how an
@@ -31,6 +32,49 @@ engine imports them, retargets the skeleton or lights the skin is not known.
     once a shape and a pose act together (0.23 cm at most on the generated figure made to provoke it).
 - Animation, if asked for: the scene's frame range, one key per frame, for `root`, the bones and the shape keys, the
   correctives included: no script is needed to play it.
+
+## The pictures
+
+An imported Daz material is layers of gloss, tiled detail and pictures of several sizes; an engine takes one picture for
+each of a few things. Blender's Cycles paints them (`blender/ropeway/engine_textures.py`) from copies: PNG, 8 bits, up to
+2048 or 4096 pixels across, less where the material's own pictures are smaller, 8 x 8 for a single value.
+
+- One set of pictures is one material of the file, named after the largest of those it stands for. Materials of a mesh share
+  a set when their faces lie on the same UV tile, do not repeat and are of one kind of opacity: the body of Genesis 9 has 5
+  sets, not 7 materials. The UVs of the file are moved to the tile 0 to 1. A pattern that repeats across the faces stays a
+  pattern that repeats: its UVs reach over the tile's edge.
+- Files: `Textures/<fbx name>_<material>_<picture>.png`. Unity looks for a model's pictures in a folder of this name.
+
+| Picture | Unity | Unreal |
+|---|---|---|
+| base colour, sRGB; opacity in the alpha unless opaque | `_BaseMap` | `_BaseColor` |
+| normal, tangent space; none where nothing bends the surface | `_Normal`, green up | `_Normal`, green down |
+| mask, not sRGB | `_MaskMap`: R metal, G 1 (occlusion), B 1 (detail), A smoothness (1 - roughness) | `_ORM`: R 1 (occlusion), G roughness, B metal |
+
+The channels are those of the engines' manuals for Unity's Lit shaders (read 2026-12-29); for Unreal, roughness and metal in
+one "ORM" picture is a custom, not a rule.
+
+`<name>.materials.json`: `format` (`"ropeway-engine-materials"`), `version` (1), `fbx`, `engine`, `mask` (what each channel
+holds), `normal` (`"green up"` or `"green down"`) and `materials`: `[{"material", "mesh", "of", "opacity", "color", "mask",
+"normal"?}]`, with the name in the file, the figure's materials it stands for, `"opaque"`, `"cutout"` (hair cards, lashes)
+or `"blend"` (what one looks through: the eyes' moisture, tears, glass), and the paths beside the FBX file.
+
+**The FBX file links base colour and normal only.** The rest is to be set in the engine:
+
+- Unity: the normals as texture type Normal Map; the masks without sRGB, in Metallic and in Occlusion of a URP Lit or
+  Standard material (the same picture twice), in Mask Map of an HDRP one, with Smoothness at 1. Surface type by `opacity`:
+  alpha clipping for `cutout`, Transparent for `blend`.
+- Unreal: the masks with compression Masks and without sRGB, the normals as Normalmap; roughness from green, metal from
+  blue. Blend mode Masked for `cutout`, Translucent for `blend`.
+- `blend` materials are clear with a shine: keep the engine's highlights on what is transparent (Unity: Preserve Specular
+  Lighting; Unreal: a translucent lighting mode with specular).
+
+**Not in the pictures**: the light that skin scatters (set it up with the engine's own skin shading), how strong the gloss is
+(engines assume the 4 % of plain surfaces; Daz skin and cloth often have much less, so they look oily until Unreal's
+Specular is turned down: 7 to 11 of 255 on average in the renders of the check, most of all that is lost), a second layer of gloss (its roughness
+is mixed in), glow (named in the report), displacement, and occlusion.
+A material with a node that cannot be read as colour, roughness, metal, opacity and normal is left as it is, and named; so is
+one whose faces have no place in the UV map.
 
 ## The JSON file
 

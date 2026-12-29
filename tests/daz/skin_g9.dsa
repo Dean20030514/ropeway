@@ -1,0 +1,62 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 115 acceptance, Daz side: Genesis 9 with a skin of its Starter Essentials (pictures on every part of the
+// body, its detail normals), its base shirt and shorts, every bone at 0 (all read only), into <run folder>/pkg-skin, for
+// tests/blender/check_engine_textures.py.
+// Run: cargo xtask daz-run transfer --script tests\daz\skin_g9.dsa --instance Skin --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9";
+    const out = { ok: false, timings: {}, info: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+
+    const step = h.stepper(out);
+    let fig = null;
+
+    function put(file) {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(LIB + "/" + file, true);
+        processEvents();
+    }
+
+    step("load", function () { App.getContentMgr().openFile(LIB + "/Genesis 9.duf", false); processEvents(); });
+    fig = Scene.findNode("Genesis9");
+    if (fig) {
+        step("skin", function () { put("Materials/Daz Originals/Base Materials/G9 Feminine Skin 01 MAT.duf"); });
+        step("clothes", function () {
+            put("Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf");
+            put("Clothing/Daz Originals/Base Clothing/G9 Base Shorts.duf");
+        });
+        step("zeroPose", function () {
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                    const c = b[k]();
+                    if (c.getValue() !== 0) { c.setValue(0); }
+                });
+            });
+        });
+        step("export", function () {
+            const nodes = [fig];
+            for (let i = 0; i < Scene.getNumNodes(); i++) {
+                const n = Scene.getNode(i);
+                if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                    nodes.push(n);
+                }
+            }
+            out.info.nodes = nodes.map(function (n) { return String(n.getName()); });
+            out.info.export = dbb.exportPackage({ folder: dir + "/pkg-skin", nodes: nodes, morphs: [], activeMorphs: false });
+        });
+    } else {
+        out.errors.load = out.errors.load || "Genesis9 not found";
+    }
+    out.ok = h.noErrors(out) && !!(out.info.export && out.info.export.ok);
+    h.finish(dbb, dir, out);
+})();

@@ -63,6 +63,29 @@ fn join<'py>(
     Ok(d)
 }
 
+/// How the materials of a mesh share baked pictures: a dict with "uv" (array('f'): the UVs of the file), "pictures" (of
+/// each material), "repeats" (whether its picture has to repeat), and "faces" (array('I')) and "moves" (array('i'), u and v
+/// of each): the faces to paint and by how many tiles. `uv`: of the corners of the faces, `sizes` corners each; `slots`:
+/// the material of each face; `kinds`: what a material's pictures hold, only those of one kind share one.
+#[pyfunction]
+fn tiles<'py>(
+    py: Python<'py>,
+    uv: &Bound<'py, PyAny>,
+    sizes: &Bound<'py, PyAny>,
+    slots: &Bound<'py, PyAny>,
+    kinds: Vec<u32>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let (uv, sizes, slots) = (buffer::<f32>(uv)?, buffer::<u32>(sizes)?, buffer::<u32>(slots)?);
+    let t = ok(py, py.detach(|| E::tiles(&uv, &sizes, &slots, &kinds)))?;
+    let d = PyDict::new(py);
+    d.set_item("uv", typed_array(py, "f", &t.uv)?)?;
+    d.set_item("pictures", t.pictures)?;
+    d.set_item("repeats", t.repeats)?;
+    d.set_item("faces", typed_array(py, "I", &t.faces)?)?;
+    d.set_item("moves", typed_array(py, "i", t.moves.as_flattened())?)?;
+    Ok(d)
+}
+
 /// The weights of a mesh of `count` vertices, each vertex's adding up to 1 on at most `limit` bones (0: all): a dict with
 /// "verts" and "bones" (array('I')), "weights" (array('f')), "most" (the most bones on a vertex before), "lost" (the
 /// largest part of a vertex's weight the limit took) and "bare" (how many vertices have none).
@@ -148,6 +171,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("__doc__", "A figure as a game engine takes it (spec/ENGINE.md).")?;
     m.add_function(wrap_pyfunction!(driven, &m)?)?;
     m.add_function(wrap_pyfunction!(join, &m)?)?;
+    m.add_function(wrap_pyfunction!(tiles, &m)?)?;
     m.add_function(wrap_pyfunction!(weights, &m)?)?;
     m.add_function(wrap_pyfunction!(carried, &m)?)?;
     m.add_function(wrap_pyfunction!(skeleton, &m)?)?;

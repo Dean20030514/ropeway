@@ -228,7 +228,7 @@ one at a time (below).
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate, then the items themselves. A draft is not followed until the user confirms it in chat. |
 | `crates/AGENTS.md`, `daz/AGENTS.md`, `blender/AGENTS.md` | Before touching a file in that folder; `daz/AGENTS.md` also before writing any DAZ Script (`tests/daz`). |
 | `spec/FORMAT.md` | Before changing what either program writes or reads in a package, or the DSON assets "Blender to Daz" writes. |
-| `spec/ENGINE.md` | Before changing the export to Unity and Unreal (`blender/ropeway/engine.py`). |
+| `spec/ENGINE.md` | Before changing the export to Unity and Unreal (`blender/ropeway/engine.py`, `engine_textures.py`). |
 | `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens. |
 | `spec/SERVER.md` | Before changing the MCP server, its tools, or either program's listening side. |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |

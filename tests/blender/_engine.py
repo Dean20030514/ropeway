@@ -45,7 +45,7 @@ def _local(place, turn, size):
 class File:
     """`units`, `axes`; `nodes` {name: {"kind", "parent" (a name), "local" (place, turn in degrees, size)}}; `meshes`
     {name: {"verts", "faces", "shapes" {name: (indices, moves)}, "skin" [(bone, indices, weights, bind matrix)], ...}};
-    `curves` {(node or shape id, what, axis): {frame: value}}"""
+    `curves` {(node or shape id, what, axis): {frame: value}}; `pictures` {material: {property: file}}"""
 
     def __init__(self, path, fps=30.0):
         root, self.version = parse_fbx.parse(path)
@@ -75,6 +75,8 @@ class File:
             for g in below(i, b"Geometry"):
                 self.meshes[name] = self._mesh(by_id, below, models, g)
                 self.meshes[name]["materials"] = [_name(by_id[m]) for m in below(i, b"Material")]
+        self.pictures = {_name(e): {what: _child(by_id[t], b"RelativeFilename").props[0].decode() for t, what in down.get(i, ())
+                                    if by_id[t].id == b"Texture"} for i, e in by_id.items() if e.id == b"Material"}
         self.curves = {}
         for i, e in by_id.items():
             if e.id != b"AnimationCurve":
@@ -221,6 +223,76 @@ def corrective_values(data, turns, starts=True):
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+# ------------------------------------------------------------------ the pictures
+
+def painted_material(name, record, data, folder, normal=True, flip=False):
+    """A Blender material that shows the pictures of `record` (of the .materials.json file `data`, in `folder`) as the
+    engine does, with nothing else set. `normal`: with the normal picture; `flip`: its green the wrong way round."""
+    mat = bpy.data.materials.new(name)
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    out, bsdf = nodes.new("ShaderNodeOutputMaterial"), nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.distribution = "GGX"
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    def picture(what):
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = bpy.data.images.load(os.path.join(folder, record[what]), check_existing=False)
+        node.image.alpha_mode = "CHANNEL_PACKED"
+        if what != "color":
+            node.image.colorspace_settings.name = "Non-Color"
+        return node
+
+    def channels(node):
+        parts = nodes.new("ShaderNodeSeparateColor")
+        links.new(node.outputs["Color"], parts.inputs["Color"])
+        return dict(zip("rgb", parts.outputs), a=node.outputs["Alpha"])
+
+    def rest_of(socket):
+        n = nodes.new("ShaderNodeMath")
+        n.operation, n.inputs[0].default_value = "SUBTRACT", 1.0
+        links.new(socket, n.inputs[1])
+        return n.outputs[0]
+
+    color = picture("color")
+    links.new(color.outputs["Color"], bsdf.inputs["Base Color"])
+    if record["opacity"] != "opaque":
+        links.new(color.outputs["Alpha"], bsdf.inputs["Alpha"])
+    mask = channels(picture("mask"))
+    for channel, holds in data["mask"].items():
+        if holds == "smoothness":
+            links.new(rest_of(mask[channel]), bsdf.inputs["Roughness"])
+        elif holds in ("roughness", "metallic"):
+            links.new(mask[channel], bsdf.inputs[holds.capitalize()])
+    if normal and "normal" in record:
+        parts = channels(picture("normal"))
+        both = nodes.new("ShaderNodeCombineColor")
+        for i, c in enumerate("rgb"):
+            down = c == "g" and (data["normal"] == "green down") != flip
+            links.new(rest_of(parts[c]) if down else parts[c], both.inputs[i])
+        n = nodes.new("ShaderNodeNormalMap")
+        links.new(both.outputs[0], n.inputs["Color"])
+        links.new(n.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def dress(objs, data, fbx, **how):
+    """Give the materials of `objs` (read back from the file `fbx`) their pictures (`painted_material`)"""
+    made = {}
+    for o in objs:
+        for slot in getattr(o, "material_slots", ()):
+            name = slot.material.get("engine name") or slot.material.name
+            record = next((r for r in data["materials"] if r["material"] == name or name.startswith(r["material"] + ".")
+                           and name[-3:].isdigit()), None)
+            if record is not None:
+                if name not in made:
+                    made[name] = painted_material(name, record, data, os.path.dirname(fbx), **how)
+                    made[name]["engine name"] = record["material"]
+                slot.material = made[name]
 
 
 # ------------------------------------------------------------------ the figure

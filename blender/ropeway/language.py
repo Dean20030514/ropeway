@@ -786,6 +786,16 @@ MESSAGES = {
     ("In Unity, set Skin Weights in the model's Rig tab to Custom with at least {#} bones: Unity keeps {#} otherwise"):
         "在 Unity 里把模型 Rig 标签页的 Skin Weights 设为 Custom，至少 {0} 根骨骼：否则 Unity 只保留 {1} 根",
 
+    # ---- ... its pictures (engine_textures.py)
+    "Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences":
+        "Blender 自带的 Cycles 插件没有打开：请在偏好设置里打开 Render: Cycles Render Engine",
+    "Cycles could not paint the pictures: {}": "Cycles 没有烘出贴图：{0}",
+    "Not painted, as they have nodes that cannot be: {}": "没有烘贴图，因为里面有烘不了的节点：{0}",
+    "Not painted, as their faces have no place in the UV map: {}": "没有烘贴图，因为它们的面没有展 UV：{0}",
+    "Their patterns do not repeat in whole steps, so the pictures show parts of them wrong: {}":
+        "花纹不是整数次重复，贴图里有一部分对不上：{0}",
+    "Their glow is not in the pictures: {}": "贴图里没有它们的自发光：{0}",
+
     # ---- iFacialMocap (live.py)
     "'{}' is not an IP address: type the address iFacialMocap shows on the phone":
         "“{0}”不是 IP 地址：请填 iFacialMocap 在手机上显示的地址",

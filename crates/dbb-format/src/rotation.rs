@@ -161,15 +161,27 @@ pub fn compatible_euler(eul: &[Num], old: [Num; 3]) -> Result<Vec<Num>> {
     Ok(eul)
 }
 
+/// The cosine of the middle angle under which single precision matrices leave the first and the last angle apart by
+/// hundredths of a degree and more: 0.01 degrees from 90
+const LOCKED: f64 = 2e-4;
+
 /// The channels of `r` that Blender's drivers read for a bone whose own Euler channels are `near` (driver variables
 /// with rotation mode Auto): of the two solutions the one with the smaller sum of absolute angles (a tie keeps the
 /// first, Blender's `mat3_normalized_to_eulO`), shifted by whole turns toward `near` (`compatible_euler`). Measured in
 /// Blender 5.2.5 and 5.3.0 against 600 bones turned by a constraint away from their own channels
-/// (tests/blender/test_driver_euler.py).
+/// (tests/blender/test_driver_euler.py). With the middle angle at 90 degrees the first and the last turn about one axis,
+/// and the matrix only holds what they add up to: there the first stays as in `near`, where Blender makes the last 0.
 pub fn channels_near(r: &[[f64; 3]; 3], order: Order, near: [Num; 3]) -> Result<Vec<Num>> {
     let (first, other) = euler_solutions(r, order);
     let size = |v: &[f64; 3]| num::sum_f(v.iter().map(|x| x.abs()));
-    let best = if size(&first) > size(&other) { other } else { first };
+    let mut best = if size(&first) > size(&other) { other } else { first };
+    let [i, j, k] = order.0;
+    if best[j].to_radians().cos().abs() < LOCKED {
+        let sign = if (i + 1) % 3 == j { best[j].signum() } else { -best[j].signum() };
+        let first = near[i].f();
+        best[k] = wrap(best[k] + sign * (first - best[i]));
+        best[i] = first;
+    }
     compatible_euler(&best.map(Float), near)
 }
 
@@ -200,6 +212,23 @@ mod tests {
         let o = axis_angle_quat(2, Int(90)).unwrap();
         let q = local_rotation(&[Int(90), Int(0), Int(0)], xyz, o).unwrap();
         assert!(close(&rotate_vector(q, [Int(0), Int(0), Int(1)]), &[1.0, 0.0, 0.0], 1e-9));
+    }
+
+    #[test]
+    fn a_middle_angle_of_90_degrees_keeps_the_first_channel() {
+        // single precision, as Blender's matrices are: at 90 degrees the first and the last angle add up to one turn, and
+        // only the bone's own channels tell them apart (Genesis 8's Bend bones have the first one locked)
+        let single = |m: [[f64; 3]; 3]| m.map(|r| r.map(|x| f64::from(x as f32)));
+        for order in ORDERS {
+            let o = Order::parse(order).unwrap();
+            let [i, j, k] = o.0;
+            for middle in [-90.0, 90.0, 89.999, -90.004, 89.9, 60.0] {
+                let mut ch = [0.0; 3];
+                (ch[i], ch[j], ch[k]) = (-15.0, middle, 30.0);
+                let got = channels_near(&single(matrix(ch, order)), o, ch.map(Float)).unwrap();
+                assert!(close(&got, &ch, 0.02), "{order} {middle} {got:?}");
+            }
+        }
     }
 
     #[test]

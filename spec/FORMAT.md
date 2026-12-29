@@ -1813,8 +1813,10 @@ What the Blender exporter writes:
   shifted by whole turns toward the bone's own Euler channels as Blender's `compatible_eul` does since Blender 3.6;
   constraints, the sliders' offsets included, are not in that reference; `tests/blender/test_driver_euler.py`), so a
   middle angle past 90 degrees (Genesis 9's upper arm at Y -110) comes back as posed and Daz's correctives read the
-  same values as Blender's, also where IK, Rigify or another armature turn the bone; bones without Euler channels get
-  the triple with the middle angle within [-90, 90]. The figure node's own channels are not written (with animation they can be, see
+  same values as Blender's, also where IK, Rigify or another armature turn the bone. Within 0.01 degrees of a middle angle
+  of 90, where the first and the last channel turn about one axis, the first stays as the bone's own channels have it (the
+  first is locked on Genesis 8's and 3's Bend bones); bones without Euler channels get the triple with the middle angle
+  within [-90, 90]. The figure node's own channels are not written (with animation they can be, see
   "Animation").
 - Own values (plan item 17.2, format 0.12): Daz takes a preset's values as the channels' own values and adds what
   their formulas give (`tests/daz/probe_pose_load.dsa`), so a channel a formula drives holds the own value at which

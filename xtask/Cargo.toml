@@ -17,7 +17,7 @@ publish = false
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 # deflate, for the zips the release build writes and the PNG pictures the live checks read
-flate2 = "1.1.11"
+flate2 = "1.2.0"
 # the repository's own SHA-256
 sha256 = { package = "dazblender-sha256", path = "../crates/sha256" }
 # the mailbox and its records (mcp plan item 42, root plan item 69)

@@ -16,7 +16,7 @@ publish = false
 # float_roundtrip reads every number as written (without it 6.626e-34 read as 6.626000000000001e-34).
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-flate2 = "1.1.11"
+flate2 = "1.2.0"
 # content search: junctions; a double click: the console. Windows calls of our own (crates/win, root plan item 57),
 # through which windows-sys comes in.
 win = { package = "dazblender-win", path = "../win" }

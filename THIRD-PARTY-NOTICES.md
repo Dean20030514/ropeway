@@ -18,10 +18,11 @@ Ropeway 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 
 | crate | 版本 | 许可 |
 |---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| adler32furious | 0.1.2 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
-| flate2 | 1.1.11 | MIT OR Apache-2.0 |
+| flate2 | 1.2.0 | MIT OR Apache-2.0 |
 | foldhash | 0.2.0 | Zlib |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
@@ -31,7 +32,7 @@ Ropeway 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 
 | memchr | 2.8.4 | Unlicense OR MIT |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
-| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.113 | MIT OR Apache-2.0 |
 | pyo3 | 0.30.1 | MIT OR Apache-2.0 |
 | pyo3-build-config | 0.30.1 | MIT OR Apache-2.0 |
 | pyo3-ffi | 0.30.1 | MIT OR Apache-2.0 |
@@ -41,7 +42,8 @@ Ropeway 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
-| syn | 3.0.10 | MIT OR Apache-2.0 |
+| sirocco | 0.4.3 | MIT OR Apache-2.0 |
+| syn | 3.0.12 | MIT OR Apache-2.0 |
 | target-lexicon | 0.13.6 | Apache-2.0 WITH LLVM-exception |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 |

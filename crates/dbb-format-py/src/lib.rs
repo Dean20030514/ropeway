@@ -31,6 +31,7 @@ mod formula;
 mod hd;
 mod ifacialmocap;
 mod lights;
+mod looks;
 mod mailbox;
 mod material;
 mod package;
@@ -331,6 +332,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         drivers::module(py)?,
         formula::module(py)?,
         lights::module(py)?,
+        looks::module(py)?,
         png::module(py)?,
         retarget::module(py)?,
         rotation::module(py)?,

@@ -8,15 +8,15 @@ The mesh as the viewport shows it is written as a static prop .duf into the pack
 Daz script "Load from Blender" fits it to the figure with Daz's Transfer Utility and can save it as a content asset.
 """
 
-import math
 import os
 import time
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 from . import collide, exporter, sent, uber
-from .dbb_format import axes, dson, package, schema
+from .dbb_format import dson, package, schema
 
 # (value, label, description) of AssetEntry.projection, in the order of Daz's Transfer Utility list
 PROJECTIONS = (
@@ -162,7 +162,7 @@ def changed_shape_keys(mesh):
 # ------------------------------------------------------------------ the mesh
 
 def clothing_mesh(context, obj, fig_mesh, warnings, pictures):
-    """(mesh dict for dson.prop_duf, materials [(name, channels)]): the evaluated mesh in the figure's rest space."""
+    """(mesh for dson.prop_duf, materials [(name, channels)]): the evaluated mesh in the figure's rest space."""
     with collide.off(obj):
         depsgraph = context.evaluated_depsgraph_get()
         ev = obj.evaluated_get(depsgraph)
@@ -171,51 +171,33 @@ def clothing_mesh(context, obj, fig_mesh, warnings, pictures):
 
 
 def mesh_as_shown(ev, to_space, warnings, pictures):
-    """(mesh dict for dson.prop_duf, materials [(name, channels)]) of an evaluated object, its vertices in the space the
-    matrix `to_space` takes them to (Blender's axes and units; the result has Daz's)."""
+    """(mesh for dson.prop_duf, materials [(name, channels)]) of an evaluated object, its vertices in the space the matrix
+    `to_space` takes them to (Blender's axes and units; the result has Daz's)."""
     if not ev.is_evaluated:  # its modifiers and its place would be missing
         raise ClothingError(f"{ev.name} is not shown: enable it in the viewport, and its collection in the view layer")
-    flip = to_space.determinant() < 0.0  # a mirroring transform turns the faces inside out
     me = ev.to_mesh()
     try:
         if not me.polygons:
             raise ClothingError(f"{ev.name} has no faces")
-        n = len(me.vertices)
-        co = [0.0] * (n * 3)
-        me.vertices.foreach_get("co", co)
-        verts = [axes.point_to_daz(tuple(to_space @ Vector(co[i:i + 3]))) for i in range(0, len(co), 3)]
-        faces = exporter.mesh_faces(me)
-        nf = len(faces)
-        mat_index = [0] * nf
-        me.polygons.foreach_get("material_index", mat_index)
-        uv = None
+
+        def read(items, prop, dtype, width=1):
+            values = np.empty(len(items) * width, dtype=dtype)
+            items.foreach_get(prop, values)
+            return values
+        points = read(me.vertices, "co", np.float32, 3)
+        starts = read(me.polygons, "loop_start", np.int32)
+        slots = read(me.polygons, "material_index", np.int32)
+        corners = read(me.loops, "vertex_index", np.int32)
         layer = me.uv_layers.active
-        if layer is not None:
-            data = [0.0] * (len(me.loops) * 2)
-            layer.uv.foreach_get("vector", data)
-            coords, index, face_uvs = [], {}, []
-            starts = [0] * nf
-            me.polygons.foreach_get("loop_start", starts)
-            for f, s in zip(faces, starts):
-                corners = []
-                for k in range(s, s + len(f)):
-                    key = (data[2 * k], data[2 * k + 1])
-                    if key not in index:
-                        index[key] = len(coords)
-                        coords.append(list(key))
-                    corners.append(index[key])
-                face_uvs.append(corners)
-            uv = {"name": layer.name, "coords": coords, "face_indices": face_uvs}
+        uv = (layer.name, read(layer.uv, "vector", np.float32, 2)) if layer is not None else None
         if layer is not None and len(me.uv_layers) > 1:
             warnings.append(f"{ev.name}: only the active UV map ({layer.name}) is sent")
         if layer is None:
             warnings.append(f"{ev.name} has no UV map; Daz gets it without UVs")
-        if flip:
-            faces = [f[::-1] for f in faces]
-            if uv:
-                uv["face_indices"] = [f[::-1] for f in uv["face_indices"]]
     finally:
         ev.to_mesh_clear()
+    if not np.isfinite(points).all():
+        raise ClothingError(f"{ev.name} has a vertex at an invalid position")
     # a material per slot, an empty slot is "Default"; slots with the same material share it
     names, channels, slot_to = [], [], []
     by_material = {}
@@ -232,11 +214,7 @@ def mesh_as_shown(ev, to_space, warnings, pictures):
         slot_to.append(by_material[key])
     if not names:
         names, channels, slot_to = [DEFAULT_MATERIAL], [dson.uber_channels()], [0]
-    face_materials = [slot_to[min(i, len(slot_to) - 1)] for i in mat_index]
-    mesh = {"vertices": verts, "faces": faces, "face_groups": [exporter.safe_name(ev.name)],
-            "face_group_indices": [0] * nf, "face_materials": face_materials}
-    if uv:
-        mesh["uv"] = uv
+    mesh = dson.shown_mesh(points, to_space, starts, corners, slots, slot_to, exporter.safe_name(ev.name), uv)
     return mesh, list(zip(names, channels))
 
 
@@ -277,8 +255,6 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     pictures = uber.Pictures(os.path.join(content_dir, "Runtime", "Textures", author, name) if save_asset else
                              os.path.join(package_dir, "clothing", "textures"))
     mesh, materials = clothing_mesh(context, obj, fig_mesh, warnings, pictures)
-    if not all(math.isfinite(c) for v in mesh["vertices"] for c in v):
-        raise ClothingError(f"{obj.name} has a vertex at an invalid position")
     label = fig_mesh.get("dbb_label") or fig_mesh.get("dbb_name") or fig_mesh.name
     path = os.path.join(package_dir, "clothing", f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.duf")
     try:

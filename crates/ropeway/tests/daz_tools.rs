@@ -475,6 +475,18 @@ impl Kw {
     }
 }
 
+/// Rule S20: the server trims the results of the tools marked `_lean`.
+fn as_the_server_sends(tool: &str, mut got: Value) -> Value {
+    let definitions: Value = serde_json::from_str(include_str!("../../../spec/tools-daz.json")).expect("tools-daz.json");
+    let marked = definitions["tools"].as_array().is_some_and(|t| t.iter().any(|t| t["name"] == tool && t["_lean"] == true));
+    if marked && got["out"]["ok"] == true {
+        for c in got["out"]["content"].as_array_mut().into_iter().flatten().filter(|c| c["type"] == "text") {
+            c["text"] = json!(text::lean(&parse(&c["text"])).to_string());
+        }
+    }
+    got
+}
+
 /// The script tests' state: Node, and the temporary folders, removed when the test ends (Python's addCleanup).
 struct Dsa {
     node: PathBuf,
@@ -570,7 +582,7 @@ impl Dsa {
         let (code, stdout, stderr) = run_for(&self.node, &args, Duration::from_secs(60));
         assert_eq!(code, Some(0), "{stderr}");
         match serde_json::from_slice(&stdout) {
-            Ok(got) => got,
+            Ok(got) => as_the_server_sends(tool, got),
             Err(e) => panic!("the stub's output is not JSON ({e}): {}", String::from_utf8_lossy(&stdout)),
         }
     }

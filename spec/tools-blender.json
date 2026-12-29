@@ -99,7 +99,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "get_object_details",
@@ -141,7 +142,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "capture_viewport",
@@ -962,7 +964,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "import_daz_package",

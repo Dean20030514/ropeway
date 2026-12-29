@@ -25,11 +25,11 @@ import _support
 import _synth as synth
 import dbb_format
 from dbb_format import (animation, arkit, arrays, axes, bake, calls, camera, drivers, dson, facecap, formula, hd,
-                        ifacialmocap, lights, mailbox, material, package, png, pose, retarget, rotation, schema, shells,
-                        sliders, strands, subd)
+                        ifacialmocap, lights, looks, mailbox, material, package, png, pose, retarget, rotation, schema,
+                        shells, sliders, strands, subd)
 
-MODULES = ("axes", "drivers", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema",
-           "arrays", "hd", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
+MODULES = ("axes", "drivers", "formula", "lights", "looks", "png", "retarget", "rotation", "shells", "strands", "subd",
+           "schema", "arrays", "hd", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
            "material", "mailbox", "bake", "calls")
 
 # the exceptions callers catch by name, with their bases

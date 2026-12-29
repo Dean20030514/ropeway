@@ -166,8 +166,10 @@ fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
         "_runs": t.get("_runs").cloned().unwrap_or(Value::Null), "_timeout_s": timeout_s, "_confirm": confirm,
         "_detach": t.get("_detach").cloned().unwrap_or(Value::Null),
     });
-    if t.get("_stop").is_some_and(truthy) {
-        out["_stop"] = json!(true);
+    for k in ["_stop", "_lean"] {
+        if t.get(k).is_some_and(truthy) && t.get("_runs") == Some(&json!("app")) {
+            out[k] = json!(true);
+        }
     }
     if truthy(&confirm) {
         out["_meta"] = json!({"anthropic/requiresUserInteraction": true});
@@ -265,7 +267,7 @@ fn form_check_sees_a_broken_definition() {
     let apply = tools.iter().find(|t| TOKEN_FOR_APPLY.contains(&named(t).as_str())).unwrap();
     let send = tools.iter().find(|t| t.get("_export").is_some()).unwrap();
     type Edit = fn(&mut Value);
-    let edits: [(&Value, Edit); 11] = [
+    let edits: [(&Value, Edit); 13] = [
         (zap, |t| {
             t.as_object_mut().unwrap().shift_remove("_meta");
         }),
@@ -282,6 +284,8 @@ fn form_check_sees_a_broken_definition() {
         (&tools[0], |t| t["_runs"] = json!("elsewhere")),
         (&tools[0], |t| t["_timeout_s"] = json!(-1)),
         (&tools[0], |t| t["_detach"] = json!(1)),
+        (&tools[0], |t| t["_lean"] = json!(1)),
+        (send, |t| t["_lean"] = json!(true)),
         (&tools[0], |t| t["_extra"] = json!(1)),
     ];
     for (original, edit) in edits {

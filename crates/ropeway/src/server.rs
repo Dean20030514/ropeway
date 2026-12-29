@@ -290,6 +290,16 @@ fn failure(message: impl Into<String>) -> Value {
 }
 
 /// A successful tool result carrying `data` as one JSON text block.
+/// Rule S20: the JSON objects among an app's text blocks without what goes without saying.
+fn leaned(mut blocks: Vec<Value>) -> Vec<Value> {
+    for b in blocks.iter_mut().filter(|b| b["type"] == "text") {
+        if let Some(v @ Value::Object(_)) = b["text"].as_str().and_then(|t| serde_json::from_str(t).ok()) {
+            b["text"] = json!(lean(&v).to_string());
+        }
+    }
+    blocks
+}
+
 fn json_result(data: &Value) -> Value {
     json!({"content": [{"type": "text", "text": data.to_string()}], "isError": false})
 }
@@ -1546,6 +1556,7 @@ impl Server {
             {
                 return Ok(previewed);
             }
+            let blocks = if definition.get("_lean") == Some(&json!(true)) { leaned(blocks) } else { blocks };
             Ok(json!({"content": self.content(&request_id, &blocks)?, "isError": false}))
         })();
         mailbox::remove_results(&self.root, &request_id);

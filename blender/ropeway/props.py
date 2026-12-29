@@ -9,7 +9,6 @@ origin as the point Daz turns it about, on the selected mesh that is its parent.
 that a mirrored or skewed one looks the same in Daz. A prop and what hangs from it are one scene file.
 """
 
-import math
 import os
 import time
 
@@ -138,8 +137,6 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
                 if _makes_instances(ev):
                     warnings.append(f"{obj.name}: the instances its geometry nodes make are not sent; add a Realize "
                                     "Instances node to send them")
-            if not all(math.isfinite(c) for v in mesh["vertices"] for c in v):
-                raise PropError(f"{obj.name} has a vertex at an invalid position")
             in_parent = place if up is None else _unplace(places[up]) @ place
             places.append(place)
             records.append({"name": name, "label": obj.name, "mesh": mesh, "materials": materials, "parent": up,

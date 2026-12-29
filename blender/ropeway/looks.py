@@ -21,6 +21,7 @@ import zlib
 import bpy
 
 from . import shading
+from .dbb_format import looks as L
 from .dbb_format import material as M
 from .dbb_format import package
 
@@ -28,7 +29,6 @@ NOTE = "dbb_sent"  # on a material: zlib of the JSON {"daz": digest(...), "built
 SETTINGS = ("thickness_mode", "use_raytrace_refraction", "surface_render_method")  # of a material, that a recipe sets
 LAYOUT = {"name", "label", "location", "location_absolute", "width", "height", "select", "hide", "parent", "color",
           "use_custom_color", "show_options", "show_preview", "show_texture", "warning_propagation"}  # not the look
-CLOSE = 1e-5  # values this close, for their size, are the same
 
 
 # ------------------------------------------------------------------ what a material is
@@ -83,24 +83,6 @@ def state(mat):
     return {"set": {k: _plain(getattr(mat, k)) for k in SETTINGS if hasattr(mat, k)}, "nodes": out}
 
 
-def _alike(a, b):
-    """Whether two values of states are the same; keys only one of them has do not count (another Blender's)."""
-    if isinstance(a, dict) and isinstance(b, dict):
-        if "file" in a and "file" in b:
-            if b["painted"] or a["space"] != b["space"] or a["alpha"] != b["alpha"]:
-                return False
-            if b["packed"] and a["size"] != b["size"]:  # painted, then packed
-                return False
-            return a["file"] == b["file"] or (a["size"] == b["size"] and os.path.basename(a["file"]) ==
-                                                os.path.basename(b["file"]))
-        return all(_alike(v, b[k]) for k, v in a.items() if k in b)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(_alike, a, b))
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return abs(a - b) <= CLOSE * max(1.0, abs(a), abs(b))
-    return a == b
-
-
 def _fresh(idname, identifier):
     """The value of an input of a new node (an input that an older Blender did not have)."""
     tree = bpy.data.node_groups.new("Ropeway", "ShaderNodeTree")
@@ -113,45 +95,8 @@ def _fresh(idname, identifier):
 
 
 def same(was, now):
-    """Whether the state `now` is what was built, `was`. Nodes are told by their place in the tree, not by name: a
-    node's name depends on the language Blender runs in."""
-    a, b = was["nodes"], now["nodes"]
-    if not _alike(was["set"], now["set"]) or sorted(n["type"] for n in a) != sorted(n["type"] for n in b):
-        return False
-
-    def linked(v):
-        return isinstance(v, dict) and "from" in v
-
-    def ends(nodes):  # what no other node reads: the output, and anything left loose
-        read = {v["from"][0] for n in nodes for v in n["in"].values() if linked(v)}
-        return sorted((i for i in range(len(nodes)) if i not in read), key=lambda i: (nodes[i]["type"], i))
-
-    pairs, back = {}, {}
-    todo = list(zip(ends(a), ends(b)))
-    while todo:
-        i, j = todo.pop()
-        if i in pairs or j in back:
-            if pairs.get(i) != j or back.get(j) != i:
-                return False
-            continue
-        pairs[i], back[j] = j, i
-        x, y = a[i], b[j]
-        if x["type"] != y["type"] or not _alike(x["set"], y["set"]):
-            return False
-        for key, v in x["in"].items():
-            w = y["in"].get(key)
-            if linked(v) != linked(w):
-                return False
-            if linked(v):
-                if v["from"][1] != w["from"][1]:
-                    return False
-                todo.append((v["from"][0], w["from"][0]))
-            elif key in y["in"] and not _alike(v, w):
-                return False
-        for key in y["in"].keys() - x["in"].keys():
-            if linked(y["in"][key]) or not _alike(_fresh(y["type"], key), y["in"][key]):
-                return False
-    return len(pairs) == len(a)
+    """Whether the state `now` is what was built, `was`."""
+    return L.same(was, now, _fresh)
 
 
 # ------------------------------------------------------------------ what it came from

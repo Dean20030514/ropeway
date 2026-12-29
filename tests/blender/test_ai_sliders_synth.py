@@ -110,10 +110,10 @@ def main():
         last["label"] = label
         one = details(rig, "arkit", max_items=1)
         checks["cut_at_max_items"] = len(one["sliders"]) == 1 and one["sliders_total"] == 3
-        checks["nothing_found"] = details(rig, "zebra").get("sliders") is None and "groups" in details(rig, "zebra")["next"]
+        checks["nothing_found"] = details(rig, "zebra")["sliders"] == [] and "groups" in details(rig, "zebra")["next"]
         whole = details(rig)
         checks["the_details_count_them"] = whole["sliders_total"] == len(meta) + 3 and "sliders" not in whole and \
-            "sliders_total" not in details(other)
+            details(other)["sliders_total"] is None
         checks["an_object_without"] = refusal(lambda: details(other, "smile")) == "'Other' has no sliders from Daz Studio"
 
     def setting():

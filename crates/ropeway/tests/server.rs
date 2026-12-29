@@ -55,6 +55,27 @@ fn seconds(call: &Call<'_>, default: f64) -> f64 {
     call.arguments.get("seconds").and_then(Value::as_f64).unwrap_or(default)
 }
 
+#[test]
+fn a_read_tools_result_is_lean() {
+    // rule S20: only what the definitions mark `_lean`; text that is no JSON object, a second block and an error stay
+    let said = r#"{"name": "Cube", "parent": null, "visible": true, "children": ["a", null], "children_total": 2, "size": 1e-05}"#;
+    let app = AppOpts {
+        app: "blender",
+        ..with_tools(4242, vec![
+            ("get_object_details", handler(move |call| {
+                if call.arguments["object"] == "words" { text("no JSON: {\"parent\": null}") } else { text(said) }
+            })),
+            ("get_app_info", handler(move |_| text(said))),
+        ])
+    };
+    let mut h = Harness::with(10.0, "blender", None);
+    h.app(app);
+    let lean = r#"{"name":"Cube","children":["a",null],"size":0.00001}"#;
+    assert_eq!(text_of(&h.tool("get_object_details", json!({"object": "Cube"}), 1)), lean);
+    assert_eq!(text_of(&h.tool("get_object_details", json!({"object": "words"}), 2)), r#"no JSON: {"parent": null}"#);
+    assert_eq!(text_of(&h.tool("get_app_info", json!({}), 3)), said);
+}
+
 fn nap() -> Handler {
     handler(|call| {
         std::thread::sleep(Duration::from_secs_f64(seconds(call, 1.0)));

@@ -13,6 +13,7 @@
 //! made, so its bytes differ from Python's `gzip.compress` (the header and what it decompresses to are the same);
 //! `normcase` lowercases with Rust's rules where Windows' `LCMapStringEx` may differ for a few characters.
 
+use crate::axes;
 use crate::json;
 use crate::num::{self, Float, Int, Num};
 use crate::package::{nt_normpath, nt_splitroot, posix_normpath, utc_now};
@@ -890,6 +891,81 @@ pub struct PropMesh {
     pub uv: Option<(Value, Vec<Value>, Vec<Vec<i64>>)>,
 }
 
+/// A mesh as Blender shows it (what `foreach_get` gives of an evaluated one)
+pub struct ShownMesh<'a> {
+    /// x, y, z of each vertex
+    pub points: &'a [f32],
+    /// the rows of the matrix to the space the prop is in; Blender's axes and units
+    pub to_space: [[f32; 4]; 3],
+    /// the first corner of each face
+    pub starts: &'a [i32],
+    /// the vertex of each corner
+    pub corners: &'a [i32],
+    /// the name of the UV map and u, v of each corner
+    pub uv: Option<(&'a str, &'a [f32])>,
+    /// the material slot of each face
+    pub slots: &'a [i32],
+    /// the index of each slot's material; a slot beyond the last is the last
+    pub materials: &'a [i64],
+    /// the name of its one face group
+    pub group: &'a str,
+}
+
+/// The mesh of a prop: its points in Daz's space and one UV coordinate for all corners that have the same. A mirroring
+/// matrix turns the faces inside out, so their corners go the other way round.
+pub fn shown_mesh(m: &ShownMesh) -> Result<PropMesh> {
+    let bad = |what: &str| Err(Error::Value(format!("{what} do not fit the mesh")));
+    let ends = m.starts.iter().skip(1).copied().chain([m.corners.len() as i32]);
+    let ranges: Vec<_> = m.starts.iter().zip(ends).map(|(&a, b)| a as usize..b as usize).collect();
+    if m.points.len() % 3 != 0 || ranges.iter().any(|r| r.start > r.end || r.end > m.corners.len()) {
+        return bad("points or faces");
+    }
+    if m.slots.len() != m.starts.len() || m.materials.is_empty() {
+        return bad("material slots");
+    }
+    let t = &m.to_space;
+    let det = (0..3).map(|k| {
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        f64::from(t[0][k]) * (f64::from(t[1][a]) * f64::from(t[2][b]) - f64::from(t[1][b]) * f64::from(t[2][a]))
+    });
+    let mirrored = det.sum::<f64>() < 0.0;
+    let of_face = |r: &std::ops::Range<usize>, value: &dyn Fn(usize) -> i64| -> Vec<i64> {
+        if mirrored { r.clone().rev().map(value).collect() } else { r.clone().map(value).collect() }
+    };
+    // as Blender's Matrix @ Vector: products in single precision, their sum in double
+    let place = |p: &[f32]| t.map(|row| {
+        let sum: f64 = [row[0] * p[0], row[1] * p[1], row[2] * p[2], row[3]].into_iter().map(f64::from).sum();
+        Float(f64::from(sum as f32))
+    });
+    let uv = match m.uv {
+        None => None,
+        Some((_, uv)) if uv.len() != 2 * m.corners.len() => return bad("UVs"),
+        Some((name, uv)) => {
+            let (mut coords, mut index, mut at) = (Vec::new(), HashMap::new(), Vec::with_capacity(m.corners.len()));
+            for c in uv.chunks_exact(2) {
+                let new = coords.len() as i64;
+                // -0.0 is 0.0; what is no number is like nothing else
+                let key = (!c[0].is_nan() && !c[1].is_nan()).then(|| [(c[0] + 0.0).to_bits(), (c[1] + 0.0).to_bits()]);
+                let i = key.map_or(new, |k| *index.entry(k).or_insert(new));
+                if i == new {
+                    coords.push(Value::List(vec![Value::Float(c[0].into()), Value::Float(c[1].into())]));
+                }
+                at.push(i);
+            }
+            Some((Value::str(name), coords, ranges.iter().map(|r| of_face(r, &|k| at[k])).collect()))
+        }
+    };
+    let last = m.materials.len() - 1;
+    Ok(PropMesh {
+        vertices: m.points.chunks_exact(3).map(|p| axes::point_to_daz(place(p))).collect(),
+        faces: ranges.iter().map(|r| of_face(r, &|k| m.corners[k].into())).collect(),
+        face_groups: vec![Value::str(m.group)],
+        face_group_indices: vec![Value::Int(0); ranges.len()],
+        face_materials: m.slots.iter().map(|&s| Value::Int(m.materials[(s.max(0) as usize).min(last)])).collect(),
+        uv,
+    })
+}
+
 fn key_of(v: &Value) -> String {
     match v {
         Value::Str(s) => format!("s{s}"),
@@ -1148,11 +1224,11 @@ pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, 
 }
 
 /// One prop of `props_duf`
-pub struct Prop {
+pub struct Prop<'a> {
     pub name: Value,
     pub label: Value,
     /// in its own space: its origin at 0
-    pub mesh: PropMesh,
+    pub mesh: &'a PropMesh,
     pub materials: Vec<(Value, Value)>,
     /// the index of its parent, which comes before it
     pub parent: Option<usize>,
@@ -1190,7 +1266,7 @@ pub fn props_duf(asset_id: &Value, props: &[Prop], author: &Value, modified: &Va
         if !p.matrix.iter().flatten().all(|v| v.is_finite()) || !is_rotation(&p.matrix) {
             return Err(dson_error(format!("{name}: its place is not a rotation and a translation")));
         }
-        let mut part = prop_parts(&p.name, &p.label, &p.mesh, &p.materials, &format!("{name}-"), Some([Float(0.0); 3]))?;
+        let mut part = prop_parts(&p.name, &p.label, p.mesh, &p.materials, &format!("{name}-"), Some([Float(0.0); 3]))?;
         if let Some(up) = p.parent {
             part.scene_node.push(("parent", s(format!("#{}-1", text_of(&props[up].name)?))));
         }

@@ -40,39 +40,6 @@ class CodeError(Exception):
         return clip(self.message, 2000) + where + before
 
 
-# Rule S20: what the read tools' results leave out. Flags at their usual value (false, or true for these), and the
-# contents of these keys, which are data however they look.
-USUALLY_TRUE = frozenset(("visible", "visible_in_render", "show_viewport", "show_render", "enabled"))
-USUALLY_FALSE = frozenset(("selected", "active", "hidden", "hide", "hide_viewport", "hide_render", "locked", "alias",
-                           "needs_save", "more", "truncated", "negative", "use_dof"))
-AS_IS = frozenset(("value", "default", "custom_properties"))
-
-
-def lean(value):
-    """A read tool's result without what it would say by default (rule S20): keys whose value is null or an empty
-    list or object, the flags above at their usual value, and `<name>_total` when it equals the length of the list
-    `<name>` beside it. Lists keep every item; the keys in AS_IS keep their value untouched."""
-    if isinstance(value, list):
-        return [lean(v) for v in value]
-    if not isinstance(value, dict):
-        return value
-    out = {}
-    for k, v in value.items():
-        if k in AS_IS:
-            out[k] = v
-            continue
-        v = lean(v)
-        if v is None or (isinstance(v, (list, dict)) and not v) or (v is True and k in USUALLY_TRUE) \
-                or (v is False and k in USUALLY_FALSE):
-            continue
-        out[k] = v
-    for k in [k for k in out if k.endswith("_total")]:
-        listed = value.get(k[:-len("_total")])
-        if isinstance(listed, list) and out[k] == len(listed):
-            del out[k]
-    return out
-
-
 def clip(text, limit=MAX_TEXT):
     text = "" if text is None else str(text)
     return text if len(text) <= limit else text[:limit] + "...[cut]"

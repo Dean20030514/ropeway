@@ -8,7 +8,7 @@
 //! (answered at once), "local" (answered here on a worker thread; it may ask the app something) or "app" (sent through
 //! the mailbox); `_timeout_s` bounds the wait for an app tool's reply; `_confirm` marks a tool that overwrites or
 //! deletes only after a preview and a one-time token (rule S16); `_detach` false keeps a call from becoming a job
-//! (rule S17); `_export` names the first step of a tool of rule S18; `_stop` marks an app tool that stops when asked
+//! (rule S17); `_lean` marks a read tool whose result leaves out what goes without saying (rule S20); `_export` names the first step of a tool of rule S18; `_stop` marks an app tool that stops when asked
 //! (rule M17: a cancelled call, or wait_for_job with `cancel`).
 
 use crate::text::{len, quote};

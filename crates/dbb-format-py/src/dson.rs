@@ -6,7 +6,7 @@
 //! Records and values are read as [`Value`]s and the assets come back as plain Python data.
 
 use crate::value::{to_py, to_value};
-use crate::{float, items, nums, num, ok, unpack, DsonError, Given, MorphMismatch};
+use crate::{buffer, float, items, nums, num, ok, unpack, DsonError, Given, MorphMismatch};
 use dbb_format::dson as D;
 use dbb_format::num::Num;
 use dbb_format::value::Value;
@@ -332,22 +332,42 @@ fn split_faces<'py>(py: Python<'py>, faces: &Bound<'py, PyAny>) -> PyResult<Boun
     PyTuple::new(py, [int_rows(py, &polys)?, PyList::new(py, source)?])
 }
 
-/// The mesh dict of `prop_duf`
-fn prop_mesh(mesh: &Bound<'_, PyAny>) -> PyResult<D::PropMesh> {
-    let uv = mesh.call_method1("get", ("uv",))?;
-    let uv = if uv.is_truthy()? {
-        Some((to_value(&uv.get_item("name")?)?, values_of(&uv.get_item("coords")?)?, int_lists(&uv.get_item("face_indices")?)?))
-    } else {
-        None
-    };
-    Ok(D::PropMesh {
-        vertices: items(&mesh.get_item("vertices")?)?.iter().map(nums::<3>).collect::<PyResult<_>>()?,
-        faces: int_lists(&mesh.get_item("faces")?)?,
-        face_groups: values_of(&mesh.get_item("face_groups")?)?,
-        face_group_indices: values_of(&mesh.get_item("face_group_indices")?)?,
-        face_materials: values_of(&mesh.get_item("face_materials")?)?,
-        uv,
-    })
+/// The mesh of `prop_duf` and `props_duf`, made by `shown_mesh`
+#[pyclass(module = "dbb_format.dson", frozen)]
+struct PropMesh(D::PropMesh);
+
+/// The mesh of a prop from what `foreach_get` gives of a mesh as Blender shows it: `points` (float32 x, y, z of each
+/// vertex, Blender's axes and units; the rows of `to_space` take them to the prop's space, `prop_duf` writes Daz's),
+/// `starts` (int32, the first corner of each face), `corners` (int32, the vertex of each corner), `slots` (int32, the
+/// material slot of each face), `materials` (slot -> index into `materials` of `prop_duf`), `group` (the name of its face
+/// group) and `uv` (the UV map's name and float32 u, v of each corner, or None).
+#[pyfunction]
+#[pyo3(signature = (points, to_space, starts, corners, slots, materials, group, uv=None))]
+#[allow(clippy::too_many_arguments)]
+fn shown_mesh<'py>(
+    py: Python<'py>,
+    points: &Bound<'py, PyAny>,
+    to_space: &Bound<'py, PyAny>,
+    starts: &Bound<'py, PyAny>,
+    corners: &Bound<'py, PyAny>,
+    slots: &Bound<'py, PyAny>,
+    materials: Vec<i64>,
+    group: &str,
+    uv: Option<(String, Bound<'py, PyAny>)>,
+) -> PyResult<PropMesh> {
+    let rows = items(to_space)?.iter().take(3).map(|r| Ok(nums::<4>(r)?.map(|x| x.f() as f32))).collect::<PyResult<Vec<_>>>()?;
+    let uv = uv.map(|(name, uv)| Ok::<_, PyErr>((name, buffer::<f32>(&uv)?))).transpose()?;
+    let made = D::shown_mesh(&D::ShownMesh {
+        points: &buffer::<f32>(points)?,
+        to_space: rows.try_into().map_err(|_| pyo3::exceptions::PyValueError::new_err("to_space: expected 3 rows"))?,
+        starts: &buffer::<i32>(starts)?,
+        corners: &buffer::<i32>(corners)?,
+        uv: uv.as_ref().map(|(name, uv)| (name.as_str(), uv.as_slice())),
+        slots: &buffer::<i32>(slots)?,
+        materials: &materials,
+        group,
+    });
+    Ok(PropMesh(ok(py, made)?))
 }
 
 /// [(name, channels)]
@@ -364,10 +384,8 @@ fn prop_materials(materials: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, Value)>>
 /// A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as Daz
 /// Studio itself saves scenes (spec/FORMAT.md "DSON assets written by Blender to Daz").
 ///
-/// `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
-/// `face_group_indices`, `face_materials` (index into `materials`), optional `uv` ({"name", "coords",
-/// "face_indices"}, per face and corner an index into coords). `materials`: [(name, channels)] with channels from
-/// `uber_channels()`. Returns (dict, source face of each Daz polygon).
+/// `mesh`: from `shown_mesh`. `materials`: [(name, channels)] with channels from `uber_channels()`. Returns (dict, source
+/// face of each Daz polygon).
 #[pyfunction]
 #[pyo3(signature = (asset_id, name, label, mesh, materials, author=Given(None), modified=None),
        text_signature = "(asset_id, name, label, mesh, materials, author='DazBlenderBridge', modified=None)")]
@@ -377,19 +395,19 @@ fn prop_duf<'py>(
     asset_id: &Bound<'py, PyAny>,
     name: &Bound<'py, PyAny>,
     label: &Bound<'py, PyAny>,
-    mesh: &Bound<'py, PyAny>,
+    mesh: &Bound<'py, PropMesh>,
     materials: &Bound<'py, PyAny>,
     author: Given<'py>,
     modified: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyTuple>> {
-    let (m, materials) = (prop_mesh(mesh)?, prop_materials(materials)?);
+    let materials = prop_materials(materials)?;
     let (data, source) = ok(
         py,
         D::prop_duf(
             &to_value(asset_id)?,
             &to_value(name)?,
             &to_value(label)?,
-            &m,
+            &mesh.get().0,
             &materials,
             &author_or_default(author)?,
             &modified_of(modified)?,
@@ -414,14 +432,17 @@ fn props_duf<'py>(
     author: Given<'py>,
     modified: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let props = items(props)?
+    let props = items(props)?;
+    let meshes = props.iter().map(|p| Ok(p.get_item("mesh")?.cast_into::<PropMesh>()?)).collect::<PyResult<Vec<_>>>()?;
+    let props = props
         .iter()
-        .map(|p| {
+        .zip(&meshes)
+        .map(|(p, mesh)| {
             let matrix = items(&p.get_item("matrix")?)?.iter().map(|row| Ok(nums::<4>(row)?.map(|x| x.f()))).collect::<PyResult<Vec<_>>>()?;
             Ok(D::Prop {
                 name: to_value(&p.get_item("name")?)?,
                 label: to_value(&p.get_item("label")?)?,
-                mesh: prop_mesh(&p.get_item("mesh")?)?,
+                mesh: &mesh.get().0,
                 materials: prop_materials(&p.get_item("materials")?)?,
                 parent: p.get_item("parent")?.extract()?,
                 matrix: matrix.try_into().map_err(|_| pyo3::exceptions::PyValueError::new_err("matrix: expected 3 rows"))?,
@@ -475,6 +496,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(file_url, &m)?)?;
     m.add_function(wrap_pyfunction!(uber_channels, &m)?)?;
     m.add_function(wrap_pyfunction!(split_faces, &m)?)?;
+    m.add_function(wrap_pyfunction!(shown_mesh, &m)?)?;
     m.add_function(wrap_pyfunction!(prop_duf, &m)?)?;
     m.add_function(wrap_pyfunction!(props_duf, &m)?)?;
     m.add_function(wrap_pyfunction!(write_dson, &m)?)?;

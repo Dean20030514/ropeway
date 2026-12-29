@@ -190,8 +190,9 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `hide_viewport`, `hide_render`, `locked`, `alias`, `needs_save`, `more`, `truncated`, `negative` and `use_dof` when
   false, `visible`, `visible_in_render`, `show_viewport`, `show_render` and `enabled` when true, and `<name>_total`
   when it equals the length of the list `<name>` beside it; list items stay as they are (an empty material slot is
-  still null), and so do the values of `value`, `default` and `custom_properties`, which are data
-  (`../blender/ropeway/ai/pyrun.py` `lean`, `lean` in `crates/mailbox/src/text.rs` and the same in the Daz tool script). Each server's
+  still null), and so do the values of `value`, `default` and `custom_properties`, which are data. The server does it
+  (`lean` in `../crates/mailbox/src/text.rs`; root plan item 110) for the tools marked `_lean` in `tools-<app>.json`: the
+  programs send their whole answer, and a text block that is no JSON object goes on as it is. Each server's
   `instructions` say so in one sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
 - **S21 Instance notes.** The server remembers, per lease (S19; one for calls without a lease), the instance its last
   call to this server's own app went to (pid and presence `started`). A call to that app gets one more text block,

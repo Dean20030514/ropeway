@@ -287,7 +287,7 @@ def get_scene_summary(call):
     selected = [o.name for o in context.selected_objects] if hasattr(context, "selected_objects") else []
     render = scene.render
     active = layer.objects.active
-    return reply(pyrun.lean({
+    return reply({
         "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
         "scene": {"name": scene.name, "frame": scene.frame_current, "frame_start": scene.frame_start,
                   "frame_end": scene.frame_end, "fps": num(render.fps / render.fps_base),
@@ -300,7 +300,7 @@ def get_scene_summary(call):
                    "collections": len(scene.collection.children_recursive), "materials": len(bpy.data.materials)},
         "active_object": active.name if active else None, "selected": selected[:50],
         "selected_total": len(selected), "objects": rows, "truncated": len(rows) < len(objects),
-    }))
+    })
 
 
 def _data_details(obj, limit):
@@ -348,7 +348,7 @@ def get_object_details(call):
     obj = find_object(scene, call.arguments["object"])
     from . import anim, sliders  # they import this module
     if call.arguments.get("sliders") is not None:  # B23
-        return reply(pyrun.lean(sliders.search(obj, call.arguments["sliders"], limit)))
+        return reply(sliders.search(obj, call.arguments["sliders"], limit))
     in_scene = {o.name for o in scene.objects}
     children, children_total = first_n((c.name for c in obj.children if c.name in in_scene), limit)
     transform = {"location": vec(obj.location), "rotation_mode": obj.rotation_mode}
@@ -395,7 +395,7 @@ def get_object_details(call):
         if keyed:
             details["shape_keys_animation"] = keyed
         out[key] = details
-    return reply(pyrun.lean(out))
+    return reply(out)
 
 
 def _looks_black(buffer):

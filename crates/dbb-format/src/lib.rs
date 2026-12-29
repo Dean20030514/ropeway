@@ -28,6 +28,7 @@ pub mod hd;
 pub mod ifacialmocap;
 pub mod json;
 pub mod lights;
+pub mod looks;
 pub mod material;
 pub mod num;
 pub mod package;

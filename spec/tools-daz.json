@@ -99,7 +99,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "get_node_details",
@@ -150,7 +151,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "find_properties",
@@ -200,7 +202,8 @@
       "_runs": "app",
       "_timeout_s": 600.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_lean": true
     },
     {
       "name": "capture_viewport",

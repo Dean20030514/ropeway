@@ -64,7 +64,7 @@ pub fn truthy(value: &Value) -> bool {
     }
 }
 
-/// The flags whose usual value rule S20 leaves out (blender/ropeway/ai/pyrun.py's lists).
+/// The flags whose usual value rule S20 leaves out.
 pub const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
 pub const USUALLY_FALSE: [&str; 13] = [
     "selected",
@@ -83,9 +83,9 @@ pub const USUALLY_FALSE: [&str; 13] = [
 ];
 const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
 
-/// A read tool's result without what it would say by default (rule S20, blender/ropeway/ai/pyrun.py `lean`): keys whose value
-/// is null or an empty list or object, the flags at their usual value, and `<name>_total` when it equals the length of
-/// the list `<name>` beside it. Lists keep every item; the keys in AS_IS keep their value untouched.
+/// A read tool's result without what it would say by default (rule S20): keys whose value is null or an empty list or
+/// object, the flags at their usual value, and `<name>_total` when it equals the length of the list `<name>` beside it.
+/// Lists keep every item; the keys in AS_IS keep their value untouched, they are data however they look.
 pub fn lean(value: &Value) -> Value {
     match value {
         Value::Array(items) => Value::Array(items.iter().map(lean).collect()),
@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(lean(&v), json!({"items": [1, 2], "value": null, "k": 0}));
         let totals = json!({"a": [1], "a_total": 1.0, "b": [1], "b_total": true, "c": [1, 2], "c_total": 3});
         assert_eq!(lean(&totals), json!({"a": [1], "b": [1], "c": [1, 2], "c_total": 3}));
-        // the live checks' case (xtask/src/live, plan item 37), which follows blender/ropeway/ai/pyrun.py
+        // the live checks' case (xtask/src/live, plan item 37)
         let got = lean(&json!({"name": "a", "data": null, "children": [], "visible": true, "hide": false,
             "selected": true, "modifiers": [{"name": "m", "show_viewport": true, "options": {}}],
             "value": null, "custom_properties": {}, "items": [1, 2], "items_total": 2, "other_total": 2,
@@ -176,5 +176,28 @@ mod tests {
         let want = json!({"name": "a", "selected": true, "modifiers": [{"name": "m"}], "value": null,
             "custom_properties": {}, "items": [1, 2], "other_total": 2, "nodes": [1], "nodes_total": 3});
         assert_eq!(got, want);
+        // at every level; list items, numbers, other strings and the data keys stay
+        let got = lean(&json!({"file": null, "needs_save": false, "frame": 0, "name": "", "objects": [
+                {"name": "Cube", "parent": null, "visible": true, "selected": false, "modifiers": [], "modifiers_total": 0,
+                 "children": ["a", null], "children_total": 2},
+                {"name": "Lamp", "visible": false, "selected": true, "hide": true, "shape_keys": ["k"], "shape_keys_total": 7,
+                 "materials": [null]}],
+            "custom_properties": {"flag": false, "none": null, "list": []}, "value": [], "default": null,
+            "checks": {"unused": {"count": 0, "items": [], "more": false},
+                       "modifiers": [{"name": "Sub", "show_viewport": true, "show_render": false, "enabled": true}]},
+            "selected": ["Lamp"], "selected_total": 1, "truncated": false, "ok": false}));
+        let want = json!({"frame": 0, "name": "", "objects": [
+                {"name": "Cube", "children": ["a", null]},
+                {"name": "Lamp", "visible": false, "selected": true, "hide": true, "shape_keys": ["k"], "shape_keys_total": 7,
+                 "materials": [null]}],
+            "custom_properties": {"flag": false, "none": null, "list": []}, "value": [], "default": null,
+            "checks": {"unused": {"count": 0}, "modifiers": [{"name": "Sub", "show_render": false}]},
+            "selected": ["Lamp"], "ok": false});
+        assert_eq!(got, want);
+        assert_eq!(lean(&got), want); // an app from before, which left it out itself, gives the same
+        assert_eq!(lean(&json!([{"a": null}, 3, "x"])), json!([{}, 3, "x"]));
+        // a flag not on the lists keeps its false, a total without its list stays
+        let kept = json!({"needs_restart": false, "count_total": 0});
+        assert_eq!(lean(&kept), kept);
     }
 }

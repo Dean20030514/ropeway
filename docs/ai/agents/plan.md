@@ -178,8 +178,8 @@ B 开头的是 Ferry 规划原来的功能候选。逆2–逆5 属于 `DAZ汉化
 
 ### 剩下的非 Rust 代码（全局约定每轮列出；非空行，2026-12-29 重数）
 
-- 能换的在第 110 项里：精简结果的规则（DAZ Script 约 35 行、Python 约 30 行），衣服网格换算和材质比较（约 90 行 Python）。其余能算“不靠宿主”的只有零散几十行，换了没有好处。
-- 调宿主 API，留原语言：Blender 扩展 17,147 行 Python（`shapes.plan` 中段边算边读 Blender，也在里面）；DAZ 端脚本 10,029 行；DAZ 插件的 C++/Qt 约 1,030 行；在 Blender 或 DAZ 里跑的测试（`tests/blender` 26,000 行 Python，`tests/daz` 19,518 行）；DAZ 脚本的替身测试（`tests` 里的 `.js` 2,178 行）和要在 Blender 自带 Python 上跑的测试。
+- 能换的都换了（第 110 项，2026-12-29）：精简结果的规则、衣服道具的网格换算、材质有没有改过的比较。剩下能算“不靠宿主”的只有零散几十行，换了没有好处。
+- 调宿主 API，留原语言：Blender 扩展 17,173 行 Python（`shapes.plan` 中段边算边读 Blender，也在里面）；DAZ 端脚本 10,007 行；DAZ 插件的 C++/Qt 约 1,030 行；在 Blender 或 DAZ 里跑的测试（`tests/blender` 26,226 行 Python，`tests/daz` 19,518 行）；DAZ 脚本的替身测试（`tests` 里的 `.js` 2,178 行）和要在 Blender 自带 Python 上跑的测试。
 - 参照只能是 Python：`tests/test_toml_cases.py` 158 行。
 
 ## 暂停：第一次公开发布

@@ -257,7 +257,8 @@ def main():
         shown = [m.show_viewport for m in own.modifiers]
         ev = own.evaluated_get(bpy.context.evaluated_depsgraph_get())
         pushed = [tuple(v.co) for v in ev.data.vertices] != [tuple(v.co) for v in own.data.vertices]
-        return {"morph": [d for _path, d in files], "clothing": mesh, "shown": shown, "pushed": pushed}
+        duf, _source = clothing.dson.prop_duf("/own.duf", "Own", "Own", mesh, _materials, modified="2026-12-29T00:00:00Z")
+        return {"morph": [d for _path, d in files], "clothing": duf, "shown": shown, "pushed": pushed}
 
     on, off = sent(True), sent(False)
     checks["morph_back_is_the_same"] = bool(on["morph"]) and on["morph"] == off["morph"]

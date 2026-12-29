@@ -18,6 +18,7 @@ use dbb_format::value::{Dict, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{MAIN_SEPARATOR, PathBuf};
+use std::sync::LazyLock;
 
 const G9_GEOMETRY: &str = "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1";
 
@@ -524,6 +525,56 @@ fn prop_mesh() -> PropMesh {
     }
 }
 
+/// A quad and a triangle on one edge, 2 m wide, as Blender gives them; `scale` along x.
+fn shown(scale: f32, uv: Option<(&str, &[f32])>, slots: &[i32], materials: &[i64]) -> dbb_format::Result<PropMesh> {
+    D::shown_mesh(&D::ShownMesh {
+        points: &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 2.0, 0.5, 0.0],
+        to_space: [[scale, 0.0, 0.0, 0.25], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.5]],
+        starts: &[0, 4],
+        corners: &[0, 1, 2, 3, 1, 4, 2],
+        uv,
+        slots,
+        materials,
+        group: "Shirt",
+    })
+}
+
+const CORNER_UVS: [f32; 14] = [0.0, 0.0, 0.5, 0.0, 0.5, 1.0, 0.0, 1.0, 0.5, -0.0, 1.0, 0.0, 0.5, 1.0];
+
+fn ints(xs: &[Value]) -> Vec<i64> {
+    xs.iter().map(|x| x.as_int().unwrap()).collect()
+}
+
+#[test]
+fn a_shown_mesh_becomes_a_prop() {
+    // Blender (x, y, z) in metres is Daz (x, z, -y) in centimetres; the matrix moves it by (0.25, 0, -0.5) m first
+    let m = shown(1.0, Some(("Map", &CORNER_UVS)), &[0, 1], &[0, 1]).unwrap();
+    let got: Vec<[f64; 3]> = m.vertices.iter().map(|v| v.map(Num::f)).collect();
+    assert_eq!(got, [[25.0, -50.0, 0.0], [125.0, -50.0, 0.0], [125.0, 50.0, 0.0], [25.0, 50.0, 0.0], [225.0, -50.0, -50.0]]);
+    assert_eq!(m.faces, [vec![0, 1, 2, 3], vec![1, 4, 2]]);
+    assert_eq!((ints(&m.face_group_indices), ints(&m.face_materials)), (vec![0, 0], vec![0, 1]));
+    assert_eq!(m.face_groups[0].as_str(), Some("Shirt"));
+    // corners at one place of the map share a coordinate, -0.0 with 0.0 too
+    let (name, coords, at) = m.uv.unwrap();
+    assert_eq!((name.as_str(), coords.len(), at), (Some("Map"), 5, vec![vec![0, 1, 2, 3], vec![1, 4, 2]]));
+    // a mirroring matrix: x the other way, and every face turned round with its UVs
+    let m = shown(-1.0, Some(("Map", &CORNER_UVS)), &[0, 0], &[0]).unwrap();
+    assert_eq!(m.vertices[1].map(Num::f), [-75.0, -50.0, 0.0]);
+    assert_eq!(m.faces, [vec![3, 2, 1, 0], vec![2, 4, 1]]);
+    assert_eq!(m.uv.unwrap().2, [vec![3, 2, 1, 0], vec![2, 4, 1]]);
+    // two slots with one material, a slot beyond the last, no UV map
+    let m = shown(1.0, None, &[2, 9], &[0, 1, 0]).unwrap();
+    assert_eq!((ints(&m.face_materials), m.uv.is_none()), (vec![0, 0], true));
+    // what is no number is a coordinate of its own each time
+    let mut uv = CORNER_UVS;
+    (uv[2], uv[8]) = (f32::NAN, f32::NAN);
+    assert_eq!(shown(1.0, Some(("Map", &uv)), &[0, 0], &[0]).unwrap().uv.unwrap().1.len(), 6);
+    // arrays that do not belong together
+    for bad in [shown(1.0, Some(("Map", &CORNER_UVS[..12])), &[0, 0], &[0]), shown(1.0, None, &[0], &[0]), shown(1.0, None, &[0, 0], &[])] {
+        assert!(matches!(bad, Err(Error::Value(_))));
+    }
+}
+
 fn materials() -> Vec<(Value, Value)> {
     let cloth = Uber {
         base_color: vec![0.1, 0.2, 0.6],
@@ -659,11 +710,12 @@ fn make_props(props: &[D::Prop]) -> dbb_format::Result<Value> {
     D::props_duf(&Value::str("/C%3A/Pkg/props/Crate.duf"), props, &author(), &Value::str("2026-12-25T00:00:00Z"))
 }
 
-fn prop(name: &str, parent: Option<usize>, matrix: [[f64; 4]; 3]) -> D::Prop {
+fn prop(name: &str, parent: Option<usize>, matrix: [[f64; 4]; 3]) -> D::Prop<'static> {
+    static MESH: LazyLock<PropMesh> = LazyLock::new(prop_mesh);
     D::Prop {
         name: Value::str(name),
         label: Value::str(format!("The {name}")),
-        mesh: prop_mesh(),
+        mesh: &MESH,
         materials: materials(),
         parent,
         matrix,

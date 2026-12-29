@@ -2,18 +2,20 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The server's files: this program copied to `%USERPROFILE%\.ropeway\server`, where the AI clients start it.
+//! The server's files: this program copied to `%USERPROFILE%\.ropeway\server`, where the AI clients start it, and the
+//! package's other files beside it, so that a double click on it installs again (a new Blender version, a repair).
 
-use crate::env::{Env, aside, read_json, remove_program_folder, same_bytes, show};
+use crate::env::{Env, aside, copyfile, inside, read_json, remove_program_folder, same_bytes, same_file, show};
 use crate::report::{At, Step, refused, skipped};
-use crate::{EXE, NAME_EXE, mailbox};
+use crate::{EXE, FOLDERS, NAME_EXE, mailbox};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 /// Copies this program into the server folder. One that an AI client is still running cannot be replaced or deleted,
-/// only renamed: it is moved aside and removed by a later install. Whatever else is in the folder goes.
+/// only renamed: it is moved aside and removed by a later install. Whatever else is in the folder goes, but not the
+/// package's files ([`keep`]).
 pub fn install(env: &Env) -> Step<Vec<String>> {
     let (folder, dst) = (env.server_dir(), env.installed_exe());
     fs::create_dir_all(&folder).at(&folder)?;
@@ -31,7 +33,7 @@ pub fn install(env: &Env) -> Step<Vec<String>> {
     }
     for item in fs::read_dir(&folder).at(&folder)?.filter_map(Result::ok) {
         let path = item.path();
-        if path == dst {
+        if path == dst || FOLDERS.iter().any(|(_, name)| item.file_name().eq_ignore_ascii_case(name)) {
             continue;
         }
         let gone = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
@@ -43,6 +45,37 @@ pub fn install(env: &Env) -> Step<Vec<String>> {
         return refused(format!("服务器没有复制到 {}", show(&dst)));
     }
     Ok(notes)
+}
+
+/// Keeps what this install came with: the program and the package's folders, exactly as in `package`, with nothing of a
+/// release before. The program goes there without the AI side too; only the record's `exe` says that the server is
+/// installed.
+pub fn keep(env: &Env, package: &Path) -> Step<Vec<String>> {
+    let (folder, exe) = (env.server_dir(), env.installed_exe());
+    if !same_bytes(&exe, &env.exe) {
+        install(env)?;
+    }
+    if !same_file(package, &folder) {
+        for name in FOLDERS.map(|(_, name)| name) {
+            let (from, to) = (package.join(name), folder.join(name));
+            if to.exists() {
+                fs::remove_dir_all(&to).at(&to)?;
+            }
+            if from.is_dir() {
+                copy_folder(&from, &to)?;
+            }
+        }
+    }
+    Ok(vec![format!("以后装了新版 Blender 或者要修复，双击 {} 选 1，不用再找发布包", show(&exe))])
+}
+
+fn copy_folder(from: &Path, to: &Path) -> Step<()> {
+    fs::create_dir_all(to).at(to)?;
+    for item in fs::read_dir(from).at(from)?.filter_map(Result::ok) {
+        let (path, copy) = (item.path(), to.join(item.file_name()));
+        if path.is_dir() { copy_folder(&path, &copy)? } else { copyfile(&path, &copy).at(&copy)? }
+    }
+    Ok(())
 }
 
 /// The version an installed server says it is (`ropeway --version`), or what went wrong running it.
@@ -85,6 +118,10 @@ pub fn remove_data(env: &Env) -> Step<Vec<String>> {
     let live = listeners(&data.join("mailbox"));
     if !live.is_empty() {
         return skipped(format!("{}还在用 {}：关掉后再运行一次", said(&live), show(&data)));
+    }
+    // a double click starts the program in its own folder, and Windows keeps a folder that is a process's current one
+    if std::env::current_dir().is_ok_and(|here| inside(&show(&here), &data)) {
+        std::env::set_current_dir(&env.home).at(&env.home)?;
     }
     let mut notes = vec![show(&data)];
     notes.extend(remove_program_folder(&data, &env.temp())?);

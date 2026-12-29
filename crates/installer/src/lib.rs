@@ -22,6 +22,16 @@
 //! Everything outside the file system goes through [`World`], which the unit tests replace. Messages for users are
 //! Simplified Chinese.
 
+/// How to run the installer again, in messages, after `$before`.
+macro_rules! install_with {
+    ($before:literal) => {
+        concat!(
+            $before,
+            "双击发布包里的 ropeway.exe（装过的话 %USERPROFILE%\\.ropeway\\server 里也有一份），选“安装”"
+        )
+    };
+}
+
 pub mod blender;
 pub mod clients;
 pub mod daz;
@@ -52,10 +62,12 @@ use world::{System, World};
 /// The version of everything in the package (`cargo xtask build-release` checks that they agree).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EXE: &str = "ropeway.exe";
+/// The package's folders beside [`EXE`], and the part each is for.
+pub const FOLDERS: [(&str, &str); 3] = [("scripts", "Content"), ("plugin", "daz"), ("blender", "blender")];
 /// What `ropeway --version` prints before the version.
 pub const NAME_EXE: &str = "ropeway";
 /// How to run the installer again, in messages.
-pub const INSTALL: &str = "双击发布包里的 ropeway.exe，选“安装”";
+pub const INSTALL: &str = install_with!("");
 /// The commands, as the first argument.
 pub const COMMANDS: [&str; 5] = ["install", "uninstall", "status", "diagnose", daz::AS_ADMIN];
 /// The parts, in the order they are installed.
@@ -245,10 +257,9 @@ pub fn parse(argv: &[String]) -> Result<(Args, System), ParseStop> {
 // ---- the commands ---------------------------------------------------------------------------------------------------
 
 /// What stands in the way before any step: the package's other files, which are missing when the program was started
-/// from inside the zip (Explorer unpacks only what is opened) or on its own.
+/// from inside the zip (Explorer unpacks only what is opened) or on its own. The installed program has them beside it.
 fn missing_package(args: &Args, package: &Path) -> Option<String> {
-    let folders = [("scripts", "Content"), ("plugin", "daz"), ("blender", "blender")];
-    let needed: Vec<&str> = folders.iter().filter(|(part, _)| args.has(part)).map(|(_, f)| *f).collect();
+    let needed: Vec<&str> = FOLDERS.iter().filter(|(part, _)| args.has(part)).map(|(_, f)| *f).collect();
     if needed.is_empty() || needed.iter().any(|f| package.join(f).is_dir()) {
         return None;
     }
@@ -397,6 +408,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
         report.step("Blender 扩展", done);
         blender::store_note(report, &store, package);
     }
+    report.step("安装文件", server::keep(env, package));
     record.insert("version".into(), json!(VERSION));
     let (y, mo, d, h, mi, s) = win::local_time();
     record.insert("installed".into(), json!(format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")));

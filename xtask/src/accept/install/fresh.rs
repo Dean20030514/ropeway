@@ -27,6 +27,7 @@ pub fn run(run: &mut Run, with_daz: bool) {
     seed(&h);
     refusals(run, &h);
     blender_running(run, &h);
+    another_blender(run);
     let out = run.install(&h, "fresh");
     run.check("the Claude Code project-local `daz` that hides the new one is reported with its fix",
         out.contains(HIDDEN) && out.contains("claude mcp remove daz -s local"), json!(tail(&out, 1500)));
@@ -151,6 +152,51 @@ fn blender_running(run: &mut Run, h: &Home) {
         json!(tail(&out, 800)));
     let closed = wait_until(|| (!running("blender.exe")).then_some(()), 30.0, 0.5);
     run.check("that Blender is closed", closed.is_some(), Value::Null);
+}
+
+/// Root plan item 124: Ropeway installed for the one Blender there is, the unzipped package deleted, then a second
+/// Blender version: the installed program, started in its own folder as a double click does, brings the extension to it,
+/// and removes everything in the end.
+fn another_blender(run: &mut Run) {
+    let h = Home::new(run.base.join("后来 的 Blender"));
+    let (package, installed) = (h.base.join("下载"), h.server());
+    copy_folder(&run.package, &package).expect("a copy of the package");
+    let here = |run: &mut Run, from: &Path, words: &[&str], blenders: &[&str]| {
+        let mut cmd = Command::new(from.join(EXE));
+        // an empty Program Files: only the Blenders named are found there
+        cmd.args(words).arg("--yes").args(h.options()).arg("--program-files").arg(&h.temp)
+            .current_dir(from);
+        for v in blenders {
+            cmd.arg("--blender").arg(run.blender.executable(v));
+        }
+        let (code, out) = captured(&mut cmd, &h.environ(&[]), 1200);
+        run.output(&format!("another Blender: {}", words.join(" ")), code, &out);
+        (code, out)
+    };
+    let has = |v: &str| h.extensions(v).join(EXTENSION).is_dir();
+    let (code, out) = here(run, &package, &["install", "--skip", "clients"], &VERSIONS[..1]);
+    run.check("installed for the first of two Blenders, a copy of the package's files kept beside the installed program",
+        code == Some(0) && has(VERSIONS[0]) && !has(VERSIONS[1]) && out.contains("✓ 安装文件")
+            && names(installed.parent().unwrap()).is_some_and(|n| n.len() == 4), json!(tail(&out, 1500)));
+    fs::remove_dir_all(&package).expect("the unzipped package deleted");
+    let server = installed.parent().unwrap().to_path_buf();
+    let (code, out) = here(run, &server, &["install", "--skip", "clients"], &VERSIONS);
+    run.check("the package deleted, the installed ropeway.exe installs the extension into the second Blender (exit 0)",
+        code == Some(0) && has(VERSIONS[1]) && !out.contains('✗'), json!(tail(&out, 1500)));
+    // no Blender named: that would be a part of it only; the record has both
+    let (code, out) = here(run, &server, &["uninstall"], &[]);
+    run.check("the installed ropeway.exe started in its own folder takes everything away, that folder too",
+        code == Some(0) && !VERSIONS.iter().any(|v| has(v)) && !h.data().exists(),
+        json!(tail(&out, 1500)));
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for item in fs::read_dir(from)? {
+        let (path, copy) = (item.as_ref().unwrap().path(), to.join(item.unwrap().file_name()));
+        if path.is_dir() { copy_folder(&path, &copy)? } else { fs::copy(&path, &copy).map(|_| ())? }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- the clients' files

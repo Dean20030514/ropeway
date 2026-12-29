@@ -13,7 +13,8 @@
 //! CLAUDE_CONFIG_DIR, CODEX_HOME, DSH_HOME.
 //!   fresh    (fresh.rs) nothing of ours before; the clients hold DazScriptServer's old `daz` and other entries.
 //!            Refusals: a package without its other files, configurations that do not parse, a location not redirected.
-//!            A running Blender makes the Blender step skip. Installed: every file the package's, every client
+//!            A running Blender makes the Blender step skip. A second Blender after the package is deleted: the installed
+//!            program installs into it. Installed: every file the package's, every client
 //!            registered with everything else kept and backed up, `claude mcp list` connects, `status` finds nothing.
 //!            Used: each client's command reaches Blender 5.2 and 5.3 and (daz.rs) an isolated Daz Studio, the menu
 //!            items and a G9 round trip work with the installed files only; the installed extension imports a G9

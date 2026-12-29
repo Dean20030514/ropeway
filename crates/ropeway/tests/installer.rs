@@ -839,6 +839,22 @@ fn a_running_server_is_moved_aside() {
 }
 
 #[test]
+fn the_installed_program_removes_the_folder_it_was_started_in() {
+    // a double click on it: its folder is its current one, which Windows does not delete
+    let t = Unzipped::new();
+    let (server, folder) = (t.home.join(".ropeway").join("server"), t.home.join("empty"));
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(t.home.join("AppData").join("Local").join("Temp")).unwrap(); // the running program goes there
+    assert_eq!(t.run(&["install", "--yes", "--skip", "clients,scripts,plugin,blender"]).0, 0);
+    let mut command = t.env.command(&server.join("ropeway.exe"));
+    command.args(["uninstall", "--yes", "--content-dir"]).arg(&folder).arg("--daz-plugins").arg(&folder).args(&t.common)
+        .current_dir(&server);
+    let (code, out, err) = finish(command, Duration::from_secs(120));
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!t.home.join(".ropeway").exists(), "{out}{err}");
+}
+
+#[test]
 fn claude_desktop_open_is_told_to_restart() {
     // plan item 28: the desktop app reads its configuration when it starts
     let mut t = Flow::new();
@@ -1086,7 +1102,8 @@ fn change(f: impl Fn(&mut Setup) + Send + 'static) -> Change {
 
 /// (what is broken, how, the ✗ line says, its fix says); each on a fresh setup (plan item 26)
 fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
-    const INSTALL: &str = "双击发布包里的 ropeway.exe，选“安装”";
+    const INSTALL: &str =
+    "双击发布包里的 ropeway.exe（装过的话 %USERPROFILE%\\.ropeway\\server 里也有一份），选“安装”";
     let uvx = || json!({"command": "uvx", "args": ["daz-mcp-server"]});
     vec![
         ("the installed server differs from the package's", change(|s| append_byte(&s.installed)), "和这个发布包",

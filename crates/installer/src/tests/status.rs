@@ -8,7 +8,8 @@ use super::*;
 use crate::status::{CiBlock, ci_block, last_start};
 
 const LOADED: &str = "[VERBOSE] :: \tdsp_Ropeway.dll successfully loaded";
-const FIX: &str = "    修法：关掉 DAZ Studio 和 Blender，双击发布包里的 ropeway.exe，选“安装”";
+const FIX: &str = "    修法：关掉 DAZ Studio 和 Blender，双击发布包里的 ropeway.exe（装过的话 \
+                   %USERPROFILE%\\.ropeway\\server 里也有一份），选“安装”";
 const SAC: &str = "VerifiedAndReputableDesktop";
 
 /// Runs status: (exit code, what it printed). Everything but the fake Blenders' profiles must stay as it is.
@@ -128,9 +129,12 @@ fn nothing_wrong_after_an_install() {
     let log = line(&out, "✓ DAZ 日志：").0;
     assert!(log.contains("（2026-12-10 16:04:59）载入了插件，插件 0.5.0 已启动"), "{out}");
     c.assert_real_untouched();
-    // the installed server checks itself, without a package: the record says what was put where
+    // the installed program checks against the files kept beside it, and without them against the record
     let mut alone = c.env(&ALL);
     alone.exe = alone.installed_exe();
+    let (code, out) = status(&c, &alone);
+    assert!(code == 0 && line(&out, "✓ DAZ 脚本：").0.ends_with("与发布包里的相同"), "{out}");
+    fs::remove_dir_all(alone.server_dir().join("Content")).unwrap();
     let (code, out) = status(&c, &alone);
     assert_eq!(code, 0, "{out}");
     assert!(line(&out, "✓ DAZ 脚本：").0.ends_with("2 个文件都在，与装的时候相同"), "{out}");
@@ -145,7 +149,7 @@ fn it_names_what_is_missing() {
     *c.world.ci_events.borrow_mut() = Err(5);
     let (code, out) = status(&c, &env);
     assert_eq!(code, 1, "{out}");
-    assert_eq!(line(&out, "✗ AI 服务器：没有安装").1, "    修法：双击发布包里的 ropeway.exe，选“安装”", "{out}");
+    assert_eq!(line(&out, "✗ AI 服务器：没有安装").1, format!("    修法：{INSTALL}"), "{out}");
     assert_eq!(line(&out, "✗ DAZ 脚本：DAZ Studio 的内容目录").1, FIX, "{out}");
     assert_eq!(line(&out, "✗ DAZ 插件：没有安装").1, format!("{FIX}，弹出 UAC 时点“是”"), "{out}");
     line(&out, "– DAZ 日志：没有 ");
@@ -341,7 +345,7 @@ fn code_integrity() {
     let out = status(&c, &env).1;
     let (what, fix) = line(&out, "✗ 代码完整性：DAZ 插件 ");
     assert!(
-        what.ends_with("被智能应用控制拦下，DAZ Studio 载入不了它（事件 3077）") && fix.contains("数字签名"),
+        what.ends_with("被智能应用控制拦下，DAZ Studio 载入不了它（事件 3077）") && fix.contains("智能应用控制设置里关掉它"),
         "{out}"
     );
     // a block from before the file was put there was another copy; Smart App Control's blocks end when it is off

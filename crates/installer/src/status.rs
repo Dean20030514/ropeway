@@ -27,9 +27,9 @@ use std::time::SystemTime;
 
 /// How the names of Smart App Control's policies start (VerifiedAndReputableDesktop and others).
 const SAC_POLICY: &str = "VerifiedAndReputable";
-const CLOSE_AND_INSTALL: &str = "关掉 DAZ Studio 和 Blender，双击发布包里的 ropeway.exe，选“安装”";
-const SAC_FIX: &str = "它不给单个程序开例外：要么等有数字签名的版本，要么在 Windows 安全中心 > 应用和浏览器控制 > \
-                       智能应用控制设置里关掉它（关掉后它也不再拦别的没签名的程序）";
+const CLOSE_AND_INSTALL: &str = install_with!("关掉 DAZ Studio 和 Blender，");
+const SAC_FIX: &str = "它不给单个程序开例外，只能在 Windows 安全中心 > 应用和浏览器控制 > 智能应用控制设置里关掉它\
+                       （关掉后它也不再拦别的没签名的程序）";
 
 /// Daz Studio's log under %APPDATA% (an isolated instance writes `Studio6 [name]` instead).
 fn daz_log(env: &Env) -> PathBuf {
@@ -76,12 +76,12 @@ fn registration_problem(env: &Env, server: Option<&Value>, name: &str) -> Option
 /// between Daz Studio and Blender was installed.
 fn check_server(env: &Env, report: &mut Report, wanted: bool) -> Option<String> {
     let dst = env.installed_exe();
+    if !wanted {
+        report.add(Kind::Skip, "AI 服务器：没有装（只装了互传）", &[]);
+        return None;
+    }
     if !dst.is_file() {
-        if wanted {
-            report.fail(format!("AI 服务器：没有安装（{}）", show(&dst)), INSTALL);
-        } else {
-            report.add(Kind::Skip, "AI 服务器：没有装（只装了互传）", &[]);
-        }
+        report.fail(format!("AI 服务器：没有安装（{}）", show(&dst)), INSTALL);
         return None;
     }
     let version = match server::version(env, &dst) {
@@ -496,7 +496,7 @@ fn check_code_integrity(env: &Env, report: &mut Report, files: &[Loaded]) {
             "" => "Windows 的应用控制".to_string(),
             other => format!("应用控制策略 {other} "),
         };
-        let admin = format!("请管理员放行这个文件（{shown}），或者等有数字签名的版本");
+        let admin = format!("请管理员放行这个文件（{shown}）");
         let fix = match block.policy.as_str() {
             _ if sac => SAC_FIX.to_string(),
             "" => format!("是智能应用控制拦的话，{SAC_FIX}；是别的应用控制策略的话，{admin}"),
@@ -552,7 +552,7 @@ pub fn status(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i3
     let record = env.read_record();
     report.say(&format!("Ropeway {VERSION} 检查：只读，不改任何东西。"));
     // a record without a server: only the transfer was installed
-    let wanted = record.is_empty() || record.contains_key("exe") || env.installed_exe().is_file();
+    let wanted = record.is_empty() || record.contains_key("exe");
     let version = check_server(env, report, wanted);
     for client in CLIENTS {
         check_client(env, report, client, wanted);

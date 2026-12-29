@@ -606,7 +606,8 @@ fn install_puts_each_part_in_place() {
     let env = c.env(&ALL);
     let (code, out) = run(&env, &INSTALL_IT);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(files_under(&env.data()), ["install.json".to_string(), show(&Path::new("server").join(EXE))]);
+    assert_eq!(files_under(&env.data()).len(), 1 + files_under(&c.pkg).len()); // install.json and the kept package
+    assert_eq!(files_under(&env.server_dir()), files_under(&c.pkg));
     assert_eq!(fs::read(env.installed_exe()).unwrap(), fs::read(&env.exe).unwrap());
     assert_eq!(files_under(&c.scripts()), ["Send to Blender.dsa", "dbb_export.js"]);
     assert_eq!(files_under(&c.plugins()), [DLL]);
@@ -735,8 +736,57 @@ fn skip_leaves_parts_out() {
     let (code, out) = run(&env, &["install", "--yes", "--skip", "server"]);
     assert!(code == 0 && !out.contains("登记") && !out.contains("AI"), "{out}");
     assert_eq!(fs::read_to_string(&codex).unwrap(), "model = \"gpt-6\"\n");
-    assert!(!env.server_dir().exists() && !env.read_record().contains_key("exe"));
+    assert!(!env.read_record().contains_key("exe"));
+    assert_eq!(files_under(&env.server_dir()), files_under(&c.pkg)); // the program too: to install from later
     assert_eq!(files_under(&c.plugins()), [DLL]);
+}
+
+// ---- installing from the installed program (root plan item 124) -----------------------------------------------------
+
+/// The unzipped package is gone and there is a new Blender version: the installed program brings what it needs.
+#[test]
+fn the_installed_program_installs_without_the_package() {
+    for skip in ["", "server,clients"] {
+        let c = Case::new();
+        let mut env = c.env(&ALL);
+        let mut argv = INSTALL_IT.to_vec();
+        if !skip.is_empty() {
+            argv.extend(["--skip", skip]);
+        }
+        let (code, out) = run(&env, &argv);
+        assert!(code == 0 && out.contains("✓ 安装文件") && out.contains(&show(&env.installed_exe())), "{out}");
+        let kept = files_under(&env.server_dir());
+        fs::remove_dir_all(&c.pkg).unwrap();
+        fs::remove_dir_all(&c.profile("5.3").0).unwrap(); // a Blender that was not there
+        fs::remove_file(c.scripts().join("dbb_export.js")).unwrap();
+        env.exe = env.installed_exe();
+        let (code, out) = run(&env, &argv);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(c.profile("5.3").enabled(), [OURS], "{out}");
+        assert!(c.scripts().join("dbb_export.js").is_file(), "{out}");
+        assert_eq!(files_under(&env.server_dir()), kept, "{out}");
+        assert_eq!(run(&env, &REMOVE_IT).0, 0);
+        assert!(!env.data().exists());
+    }
+}
+
+/// What is kept is of the program beside it: the files of the release before go, all of them when this one was started
+/// without its package.
+#[test]
+fn the_kept_files_are_the_installed_releases() {
+    let c = Case::new();
+    let mut env = c.env(&ALL);
+    let old = c.pkg.join("blender").join(format!("{EXT_ID}-0.0.9.zip"));
+    write(&old, "PK old");
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert!(env.server_dir().join("blender").join(old.file_name().unwrap()).is_file());
+    fs::remove_file(&old).unwrap();
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert_eq!(files_under(&env.server_dir()), files_under(&c.pkg));
+    env.exe = c.root().join("alone").join(EXE);
+    write(&env.exe, "MZ ropeway 9.9.9");
+    assert_eq!(run(&env, &["install", "--yes", "--skip", "scripts,plugin,blender"]).0, 0);
+    assert_eq!(files_under(&env.server_dir()), [EXE]);
 }
 
 // ---- upgrades -------------------------------------------------------------------------------------------------------
@@ -806,10 +856,10 @@ fn a_server_in_use_is_moved_aside() {
     let (code, out) = run(&env, &argv);
     assert!(code == 0 && out.contains("还有 AI 客户端在用，改名为 ropeway-old-"), "{out}");
     assert_eq!(fs::read(env.installed_exe()).unwrap(), fs::read(&env.exe).unwrap());
-    assert_eq!(files_under(&env.server_dir()).len(), 2);
+    assert_eq!(files_under(&env.server_dir()).len(), files_under(&c.pkg).len() + 1);
     drop(held);
     assert_eq!(run(&env, &argv).0, 0);
-    assert_eq!(files_under(&env.server_dir()), [EXE]);
+    assert_eq!(files_under(&env.server_dir()), files_under(&c.pkg));
 }
 
 // ---- an extension that does not load, a Daz Studio that is gone -----------------------------------------------------

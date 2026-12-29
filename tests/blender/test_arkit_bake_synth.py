@@ -16,6 +16,8 @@ user has set sliders, posed a bone by hand, keyed a name and a bone in an action
     modifiers;
   - the copies: Basis and the names, no drivers, only an Armature modifier on the plain armature, no custom
     properties; the plain armature: the Daz bones only, no constraints, drivers or custom properties, at rest;
+  - a turn a formula gives a bone in every pose (3 degrees, with no slider on it) is in the Basis and the keys, also when
+    the mesh is hidden, which it stays;
   - Blender's own FBX export and import keep every name; a second bake makes a second collection; a figure without
     names is refused and the operator is not offered.
 """
@@ -57,6 +59,35 @@ def state(arm, objs):
             "objects": sorted(o.name for o in bpy.data.objects)}
 
 
+def fixed_turn_checks(importer, bake, checks, info):
+    """A figure of its own whose bone `lower` a formula turns by 3 degrees in every pose"""
+    manifest, objects = synth.cube_figure_package(sliders=True, constant=True)
+    fig = objects["CubeFigure"]
+    with tempfile.TemporaryDirectory() as tmp:
+        package.write_package(tmp, manifest, objects)
+        report = importer.import_package(tmp, bpy.context)
+    arm = bpy.data.objects[report["armatures"]["CubeFigure"]]
+    mesh = bpy.data.objects[report["objects"]["CubeFigure"]["object"]]
+    targets = arkit.layer(fig["controls"], fig["name"], TABLE)["targets"]
+    errors = {}
+    for hidden in (False, True):
+        mesh.hide_viewport = hidden
+        baked = bpy.data.objects[bake.bake(bpy.context, arm)["objects"][mesh.name]]
+        baked.hide_viewport = False
+        for name in (None, "jawLeft", "jawOpen"):
+            for kb in baked.data.shape_keys.key_blocks[1:]:
+                kb.value = float(kb.name == name)
+            own = arkit.own_values({SMILE: arm[sliders.property_name(SMILE)], HAPPY: arm[sliders.property_name(HAPPY)]},
+                                   targets, {name: 1.0} if name else {})
+            got = evaluated_vertices(baked)
+            errors[f"{name or 'Basis'}{', hidden' * hidden}"] = [max_error(got, daz_model(fig, own, 0.0, y)[1])
+                                                                 for y in (3.0, 0.0)]
+    info["fixed_turn_cm"] = errors  # against Daz's model with the turn, and without it
+    checks["fixed_turn_stays"] = all(e[0] < TOL_CM for e in errors.values())
+    checks["negative_fixed_turn_left_out"] = all(e[1] > NEGATIVE_CM for e in errors.values())
+    checks["hidden_stays_hidden"] = mesh.hide_viewport
+
+
 def main():
     args = _ext.script_args()
     importer = _ext.install()
@@ -85,6 +116,9 @@ def main():
         arm.keyframe_insert('["jawOpen"]', frame=1)
         arm["jawLeft"] = 0.7
         bpy.context.scene.frame_set(1)
+        upper.rotation_euler[0] += math.radians(10)  # changed since, and not keyed
+        arm["jawOpen"] = 0.6
+        arm.update_tag()
         before = state(arm, objs)
 
         with bpy.context.temp_override(active_object=mesh, object=mesh):
@@ -191,6 +225,9 @@ def main():
         second = bake.bake(bpy.context, arm)
         info["second"] = {k: second[k] for k in ("collection", "armature", "seconds")}
         checks["second_bake"] = second["collection"] != coll.name and len(second["objects"]) == len(objs)
+        # the figure's mesh is the active object, as after a click on it
+        info["second_bones"] = sorted(bpy.data.objects[second["armature"]].data.bones.keys())
+        checks["second_plain_armature"] = set(info["second_bones"]) == daz_bones
         saved = arm["dbb_arkit"].to_dict()
         del arm["dbb_arkit"]
         try:
@@ -202,6 +239,7 @@ def main():
             checks["operator_needs_names"] = not bpy.ops.object.dbb_bake_arkit.poll()
         arm["dbb_arkit"] = saved
         checks["refused_without_names"] = refused is not None and "no ARKit names" in refused
+    fixed_turn_checks(importer, bake, checks, info)
 
     _ext.finish(args, checks, info)
 

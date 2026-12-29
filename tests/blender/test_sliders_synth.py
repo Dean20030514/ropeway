@@ -30,11 +30,11 @@ TOL_CM = 1e-4
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"
 
 
-def daz_model(fig, own=None, upper_x=synth.UPPER_X):
+def daz_model(fig, own=None, upper_x=synth.UPPER_X, lower_y=0.0):
     """(world matrices by bone, posed vertices) Daz shows for the sliders' own values `own` (None: as exported) and
-    the user's X rotation of upper; every other user channel is 0."""
+    the user's X rotation of upper (`lower_y`: what turns lower in every pose); every other user channel is 0."""
     values = synth.cube_slider_values(own, upper_x)
-    rot = {"lower": [0.0, 0.0, 0.0], "upper": [upper_x, 0.0, values["upper:ZRotate"]],
+    rot = {"lower": [0.0, lower_y, 0.0], "upper": [upper_x, 0.0, values["upper:ZRotate"]],
            "tip": [values["tip:XRotate"], 0.0, 0.0]}
     tr = {"lower": [0.0, 0.0, 0.0], "upper": [0.0, 0.0, 0.0], "tip": [0.0, values["tip:YTranslate"], 0.0]}
     channels = [{"bone": b["name"], "rotation": rot[b["name"]], "translation": tr[b["name"]],

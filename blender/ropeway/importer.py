@@ -289,11 +289,15 @@ def _edit_bones(context, arm_obj, add):
     """Run `add(edit_bones)` in edit mode on `arm_obj`, X-Axis Mirror off: it would move their mirrored twins too."""
     mirror, arm_obj.data.use_mirror_x = arm_obj.data.use_mirror_x, False
     try:
-        activate(context, arm_obj, "EDIT")
-        try:
-            add(arm_obj.data.edit_bones)
-        finally:
-            bpy.ops.object.mode_set(mode="OBJECT")
+        activate(context, arm_obj, "OBJECT")
+        # Blender enters edit mode on the view layer's active object and leaves it on the context's, which a caller may
+        # have overridden: they have to be the same one
+        with context.temp_override(active_object=arm_obj, object=arm_obj):
+            bpy.ops.object.mode_set(mode="EDIT")
+            try:
+                add(arm_obj.data.edit_bones)
+            finally:
+                bpy.ops.object.mode_set(mode="OBJECT")
     finally:
         arm_obj.data.use_mirror_x = mirror
 

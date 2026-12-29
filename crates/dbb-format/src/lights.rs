@@ -37,7 +37,9 @@
 //! - The sun and sky: Blender's sky texture (Multiple Scattering) at `sky_strength`, its sky and its sun disc each
 //!   scaled per channel by what Iray's gives the plane at that sun elevation (`SKY_TABLE`, SS Haze 0); SS Sun Disk
 //!   Intensity scales the sun.
-//! - The tone mapper scales a pixel by `exposure_scale` per unit of radiance; Blender's exposure is log2 of it.
+//! - The tone mapper scales a pixel by `exposure_scale` per unit of radiance; Blender's exposure is log2 of it. Its curve
+//!   (`tone_curve`) is none at Daz's defaults (Burn Highlights 1, Crush Blacks 0): the pixel is that to the power 1/2.2,
+//!   cut at white, as Blender's Standard view shows it but for sRGB's own curve; else `view_curve` bends the view.
 //!
 //! Records are JSON values as the package holds them, read as Python read its dicts: a missing key is a KeyError where
 //! it is used, numbers keep int or float ([`Num`]), a bool counts as 0 or 1.
@@ -750,6 +752,56 @@ pub fn exposure(tm: &Value) -> Result<f64> {
     num::log2(exposure_scale(tm)?.f())
 }
 
+/// What Iray's tone mapper makes of the grey `x` (radiance times `exposure_scale`): the display's linear light, 0 to 1 (a
+/// Gamma other than 2.2 is taken into it). Burn Highlights b: x (1 + b x) / (1 + x); Crush Blacks k: c i + c^(1 + 2k)
+/// (1 - i) with i = sqrt(c), below white (root plan item 113; platform-facts.md "Tone mapping").
+pub fn tone_curve(tm: &Value, x: f64) -> Result<f64> {
+    let setting = |key: &str| Ok::<_, Error>(num(get(tm, key)?)?.f());
+    let (burn, crush, gamma) = (setting("burn_highlights")?, setting("crush_blacks")?, setting("gamma")?);
+    let mut c = fdiv(x * (1.0 + burn * x), 1.0 + x)?;
+    let i = c.max(0.0).sqrt();
+    if i < 1.0 {
+        c = c * i + c.powf(1.0 + 2.0 * crush) * (1.0 - i);
+    }
+    Ok(c.max(0.0).powf(fdiv(2.2, gamma)?).min(1.0))
+}
+
+/// The light that Blender's Standard view shows as `v`, 0 to 1 (IEC 61966-2-1).
+fn srgb_light(v: f64) -> f64 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+/// The points of [`view_curve`] are half a stop apart, from its white down to 1/256 of it, then black: Blender reads a
+/// curve at 256 even steps and goes straight between them.
+const CURVE_HALF_STOPS: i32 = 16;
+
+/// The curve of Blender's view settings that makes its Standard view, at [`exposure`], show a grey as Iray's tone mapper
+/// does: `white_level` and `points` (x, y, x, y, ...; x of the white level, rising). None when Standard alone does, but
+/// for sRGB's own curve near black, which is darker (6/255 at 0.01, under 3/255 from 0.05 up): a curve is laid for the
+/// light and not for what the exposure makes of it, so without one the user's own exposure stays free of it. Blender puts
+/// the curve before the exposure, so both are of the light as it is.
+pub fn view_curve(tm: &Value) -> Result<Option<Dict>> {
+    let is = |key: &str, plain: f64| Ok::<_, Error>((num(get(tm, key)?)?.f() - plain).abs() < 1e-6);
+    if !truthy(get(tm, "enabled")?) || (is("burn_highlights", 1.0)? && is("crush_blacks", 0.0)? && is("gamma", 2.2)?) {
+        return Ok(None);
+    }
+    let scale = exposure_scale(tm)?.f();
+    // where the burn reaches white: 1 / sqrt(b); a burn near 0 hardly does, so the curve ends 2 stops over white and
+    // goes on as it ends there
+    let burn = num(get(tm, "burn_highlights")?)?.f();
+    let white = if burn > 0.0 { (1.0 / burn.sqrt()).clamp(1.0, 4.0) } else { 4.0 };
+    let mut points = vec![0.0, 0.0];
+    for n in (0..=CURVE_HALF_STOPS).rev() {
+        let x = 0.5f64.powf(f64::from(n) / 2.0);
+        // as Iray shows it, to the power 1/2.2; Standard shows it with sRGB's curve
+        points.extend([x, fdiv(srgb_light(tone_curve(tm, x * white)?.powf(1.0 / 2.2)), scale)?]);
+    }
+    let mut out = Dict::default();
+    out.set("white_level", Out::F(fdiv(white, scale)?));
+    out.set("points", Out::Floats(points));
+    Ok(Some(out))
+}
+
 /// (strength, per_area) of Iray Uber's Luminance `value` in `units`: Blender's emission strength, to be divided by
 /// the surface's area in m^2 when per_area; None for units Daz does not have.
 pub fn emission_strength(units: Option<&str>, value: Num, efficacy: Num) -> (Option<Num>, bool) {
@@ -814,5 +866,55 @@ mod tests {
         assert!((f - 2.0 * PI * 100.0).abs() < 1e-9, "{f}");
         assert_eq!(ies_flux("no tilt").unwrap(), None);
         assert!(exposure(&json!({"enabled": false})).unwrap() == TONE_OFF.log2());
+    }
+
+    fn tone(burn: f64, crush: f64, gamma: f64) -> Value {
+        json!({"enabled": true, "film_iso": 100.0, "shutter_speed": 128.0, "f_stop": 8.0, "cm2_factor": 1.0,
+            "burn_highlights": burn, "crush_blacks": crush, "gamma": gamma})
+    }
+
+    /// The 8-bit values are worked out by hand from the formula, e.g. burn 0.25 at 1: 1.25 / 2 = 0.625, to the power
+    /// 1/2.2 = 0.8077, times 255 = 206.
+    #[test]
+    fn tone_mapping_curve() {
+        for (burn, crush, values) in [
+            (1.0, 0.0, [(0.18, 117.0), (0.5, 186.0), (1.0, 255.0), (4.0, 255.0)]),
+            (0.25, 0.0, [(0.18, 111.0), (0.5, 163.0), (1.0, 206.0), (2.0, 255.0)]),
+            (0.25, 0.2, [(0.18, 93.0), (0.5, 154.0), (1.0, 203.0), (2.0, 255.0)]),
+            (0.0, 0.0, [(0.18, 108.0), (0.5, 155.0), (1.0, 186.0), (1000.0, 255.0)]),
+        ] {
+            for (x, want) in values {
+                let got = tone_curve(&tone(burn, crush, 2.2), x).unwrap().powf(1.0 / 2.2) * 255.0;
+                assert!((got - want).abs() <= 0.6, "burn {burn}, crush {crush}, {x}: {got} instead of {want}");
+            }
+        }
+        // Gamma 1.1 halves the power: 0.5^(2.2 / 1.1) = 0.25
+        assert!((tone_curve(&tone(1.0, 0.0, 1.1), 0.5).unwrap() - 0.25).abs() < 1e-12);
+    }
+
+    #[test]
+    fn tone_mapping_view_curve() {
+        assert_eq!(view_curve(&tone(1.0, 0.0, 2.2)).unwrap(), None);
+        let mut off = tone(0.25, 0.2, 2.2);
+        off["enabled"] = json!(false);
+        assert_eq!(view_curve(&off).unwrap(), None);
+        // a curve read as Blender does (straight between its points), then the exposure's scale, 2.688 here
+        for (burn, crush, white) in [(0.25, 0.2, 2.0), (0.5, 0.0, 2.0f64.sqrt()), (1.0, 0.2, 1.0), (0.0, 0.0, 4.0)] {
+            let tm = tone(burn, crush, 2.2);
+            let d = view_curve(&tm).unwrap().unwrap();
+            let (Some(Out::F(level)), Some(Out::Floats(p))) = (d.get("white_level"), d.get("points")) else { panic!() };
+            assert!((level * 2.688 - white).abs() < 1e-9, "{level}");
+            assert_eq!((p.len(), p[0], p[1], p[p.len() - 2]), (36, 0.0, 0.0, 1.0));
+            for x in [0.01, 0.02, 0.05, 0.18, 0.5, 0.9] {
+                let at = x / 2.688 / level;
+                let k = (2..p.len()).step_by(2).find(|k| p[*k] >= at).unwrap();
+                let y = p[k - 1] + (p[k + 1] - p[k - 1]) * (at - p[k - 2]) / (p[k] - p[k - 2]);
+                // what sRGB's curve shows of the light, as in Blender
+                let light = y * 2.688;
+                let got = if light <= 0.0031308 { light * 12.92 } else { 1.055 * light.powf(1.0 / 2.4) - 0.055 };
+                let want = tone_curve(&tm, x).unwrap().powf(1.0 / 2.2);
+                assert!((got - want).abs() * 255.0 < 2.0, "{burn} {crush} {x}: {got} {want}");
+            }
+        }
     }
 }

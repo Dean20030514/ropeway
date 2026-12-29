@@ -1705,15 +1705,16 @@ def what_imported(result):
 
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                   set_camera=True, set_world=True, collision=True, update_figure=False, update_materials=False,
-                   lose_sculpts=False):
+                   set_camera=True, set_world=True, match_colors=True, collision=True, update_figure=False,
+                   update_materials=False, lose_sculpts=False):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
     19.1, spec/FORMAT.md "Cameras"; the result's "cameras" lists the cameras made). The lights come in always (the
     result's "lights" lists them); `set_world`: the scene's world from the package's Iray environment and its view
     exposure from Iray's tone mapper (plan item 19.2, spec/FORMAT.md "Lights and environment"; the result's "scene"
-    has "world" and "exposure" when they changed).
+    has "world" and "exposure" when they changed); `match_colors`, only with `set_world`: its view transform and curve
+    from it too (lighting.match_colors; "view_transform").
 
     `animation`: key the package's animation when it has one (spec/FORMAT.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
@@ -2015,7 +2016,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             for pb in rig.pose.bones:
                 pb.matrix_basis = Matrix.Identity(4)
     if set_world:
-        lighting.set_world(context, pkg.manifest, made_lights, report)
+        lighting.set_world(context, pkg.manifest, made_lights, report, match_colors)
 
     wearers = {rid: (rig, objects[ATTACHED_ROOT + rig.name]["skeleton"]) for rid, (_mesh, rig) in attached.items()}
     if still and apply_daz_pose:

@@ -54,7 +54,7 @@ SMOOTHING_TYPES = ("base_shape_matching", "generic")
 FACE_GROUPS = ("figure", "blender")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the importer's, each default true
-IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world")
+IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world", "match_colors")
 UPDATE_OPTIONS = ("update_figure", "update_materials")  # default false (root plan items 83, 100 and 102)
 
 

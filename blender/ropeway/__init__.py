@@ -128,6 +128,10 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
         name="Listen for AI Assistants", default=True, update=_listen_changed,
         description="Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, "
                     "Cursor)")
+    match_colors: BoolProperty(
+        name="Colors as in Daz Studio", default=True,
+        description="When the first thing from Daz Studio's Send to Blender brings its lighting into a scene, show the "
+                    "scene as Iray's tone mapping shows a render, with the view transform Standard instead of AgX")
     # no mailbox folder (Ferry plan item 12.3): Daz Studio's side never saw a folder set here; ROPEWAY_MAILBOX moves both
 
     def draw(self, context):
@@ -137,6 +141,7 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
         layout.prop(self, "content_dir")
         layout.prop(self, "listen_for_daz")
         layout.prop(self, "listen_for_ai")
+        layout.prop(self, "match_colors")
 
 
 def _draw_problem(layout, context):
@@ -170,6 +175,9 @@ TRANSLATIONS = {
     "Listen for AI Assistants": "接收 AI 助手的请求",
     "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)":
         "回应 Ropeway 服务器（Claude Code、Codex、Cursor 等 AI 助手）发来的请求",
+    ("When the first thing from Daz Studio's Send to Blender brings its lighting into a scene, show the "
+     "scene as Iray's tone mapping shows a render, with the view transform Standard instead of AgX"):
+        "从 DAZ Studio 第一次发来的内容把照明带进场景时，按 Iray 色调映射出图的样子显示场景：视图变换用 Standard，不用 AgX",
 }
 
 

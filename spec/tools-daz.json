@@ -1090,7 +1090,7 @@
     {
       "name": "send_to_blender",
       "title": "Send Daz nodes to Blender",
-      "description": "Do export_to_blender with export, then the Blender server's import_daz_package with import on that package, in one call. Each step is one undo step in its own program; if the second fails the result names the package to retry. blender_pid: when several Blender instances listen.",
+      "description": "Do export_to_blender with export, then the Blender server's import_daz_package with import, in one call. Each is one undo step there; if the second fails the result has the package to retry. blender_pid: if several Blenders listen.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1122,6 +1122,10 @@
                 "default": true
               },
               "set_world": {
+                "type": "boolean",
+                "default": true
+              },
+              "match_colors": {
                 "type": "boolean",
                 "default": true
               },

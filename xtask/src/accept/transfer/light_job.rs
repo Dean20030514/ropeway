@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `accept make-job light <folder> [--only <group>,<group>] [--followup | --accept]` (Ferry plan item 19.2, Iray side):
+//! `accept make-job light <folder> [--only <group>,<group>] [--followup | --accept | --tones]` (Ferry plan item 19.2,
+//! Iray side):
 //! the job for tests/daz/light_compare.dsa and what it renders (generated here, no Daz content): a grey plane (Daz's own
 //! Iray Uber preset, diffuse only), a small emitting plate, latitude-longitude maps and an IES profile.
 //!
@@ -24,6 +25,9 @@
 //! `--accept`: the acceptance job instead (plan item 19.2 acceptance 2, [`accept_shots`]): each shot once, exposed for the
 //! brightness dbb_format's lights predict, and each exported as a package (the camera, the lights, the plate when it
 //! emits, the environment and the tone mapper) for tests/blender/light_compare.py.
+//!
+//! `--tones`: swatches of known radiance on the dome under five settings of Daz's tone mapper ([`tone_shots`], root plan
+//! item 113), each exported, for tests/blender/tone_compare.py.
 
 use super::camera_job::{take_flag, take_only};
 use super::job_files::{Point, cosine, plate, quad, sine, write, write_constant_hdr, write_hdr};
@@ -682,6 +686,48 @@ fn accept_shots() -> Vec<Value> {
     a.out
 }
 
+// ---------------------------------------------------------------- the tone mapper's curve
+
+/// Swatches across and down, each SWATCH pixels of tones.hdr wide (7 degrees), around what a camera that is not turned
+/// looks at: u 0.25, v 0.5.
+const GRID: usize = 5;
+const SWATCH: usize = 10;
+const TONES: (usize, usize) = (512, 256);
+/// What the exposure makes of each swatch: greys, then skin and strong colours.
+const SWATCHES: [Point; GRID * GRID] = [
+    [0.0; 3], [0.01; 3], [0.02; 3], [0.05; 3], [0.1; 3], [0.18; 3], [0.3; 3], [0.5; 3], [0.7; 3], [0.9; 3], [1.0; 3],
+    [1.4; 3], [2.0; 3], [5.0; 3], [0.35; 3], [0.6, 0.36, 0.26], [0.3, 0.14, 0.09], [0.9, 0.62, 0.5], [0.7, 0.05, 0.04],
+    [0.05, 0.4, 0.08], [0.04, 0.09, 0.6], [0.8, 0.7, 0.1], [1.5, 0.9, 0.6], [0.12, 0.05, 0.03], [0.02, 0.05, 0.12],
+];
+
+/// tones.hdr at a pixel, for an exposure of `scale`.
+fn tone_colour(col: usize, row: usize, scale: f64) -> Point {
+    let cell = |at: usize, centre: usize| (at + GRID * SWATCH / 2).checked_sub(centre).map(|d| d / SWATCH).filter(|c| *c < GRID);
+    match (cell(col, TONES.0 / 4), cell(row, TONES.1 / 2)) {
+        (Some(x), Some(y)) => SWATCHES[y * GRID + x].map(|v| v / scale),
+        _ => [0.18 / scale; 3],
+    }
+}
+
+/// tones.hdr seen from its centre, under Daz's own tone mapping now, the one before Daz Studio 6 and three others.
+fn tone_shots() -> Vec<Value> {
+    let swatches: Vec<Value> = SWATCHES.iter().enumerate().map(|(i, c)| {
+        // degrees to the right of and above where the camera looks
+        let at = |n: usize| (n as f64 - (GRID - 1) as f64 / 2.0) * SWATCH as f64 * 360.0 / TONES.0 as f64;
+        json!({"right": at(i % GRID), "up": -at(i / GRID), "exposed": c})
+    }).collect();
+    [("daz6", 1.0, 0.0, 2.2), ("older", 0.25, 0.2, 2.2), ("burn", 0.5, 0.0, 2.2), ("crush", 1.0, 0.2, 2.2),
+     ("gamma", 0.25, 0.2, 1.8)].into_iter().map(|(name, burn, crush, gamma)| {
+        json!({
+            "name": format!("tone-{name}@0"), "group": format!("tone-{name}"), "level": 0, "check": "tone",
+            "camera": {"pos": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "focal": 50.0}, "plane": false, "emitter": null,
+            "environment": dome_only(json!({"map": "tones", "Environment Intensity": 1.0, "Draw Dome": true})),
+            "tonemapper": with(&daz_tm(1.0), json!({"Burn Highlights": burn, "Crush Blacks": crush, "Gamma": gamma})),
+            "lights": [], "size": 160, "swatches": swatches,
+        })
+    }).collect()
+}
+
 // ---------------------------------------------------------------- the files
 
 /// dirs.hdr at image coordinates u (0 left .. 1 right), v (0 top .. 1 bottom): red and green trace u round a circle,
@@ -716,16 +762,19 @@ fn write_ies(path: &Path, candela: impl Fn(f64) -> f64) {
 pub fn main(args: &[String]) -> u8 {
     let mut args = args.to_vec();
     let (followup, accept) = (take_flag(&mut args, "--followup"), take_flag(&mut args, "--accept"));
+    let tones = take_flag(&mut args, "--tones");
     let Ok(only) = take_only(&mut args) else {
         return usage();
     };
     match args.as_slice() {
-        [out] if !out.starts_with("--") && !(followup && accept) => make(&folder(out), followup, accept, only),
+        [out] if !out.starts_with("--") && u8::from(followup) + u8::from(accept) + u8::from(tones) < 2 => {
+            make(&folder(out), followup, accept, tones, only)
+        }
         _ => usage(),
     }
 }
 
-fn make(out: &Path, followup: bool, accept: bool, mut only: Option<Vec<String>>) -> u8 {
+fn make(out: &Path, followup: bool, accept: bool, tones: bool, mut only: Option<Vec<String>>) -> u8 {
     fs::create_dir_all(out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     let file = |name: &str| out.join(name);
     write_constant_hdr(&file("uniform.hdr"));
@@ -734,6 +783,8 @@ fn make(out: &Path, followup: bool, accept: bool, mut only: Option<Vec<String>>)
     write_hdr(&file("dirs.hdr"), width, height, |col, row| {
         dir_colour((col as f64 + 0.5) / width as f64, (row as f64 + 0.5) / height as f64)
     });
+    let scale = exposure_scale(&daz_tm(1.0));
+    write_hdr(&file("tones.hdr"), TONES.0, TONES.1, |col, row| tone_colour(col, row, scale));
     let x = PLANE / 2.0;
     quad([[-x, 0.0, x], [x, 0.0, x], [x, 0.0, -x], [-x, 0.0, -x]]).write(&file("plane.obj"));
     plate(PLATE).write(&file("plate.obj"));
@@ -742,7 +793,7 @@ fn make(out: &Path, followup: bool, accept: bool, mut only: Option<Vec<String>>)
 
     let group = |s: &Value| text(&s["group"]).to_string();
     let mut shots =
-        if accept { accept_shots() } else { [tonemapper_shots(), light_shots(), dome_shots(), followup_shots()].concat() };
+        if accept { accept_shots() } else if tones { tone_shots() } else { [tonemapper_shots(), light_shots(), dome_shots(), followup_shots()].concat() };
     if followup {
         // the second run: the calibration and followup_shots() only
         let calibration = shots.iter().map(group).filter(|g| g.starts_with("calib"));
@@ -750,11 +801,12 @@ fn make(out: &Path, followup: bool, accept: bool, mut only: Option<Vec<String>>)
     }
     let wanted = |name: &str| only.as_ref().is_none_or(|names| names.iter().any(|n| n == name));
     shots.retain(|s| wanted(text(&s["group"])));
-    let emission = if !accept && wanted("emission") { emission() } else { Value::Null };
+    let emission = if !accept && !tones && wanted("emission") { emission() } else { Value::Null };
     let said = format!("{} shots and {} emission groups", shots.len(), if emission.is_null() { "no" } else { "the" });
     let named = |name: &str| slashes(&file(name));
     let job = write_job(out, &json!({
-        "files": {"uniform": named("uniform.hdr"), "dirs": named("dirs.hdr"), "plane": named("plane.obj"),
+        "files": {"uniform": named("uniform.hdr"), "dirs": named("dirs.hdr"),
+                  "tones": named("tones.hdr"), "plane": named("plane.obj"),
                   "plate": named("plate.obj"), "ies": named("ring.ies"), "flat": named("flat.ies")},
         "uber": uber_preset(),
         "plane": uber_plain(),
@@ -763,7 +815,7 @@ fn make(out: &Path, followup: bool, accept: bool, mut only: Option<Vec<String>>)
         "maxTimeSec": 60,
         "shots": shots,
         "emission": emission,
-        "export": accept, // each shot exported as a package (tests/blender/light_compare.py)
+        "export": accept || tones, // each shot exported as a package (tests/blender/light_compare.py, tone_compare.py)
     }));
     println!("{said}: {}", job.display());
     0
@@ -781,11 +833,22 @@ mod tests {
 
     #[test]
     fn every_shot_has_its_own_name() {
-        for shots in [accept_shots(), [tonemapper_shots(), light_shots(), dome_shots(), followup_shots()].concat()] {
+        for shots in [accept_shots(), tone_shots(), [tonemapper_shots(), light_shots(), dome_shots(), followup_shots()].concat()] {
             let names: HashSet<&str> = shots.iter().map(|s| text(&s["name"])).collect();
             assert_eq!(names.len(), shots.len());
         }
         assert_eq!(accept_shots().len(), 133); // as acceptance-transfer.md has it
+    }
+
+    #[test]
+    fn a_swatch_is_where_its_shot_says() {
+        let shot = &tone_shots()[0];
+        for (i, s) in shot["swatches"].as_array().unwrap().iter().enumerate() {
+            let px = |key: &str| super::super::num(&s[key]) * TONES.0 as f64 / 360.0;
+            let (col, row) = (128.0 + px("right"), 128.0 - px("up"));
+            assert_eq!(tone_colour(col as usize, row as usize, 1.0), SWATCHES[i]);
+        }
+        assert_eq!(tone_colour(0, 0, 1.0), [0.18; 3]);
     }
 
     #[test]

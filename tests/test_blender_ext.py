@@ -286,6 +286,10 @@ class BlenderExtensionTest(unittest.TestCase):
         # and set_world (0.4.0, its lighting.set_world: report["scene"] world, exposure); the fake user it gives the
         # world it replaced is put back by Snapshot (`cargo xtask accept blender 5a` checks it in Blender)
         self.assertLessEqual({("", "world"), ("view_settings", "exposure")}, set(settings))
+        # with match_colors (root plan item 113) the rest of the view too; its curves are put back by _Curves
+        view = [key for path, key in settings if path == "view_settings"]
+        self.assertEqual(view, ["exposure", "view_transform", "look", "gamma", "use_white_balance"])
+        self.assertIn("self.curves.restore", undoing)
         self.assertIn('setattr(self.world[0], "use_fake_user", self.world[1])', undoing)
 
     def test_clothing_options(self):

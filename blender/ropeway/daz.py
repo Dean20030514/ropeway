@@ -56,6 +56,10 @@ TRANSLATIONS = {
     "Set World and Exposure": "设置世界环境和曝光",
     ("Light the scene with the package's Iray environment as its world, and give it the exposure of "
      "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
+    "Colors as in Daz Studio": "颜色和 DAZ Studio 一致",
+    ("Show the scene as Iray's tone mapping shows a render, with the view transform Standard instead of "
+     "Blender's own (AgX). Very bright areas turn white sooner"):
+        "按 Iray 色调映射出图的样子显示场景：视图变换用 Standard，不用 Blender 默认的 AgX。很亮的地方会更早变成纯白",
     ("Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
      "else the first) and its render size the scene's"):
         "把交换包里的相机设为场景相机（DAZ Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
@@ -528,6 +532,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Set World and Exposure", default=True,
         description="Light the scene with the package's Iray environment as its world, and give it the exposure of "
                     "Iray's tone mapping")
+    match_colors: BoolProperty(
+        name="Colors as in Daz Studio", default=True,
+        description="Show the scene as Iray's tone mapping shows a render, with the view transform Standard instead of "
+                    "Blender's own (AgX). Very bright areas turn white sooner")
     collision: BoolProperty(
         name="Keep Clothing Out of the Body", default=True,
         description="Where Daz's mesh smoothing keeps clothing out of the body, add a Shrinkwrap modifier that pushes "
@@ -560,6 +568,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 body.enabled = not update
                 for name in names:
                     body.prop(self, name)
+                if "set_world" in names:
+                    row = body.row()
+                    row.enabled = self.set_world
+                    row.prop(self, "match_colors")
 
     def execute(self, context):
         path = self.filepath
@@ -569,8 +581,8 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
                                              animation=self.animation, set_timeline=self.set_timeline,
                                              set_camera=self.set_camera, set_world=self.set_world,
-                                             collision=self.collision, update_figure=self.update_figure,
-                                             update_materials=self.update_materials)
+                                             match_colors=self.match_colors, collision=self.collision,
+                                             update_figure=self.update_figure, update_materials=self.update_materials)
         except rollback.Failed as e:  # said in the UI instead of a traceback
             link.note_unsure(os.path.join(folder, "manifest.json"), e, self.update_materials)
             _say(self, "ERROR", str(e))

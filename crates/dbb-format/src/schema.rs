@@ -258,6 +258,8 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         y("saturation", "number"),
         y("vignetting", "number"),
         y("gamma", "number"),
+        no("burn_per_component", "boolean"),
+        no("white_point", "vec3"),
     ]),
     ("Animation", &[y("world_matrices", "array<mat4>"), y("channels", "array<AnimatedChannel>")]),
     ("AnimatedChannel", &[

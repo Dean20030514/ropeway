@@ -106,11 +106,12 @@ def looked(result):
 def import_request(request, lose_sculpts=False):
     """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's world,
     exposure, camera and render size become the package's when the scene has nothing from Daz Studio yet, or when the
-    request says so. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message, warnings)."""
+    request says so, and with the exposure the view's colors, unless the preferences say not to. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message, warnings)."""
     warnings, unsure_of = [], None
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
+        addon = bpy.context.preferences.addons.get(__package__)
         with bpy.context.temp_override(**tools.override()):
             first = not importer.has_daz_content(bpy.context.scene)
             result = rollback.import_package(
@@ -118,6 +119,7 @@ def import_request(request, lose_sculpts=False):
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
                 animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
                 set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)),
+                match_colors=bool(opts.get("match_colors", getattr(addon and addon.preferences, "match_colors", True))),
                 update_figure=bool(opts.get("update_figure", False)),
                 update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts)
         tools.push_undo(UNDO_NAME)

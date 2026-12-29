@@ -63,7 +63,7 @@ pub const USAGE: &str = "usage: cargo xtask accept <name> [options]: content bet
   make-job <job> <folder> [options]
       what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo | failed-load
       | load-probe <package with Genesis9> <folder> [<tag>] | camera [--export] [--only <shot>,...]
-      | render [--set item5|hair|strands|all|bake|swatches] | light [--only <group>,...] [--followup | --accept]
+      | render [--set item5|hair|strands|all|bake|swatches] | light [--only <group>,...] [--followup | --accept | --tones]
   daz-check <check> <run folder> [options]
       what a Daz run left (work\\daz-runs\\<run>), also as daz-run --then-check <check>:
       load-g9 | link-g9 | jcm | load-graft | undo-clothing [--baseline <run>] | undo-timeline | probe

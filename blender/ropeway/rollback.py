@@ -13,17 +13,20 @@ part by part; when one fails half-way that cannot be put back in full, and Faile
 
 import bpy
 
-from . import importer
+from . import importer, lighting
 
 # the scene settings the importer may change (its report's "scene"): (the scene's struct, or "" for the scene itself,
 # name). The timeline (exchange format 0.10) goes back start before end: Blender moves the end up to a start set past
 # it, and the start down to an end set before it. The scene camera and render size: set_camera
-# (cameras.set_scene_camera). The world and exposure: set_world (lighting.set_world; Snapshot also puts back the fake
-# user it gives the world it replaced)
+# (cameras.set_scene_camera). The world, exposure and view: set_world (lighting.set_world; Snapshot also puts back the
+# fake user it gives the world it replaced, and the view's curves). The view transform goes before the look: a look
+# belongs to some of them only
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
                   ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"),
                   ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"),
-                  ("render", "pixel_aspect_y"), ("", "world"), ("view_settings", "exposure"))
+                  ("render", "pixel_aspect_y"), ("", "world"), ("view_settings", "exposure"),
+                  ("view_settings", "view_transform"), ("view_settings", "look"), ("view_settings", "gamma"),
+                  ("view_settings", "use_white_balance"))
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 VARIABLE = ("id", "data_path", "bone_target", "transform_type", "transform_space", "rotation_mode")  # of its target
 
@@ -109,9 +112,33 @@ class _Rig:
             importer._edit_bones(context, obj, lambda ebs: [ebs.remove(ebs[name]) for name in extra])
 
 
+class _Curves:
+    """The curves of the scene's view settings, which lighting.match_colors sets."""
+
+    KEYS = ("use_clip", "extend", "black_level", "white_level")
+
+    def __init__(self, view):
+        self.view, self.used, self.kept = view, view.use_curve_mapping, self.read(view.curve_mapping)
+
+    def read(self, mapping):
+        plain = [getattr(mapping, k) for k in self.KEYS]
+        return ([v if isinstance(v, (bool, str)) else tuple(v) for v in plain],
+                [[(tuple(p.location), p.handle_type) for p in c.points] for c in mapping.curves])
+
+    def restore(self):
+        mapping, (plain, curves) = self.view.curve_mapping, self.kept
+        if self.read(mapping) != self.kept:
+            for key, value in zip(self.KEYS, plain):
+                setattr(mapping, key, value)
+            for curve, points in zip(mapping.curves, curves):
+                lighting.put_curve(curve, [at for at, _ in points], [handle for _, handle in points])
+            mapping.update()
+        self.view.use_curve_mapping = self.used
+
+
 class Snapshot:
     """What a failed import has to put back: the data-blocks there were, the figures' armatures (_Rig), the scene
-    settings, the selection, the active object and its mode."""
+    settings, the view's curves, the selection, the active object and its mode."""
 
     def __init__(self, context):
         self.context = context
@@ -123,6 +150,7 @@ class Snapshot:
             struct = getattr(scene, owner, None) if owner else scene
             if struct is not None and hasattr(struct, name):
                 self.settings.append((struct, name, getattr(struct, name)))
+        self.curves = _Curves(scene.view_settings)
         # set_world gives the world it replaces a fake user when nothing else uses it
         self.world = (scene.world, scene.world.use_fake_user) if scene.world is not None else None
         layer = context.view_layer
@@ -163,6 +191,7 @@ class Snapshot:
             attempt(rig.obj.name, lambda r=rig: r.restore(self.context))
         for struct, name, value in self.settings:
             attempt(name, lambda s=struct, n=name, v=value: setattr(s, n, v))
+        attempt("view curves", self.curves.restore)
         if self.world is not None:
             attempt("world fake user", lambda: setattr(self.world[0], "use_fake_user", self.world[1]))
         attempt("selection", self.reselect)

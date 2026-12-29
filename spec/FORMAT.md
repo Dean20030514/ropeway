@@ -95,6 +95,7 @@ A package is a folder:
   scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
   (rule 32; see "Sliders" and "DSON assets written by Blender to Daz"). Added as an optional field after 0.12 was
   released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"),
+  (root plan item 113) `ToneMapping.burn_per_component` and `white_point` (see "ToneMapping"),
   (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
   Sculpt record, rule 35; see "Sculpts"), and (root plan item 97) `hidden_viewport` and `hidden_render` of an Object or
   a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"), and (root plan item 98) the Manifest's `groups` and `instances` and an Object's
@@ -999,8 +1000,15 @@ may hold lights or an environment only.
   shutter_speed) x (8 / f_stop)^2 x cm2_factor` (`shutter_speed` is Daz's 1/x value); at `film_iso` 0 it is 19980 x
   `cm2_factor` whatever the shutter and f-stop (pixel values in cd/m^2), and 19800 when `enabled` is false (written
   without gamma).
-  Blender's view exposure is log2 of that. The curve that follows (`burn_highlights`, `crush_blacks`, `saturation`,
-  `vignetting`, `gamma`) has no Blender counterpart; the importer leaves the view transform as it is.
+  Blender's view exposure is log2 of that. What follows makes a pixel of the scaled radiance x: burn highlights b,
+  `c = x (1 + b x) / (1 + x)`; saturation; crush blacks k, `c i + c^(1 + 2k) (1 - i)` with i the square root of the
+  luminance, below 1; `^(1 / gamma)`, cut at white. At Daz's defaults (b 1, k 0) that is `x^(1/2.2)`, which Blender's
+  view transform Standard shows within 3/255 from x = 0.05 up. With `match_colors` (default on, only with `set_world`;
+  root plan item 113) the importer sets that view, look None and gamma 1, and for other `burn_highlights`,
+  `crush_blacks` and `gamma` the view's curves (dbb_format `lights.view_curve`: right for greys; Daz crushes a strong
+  colour by its luminance). `saturation`, `vignetting`, a `burn_per_component` that is off and a `white_point` that is
+  not white are not carried over, and the importer says so, as it says that it leaves the view alone when `enabled` is
+  false.
 - A package of pose or slider updates holds no lights, environment or tone mapping (rule 26). The exporter's result
   lists the lights it wrote (`lights`: `id`, `label`); the Blender importer's lists what it made (`lights`: record
   `id` -> `objects`) and, with `set_world` (default on), sets the scene's world and exposure from the package.
@@ -1321,6 +1329,8 @@ One node of Daz Studio that draws another one again, or a node that does so many
 | `saturation` | number | yes | | Daz's Saturation. |
 | `vignetting` | number | yes | | Daz's Vignetting. |
 | `gamma` | number | yes | | Daz's Gamma. |
+| `burn_per_component` | boolean | no | | Daz's Burn Highlights Per Component; absent: true. |
+| `white_point` | vec3 | no | | Daz's White Point (linear) times its White Point Scale; absent: white. |
 
 ### VertexCache
 

@@ -163,6 +163,12 @@ fn exposure(py: Python<'_>, tm: &Bound<'_, PyAny>) -> PyResult<f64> {
     ok(py, L::exposure(&value(tm)?))
 }
 
+/// The curve of Blender's view for a ToneMapping record (`white_level`, `points` x, y, x, y, ...), None when it needs none.
+#[pyfunction]
+fn view_curve<'py>(py: Python<'py>, tm: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+    ok(py, L::view_curve(&value(tm)?))?.map(|d| py_dict(py, &d)).transpose()
+}
+
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "lights")?;
     m.add("__doc__", "Daz Studio's lights, environment and tone mapping as Iray renders them, and the Blender lights, world and exposure that light a scene as much (plan item 19.2).")?;
@@ -174,5 +180,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(dome_mapping, &m)?)?;
     m.add_function(wrap_pyfunction!(sun_direction, &m)?)?;
     m.add_function(wrap_pyfunction!(exposure, &m)?)?;
+    m.add_function(wrap_pyfunction!(view_curve, &m)?)?;
     Ok(m)
 }

@@ -1354,8 +1354,15 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
   f-stop (1 s at f/1 and 1/128 s at f/8 alike, acceptance run `20261209-060510-Light`; about 1 / 5.06e-5: the pixel is
   cd/m² x cm2); tone mapping off: the same scale, about 1.98e4, and the PNG is written without gamma (Gamma ignored:
   25/255 and 3/255 at 10x less light). An earlier 4.03e4 for ISO 0 divided the dome's own reading by the plane's
-  albedo once too often. Blender's exposure is log2 S under the Standard view
-  transform; Burn Highlights, Crush Blacks, Saturation, Vignetting and Gamma have no counterpart.
+  albedo once too often. Blender's exposure is log2 S under the Standard view transform.
+- Tone mapping, after S (Iray's manual, `mip_burn_highlights` and the others; 25 swatches under
+  five settings within 2/255, run `20261229-041238-Tones`): burn highlights b per
+  component, `c = x (1 + b x) / (1 + x)`; crush blacks k, `c i + c^(1 + 2k) (1 - i)` with i the square root of the
+  luminance (0.2127, 0.7152, 0.0722), for i below 1; then `^(1 / Gamma)`, cut at white. Daz Studio 6 starts with b 1 and
+  k 0: no curve at all. Scenes and render presets of Daz Studio 4 keep the 0.25 and 0.2 of its time.
+- Blender reads the curves of its view settings at 256 even steps and goes straight between them; they come before the
+  exposure. On the light itself a curve is laid out per channel (C, the combined one, goes through the channels' own
+  curves, which end at 1 unless extended).
 - Cycles (`tests/blender/light_units.py`, 5.2 and 5.3 alike): a point light of P W gives P / (4π d²) W/m², a spot the
   same on its axis, a sun its strength, an area light radiance P / (π A).
 

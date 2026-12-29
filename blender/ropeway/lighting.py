@@ -285,10 +285,59 @@ def _sky_color(nt, env, report):
     return color, w["strength"]
 
 
-def set_world(context, manifest, made_lights, report):
+def match_colors(scene, tm, report):
+    """The view of the scene as Iray's tone mapper `tm` shows a render (root plan item 113), next to the exposure: the
+    Standard view, with the view's own curve where Daz's settings bend the picture (dbb_format.lights.view_curve)."""
+    if not tm["enabled"]:
+        report.warn("Tone Mapping is off in Daz Studio, so the scene's view transform stays as it is")
+        return
+    view = scene.view_settings
+    before = view.view_transform
+    try:
+        view.view_transform = "Standard"
+    except TypeError:  # the names are of the color management Blender was started with
+        report.warn(f"this Blender's color management has no view transform Standard: it stays {before}")
+        return
+    view.look, view.gamma, view.use_white_balance = "None", 1.0, False
+    curve = L.view_curve(tm)
+    view.use_curve_mapping = curve is not None
+    if curve is not None:
+        # on each channel, not the combined curve: what that gives goes through theirs, which end at 1. It goes on past
+        # Daz's white, so that a lower exposure of the user's still shows what is there
+        mapping = view.curve_mapping
+        mapping.use_clip, mapping.extend = False, "EXTRAPOLATED"
+        mapping.black_level, mapping.white_level = (0.0,) * 3, (curve["white_level"],) * 3
+        flat = curve["points"]
+        points = list(zip(flat[::2], flat[1::2]))
+        for channel in mapping.curves[:3]:
+            put_curve(channel, points)
+        put_curve(mapping.curves[3], [(0.0, 0.0), (1.0, 1.0)])
+        mapping.update()
+    if before != view.view_transform:
+        report.scene["view_transform"] = [before, view.view_transform]
+    lost = [name for name, yes in (
+        ("Saturation", tm["saturation"] != 1.0), ("Vignetting", tm["vignetting"] > 0.0),
+        ("Burn Highlights Per Component", not tm.get("burn_per_component", True) and tm["burn_highlights"] < 1.0),
+        ("White Point", any(abs(c - 1.0) > 1e-3 for c in tm.get("white_point") or ()))) if yes]
+    if lost:
+        report.warn(f"not carried over from Daz Studio's tone mapping, so colors differ by it: {', '.join(lost)}")
+
+
+def put_curve(curve, points, handles="VECTOR"):
+    """The points of a CurveMap: `points` (x, y), with one kind of handle or a list of them."""
+    while len(curve.points) > max(2, len(points)):
+        curve.points.remove(curve.points[-1])
+    while len(curve.points) < len(points):
+        curve.points.new(1.0, 1.0)
+    for i, (point, at) in enumerate(zip(curve.points, points)):
+        point.location = at
+        point.handle_type = handles if isinstance(handles, str) else handles[i]
+
+
+def set_world(context, manifest, made_lights, report, colors=True):
     """The scene's world from manifest["environment"] and its view exposure from manifest["tone_mapping"] (either may
-    be absent); report.scene records what changed. Lights Iray leaves out (Dome Only, Sun-Sky Only) are hidden for
-    rendering."""
+    be absent), with `colors` its view too (match_colors); report.scene records what changed. Lights Iray leaves out
+    (Dome Only, Sun-Sky Only) are hidden for rendering."""
     env = manifest.get("environment")
     tm = manifest.get("tone_mapping")
     scene = context.scene
@@ -357,3 +406,5 @@ def set_world(context, manifest, made_lights, report):
         before = scene.view_settings.exposure
         scene.view_settings.exposure = L.exposure(tm)
         report.scene["exposure"] = [before, scene.view_settings.exposure]
+        if colors:
+            match_colors(scene, tm, report)

@@ -423,8 +423,10 @@ fn the_sizes_are_counted_as_before() {
     // Item 101: export_to_daz's props and save_props, 153 more in both of blender's after its other texts got shorter
     // Item 102: a figure's sliders and the updates of a figure, 105 more in daz's and 506 more in blender's
     // Item 103: search_content's previews, 154 more in both of daz's
+    // Item 113: import_daz_package's match_colors (send_to_blender's too), 2 more in daz's and none in blender's after the
+    // two descriptions got shorter
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20802, 17351, 25751, 22032]);
+    assert_eq!(sizes, [20804, 17353, 25751, 22032]);
 }
 
 #[test]

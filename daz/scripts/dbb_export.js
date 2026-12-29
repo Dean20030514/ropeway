@@ -3310,7 +3310,12 @@ function environmentRecords(warnings) {
             saturation: value("Saturation", 1),
             vignetting: value("Vignetting", 0),
             gamma: value("Gamma", 2.2),
+            burn_per_component: !!value("Burn Highlights Per Component", true),
         };
+        const white = value("White Point", null), scale = value("White Point Scale", 1);
+        if (Array.isArray(white)) {
+            tm.white_point = white.map(function (c) { return c * scale; });
+        }
         if (tm.shutter_speed > 0 && tm.f_stop > 0 && tm.cm2_factor > 0 && tm.gamma > 0 && tm.film_iso >= 0) {
             out.tone_mapping = tm;
         } else {

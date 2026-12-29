@@ -279,14 +279,17 @@ def dialog_of(op, **values):
 class Drawn(Layout):
     """A dialog's drawing: the names of the properties it shows; a folded panel has no body."""
 
-    def __init__(self, open_=False, shown=None, labels=None, off=None):
+    def __init__(self, open_=False, shown=None, labels=None, off=None, within=None):
         super().__init__(labels)
-        self.open, self.shown, self.enabled = open_, [] if shown is None else shown, True
+        self.open, self.shown, self.enabled, self.within = open_, [] if shown is None else shown, True, within
         self.off = [] if off is None else off  # those shown that cannot be changed
 
     def prop(self, _data, name, **_k):
         self.shown.append(name)
-        if not self.enabled:
+        part = self  # off with whatever it is in
+        while part is not None and part.enabled:
+            part = part.within
+        if part is not None:
             self.off.append(name)
 
     def prop_search(self, _data, name, *_a, **_k):
@@ -296,7 +299,7 @@ class Drawn(Layout):
         self.shown.append(name)
 
     def row(self, **_k):
-        return Drawn(self.open, self.shown, self.labels, self.off)
+        return Drawn(self.open, self.shown, self.labels, self.off, self)
 
     column = box = row
 
@@ -380,12 +383,12 @@ def import_dialog(_tmp, checks, info):
     cls = module("daz").DBB_OT_import_package
     props = bpy.context.window_manager.operator_properties_last("import_scene.dbb_package")
     new = {"apply_daz_pose", "animation", "subdivision", "use_daz_limits", "collision", "set_timeline", "set_camera",
-           "set_world"}
+           "set_world", "match_colors"}
     parts = {"update_figure", "update_materials"}
 
     def seen():
         layout = Drawn()
-        cls.draw(types.SimpleNamespace(layout=layout, update_figure=props.update_figure,
+        cls.draw(types.SimpleNamespace(layout=layout, update_figure=props.update_figure, set_world=props.set_world,
                                        update_materials=props.update_materials), bpy.context)
         return props.what, props.update_figure, props.update_materials, layout.shown[0], set(layout.shown[1:]) - {
             "open at first"}, set(layout.off)
@@ -408,6 +411,9 @@ def import_dialog(_tmp, checks, info):
     checks["import_dialog_has_every_option"] = everything == {
         p.identifier for p in bpy.ops.import_scene.dbb_package.get_rna_type().properties
         if not p.is_hidden and p.identifier not in ("rna_type", "filepath", "check_existing", "files", "directory")}
+    props.set_world = False  # the colors come with the exposure
+    checks["import_dialog_colors_need_the_world"] = seen()[5] == parts | {"match_colors"}
+    props.set_world = True
 
 
 def folders_folded(tmp, checks, info):

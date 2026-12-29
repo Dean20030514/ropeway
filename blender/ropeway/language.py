@@ -470,6 +470,12 @@ MESSAGES = {
         "{0}：没有用上灯光配光文件（{1}：找不到、不是 IES 文件，或不是 C 型光度数据）",
     "a {} spot light becomes a rectangular spot light": "{0} 形的聚光灯改成矩形聚光灯",
     "a Two Sided cylinder light also shines from its inside (not measured)": "双面圆柱灯的内侧也发光（没有实测对照）",
+    "Tone Mapping is off in Daz Studio, so the scene's view transform stays as it is":
+        "DAZ Studio 里关了色调映射（Tone Mapping），所以场景的视图变换不变",
+    "this Blender's color management has no view transform Standard: it stays {}":
+        "这个 Blender 的色彩管理里没有 Standard 视图变换：保持 {0} 不变",
+    "not carried over from Daz Studio's tone mapping, so colors differ by it: {}":
+        "DAZ Studio 色调映射里的这几项带不过来，颜色会有相应的差别：{0}",
     "sun and sky: Daz's haze ({#}) is not carried over": "太阳和天空：DAZ 的雾霾（{0}）没有带过来",
     "environment map not found: {}": "找不到环境贴图：{0}",
     "Daz renders without its lights in this Environment Mode: {#} lights are hidden for rendering":

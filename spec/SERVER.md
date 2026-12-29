@@ -845,13 +845,15 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   the scene's frame rate) are the importer's options, each default true, and so is `set_camera` (Ferry plan item 19.1:
   the package's active camera, else its first, becomes the scene camera and its render size the scene's), and
   `set_world` (Ferry plan item 19.2: the package's Iray environment becomes the scene's world, a new `Daz Environment`,
-  and its tone mapper the view exposure; the world it replaces gets a fake user when nothing else uses it). The
+  and its tone mapper the view exposure; the world it replaces gets a fake user when nothing else uses it).
+  `match_colors` (default true, root plan item 113) gives the view, with `set_world` only, the transform Standard and
+  the curve of that tone mapper instead of Blender's AgX (`FORMAT.md` "ToneMapping"). The
   package's lights come in always. The importer is called directly, not from an operator (an operator around it crashed
   Blender 5.3 in some sessions, measured 2026-12-06), and one undo step named `Ropeway import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
   rate, the frame range and the current frame, the scene camera, the render size and pixel aspect, the world and its
-  fake user, the view exposure), the selection, the active object and its mode are put back, and so is what a package
+  fake user, the view exposure, transform, look, gamma, white balance and curves), the selection, the active object and its mode are put back, and so is what a package
   of clothing or hair alone changes on the armature of the figure it attaches to: its bones, their limits and pose, its
   properties and drivers. It is the taking back of all three ways into Blender (`rollback.py`, plan item 75;
   `MAILBOX.md` M18). The call is `failed`

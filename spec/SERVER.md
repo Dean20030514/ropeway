@@ -252,7 +252,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   app as a confirmed one and a note after the result says that the user agreed; accepted without it, declined, or
   cancelled, nothing runs, and the result (`executed` false, `asked` the first three lines, `answer` `not_ticked`,
   `declined` or `closed`, and `next`) has no token. Declined, cancelled or no answer within 1.5 s of the question means
-  that the client answered by itself and nobody saw it (measured: 1 to 30 ms, reported up to 1.1 s; people from 1.8 s):
+  that the client answered by itself and nobody saw it (measured: 1 to 39 ms, reported up to 1.1 s; people from 1.8 s):
   the result is S16's preview and token, saying why. A preview the server cannot put into words in full, one of a call that
   became a job or a task (S17, S22), and every client without forms get S16's token too. `requiresUserInteraction` (S9)
   stays: without it nobody might have been asked in Claude Code's automatic mode.

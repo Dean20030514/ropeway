@@ -79,6 +79,11 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 
 ## Packaged apps (Claude desktop app)
 
+- A test server in a project-scope `.mcp.json` or a `-c` setting needs a name of its own, never `daz` or `blender`,
+  which the user's own registrations have: on 2026-12-29 a call to a test server named `blender` was answered for the
+  default mailbox and never reached the test server. Let the test read the scene and find a made-up object first.
+- The Code tab shows a form only in a turn that the user started; in one started by another session it answers
+  `cancel` within 39 ms, also while the session is on screen (`history.md`, item 87).
 - The Claude desktop app is an MSIX package: new files its processes create under `%APPDATA%` and writes to `HKCU`
   may be virtualized into the package, and reads from inside it can see a stale copy.
 - Start anything that must see or change the real locations (Daz itself, `reg.exe`, copies of Daz's logs) outside

@@ -37,7 +37,7 @@ import _synth as synth  # noqa: E402
 from _checks import bone_error, evaluated_vertices, max_error, put_shape_pose  # noqa: E402
 from dbb_format import axes, package, sliders  # noqa: E402
 
-TOL_CM = 2e-4  # as plan item 21.1 acceptance 1 (single precision, plan.md "已答复" 31)
+TOL_CM = 2e-4  # as plan item 21.1 acceptance 1 (single precision, history.md "已答复" 31)
 REST_TOL_CM = 1e-4  # rest bones and rest meshes against pose.py and against the figure sent at the shape
 RED = 100 * TOL_CM  # a negative control is off by more than this
 COMBOS = 10

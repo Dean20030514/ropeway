@@ -1026,7 +1026,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   (`blender --command extension install-file -r user_default -e` with the newer zip) replaces the extension in place:
   one copy per profile, enabled, its add-on preferences (a content directory set, "Listen for Daz Studio" off) kept.
   The scripts are copied over the old ones; a file only the older release had would stay, and the record would no
-  longer list it (`install_scripts`; history.md, candidate 14).
+  longer list it (`install_scripts`; Ferry 22).
 
 ### Two extensions with the same operators, and an update while Blender runs (root plan item 71, `test_update_synth.py`)
 
@@ -1409,7 +1409,7 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 
 - Was installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`) and loaded in isolated instances
-  too; it was removed with the user's approval on 2026-12-07 (history.md "现状").
+  too; it was removed with the user's approval on 2026-12-07 (`archive/machine.md`).
   The user's settings have "Start server when pane opens" on, so an isolated instance starts the server by itself, on
   the stored port and `127.0.0.1` only (checked 2026-12-04: `/health` and `/status` answer 200 without a token;
   `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`; the probe scripts, `tests/daz/server_probe.dsa` and

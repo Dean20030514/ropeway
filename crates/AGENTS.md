@@ -46,7 +46,7 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
 
 ## Human decisions
 
-- 2026-12-05 (history.md, part 2, "已答复"): the MCP server uses no MCP SDK, runs on stdio and speaks both protocol
+- 2026-12-05 (history.md, `mcp 已答复 2`): the MCP server uses no MCP SDK, runs on stdio and speaks both protocol
   revisions 2025-11-25 (`initialize`) and 2026-07-28 (`_meta`, `server/discover`). One program, registered as two MCP
   servers (Daz and Blender) selected by a start argument.
 - 2026-12-05: raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in Daz or Blender

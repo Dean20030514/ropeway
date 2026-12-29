@@ -9,7 +9,7 @@ A Mixamo-named skeleton in a T pose with Genesis-like proportions (synth.mixamo_
 plays random motion, fingers included (synth.random_motion), written as a BVH file (synth.bvh_text) that Blender's own
 importer reads; it is retargeted onto the A-pose Genesis 9 and Genesis 8 people (synth.genesis_person). The reference is
 computed here from the file's own numbers (synth.bvh_pose: each joint's turn from its rest, the file's axes) and the
-package's joint centres, with the calibration formula of plan.md item 27:
+package's joint centres, with the calibration formula of Ferry 27:
     figure world rotation(f) = motion world turn(f) * calibration * figure rest rotation,
 the calibration turning the upper arms and thighs (and what hangs from them) from the figure's rest direction (joint to
 next joint) onto the file's. Checks, per frame and bone: orientation within 0.01 degrees (Genesis 8's Bend bones: their

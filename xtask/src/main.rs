@@ -29,6 +29,8 @@ mod fakeapp;
 #[path = "../../crates/ropeway/tests/common/fake.rs"]
 mod fake;
 #[cfg(all(test, windows))]
+mod docs;
+#[cfg(all(test, windows))]
 mod license_headers;
 #[cfg(windows)]
 mod live;

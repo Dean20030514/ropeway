@@ -8,7 +8,7 @@ Genesis 9, 8 or 3 figure's own bones, ready for "Blender to Daz" (plan item 10.2
 The file goes through Blender's own importer (`import_anim.bvh`, `wm.fbx_import`) into a "motion" armature; its bones
 are matched by name (dbb_format.retarget; what the tables do not know is listed, and can be set by hand in the motion
 armature's `dbb_motion_bones`). Then, frame by frame, with the calibration of Diffeomorphic's retarget_bvh computed
-directly (plan.md item 27, the way changed by "已答复" 44):
+directly (Ferry 27, the way changed by history.md "已答复" 44):
   - the facing turn Q: the motion's up (its hip to its head) and left (its right thigh to its left one) onto the
     figure's, in the two armatures' own spaces and snapped to the nearest quarter turns (a Z-up BVH such as Blender's
     own exporter writes fits as a Y-up one does; a slightly different posture tilts nothing);

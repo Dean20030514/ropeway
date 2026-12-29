@@ -51,7 +51,7 @@ REGRESSION_CM = 5e-4  # no shape group ticked (pkg-baked) against the version be
 # Blender against Daz or against the version before, through the shape sliders' helper constraints: float32 error of
 # Blender's local-space constraints along Genesis 9's deep chains, 0.014 cm at the shape sent (the tongue), 0.0175 cm
 # worst over the 25 combinations; muting the centre pairs and moving the helper scales onto the bones leaves 6e-5 cm
-# (plan.md "已答复" 32, platform-facts.md "Blender: shape sliders")
+# (history.md "已答复" 32, platform-facts.md "Daz: shape (`/Actor`) controls")
 SHAPE_TOL_CM = 0.02
 SEED = 20261211
 FPS_FRAMES = 60

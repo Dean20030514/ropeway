@@ -83,9 +83,9 @@ fn problems(root: &Path, files: &[String]) -> Vec<String> {
     files.iter().filter_map(|path| read(path).map_or_else(Some, |text| problem(path, &text))).collect()
 }
 
-/// The checked files of the repository: tracked and untracked but not ignored ones, so a new file counts before it is
-/// staged. An exported tree (git archive) or a machine without git is walked instead.
-fn source_files(root: &Path) -> Vec<String> {
+/// The files of the repository: tracked and untracked but not ignored ones, so a new file counts before it is staged. An
+/// exported tree (git archive) or a machine without git is walked instead.
+pub fn repository_files(root: &Path) -> Vec<String> {
     let listed = Command::new("git")
         .args(["-C"])
         .arg(root)
@@ -98,8 +98,13 @@ fn source_files(root: &Path) -> Vec<String> {
         let (files, _) = walk(root).unwrap_or_default();
         files.into_iter().filter(|f| !f.split('/').any(|part| OUTPUT_DIRS.contains(&part))).collect()
     });
-    let unique: BTreeSet<String> = paths.into_iter().filter(|p| prefix_of(p).is_some() && root.join(p).is_file()).collect();
+    let unique: BTreeSet<String> = paths.into_iter().filter(|p| root.join(p).is_file()).collect();
     unique.into_iter().collect()
+}
+
+/// Those of them that must have the header.
+fn source_files(root: &Path) -> Vec<String> {
+    repository_files(root).into_iter().filter(|p| prefix_of(p).is_some()).collect()
 }
 
 #[test]

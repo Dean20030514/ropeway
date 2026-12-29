@@ -36,7 +36,7 @@ from _checks import bone_error, evaluated_vertices, max_error, put_shape_pose  #
 from dbb_format import package, sliders  # noqa: E402
 
 # single precision: this 40 cm figure, turned and scaled, shows up to 1.1e-4 cm (5.7e-5 at the shape sent); plan item
-# 21.1 acceptance 1 as the user set it 2026-12-11 (plan.md "已答复" 31); pose.py itself: crates/dbb-synth/tests/shape.rs
+# 21.1 acceptance 1 as the user set it 2026-12-11 (history.md "已答复" 31); pose.py itself: crates/dbb-synth/tests/shape.rs
 TOL_CM = 2e-4
 COMBOS = 20
 RED = 100 * TOL_CM  # a negative control is off by more than this

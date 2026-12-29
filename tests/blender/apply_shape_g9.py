@@ -19,7 +19,7 @@ Acceptance 2, for each shape v<i>: pkg-shape imported, its shape sliders set to 
   Apply (timed): the motion kept (SHAPE_TOL_CM), the shape locked again; the animation converted back, by 10.4's
   measure at every frame against the baseline (the same bake, rig made again and conversion on pkg-v1's import, the
   shape not changed): with every limb at FK within ANIM_TOL_CM beyond the baseline's (the hands' deepest chains carry
-  float32 there), at IK (the joints) by plan item 26.1's limits, after the apply and in the baseline (plan.md "已答复"
+  float32 there), at IK (the joints) by plan item 26.1's limits, after the apply and in the baseline (history.md "已答复"
   41, replacing 35's "within SHAPE_TOL_CM of the baseline's"): within IK_BENT_TOL_CM where a limb's Daz bones bend
   STRAIGHT_DEG or more (and on the bones outside the limbs), within IK_STRAIGHT_TOL_CM where they are straighter (the
   IK solver stops short near straight, platform-facts.md "Rigify and Daz animation"); each limb's main IK control
@@ -61,7 +61,7 @@ from _checks import (IK_BENT_TOL_CM, IK_STRAIGHT_TOL_CM, OwnPose, armature_op, b
                      write_f32)
 from check_shape_g9 import SHAPE_TOL_CM, Figure, bone_errors, daz_vertices, errors, random_pose  # noqa: E402
 
-REST_TOL_CM = 1e-3  # plan.md 21.2 acceptance 2: the rest bones against the figure Daz sends at that shape
+REST_TOL_CM = 1e-3  # Ferry 21.2 acceptance 2: the rest bones against the figure Daz sends at that shape
 ANIM_TOL_CM = 1e-3  # 10.4's FK measure
 ALIGN_TOL_CM = 1e-3
 MOVED_CM = 1.0  # an IK control moved 5 cm moves its limb by more than this
@@ -304,7 +304,7 @@ def main():
     checks["rigify_animation_converted"] = converted[0] <= baseline["fk"][0] + ANIM_TOL_CM and \
         rig_info["muted_curves"] > 0
     checks["rigify_motion_kept"] = kept["bones"][0] <= SHAPE_TOL_CM and kept["vertices"] <= SHAPE_TOL_CM
-    # at IK the joints by plan item 26.1's limits, after the apply and in the baseline (plan.md "已答复" 41)
+    # at IK the joints by plan item 26.1's limits, after the apply and in the baseline (history.md "已答复" 41)
     ik_ok = all(b["bent"][0] <= IK_BENT_TOL_CM and b["straight"][0] <= IK_STRAIGHT_TOL_CM
                 for b in (rig_info["ik_by_bend_cm"], baseline["ik_by_bend"]))
     checks["rigify_ik_fk"] = len(buttons) == 4 and ik_ok and \

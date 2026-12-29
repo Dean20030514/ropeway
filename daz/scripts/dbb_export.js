@@ -1629,7 +1629,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     roots.forEach(reach);
     // the sliders: pose sliders always; a shape slider only when something of this figure reads it (directly or
     // through other controls, pose sliders included): shape controls that act on fitted figures only stay baked
-    // (Genesis 9's eyelash and toon-eye shapes, plan.md "已答复" 29), `unused` for the caller to leave out of the
+    // (Genesis 9's eyelash and toon-eye shapes, history.md "已答复" 29), `unused` for the caller to leave out of the
     // fitted figures' sliders
     const unused = [];
     if (!fitted) {

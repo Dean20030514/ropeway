@@ -156,7 +156,7 @@ cargo xtask check
 | `spec/` | 规格（英文）：交换格式 `FORMAT.md`、信箱 `MAILBOX.md`、MCP 服务器和工具 `SERVER.md` |
 | `tests/`、`xtask/` | 测试；开发工具和实测 |
 
-规划见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)，以前每一项怎么做的、量到了什么见 [`docs/ai/agents/history.md`](docs/ai/agents/history.md)，调研见 [`docs/调研.md`](docs/调研.md)，参与贡献见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，安全问题见 [`SECURITY.md`](SECURITY.md)。
+规划见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)，以前每一项怎么做的、量到了什么见 [`docs/ai/agents/history.md`](docs/ai/agents/history.md) 和它旁边的 `archive`，调研见 [`docs/调研.md`](docs/调研.md)，参与贡献见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，安全问题见 [`SECURITY.md`](SECURITY.md)。
 
 ## 许可
 

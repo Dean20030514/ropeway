@@ -66,7 +66,7 @@ a live run needs the DLL of that version installed.
 
 ## Human decisions
 
-- 2026-12-05 (Ferry 7, history.md "已答复" 8; mcp, part 2 "已答复" 1): our own small C++ plugin (DS6 SDK) watches the
+- 2026-12-05 (Ferry 7, history.md "已答复" 8, `mcp 已答复 1`): our own small C++ plugin (DS6 SDK) watches the
   mailbox; exporting, loading and the tools stay DAZ Script, with no resident DAZ Script loop. Without the plugin
   everything of the transfer still works through files.
 - 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items (the

@@ -60,7 +60,7 @@ POSES = ("pose1", "pose2", "pose3")
 STATES = ("rest",) + POSES + ("morph",)
 SEGMENTS = 32  # make_clothing_g9.SEGMENTS: vertex i is in ring i // 32, rings from the top down
 EDGE_ONLY_CM = 0.01
-# accepted by the user 2026-12-10 (plan.md "已答复" 29): the skirt keeps one vertex in a thigh in pose 3, where the leg
+# accepted by the user 2026-12-10 (history.md "已答复" 29): the skirt keeps one vertex in a thigh in pose 3, where the leg
 # sweeps through it; more than that fails again
 ACCEPTED_INSIDE = {"DbbSkirt": {"pose3": 1}}
 

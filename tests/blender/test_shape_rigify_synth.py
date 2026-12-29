@@ -41,7 +41,7 @@ from _checks import (armature_op, converted_error, deform_error, deform_matrices
                      key_random_rigify, kept_error, random_rigify_pose)
 from dbb_format import package, sliders  # noqa: E402
 
-ANIM_TOL_CM = 1e-3  # plan.md 21.2 acceptance 1 (10.4's FK measure)
+ANIM_TOL_CM = 1e-3  # Ferry 21.2 acceptance 1 (10.4's FK measure)
 # before applying, the figure scale a Size other than the one sent gives comes from a helper bone at the root, and
 # Blender's float32 evaluation loses about 2e-7 of it at each bone level down the chain (Size alone, no pose: 0.0013 cm
 # at a fingertip); after, the armature object holds it. Measured up to 0.0018 cm over 8 seeds; a lost or wrong pose

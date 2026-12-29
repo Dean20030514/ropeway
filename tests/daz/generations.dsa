@@ -222,7 +222,8 @@
             take("sculpt");
             off.sculpt = apart(expected);
         });
-        step(name + "_garment", function () {
+        // the files of check_rigify_older.py have no garment and no motion file
+        if (want.garment) step(name + "_garment", function () {
             // onto the figure posed with bones and sliders, as a user would: the loader fits it at rest
             fresh();
             take("sculpt", { morphs: false });
@@ -233,7 +234,7 @@
             dbb.writeText(dir + "/" + name + "-garment.json", "{\"body\":" + rec.baseCached(fig) + ",\"garment\":"
                 + rec.baseCached(g) + "}");
         });
-        ["keys", "motion"].forEach(function (label) {
+        ["keys", "motion"].filter(function (label) { return want[label]; }).forEach(function (label) {
             step(name + "_" + label, function () {
                 fresh();
                 take(label);
@@ -285,7 +286,7 @@
             if (!(o.sculpt_before > 1)) { out.errors[n + "_control"] = "the figure was where it should be already"; }
             if (!(o.tongue <= 0.2)) { out.errors[n + "_tongue"] = o.tongue + " cm off"; }
             // Genesis 3 comes with a navel morph on (PBMNavel), which the fit carries along: 0.49 cm, without it 0.00005
-            if (!(o.garment <= (n.indexOf("-g3") > 0 ? 0.6 : 0.1))) { out.errors[n + "_garment"] = o.garment + " cm from where it was made"; }
+            if (o.garment !== undefined && !(o.garment <= (n.indexOf("-g3") > 0 ? 0.6 : 0.1))) { out.errors[n + "_garment"] = o.garment + " cm from where it was made"; }
         });
         if (!(out.info.worst_cm <= 0.02)) { out.errors.off = "a vertex is " + out.info.worst_cm + " cm off"; }
     }

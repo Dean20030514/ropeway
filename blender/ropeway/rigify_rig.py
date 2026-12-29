@@ -2,10 +2,10 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Rigify control rig for an imported Genesis 9 figure (plan item 6).
+"""Rigify control rig for an imported Genesis 9, 8, 8.1 or 3 figure (plan items Ferry 6 and 106).
 
 Builds a metarig from Rigify's own human metarig fitted to the Daz bones (face, breast and pelvis bones removed, a
-fifth torso bone added: Genesis 9 has a pelvis and four spine bones), lets Rigify generate the rig, and adds helper
+fifth torso bone added: Genesis has a pelvis and four spine bones), lets Rigify generate the rig, and adds helper
 bones to that rig: DBB-<Daz bone> carries the rest frame of its Daz bone and is parented to the Rigify ORG bone of
 the same body part; DBL-<Daz bone> carries the same frame in the Daz hierarchy and copies it. Every Daz bone with a
 counterpart takes the pose Rigify gives it relative to its Daz parent (`attach`); the others (twist bones,
@@ -18,6 +18,17 @@ turns it further, so the Daz forearm can twist apart from the hand as in Daz. Th
 17.4): the thumbs hang from the hand (THUMB_PARENT), and the fingers' and thumbs' first segments keep their controls'
 twist (`finger_twist`), which Rigify's finger drops.
 
+Genesis 8, 8.1 and 3 (`older`) have the same bones under other names, but for the upper arm, the forearm and the thigh,
+which are two bones each, one after the other: a Bend bone and a Twist bone. One control turns both: the Twist bone ends
+up turned as the limb is, and the Bend bone without the turn about the Twist bone's axis, so each has values on the axes
+Daz gives it only (`_share_turn`). The Twist bone's axis misses the Bend bone's centre by up to half a centimetre, so
+Daz's elbows, wrists and knees move a little as the limb twists and Rigify's do not: from the upper arm and the thigh
+down the Daz bones take the turn only and keep their own places (user decision 2026-12-29: Daz's pose counts), and a hand
+is off its control by what elbow and wrist move together, up to 0.49 and 0.93 cm at a twist of 90 degrees, a foot by the
+knee's 0.42 (men; women 0.2, 0.43 and 0.03). The limbs' IK bends about Daz's own elbow and knee axes (`_limb_axes`), and
+a leg whose knee rests behind the line from hip to ankle gets a start bend, or IK
+would bend it backwards (`knees_forward`).
+
 `transfer_animation` (plan item 10.4) bakes the Daz bones' own keys (an imported Daz animation) onto the controls:
 FK controls frame by frame, the forearm twist controls, the IK controls snapped with Rigify's own IK->FK snap;
 `match_pose` (plan item 14.2) does the same for the Daz bones' pose at one frame, without keys.
@@ -27,6 +38,7 @@ import ast
 import contextlib
 import importlib
 import json
+import math
 import re
 
 import addon_utils
@@ -35,10 +47,12 @@ from bpy_extras import anim_utils
 from mathutils import Matrix, Vector
 
 from . import importer
+from .dbb_format import pose
 from .language import some
 
 HELPER_PREFIX = "DBB-"
 LOCAL_PREFIX = "DBL-"
+SWING_PREFIX = "DBS-"  # Genesis 8 and 3: the whole turn of a limb bone cut in two (`_share_turn`)
 HELPER_COLLECTION = "DBB Helpers"
 CONSTRAINT = "DBB Rigify"
 TWIST = "forearm_twist"  # forearm twist controls, forearm_twist.L/.R
@@ -54,68 +68,113 @@ FINGER_TWIST = "DBB finger twist"
 # a rig without it was made before and is left as it is
 RIG_VERSION = 2
 POSED = 1e-5  # a bone's own channels further than this (metres, factors) from none are a pose
+# Genesis 9's bone -> the one of Genesis 8, 8.1 and 3 that starts where it does (of a side: without "l_" and "l")
+OLDER = {"spine1": "abdomenLower", "spine2": "abdomenUpper", "spine3": "chestLower", "spine4": "chestUpper",
+         "neck1": "neckLower", "neck2": "neckUpper"}
+OLDER_SIDE = {"shoulder": "Collar", "upperarm": "ShldrBend", "forearm": "ForearmBend", "hand": "Hand",
+              "indexmetacarpal": "Carpal1", "midmetacarpal": "Carpal2", "ringmetacarpal": "Carpal3",
+              "pinkymetacarpal": "Carpal4", "thigh": "ThighBend", "shin": "Shin", "foot": "Foot", "toes": "Toe",
+              **{f"{f}{j}": f"{f.capitalize()}{j}" for f in ("index", "mid", "ring", "pinky", "thumb") for j in (1, 2, 3)}}
+OLDER_TWIST = {"upperarm": "ShldrTwist", "forearm": "ForearmTwist", "thigh": "ThighTwist"}  # each hangs from its Bend bone
+SIDE = "dbb_side"  # on DBS-<Twist bone>: which of two answers its Bend bone takes close to 90 degrees (`_share_turn`)
+SIDE_NEAR = 0.02  # how close: the cosine
+KNEE_START = "DBB knee start"
+KNEE_BENT = math.radians(1.0)  # a knee that rests bent less than this gets a start bend
+KNEE_ANGLE = math.radians(5.0)  # of 1 to 45 degrees each did the same
 
 
 class RigifyError(Exception):
     pass
 
 
-def plan():
-    """(layout, follow): metarig bone -> (head, tail) specs, and Daz bone -> generated rig bone it follows.
+def older(daz_rig):
+    """Whether `daz_rig` is a Genesis 8, 8.1 or 3 armature, whose limb bones are cut into Bend and Twist bones."""
+    return daz_rig is not None and "lShldrBend" in daz_rig.data.bones
 
-    A spec is (kind, Daz bone): "c" the bone's head (its Daz centre), "t" its tail; "pelvis", "top", "heel" and
-    "heel_tail" are worked out in `_point`.
+
+def bone_name(name, old):
+    """Genesis 9's bone `name` as Genesis 8 and 3 call it if `old`: of a limb cut in two the Bend bone, where it starts."""
+    if not old:
+        return name
+    return name[0] + OLDER_SIDE[name[2:]] if name[:2] in ("l_", "r_") else OLDER.get(name, name)
+
+
+def twist_of(old):
+    """Twist bone -> its Bend bone, of the limb bones Genesis 8 and 3 have cut in two; empty for Genesis 9."""
+    return {p[0] + t: p[0] + OLDER_SIDE[k] for p, _ in SIDES for k, t in OLDER_TWIST.items()} if old else {}
+
+
+def turned_only(daz_rig):
+    """The followed bones that take only their turn from the Rigify rig: of Genesis 8 and 3 the limbs'."""
+    if not older(daz_rig):
+        return frozenset()
+    trunk = ("torso", "ORG-spine", "ORG-shoulder")
+    return frozenset(n for n, target in plan(daz_rig)[1].items() if not target.startswith(trunk))
+
+
+def plan(daz_rig=None):
+    """(layout, follow): metarig bone -> (head, tail) specs, and Daz bone -> generated rig bone it follows, for the
+    generation of `daz_rig` (without one Genesis 9).
+
+    A spec is (kind, Daz bone[, another]): "c" the bone's head (its Daz centre), "t" its tail; "pelvis", "top", "heel"
+    and "heel_tail" are worked out in `_point`.
     """
+    old = older(daz_rig)
+    n = {g: bone_name(g, old) for g in ("spine1", "spine2", "spine3", "spine4", "neck1", "neck2", "head", "l_thigh")}
     layout, follow = {}, {"hip": "torso", "pelvis": "ORG-spine"}
-    layout["spine"] = (("pelvis", "spine1"), ("c", "spine1"))
-    chain = ["spine1", "spine2", "spine3", "spine4", "neck1", "neck2", "head"]
+    layout["spine"] = (("pelvis", n["spine1"], n["l_thigh"]), ("c", n["spine1"]))
+    chain = [n[g] for g in ("spine1", "spine2", "spine3", "spine4", "neck1", "neck2", "head")]
     for i, name in enumerate(chain):
         meta = f"spine.{i + 1:03d}"
-        layout[meta] = (("c", name), ("c", chain[i + 1]) if i + 1 < len(chain) else ("top", name))
+        layout[meta] = (("c", name), ("c", chain[i + 1]) if i + 1 < len(chain) else ("top", name, n["neck1"]))
         follow[name] = "ORG-" + meta
     for p, s in SIDES:
+        def bone(daz):
+            return bone_name(p + daz, old)
+
         def add(meta, daz, head, tail):
             layout[meta + s] = (head, tail)
             if daz:
-                follow[p + daz] = "ORG-" + meta + s
+                follow[bone(daz)] = "ORG-" + meta + s
+                if old and daz in OLDER_TWIST:
+                    follow[p[0] + OLDER_TWIST[daz]] = "ORG-" + meta + s
 
-        add("shoulder", "shoulder", ("c", p + "shoulder"), ("c", p + "upperarm"))
-        add("upper_arm", "upperarm", ("c", p + "upperarm"), ("c", p + "forearm"))
-        add("forearm", "forearm", ("c", p + "forearm"), ("c", p + "hand"))
-        add("hand", "hand", ("c", p + "hand"), ("c", p + "mid1"))
+        add("shoulder", "shoulder", ("c", bone("shoulder")), ("c", bone("upperarm")))
+        add("upper_arm", "upperarm", ("c", bone("upperarm")), ("c", bone("forearm")))
+        add("forearm", "forearm", ("c", bone("forearm")), ("c", bone("hand")))
+        add("hand", "hand", ("c", bone("hand")), ("c", bone("mid1")))
         for k, (daz, meta) in enumerate(FINGERS):
-            add(f"palm.{k + 1:02d}", daz + "metacarpal", ("c", f"{p}{daz}metacarpal"), ("c", f"{p}{daz}1"))
+            add(f"palm.{k + 1:02d}", daz + "metacarpal", ("c", bone(f"{daz}metacarpal")), ("c", bone(f"{daz}1")))
         for daz, meta in FINGERS + (("thumb", "thumb"),):
             for j in (1, 2, 3):
-                tail = ("c", f"{p}{daz}{j + 1}") if j < 3 else ("t", f"{p}{daz}3")
-                add(f"{meta}.{j:02d}", f"{daz}{j}", ("c", f"{p}{daz}{j}"), tail)
-        add("thigh", "thigh", ("c", p + "thigh"), ("c", p + "shin"))
-        add("shin", "shin", ("c", p + "shin"), ("c", p + "foot"))
-        add("foot", "foot", ("c", p + "foot"), ("c", p + "toes"))
-        add("toe", "toes", ("c", p + "toes"), ("t", p + "toes"))
-        add("heel.02", None, ("heel", p + "foot"), ("heel_tail", p + "foot"))
+                tail = ("c", bone(f"{daz}{j + 1}")) if j < 3 else ("t", bone(f"{daz}3"))
+                add(f"{meta}.{j:02d}", f"{daz}{j}", ("c", bone(f"{daz}{j}")), tail)
+        add("thigh", "thigh", ("c", bone("thigh")), ("c", bone("shin")))
+        add("shin", "shin", ("c", bone("shin")), ("c", bone("foot")))
+        add("foot", "foot", ("c", bone("foot")), ("c", bone("toes")))
+        add("toe", "toes", ("c", bone("toes")), ("t", bone("toes")))
+        add("heel.02", None, ("heel", bone("foot"), bone("toes")), ("heel_tail", bone("foot"), bone("toes")))
     return layout, follow
 
 
 def _point(spec, bones):
     """A metarig point (Daz armature space) from a spec of `plan`."""
-    kind, name = spec
-    b = bones[name]
+    kind, b = spec[0], bones[spec[1]]
     if kind == "c":
         return b.head_local.copy()
     if kind == "t":
         return b.tail_local.copy()
+    other = bones[spec[2]]
     if kind == "pelvis":  # below the first spine bone, at the height of the hip joints
-        return Vector((b.head_local.x, b.head_local.y, bones["l_thigh"].head_local.z))
+        return Vector((b.head_local.x, b.head_local.y, other.head_local.z))
     if kind == "top":  # the head bone is short in Genesis 9: give the head control a head's size
-        neck = (b.head_local - bones["neck1"].head_local).length
+        neck = (b.head_local - other.head_local).length
         return b.head_local + Vector((0.0, 0.0, max(b.length, 1.2 * neck)))
     if kind in ("heel", "heel_tail"):  # under the heel, across the foot, from the inside out (Rigify's own layout)
-        toes = bones[name.replace("foot", "toes")]
         ankle = b.head_local
-        width = 0.35 * (toes.head_local - ankle).length
+        width = 0.35 * (other.head_local - ankle).length
         outward = 1.0 if ankle.x >= 0.0 else -1.0
-        floor = min(toes.head_local.z, toes.tail_local.z)
+        floor = min(other.head_local.z, other.tail_local.z)
         x = ankle.x + (outward if kind == "heel_tail" else -outward) * width
         return Vector((x, ankle.y + 0.4 * width, floor))
     raise RigifyError(f"unknown point kind {kind!r}")
@@ -152,20 +211,20 @@ def check(daz_rig):
                         f"Reset Daz Sliders first")
     missing = missing_bones(daz_rig)
     if missing:
-        problems.append(f"{daz_rig.name} is not a Genesis 9 armature (missing {some(missing)})")
+        problems.append(f"{daz_rig.name} is not a Genesis 9, 8, 8.1 or 3 armature (missing {some(missing)})")
     return problems
 
 
 def missing_bones(daz_rig):
-    """The bones a Rigify rig is made from that `daz_rig` lacks: none in a Genesis 9 armature."""
-    layout, follow = plan()
-    names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
+    """The bones a Rigify rig is made from that `daz_rig` lacks: none in a Genesis 9, 8, 8.1 or 3 armature."""
+    layout, follow = plan(daz_rig)
+    names = set(follow) | {name for head_tail in layout.values() for spec in head_tail for name in spec[1:]}
     return sorted(n for n in names if n not in daz_rig.data.bones)
 
 
 def build_metarig(context, daz_rig, collection):
-    """Rigify's human metarig fitted to the Genesis 9 bones of `daz_rig` (same object transform)."""
-    layout, _ = plan()
+    """Rigify's human metarig fitted to the Daz bones of `daz_rig` (same object transform)."""
+    layout, _ = plan(daz_rig)
     bones = daz_rig.data.bones
     importer.activate(context, daz_rig, "OBJECT")
     bpy.ops.object.armature_human_metarig_add()
@@ -180,7 +239,7 @@ def build_metarig(context, daz_rig, collection):
     importer.activate(context, meta, "EDIT")
     try:
         ebs = meta.data.edit_bones
-        # Genesis 9 has five torso bones: shift neck and head down the names and add one
+        # Genesis has five torso bones: shift neck and head down the names and add one
         for old, new in (("spine.006", "spine.007"), ("spine.005", "spine.006"), ("spine.004", "spine.005")):
             ebs[old].name = new
         torso = ebs.new("spine.004")
@@ -223,6 +282,10 @@ def build_metarig(context, daz_rig, collection):
             else:
                 z = t_dir.rotation_difference(tail - head) @ t_z
             eb.align_roll(z)
+        for limb, axis in _limb_axes(daz_rig).items():  # the axis its IK bends about: Daz's own
+            for name in ("upper_arm", "forearm", "hand") if limb[0] == "upper_arm" else limb[:1] + ("shin",):
+                eb = ebs[name + limb[1]]
+                eb.align_roll((axis if axis.dot(eb.x_axis) >= 0.0 else -axis).cross(eb.y_axis))
         for name, (_, _, connected) in template.items():
             eb = ebs[name]
             if connected and eb.parent is not None and (eb.head - eb.parent.tail).length < 1e-6:
@@ -233,7 +296,22 @@ def build_metarig(context, daz_rig, collection):
     # poses its four metacarpals one by one, and transfer_animation needs a control for each
     for s in (".L", ".R"):
         meta.pose.bones["palm.01" + s].rigify_parameters.make_extra_control = True
+    for (limb, s) in _limb_axes(daz_rig):
+        params = meta.pose.bones[limb + s].rigify_parameters
+        params.rotation_axis = "x"  # as rolled above; "automatic" takes the plane the limb rests in, up to 42 degrees off
+        params.auto_align_extremity = limb == "thigh"  # the foot and toe rolled as "automatic" rolls them
     return meta
+
+
+def _limb_axes(daz_rig):
+    """(metarig bone, side) -> the axis (armature space) the elbow or the knee of a Genesis 8 or 3 figure bends about in
+    Daz: the X axis of the forearm's Bend bone and of the shin as Blender has them. Empty for Genesis 9, whose limbs
+    keep Rigify's automatic axis."""
+    if not older(daz_rig):
+        return {}
+    bones = daz_rig.data.bones
+    return {(meta, s): bones[p[0] + daz].matrix_local.to_3x3().col[0].normalized()
+            for p, s in SIDES for meta, daz in (("upper_arm", "ForearmBend"), ("thigh", "Shin"))}
 
 
 def generate(context, meta):
@@ -289,11 +367,19 @@ def attach(context, daz_rig, rig):
     constraints add to a parent then carries its children as in Daz (Waist Bend bends the spine and the arms and the
     head go with it). Without sliders the Daz bones end up where the DBB- helpers are, as with a world-space copy.
     The forearm helpers also take the wrist's twist and the forearm twist controls' (`_twist_control`).
+
+    Of Genesis 8 and 3 the limbs' bones copy the turn only (`turned_only`) and a limb bone cut in two goes through
+    `_share_turn`. The metatarsals, between foot and toe, follow the foot and keep their own channels, which
+    DBL-<metatarsals> repeats, so that the toe turns as its control does.
     """
-    _, follow = plan()
+    _, follow = plan(daz_rig)
+    halves, turned = twist_of(older(daz_rig)), turned_only(daz_rig)
     bones = daz_rig.data.bones
-    parents = {name: (bones[name].parent.name if bones[name].parent and bones[name].parent.name in follow else None)
-               for name in follow}
+    above = {name: bones[name].parent.name if bones[name].parent else None for name in follow}
+    between = [above[name] for name in turned if above[name] not in follow]
+    above.update({name: bones[name].parent.name for name in between})
+    parents = {name: up if up in follow or up in between else None for name, up in above.items()}
+    forearms = {p: p[0] + OLDER_TWIST["forearm"] if halves else p + "forearm" for p, _ in SIDES}
     to_rig = rig.matrix_world.inverted() @ daz_rig.matrix_world
     importer.activate(context, rig, "EDIT")
     try:
@@ -301,8 +387,8 @@ def attach(context, daz_rig, rig):
         coll = rig.data.collections.get(HELPER_COLLECTION) or rig.data.collections.new(HELPER_COLLECTION)
         coll.is_visible = False
 
-        def helper(prefix, b):
-            eb = ebs.new(prefix + b.name)
+        def helper(prefix, b, name=None):
+            eb = ebs.new(prefix + (name or b.name))
             eb.head = to_rig @ b.head_local
             eb.tail = to_rig @ b.tail_local
             length = eb.length
@@ -312,38 +398,50 @@ def attach(context, daz_rig, rig):
             coll.assign(eb)
             return eb
 
-        for name, target in follow.items():
-            if target not in ebs:
-                raise RigifyError(f"the generated rig has no bone {target}")
-            helper(HELPER_PREFIX, bones[name]).parent = ebs[target]
+        def inherit(eb, b):
+            eb.use_inherit_rotation = b.use_inherit_rotation
+            eb.inherit_scale = b.inherit_scale
+            eb.use_local_location = b.use_local_location
+
+        for name in [*follow, *between]:
+            if name in follow:
+                target = follow[name]
+                if target not in ebs:
+                    raise RigifyError(f"the generated rig has no bone {target}")
+                if name not in halves.values():
+                    helper(HELPER_PREFIX, bones[name]).parent = ebs[target]
             # local helpers inherit as the Daz bones do, so that their local transforms mean the same
-            eb = helper(LOCAL_PREFIX, bones[name])
-            eb.use_inherit_rotation = bones[name].use_inherit_rotation
-            eb.inherit_scale = bones[name].inherit_scale
-            eb.use_local_location = bones[name].use_local_location
+            inherit(helper(LOCAL_PREFIX, bones[name]), bones[name])
         for name, parent in parents.items():
             if parent:
                 ebs[LOCAL_PREFIX + name].parent = ebs[LOCAL_PREFIX + parent]
-        # a twist control on each forearm, in the Daz forearm's frame, over its wrist half
+        for twist, bend in halves.items():
+            eb = helper(SWING_PREFIX, bones[bend], twist)
+            inherit(eb, bones[bend])
+            eb.parent = ebs[LOCAL_PREFIX + parents[bend]]
+        # a twist control on each forearm, in the Daz forearm's frame, over its wrist half (Genesis 8's and 3's Twist
+        # bone is that half)
         for p, s in SIDES:
-            b = bones[p + "forearm"]
+            b = bones[forearms[p]]
             eb = ebs.new(TWIST + s)
             eb.head, eb.tail = to_rig @ b.head_local, to_rig @ b.tail_local
             m = to_rig @ b.matrix_local
-            m.translation = to_rig @ ((b.head_local + b.tail_local) * 0.5)
+            if not halves:
+                m.translation = to_rig @ ((b.head_local + b.tail_local) * 0.5)
             eb.matrix = m
-            eb.length = 0.5 * b.length
+            eb.length = b.length * (1.0 if halves else 0.5)
             eb.use_deform = False
-            eb.parent = ebs[follow[p + "forearm"]]
+            eb.parent = ebs[follow[forearms[p]]]
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
     # the wrist's twist turns the forearm, as Rigify's own deform bones do (Daz then spreads it on the twist bones), and
     # the forearm's twist control turns it further: the Daz forearm's own twist, apart from the hand's. Both turn it
     # about the Rigify forearm's axis, which ends at the wrist: the Daz hand stays where it is on its forearm, as in Daz,
     # also when the Daz forearm's own axis misses the wrist (a shape moved the elbow, plan item 21.2b; about its own
-    # axis the forearm would carry the wrist round while Rigify's hand stays put, and the Daz hand would move on it)
+    # axis the forearm would carry the wrist round while Rigify's hand stays put, and the Daz hand would move on it).
+    # Genesis 8's and 3's hands keep their place by themselves: there it is the Twist bone's own axis, as in Daz
     for p, s in SIDES:
-        helper_pb = rig.pose.bones[HELPER_PREFIX + p + "forearm"]
+        helper_pb = rig.pose.bones[HELPER_PREFIX + forearms[p]]
         for name, subtarget in (("DBB wrist twist", "ORG-hand" + s), (TWIST_CONSTRAINT, TWIST + s)):
             con = helper_pb.constraints.new("COPY_ROTATION")
             con.name = name
@@ -351,17 +449,25 @@ def attach(context, daz_rig, rig):
             con.use_x = con.use_z = False
             con.euler_order = "YXZ"
             con.target_space = "LOCAL"
-            con.owner_space = "CUSTOM"
-            con.space_object, con.space_subtarget = rig, follow[p + "forearm"]
+            if halves:
+                con.owner_space = "LOCAL"
+            else:
+                con.owner_space = "CUSTOM"
+                con.space_object, con.space_subtarget = rig, follow[forearms[p]]
             con.mix_mode = "BEFORE"
         _twist_control(rig, s)
+    for twist, bend in halves.items():
+        _share_turn(daz_rig, rig, twist, bend)
+    for name in between:
+        _repeat_channels(daz_rig, rig, name)
     for name in follow:
-        con = rig.pose.bones[LOCAL_PREFIX + name].constraints.new("COPY_TRANSFORMS")
-        con.name = CONSTRAINT
-        con.target, con.subtarget = rig, HELPER_PREFIX + name
+        if name not in halves.values():
+            con = rig.pose.bones[LOCAL_PREFIX + name].constraints.new("COPY_ROTATION" if name in turned else "COPY_TRANSFORMS")
+            con.name = CONSTRAINT
+            con.target, con.subtarget = rig, HELPER_PREFIX + name
     for name in follow:
         pb = daz_rig.pose.bones[name]
-        con = pb.constraints.new("COPY_TRANSFORMS")
+        con = pb.constraints.new("COPY_ROTATION" if name in turned else "COPY_TRANSFORMS")
         con.name = CONSTRAINT
         if parents[name]:
             con.target, con.subtarget = rig, LOCAL_PREFIX + name
@@ -373,6 +479,135 @@ def attach(context, daz_rig, rig):
     daz_rig["dbb_rigify"] = rig.name
     rig["dbb_figure"] = daz_rig.name
     return len(follow)
+
+
+def _twist_axis(daz_rig, twist, bend):
+    """(order, aside, across): the Euler order of a Bend bone and how the axis of the Twist bone hanging from it lies in its
+    frame: turned by `aside` (radians) about the order's middle axis, `across` (a sine) towards that axis."""
+    order = daz_rig.pose.bones[bend].rotation_mode
+    if order not in ("YXZ", "YZX"):
+        raise RigifyError(f"{bend} turns in the order {order}")
+    c = daz_rig.data.bones[bend].matrix_local.to_3x3().inverted() @ daz_rig.data.bones[twist].matrix_local.to_3x3().col[1]
+    c.normalize()
+    return (order, math.atan2(c.z, c.y), -c.x) if order == "YXZ" else (order, math.atan2(-c.x, c.y), c.z)
+
+
+def _share_turn(daz_rig, rig, twist, bend):
+    """Share a limb bone's turn between the Bend bone and the Twist bone hanging from it (Genesis 8 and 3), as Daz's own
+    channels do. The Twist bone's helper has the whole turn, and DBS-<Twist bone> repeats it in the Bend bone's frame. The
+    Bend bone has two channels, m and then o in the Euler order (Y, its own length, comes first and stays 0): the ones
+    that bring the Twist bone's axis to where the whole turn has it, which leaves the Twist bone a turn about that axis
+    alone. Drivers on the Bend bone's local helper work them out, exactly also where the two bones' axes lie apart (up to
+    0.5 degrees, `_twist_axis`), a and b being the outer and the middle angle of the whole turn. Two answers do: the one
+    taken has o within 90 degrees of the middle of Daz's limits, which are less than 180 degrees wide. With m at 90
+    degrees, as far off as the axes lie apart, both can lie within the limits: there SIDE on DBS-<Twist bone> decides,
+    which `transfer_animation` and `match_pose` set to what Daz's channels have (`_side`)."""
+    swing = rig.pose.bones[SWING_PREFIX + twist]
+    con = swing.constraints.new("COPY_ROTATION")
+    con.name = CONSTRAINT
+    con.target, con.subtarget = rig, HELPER_PREFIX + twist
+    swing[SIDE] = 0.0
+    order, aside, across = _twist_axis(daz_rig, twist, bend)
+    pb = rig.pose.bones[LOCAL_PREFIX + bend]
+    pb.rotation_mode = swing.rotation_mode = order
+    middle, outer = order[1], order[2]
+    limits, axis = daz_rig.pose.bones[bend].constraints.get(importer.LIMITS_CONSTRAINT), outer.lower()
+    mid = 0.5 * (getattr(limits, "min_" + axis) + getattr(limits, "max_" + axis)) if limits is not None and getattr(
+        limits, "use_limit_" + axis) else 0.0
+    reach = (f"(1 if cos(a-{mid:.7f})*cos(b)+s>=0 else -1)*sqrt(max(0,{1.0 - across * across:.9f}-sin(b)*sin(b)))"
+             .replace("--", "+"))
+    for letter, expression in (
+            (middle, f"atan2(sin(b),{reach})-{aside:.9f}"),
+            (outer, f"atan2(sin(a)*cos(b),cos(a)*cos(b))-atan2({across:.9f},{reach})")):
+        drv = pb.driver_add("rotation_euler", "XYZ".index(letter)).driver
+        drv.type = "SCRIPTED"
+        for name, turned in (("a", outer), ("b", middle)):
+            var = drv.variables.new()
+            var.name, var.type = name, "TRANSFORMS"
+            target = var.targets[0]
+            target.id, target.bone_target = rig, swing.name
+            target.transform_type, target.transform_space = "ROT_" + turned, "LOCAL_SPACE"
+            target.rotation_mode = order
+        var = drv.variables.new()
+        var.name = "s"
+        var.targets[0].id = rig
+        var.targets[0].data_path = f'pose.bones["{swing.name}"]["{SIDE}"]'
+        drv.expression = expression.replace("--", "+")
+
+
+def _side(daz_rig, twist, bend):
+    """SIDE of a limb bone cut in two for the channels its Bend bone has now: 0 but near 90 degrees (`_share_turn`)."""
+    order, aside, _ = _twist_axis(daz_rig, twist, bend)
+    reach = math.cos(daz_rig.pose.bones[bend].rotation_euler["XYZ".index(order[1])] + aside)
+    return math.copysign(SIDE_NEAR, reach) if abs(reach) < SIDE_NEAR else 0.0
+
+
+def _repeat_channels(daz_rig, rig, name):
+    """Drive the local helper of a bone the Rigify rig does not move with the bone's own channels."""
+    pb = rig.pose.bones[LOCAL_PREFIX + name]
+    pb.rotation_mode = daz_rig.pose.bones[name].rotation_mode
+    for i in range(3):
+        drv = pb.driver_add("rotation_euler", i).driver
+        drv.type = "SUM"
+        var = drv.variables.new()
+        var.targets[0].id = daz_rig
+        var.targets[0].data_path = f'pose.bones["{name}"].rotation_euler[{i}]'
+
+
+def knees_forward(context, daz_rig, rig):
+    """Make the IK limbs of a Genesis 8 or 3 figure bend the way Daz's do. Rigify puts the pole control where the elbow
+    or the knee rests off the line through the limb: up to 42 degrees beside the axis the limb bends about, and behind
+    the knee of the male figures, which rests 0.1 cm behind that line. The pole goes in front of the axis (the elbow's
+    side is the one it rests on), and a knee that rests bent less than KNEE_BENT forwards gets a start bend, a Limit
+    Rotation before its IK: Blender's solver bends a chain the way it starts. Returns the legs that got one."""
+    axes = _limb_axes(daz_rig)
+    if not axes:
+        return []
+    bones, to_rig = daz_rig.data.bones, (rig.matrix_world.inverted() @ daz_rig.matrix_world).to_3x3()
+    poles, started = {}, []
+    for (limb, s), axis in axes.items():
+        axis = (to_rig @ axis).normalized()
+        upper, lower = rig.data.bones["ORG-" + limb + s], rig.data.bones[
+            ("ORG-forearm" if limb == "upper_arm" else "ORG-shin") + s]
+        root, joint, tip = upper.head_local, lower.head_local, lower.tail_local
+        whole = tip - root
+        if limb == "thigh":  # Daz's shin bends the knee with its X channel up
+            b = bones[("l" if s == ".L" else "r") + "Shin"]
+            sign = pose.rest_channel_map([float(v) for v in b["dbb_orientation"]], b.matrix_local.to_3x3())["x"][1]
+            axis *= sign
+        ahead = whole.cross(axis).normalized()
+        rests = (joint - root).dot(ahead)
+        if limb == "upper_arm" and rests < 0.0:
+            ahead, rests, axis = -ahead, -rests, -axis
+        bend = (joint - root).angle(tip - joint) * (1.0 if rests > 0.0 else -1.0)
+        poles[limb + "_ik_target" + s] = (joint, ahead * whole.length)
+        z = upper.matrix_local.to_3x3().col[2] + lower.matrix_local.to_3x3().col[2]
+        end = rig.pose.bones[("MCH-forearm_ik" if limb == "upper_arm" else "MCH-shin_ik") + s]
+        for con in end.constraints:
+            if con.type == "IK" and con.pole_target is not None:
+                con.pole_angle = math.copysign(math.pi / 2, z.dot(ahead))
+        if limb == "thigh" and bend < KNEE_BENT:
+            con = end.constraints.new("LIMIT_ROTATION")
+            con.name = KNEE_START
+            con.use_limit_x = True
+            con.min_x = con.max_x = math.copysign(KNEE_ANGLE, axis.dot(end.bone.matrix_local.to_3x3().col[0]))
+            con.owner_space = "LOCAL"
+            end.constraints.move(len(end.constraints) - 1, 0)
+            started.append(limb + s)
+    importer.activate(context, rig, "EDIT")
+    try:
+        ebs = rig.data.edit_bones
+        for name, (joint, ahead) in poles.items():
+            pole = ebs[name]
+            move = joint + ahead - pole.head
+            for eb in (pole, pole.parent):
+                if eb is not None and (eb is pole or (eb.head - pole.head).length < 1e-5 or eb.name.startswith("MCH-" + name)):
+                    eb.head, eb.tail = eb.head + move, eb.tail + move
+            pole.tail = pole.head - ahead / 8
+            pole.roll = 0.0
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    return started
 
 
 def finger_twist(rig):
@@ -458,12 +693,13 @@ def _place(rig, daz_rig, meta):
 
 
 def add_rigify(context, daz_rig):
-    """Metarig, generated rig and constraints for an imported Genesis 9 armature (Rigify enabled first when off).
+    """Metarig, generated rig and constraints for an imported Genesis armature (Rigify enabled first when off).
     The Daz bones' limits are turned off (plan item 17.3): Rigify's controls have none, and a Daz bone held at its limit
     would leave the mesh behind the control that poses it (the sidebar turns them on again). The rig's thumbs hang from
     the hand and its fingers' first segments keep their controls' twist (plan item 17.4, `finger_twist`; the rig's
     "dbb_rigify_version" is RIG_VERSION). Returns a summary dict; "rigify_enabled" says this call enabled Rigify,
-    "daz_limits_off" how many bones had their limits turned off, "finger_twist" how many segments got the twist."""
+    "daz_limits_off" how many bones had their limits turned off, "finger_twist" how many segments got the twist,
+    "knee_start" the legs that got a start bend (`knees_forward`)."""
     enabled = ensure_rigify() if daz_rig is not None and daz_rig.type == "ARMATURE" else False
     problems = check(daz_rig)
     if problems:
@@ -475,6 +711,7 @@ def add_rigify(context, daz_rig):
     switches = stretch_off(rig)
     twisted = finger_twist(rig)
     rig["dbb_rigify_version"] = RIG_VERSION
+    knees = knees_forward(context, daz_rig, rig)
     count = attach(context, daz_rig, rig)
     limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
     shapes_locked = importer.lock_shapes(daz_rig, rig.name)  # plan item 21.1; 21.2 rebuilds the rig instead
@@ -482,7 +719,7 @@ def add_rigify(context, daz_rig):
     importer.activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
             "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted,
-            "shapes_locked": shapes_locked}
+            "knee_start": knees, "shapes_locked": shapes_locked}
 
 
 # ---------------------------------------------------------------- rebuilt at a new rest shape (plan item 21.2b)
@@ -526,11 +763,20 @@ def channelbag(id_data):
     return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
 
 
-def _put_basis(pb, m):
+def _put_basis(pb, m, halves=None):
     """Give pose bone `pb` the channels of local matrix `m`, its rotation the closest to the one it has (no flips
-    from one frame to the next)."""
+    from one frame to the next). `halves` (`twist_of`): a limb bone cut in two gets values on Daz's axes only, for which
+    there is one answer, within half a turn, also with the middle angle at 90 degrees."""
     loc, q, scale = m.decompose()
     pb.location, pb.scale = loc, scale
+    r = q.to_matrix()
+    if halves and pb.name in halves:
+        pb.rotation_euler = (0.0, math.atan2(r[0][2], r[0][0]), 0.0)
+        return
+    if halves and pb.name in halves.values():
+        pb.rotation_euler = (math.atan2(r[2][1], r[2][2]), 0.0, math.atan2(r[1][0], r[0][0])) \
+            if pb.rotation_mode == "YXZ" else (math.atan2(-r[1][2], r[2][2]), 0.0, math.atan2(-r[0][1], r[0][0]))
+        return
     if pb.rotation_mode == "QUATERNION":
         q.make_compatible(pb.rotation_quaternion)
         pb.rotation_quaternion = q
@@ -552,6 +798,7 @@ def bake_to_daz(context, daz_rig):
     rig = control_rig(daz_rig)
     bones = followed_bones(daz_rig)
     names = {pb.name for pb in bones}
+    halves = twist_of(older(daz_rig))
     curves = _curves(rig)
     frames = None
     if curves:
@@ -594,7 +841,7 @@ def bake_to_daz(context, daz_rig):
                 fc.mute = True
                 out["muted"] += 1
         for pb, m in taken[0][1]:
-            _put_basis(pb, m)
+            _put_basis(pb, m, halves)
         return out
     if own:
         action = daz_rig.animation_data.action
@@ -607,7 +854,7 @@ def bake_to_daz(context, daz_rig):
             bag.fcurves.remove(fc)
     for f, poses in taken:
         for pb, m in poses:
-            _put_basis(pb, m)
+            _put_basis(pb, m, halves)
             _key(pb, f)
     for fc in _curves(daz_rig):
         if _bone_of(fc.data_path) in names:
@@ -658,6 +905,7 @@ def rebuild(context, daz_rig):
     stretch_off(rig)
     finger_twist(rig)
     rig["dbb_rigify_version"] = RIG_VERSION
+    knees_forward(context, daz_rig, rig)
     count = attach(context, daz_rig, rig)
     meta.hide_set(True)
     rig.hide_set(hidden)
@@ -666,7 +914,7 @@ def rebuild(context, daz_rig):
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)
 
-MECHANISM = ("ORG-", "MCH-", "DEF-", HELPER_PREFIX, LOCAL_PREFIX)  # bone name prefixes that are not controls
+MECHANISM = ("ORG-", "MCH-", "DEF-", HELPER_PREFIX, LOCAL_PREFIX, SWING_PREFIX)  # bone name prefixes that are not controls
 SNAP_OPERATOR = re.compile(r"props = \S+\.operator\('(pose\.rigify_limb_ik2fk_(?!bake_)[^']+)'")
 SNAP_PROPERTY = re.compile(r"props\.(\w+) = (.+)$")
 SWITCH = "IK_FK"  # Rigify limbs: 0 IK, 1 FK
@@ -894,7 +1142,7 @@ def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_
 
     t0 = time.monotonic()
     m = _Matcher(context, daz_rig)
-    native = [fc for fc in _curves(daz_rig) if _bone_of(fc.data_path) in m.follow]
+    native = [fc for fc in _curves(daz_rig) if m.overrides(fc)]
     if not native:
         raise RigifyError(f"{daz_rig.name} has no keys on the bones the Rigify rig moves")
     if frame_start is None or frame_end is None:
@@ -925,9 +1173,12 @@ def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_
             m.place(wanted[f], report, f)
             for pb in m.controls + m.ik_controls:
                 _key(pb, f)
+            for swing, (twist, _) in m.halves.items():
+                if any(w[twist, "side"] for w in wanted.values()):
+                    swing.keyframe_insert(f'["{SIDE}"]', frame=f, group=swing.name)
             m.ik_error(wanted[f], report, f)
         # 3. a channel that never changes keeps one key; keys are linear, as the importer writes them
-        keyed = {pb.name for pb in m.controls + m.ik_controls}
+        keyed = {pb.name for pb in m.controls + m.ik_controls + list(m.halves)}
         report["keys"] = 0
         for fc in _curves(rig):
             if _bone_of(fc.data_path) not in keyed:
@@ -992,8 +1243,13 @@ class _Matcher:
         if rig is None:
             raise RigifyError("the armature has no Rigify control rig (Object > Add Rigify Control Rig (Daz))")
         self.context, self.daz_rig, self.rig = context, daz_rig, rig
-        _, self.follow = plan()
-        names = [n for n in self.follow if n in daz_rig.pose.bones and HELPER_PREFIX + n in rig.pose.bones]
+        _, self.follow = plan(daz_rig)
+        # of a limb bone cut in two the control stands for the Twist bone, which has the whole turn; its Bend bone's
+        # part is worked out from that (`_share_turn`)
+        halves, self.turned = twist_of(older(daz_rig)), turned_only(daz_rig)
+        self.halves = {rig.pose.bones[SWING_PREFIX + t]: (t, b) for t, b in halves.items() if SWING_PREFIX + t in rig.pose.bones}
+        names = [n for n in self.follow if n in daz_rig.pose.bones and HELPER_PREFIX + n in rig.pose.bones
+                 and n not in halves.values()]
         # what moves each followed bone's helper: (depth, name, target rig bone, helper, rest offset, control,
         # control offset)
         entries, unmapped, used = [], [], {}
@@ -1022,7 +1278,10 @@ class _Matcher:
         # wrist's twist adds to it (the hand's own twist in Daz), so the forearm shows as in Daz with the limbs at FK
         # or at IK
         self.twisted = {e[1]: rig.pose.bones[TWIST + s] for e in entries for p, s in SIDES
-                        if e[1] == p + "forearm" and TWIST + s in rig.pose.bones}
+                        if e[1] in (p + "forearm", p[0] + OLDER_TWIST["forearm"]) and TWIST + s in rig.pose.bones}
+        # a forearm cut in two: the FK forearm takes the Bend bone's part, an elbow's hinge as at IK, and the twist
+        # control the whole of the Twist bone's, so that the forearm shows as in Daz at IK as well
+        self.hinged = {n: halves[n] for n in self.twisted if n in halves}
         self.about_rigify_axis = {e[1]: (c := e[3].constraints.get(TWIST_CONSTRAINT)) is not None and
                                   c.owner_space == "CUSTOM" for e in entries if e[1] in self.twisted}
         self.controls = [e[5] for e in entries] + list(self.twisted.values())
@@ -1032,6 +1291,10 @@ class _Matcher:
                                  for k in ("ctrl_bones", "tail_bones", "extra_ctrls")
                                  for b in json.loads(p.get(k) or "[]") if b in rig.pose.bones}.values())
         self.switch_was = {pb.name: pb[SWITCH] for pb in self.switches}
+        ad = daz_rig.animation_data
+        paths = [t.data_path for fc in (ad.drivers if ad and self.turned else ()) for v in fc.driver.variables
+                 if v.type == "SINGLE_PROP" for t in v.targets if t.id == daz_rig and t.data_path.endswith("]")]
+        self.read = {(p.rsplit("[", 1)[0], int(p.rsplit("[", 1)[1][:-1])) for p in paths if p[-2].isdigit()}
         # the Rigify and slider constraints of the Daz bones, off while their own pose is read: Rigify's pose takes
         # the place of it, and the sliders' parts come after it as they come after the keys
         self.daz_cons = [c for pb in daz_rig.pose.bones for c in pb.constraints
@@ -1073,10 +1336,29 @@ class _Matcher:
             for c in self.daz_cons:
                 c.mute = False
 
+    def overrides(self, fc):
+        """Whether the Rigify rig takes the place of what F-curve `fc` of the Daz armature does: a channel of a bone it
+        moves, for a bone it only turns a rotation (`turned_only`), unless a formula reads that very channel (Genesis
+        8's metatarsals follow their toes, importer.read_channels_below)."""
+        name = _bone_of(fc.data_path)
+        if name not in self.follow:
+            return False
+        if name not in self.turned:
+            return True
+        return "rotation" in fc.data_path.rsplit(".", 1)[-1] and (fc.data_path, fc.array_index) not in self.read
+
     def wanted(self):
-        """Followed bone -> where the Daz bone's pose (evaluated inside `own_pose`) puts it, in the rig's space."""
+        """Followed bone -> where the Daz bone's pose (evaluated inside `own_pose`) puts it, in the rig's space; for a
+        `hinged` forearm also (bone, "hinge"), its frame turned as its Bend bone is."""
         to_rig = self.rig.matrix_world.inverted() @ self.daz_rig.matrix_world
-        return {e[1]: to_rig @ self.daz_rig.pose.bones[e[1]].matrix for e in self.entries}
+        pbs = self.daz_rig.pose.bones
+        out = {e[1]: to_rig @ pbs[e[1]].matrix for e in self.entries}
+        for swing, (twist, bend) in self.halves.items():
+            out[twist, "side"] = _side(self.daz_rig, twist, bend)
+        for twist, bend in self.hinged.items():
+            out[twist, "hinge"] = to_rig @ pbs[bend].matrix @ pbs[bend].bone.matrix_local.inverted() \
+                @ pbs[twist].bone.matrix_local
+        return out
 
     def _error(self, targets, report, where_key, value_key, frame, joints=False):
         self.context.view_layer.update()
@@ -1092,6 +1374,8 @@ class _Matcher:
         """The FK controls, the forearm twist controls and then the IK controls at the joints, for `targets`
         (`wanted`), the limbs at FK."""
         context = self.context
+        for swing, (twist, _) in self.halves.items():
+            swing[SIDE] = targets[twist, "side"]
         self.switch(1.0)
         for _ in range(2):
             for level in self.levels:
@@ -1101,7 +1385,10 @@ class _Matcher:
                     # control takes that up below)
                     extra = Matrix.Identity(4) if name in self.twisted else \
                         (target.matrix @ rest).inverted() @ helper.matrix
-                    control.matrix = targets[name] @ extra.inverted() @ rest.inverted() @ offset.inverted()
+                    goal = targets.get((name, "hinge"), targets[name])
+                    control.matrix = goal @ extra.inverted() @ rest.inverted() @ offset.inverted()
+                    if name in self.turned:  # the Daz bone keeps its own place and size
+                        control.location, control.scale = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
         for _ in range(2):
             context.view_layer.update()
             for e in self.entries:
@@ -1112,6 +1399,12 @@ class _Matcher:
                     if self.about_rigify_axis.get(e[1]):
                         turn = e[4] @ turn @ e[4].inverted()
                     self.twisted[e[1]].rotation_euler.y -= turn.to_euler("YXZ").y
+        if self.turned:  # what counts of a bone that is only turned is its turn: where the limb has it, turned as wanted
+            context.view_layer.update()
+            for e in self.entries:
+                if e[1] in self.turned:
+                    loc, _, scale = e[3].matrix.decompose()
+                    targets[e[1]] = Matrix.LocRotScale(loc, targets[e[1]].to_quaternion(), scale)
         self._error(targets, report, "fk_error_where", "fk_error_cm", frame)
         for op, props in self.buttons:
             context.view_layer.update()

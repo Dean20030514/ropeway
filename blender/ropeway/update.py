@@ -389,7 +389,7 @@ def apply_slider_updates(context, pkg, report):
 def _onto_controls(context, rig, control, animated, frames, report):
     """The Daz bones' pose (or keys) onto the Rigify rig's controls. Returns a summary."""
     try:
-        if animated and any(rigify_rig._bone_of(fc.data_path) in rigify_rig.plan()[1]
+        if animated and any(rigify_rig._bone_of(fc.data_path) in rigify_rig.plan(rig)[1]
                             for fc in rigify_rig._curves(rig)):
             action, old = _new_action(control, f"{control.name} Daz")
             done = rigify_rig.transfer_animation(context, rig, int(round(frames[0])), int(round(frames[-1])))

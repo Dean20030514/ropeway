@@ -11,7 +11,7 @@ script "Load from Blender".
 File > Export > Daz Clothing or Prop: a mesh made in Blender as clothing for an imported figure (clothing.py), or the
     selected ones as props (props.py).
 File > Export > Daz Cameras: the selected cameras, as Daz cameras of the same names (cameras.py, plan item 19.3).
-Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
+Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis armature (rigify_rig.py).
 Object > Transfer Daz Animation to Rigify (Daz): the Daz bones' keys baked onto that rig's controls (rigify_rig.py).
 The Daz Studio panel: one-click send both ways through the mailbox (link.py, listen.py).
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
@@ -108,8 +108,8 @@ TRANSLATIONS = {
     "Map Size": "贴图尺寸",
     "Width and height of each displacement map": "每张置换贴图的宽高",
     "Add Rigify Control Rig (Daz)": "添加 Rigify 控制骨架 (DAZ)",
-    "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following":
-        "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
+    "Generate a Rigify rig that poses the imported Genesis 9, 8 or 3 armature; its correctives keep following":
+        "生成一套 Rigify 骨架来摆导入的 Genesis 9、8、3 骨架的姿势；修正形变照常跟随",
     "Transfer Daz Animation to Rigify (Daz)": "把 DAZ 动画转到 Rigify (DAZ)",
     ("Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
      "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
@@ -1642,7 +1642,7 @@ class DBB_PT_sliders(bpy.types.Panel):
 
 
 class DBB_OT_add_rigify(bpy.types.Operator):
-    """Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"""
+    """Generate a Rigify rig that poses the imported Genesis 9, 8 or 3 armature; its correctives keep following"""
 
     bl_idname = "object.dbb_add_rigify"
     bl_label = "Add Rigify Control Rig (Daz)"

@@ -819,6 +819,24 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   seeds; Rigify's own foot bones (`ORG-foot`, `MCH-foot_roll`, `MCH-thigh_ik_target`) 0.034 degrees turned and their
   heads up to 5e-4 cm apart with 3 of the 8 (the metarigs the same to 1e-6 degrees, also with the rig's transform reset
   before generating; cause not found). The Daz bones follow the helpers.
+- Genesis 8, 8.1 and 3 (root plan item 106, six base figures, `check_rigify_older.py`, `test_rigify_older_synth.py`):
+  - A limb's turn cut into its Bend bone (two axes) and Twist bone (one): with the Bend bone's angles worked out from the
+    limb's in closed form and the Twist bone given the limb's whole turn in world space, all vertices are within 0.0009 cm
+    at FK. The Twist bone's axis is 0.2 to 1 degree beside the Bend bone's; leaving that out moves the skin up to 1 cm
+    where the upper arm's middle angle nears 90 degrees.
+  - Within half a degree of 90 there two sets of Daz angles give one turn, and only Daz's own say which. A helper's
+    custom property (`dbb_side`), keyed where it changes, carries it; the rig alone takes the nearer one.
+  - Legs: a man's knee rests 0.1 cm behind the line from hip to ankle and the IK bends it backwards. A Limit Rotation
+    at the top of `MCH-shin_ik`'s stack gives a start bend (1 to 45 degrees did the same; 5 is used); at rest at IK the
+    knees then come 0.19 to 0.25 cm forward. Women's knees need none.
+  - Daz's knee and elbow axes are 0.3 to 1 degree from square to the lower bone, Rigify's hinge is square: with both
+    joints in place the limb is turned about its length by that times tan(bend / 2), 3.2 degrees at most (bend 150).
+    A knee bent the wrong way, or its own side bend and twist, has no counterpart at IK.
+  - Euler angles read back at a middle angle of exactly 90 degrees come out on the other outer axis
+    (`rotation.channels_near` keeps the bone's own first channel now). Blender's drivers read [30, -90, 0] there for
+    [0, -90, 30], so a corrective shape driven by that axis may be off at that one angle.
+  - A set of 6 figures, 35 frames each: 12 to 18 s to convert the keys. Into Daz and back (20261229-061542-RigBack): a
+    pose made at IK and the baked keys within 0.0005 cm at every vertex.
 - Results on the synthetic person (8 seeds, 5.3.1; 2122 on 5.2.5 too): an animation baked onto the Daz bones and
   converted back matches the baked one within 2.4e-4 to 5.9e-4 cm at every frame (10.4's FK measure: head, tail and a
   point along X of every Daz bone), a pose alone 2.1e-4 to 3.9e-4 cm; against the figure before applying (the shape on

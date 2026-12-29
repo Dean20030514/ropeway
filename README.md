@@ -33,7 +33,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | 雕刻、姿势、动画回到 DAZ | 支持 | 支持 | 支持 |
 | 套用 Mixamo、BVH 动作 | 支持 | 支持 | 支持 |
 | Blender 里做的衣服回到 DAZ | 支持 | 支持，投影模板少 | 支持，投影模板少 |
-| Rigify 控制骨架 | 支持 | 不支持 | 不支持 |
+| Rigify 控制骨架 | 支持 | 支持 | 支持 |
 | ARKit 52 个名字、面捕、烘形态键 | 支持 | 8.1 支持；8 只是接近，51 个 | 只是接近，50 个 |
 
 **DAZ → Blender**（DAZ 里 `File > Send To > Send to Blender...`）

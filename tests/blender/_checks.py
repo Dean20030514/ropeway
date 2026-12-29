@@ -114,7 +114,7 @@ def posed_bone_points(arm_obj, name, daz_end):
     return to_daz(mw @ pb.head), to_daz(mw @ pb.tail), to_daz(end)
 
 
-RIGIFY_MECHANISM = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "VIS_")  # bone name prefixes that are not controls
+RIGIFY_MECHANISM = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "DBS-", "VIS_")  # bone name prefixes that are not controls
 
 
 def random_rigify_pose(rig, seed, amplitude):

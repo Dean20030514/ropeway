@@ -13,7 +13,7 @@
 //! tests/daz/hand_and_pose.dsa, which needs no plugin. Nothing is written into a content directory.
 
 use super::daz::{DazCheck, Step, Stop, app_tools, drive, record_start, repo_scripts_start, run_steps_with};
-use super::daz4a::{FIGURE, ours};
+use super::daz4a::{FIGURE, created_id, ours};
 use crate::live::{at, get, is_error, py_eq, py_str, truthy, wait_until};
 use crate::util;
 use serde_json::{Value, json};
@@ -62,7 +62,7 @@ fn start(c: &mut DazCheck, light: &mut Value) -> Step {
     let loaded = c.called("load_content", json!({"path": FIGURE}), 300.0);
     c.must("Genesis 9 loaded", loaded.ok(), loaded.shown())?;
     let made = c.called("create_node", json!({"kind": "point_light", "label": "Torch", "position": [70, 40, 20]}), 120.0);
-    *light = get(&made.d(), "id");
+    *light = created_id(&made);
     c.must("a light to hold", truthy(light), made.shown())
 }
 

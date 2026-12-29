@@ -319,7 +319,7 @@ fn properties(c: &mut DazCheck, s: &S4a) -> Step {
 }
 
 /// Python's `d and d["created"]["id"]`.
-fn created_id(d: &Called) -> Value {
+pub fn created_id(d: &Called) -> Value {
     if d.ok() { at(at(&d.d(), "created"), "id").clone() } else { d.data.clone().unwrap_or(Value::Null) }
 }
 

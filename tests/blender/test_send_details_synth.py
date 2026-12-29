@@ -37,6 +37,7 @@ import traceback
 import types
 
 import addon_utils
+import bmesh
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -196,6 +197,53 @@ def daz_key_active(tmp, checks, info):
             checks[f"named_outright_refused_{words.split()[0]}"] = False
         except RuntimeError as e:
             checks[f"named_outright_refused_{words.split()[0]}"] = words in str(e)
+
+
+def refused_or_asked(tmp, checks, info):
+    """Send to Daz passes on what the export refuses as its own message, and opens a dialog with what the user chose
+    last (root plan item 118)."""
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "less"), synth.cube_figure_package())
+    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    bpy.context.view_layer.objects.active = mesh
+    content = os.path.join(tmp, "content-less")
+    os.makedirs(content)
+    daz = module("daz")
+    prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+    prefs.content_dir = content
+    mesh.shape_key_add(name="Bulge", from_mix=False).points[8].co.z += 0.03
+    mesh.active_shape_key_index = len(mesh.data.shape_keys.key_blocks) - 1
+    edited = bmesh.new()
+    edited.from_mesh(mesh.data)
+    edited.verts.ensure_lookup_table()
+    edited.verts.remove(edited.verts[0])
+    edited.to_mesh(mesh.data)
+    edited.free()
+    op = Reports(daz.DBB_OT_send_to_daz)
+    try:
+        done = op.run()
+    except RuntimeError as e:
+        done = {f"raised {e}"}
+    info["refused"] = [sorted(done), op.reports]
+    checks["a_refusal_is_a_message"] = done == {"CANCELLED"} and [k for k, _t in op.reports] == ["ERROR"] \
+        and "vert" in op.reports[0][1] and not op.reports[0][1].startswith("Error")
+
+    asked, real = [], daz._run
+    daz._run = lambda _op, export, *how, **_o: asked.append((export.idname(), how)) or {"FINISHED"}
+    try:
+        prefs.content_dir = ""
+        Reports(daz.DBB_OT_send_to_daz).run()
+        own = bpy.data.objects.new("Own", bpy.data.meshes.new("Own"))
+        own.data.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+        bpy.context.scene.collection.objects.link(own)
+        bpy.context.view_layer.objects.active = own
+        Reports(daz.DBB_OT_send_to_daz).run()
+    finally:
+        daz._run = real
+    info["asked"] = asked
+    checks["dialogs_open_as_chosen_last"] = asked == [
+        ("EXPORT_SCENE_OT_dbb_to_daz", ("INVOKE_DEFAULT", True)),
+        ("EXPORT_SCENE_OT_dbb_clothing_to_daz", ("INVOKE_DEFAULT", True))]
 
 
 PER_OBJECT = {"dbb_to_daz": ("content_dir", "package_dir", "shape_key", "pose_name", "export_pose", "bake_detail",
@@ -607,7 +655,7 @@ def main():
     args = _ext.script_args()
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        for step in (warnings_shown, rigify_selected, daz_key_active, not_remembered, window_with_a_view,
+        for step in (warnings_shown, rigify_selected, daz_key_active, refused_or_asked, not_remembered, window_with_a_view,
                      shared_mesh_material, several_keys, clothing_folded, second_figure, import_dialog, folders_folded,
                      keys_not_sent):
             try:

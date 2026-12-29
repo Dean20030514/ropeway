@@ -102,36 +102,104 @@ def main():
                 time.sleep(0.1)
             return settled
 
-        # rule M19: Blender sends to Daz: nobody listens -> the request waits for Load from Blender
-        state, text = link.send_to_daz(root, b2d)
-        info["no_daz"] = [state, text]
-        waiting = mb.pending(root, "daz")
-        checks["no_daz_pending"] = state == "pending" and len(waiting) == 1 and "Load from Blender" in text
+        def aside():
+            """The ids of what waits for Load from Blender (rule M20)."""
+            folder = os.path.join(root, "unsent", "daz")
+            return sorted(n[:-5] for n in os.listdir(folder)) if os.path.isdir(folder) else []
 
-        # a Daz presence that never claims: still pending after the claim wait, the request stays
-        daz = mb.Listener(root, "daz", DAZ, importer=lambda _request: (True, "Daz Studio loaded morph Bulge", []),
-                          pid=424242)
-        daz.start()
+        def last():
+            sent = link.last_sent()
+            return sent["request"]["id"], sent["state"]
+
+        # rules M19 and M20: nobody listens -> out of the plugin's reach (it would take the package before the user has
+        # opened a scene), for Load from Blender; the same package written again takes its place
+        failed = []
+        state, text = link.send_to_daz(root, b2d, on_failed=lambda: failed.append("first"))
+        info["no_daz"] = [state, text]
+        first = last()[0]
+        checks["no_daz_is_set_aside"] = state == "pending" and "Load from Blender" in text \
+            and mb.pending(root, "daz") == [] and aside() == [first]
+        checks["nothing_new_yet"] = link.poll_sent() is None and link._poll_tick() == link.SLOW_POLL_S
+        other = os.path.join(work, "other")
+        shutil.copytree(b2d, other)
+        link.send_to_daz(root, other)
+        link.give_way(os.path.join(b2d, "manifest.json"))
+        checks["written_again_the_old_gives_way"] = failed == ["first"] and aside() == [last()[0]]
+
+        # what Load from Blender answers in the end is heard: this one worked
+        def daz_loads(ok=True, during=lambda _request: None, pid=424242):
+            """A Daz whose load() is the plugin's part, faked between two looks."""
+            daz = mb.Listener(root, "daz", DAZ, pid=pid, importer=lambda request: (
+                during(request), (ok, "Daz Studio loaded morph Bulge" if ok else "no figure matches X", []))[1])
+            daz.start()
+            return daz
+
+        daz = daz_loads()
+        os.replace(os.path.join(root, "unsent", "daz", last()[0] + ".json"), mb.request_path(root, "daz", last()[0]))
+        daz.tick()
+        checks["loaded_later_is_heard"] = (link.poll_sent() or [""])[0] == "loaded" and last()[1] == "loaded" \
+            and link._poll_tick() is None
+
+        # a Daz that takes nothing (it is busy): told after the claim wait, and heard when it takes it after all
         t0 = time.monotonic()
         first = link.send_to_daz(root, b2d, claim_wait_s=0.5)
         state, text = settle()
         blocked_s = time.monotonic() - t0
         info["silent_daz"] = [state, text, round(blocked_s, 2)]
-        checks["silent_daz_pending"] = state == "pending" and len(mb.pending(root, "daz")) == 2
+        checks["silent_daz_pending"] = state == "pending" and len(mb.pending(root, "daz")) == 1 and aside() == []
         # the negative control of send_returns_at_once below: waiting for the send takes the claim wait, past 0.5 s
         checks["waiting_send_blocks"] = blocked_s >= 0.5 and first == ("waiting", link.WAITING_TEXT)
-
-        # a Daz that claims and answers (the plugin's part, faked between two looks)
-        for p in mb.pending(root, "daz"):
-            os.remove(p)
-
-        link.send_to_daz(root, b2d)
+        checks["told_once"] = link.poll_sent() is None
         state, text = settle(daz.tick)
         info["answering_daz"] = [state, text]
         checks["answering_daz_loaded"] = state == "loaded" and "loaded morph" in text and mb.pending(root, "daz") == []
+        daz.stop()
+
+        # one that takes it and is long about it: told, and its late failure is heard, once
+        said, was = [], link.REPLY_WAIT_S
+        link.REPLY_WAIT_S = 0.2
+
+        def looks(_request):
+            for _ in range(4):
+                said.append(link.poll_sent())
+                time.sleep(0.1)
+
+        failed.clear()
+        daz = daz_loads(False, looks)
+        link.send_to_daz(root, b2d, on_failed=lambda: failed.append("late"))
+        daz.tick()
+        state, text = settle()
+        link.REPLY_WAIT_S = was
+        info["slow_daz"] = [said, state, text]
+        checks["late_failure_is_heard"] = [s and s[0] for s in said].count("no_reply") == 1 and state == "failed" \
+            and "matches X" in text and failed == ["late"] and link.poll_sent() is None
+
+        # one whose scene has not got the figure keeps the package: still to be loaded, nothing goes back
+        def keep(request):
+            os.makedirs(os.path.join(root, "unsent", "daz"), exist_ok=True)
+            shutil.copy(mb.request_path(root, "daz", request["id"]), os.path.join(root, "unsent", "daz"))
+
+        daz.stop()
+        daz = daz_loads(False, keep, 424243)
+        link.send_to_daz(root, b2d, on_failed=lambda: failed.append("kept"))
+        state, text = settle(daz.tick)
+        checks["kept_by_daz_is_not_lost"] = state == "pending" and "matches X" in text and failed == ["late"] \
+            and aside() == [last()[0]] and link._poll_tick() == link.SLOW_POLL_S
+
+        # Daz is closed with one waiting: that one is set aside too
+        link.give_way(os.path.join(b2d, "manifest.json"))
+        link.send_to_daz(root, b2d)
+        checks["waits_in_the_inbox"] = len(mb.pending(root, "daz")) == 1 and aside() == []
+        daz.stop()
+        state, text = link.poll_sent()
+        info["closed_daz"] = [state, text]
+        checks["closed_daz_is_set_aside"] = state == "pending" and "closed" in text and aside() == [last()[0]] \
+            and mb.pending(root, "daz") == []
+        link.forget()  # another file is opened
+        checks["another_file_waits_for_nothing"] = link._poll_tick() is None and link.sent_status() is None
+        mb.forget_unsent(root, "daz", os.path.join(b2d, "manifest.json"))
 
         # the operator: export, then send (no Daz listening in this mailbox after the presence is removed)
-        daz.stop()
         prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
         checks["no_mailbox_preference"] = "mailbox_dir" not in prefs.bl_rna.properties.keys()
         os.environ[mb.ENV] = root  # the only way to move the mailbox (link.mailbox_root())
@@ -146,16 +214,13 @@ def main():
         out = os.path.join(work, "to-daz")
         r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="Lift", export_pose=True,
                                             pose_name="Cube pose", send=True)
-        paths = mb.pending(root, "daz")
-        req = mb.read_message(paths[0], "Request") if paths else None
+        req = link.last_sent().get("request")
         info["operator"] = {"result": list(r), "request": req}
-        checks["operator_sent"] = r == {"FINISHED"} and req is not None \
+        checks["operator_sent"] = r == {"FINISHED"} and req is not None and aside() == [req["id"]] \
             and req["manifest"] == os.path.join(out, "manifest.json").replace("\\", "/")
 
         # plan item 12.3: with a Daz listening, the operator returns before Daz answers; Daz (faked in the loop below)
         # takes the request after 1 s and answers after 3 s, and only the timer function settles the send
-        for p in mb.pending(root, "daz"):
-            os.remove(p)
         answer_text = "Daz Studio loaded morph Lift and pose Cube pose"
         held = {"settled": False}
 

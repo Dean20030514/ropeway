@@ -141,9 +141,11 @@ function findTarget(asset, preferred) {
     if (cands.length === 1) {
         return cands[0];
     }
-    throw new Error(cands.length === 0
+    const e = new Error(cands.length === 0
         ? "no figure in the scene matches " + asset.target_label + " (load it first)"
         : "several figures match " + asset.target_label + ": select the one to use");
+    e.noFigure = true; // the user can put that right and load the package then
+    throw e;
 }
 
 function saveSelection() {
@@ -1395,7 +1397,7 @@ function showCamera(cam, size, warnings) {
 
 function emptyResult(manifest) {
     return { ok: false, manifest: manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [], props: [], cameras: [],
-        warnings: [], failures: [], saved_files: [], timeline: null, scene: {}, timings: { total: 0 } };
+        warnings: [], failures: [], no_figure: false, saved_files: [], timeline: null, scene: {}, timings: { total: 0 } };
 }
 
 // `replaced` (sceneState().replaced) collects the deltas a morph had before this load replaced them.
@@ -1411,6 +1413,7 @@ function loadPackage(opts, replaced) {
     let range = null;
     const failed = function (what, e) {
         result.failures.push(what + ": " + e.message);
+        result.no_figure = result.no_figure || !!e.noFigure;
         result.warnings.push(what + ": " + e.message);
         result.saved_files = result.saved_files.concat(e.saved || []);
     };
@@ -1615,7 +1618,7 @@ function putBack(state) {
 // loadPackage as the user and the AI tools run it (Load from Blender, a package Blender sent, load_from_blender): one
 // undo step (named `undo`), or, when not all of the package loads, the scene as it was and no undo step. Never throws.
 // The result has `put_back` too: null when it loaded, else { problems: what could not be put back }; then `failures`
-// says why, `saved_files` names what is left of clothing that could not be saved whole, and `warnings` is empty: they were
+// says why, `no_figure` whether one reason is that its figure is not in the scene, `saved_files` names what is left of clothing that could not be saved whole, and `warnings` is empty: they were
 // about what is no longer there.
 function loadOrPutBack(opts) {
     const state = sceneState();
@@ -1638,7 +1641,7 @@ function loadOrPutBack(opts) {
     return result;
 }
 
-// Why loadOrPutBack's result is not ok, for the user and for Blender.
+// Why loadOrPutBack's result is not ok, for the user and for Blender (`kept`: dbb_link.js handleClaimed).
 function failureText(result) {
     const why = result.failures.slice(0, 3);
     if (result.failures.length > why.length) {
@@ -1649,7 +1652,8 @@ function failureText(result) {
         .concat(result.saved_files);
     return "Daz Studio could not load the package: " + (why.join("; ") || "there is nothing in it to load")
         + ". The scene was put back" + (left.length ? ", except " + left.join("; ") : "") + "."
-        + (saved.length ? " The clothing files it saved stay: " + saved.join(", ") + "." : "");
+        + (saved.length ? " The clothing files it saved stay: " + saved.join(", ") + "." : "")
+        + (result.kept ? " The package is kept: open its scene, or select the figure, and run Load from Blender." : "");
 }
 
 // What a package holds, for the question before it is loaded: a line for each part.

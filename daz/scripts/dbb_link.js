@@ -9,7 +9,8 @@
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Send to Blender when nobody took it: link.keepUnsent(root, "blender", manifest), Blender's sidebar offers it (M20)
 // - Load from Blender: link.newestPending(root) for the question, then link.loadOffered(root, that); without one
-//   link.loadNewestPending(root); a request the plugin claimed: link.handleClaimed(root, claimed)
+//   link.loadNewestPending(root); a request the plugin claimed: link.handleClaimed(root, claimed). What Blender sent while
+//   no Daz Studio listened, or for a figure that was not in the scene, waits in unsent/daz, which no listener reads (M20)
 // A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
 // one program wins; a rename or a delete is not exclusive on Windows.
 // A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
@@ -31,7 +32,8 @@ const CLAIM_WAIT_MS = 10000;
 const MAX_AGE_MS = 24 * 3600 * 1000;
 const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <id>
 // QIODevice::NewOnly: open fails when the file exists, and the operating system lets exactly one creator succeed
-const UNSENT = "unsent"; // <root>/unsent/<app>.json: the last package nobody took (M20)
+// <root>/unsent/blender.json: the last package no Blender took; <root>/unsent/daz/<id>.json: those no Daz Studio took (M20)
+const UNSENT = "unsent";
 const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const RETRY_MS = 800; // Windows: another program (a virus scanner, the other end) may hold a file for a moment (M2)
@@ -395,13 +397,30 @@ function quietSend(r) {
 
 // Unclaimed requests (no marker) in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
 function pending(rootPath, inbox, newestFirst) {
-    const folder = rootPath + "/" + INBOX[inbox];
+    return unclaimed([rootPath + "/" + INBOX[inbox]], newestFirst);
+}
+
+// All that Blender sent and no Daz Studio has loaded, newest first: in the inbox, or set aside for the user (M20).
+function waiting(rootPath) {
+    return unclaimed([rootPath + "/" + INBOX.daz, rootPath + "/" + UNSENT + "/daz"], true);
+}
+
+function unclaimed(folders, newestFirst) {
+    const found = [];
+    folders.forEach(function (folder) { unclaimedIn(folder, found); });
+    found.sort(function (a, b) { return a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    if (newestFirst) {
+        found.reverse();
+    }
+    return found.map(function (f) { return f.path; });
+}
+
+function unclaimedIn(folder, found) {
     const dir = new DzDir(folder);
     if (!dir.exists()) {
-        return [];
+        return;
     }
     const now = Date.now();
-    const found = [];
     const claimed = {};
     dir.entryList(["*" + CLAIM], DzDir.Files).forEach(function (n) { claimed[requestIdOf(String(n))] = true; });
     dir.entryList(["*.json"], DzDir.Files).forEach(function (n) {
@@ -416,11 +435,6 @@ function pending(rootPath, inbox, newestFirst) {
             found.push({ t: t, name: name, path: path });
         }
     });
-    found.sort(function (a, b) { return a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
-    if (newestFirst) {
-        found.reverse();
-    }
-    return found.map(function (f) { return f.path; });
 }
 
 // Claim the request <inbox>/<id>.json by creating its marker: `path` when this program now owns it, or null when
@@ -435,6 +449,21 @@ function claim(path) {
         return null;
     }
     return path;
+}
+
+// Keep the claimed `request` for the user (M20): where it is when it waited for them already, else moved there; the
+// caller still finishes with the inbox's. Whether it is kept.
+function keepForUser(rootPath, claimedPath, request) {
+    const kept = rootPath + "/" + UNSENT + "/daz/" + request.id + ".json";
+    if (claimedPath === kept) {
+        return true;
+    }
+    try {
+        writeMessage(kept, request);
+        return true;
+    } catch (e) {
+        return false; // the reply says what went wrong; Blender sends it again
+    }
 }
 
 // After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again).
@@ -475,7 +504,8 @@ function summary(r) {
 }
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed
-// load is put back before the reply says so.
+// load is put back before the reply says so; when its figure was not in the scene (the plugin takes a package whenever
+// Daz Studio is idle) the package is kept for the user (`result.kept`, M20).
 // Returns { reply, result, message } (result: loadPackage's report, or null when the request could not be read;
 // message: the reply's; reply: null when it could not be written, which changes nothing of what was loaded and is one
 // more of result's warnings).
@@ -485,6 +515,7 @@ function handleClaimed(rootPath, claimedPath) {
     let message = "";
     let warnings = [];
     let result = null;
+    let kept = false;
     try {
         const request = readMessage(claimedPath);
         if (!request) {
@@ -504,6 +535,8 @@ function handleClaimed(rootPath, claimedPath) {
         if (result.ok) {
             code = null;
         }
+        kept = !!result.no_figure && keepForUser(rootPath, claimedPath, request);
+        result.kept = kept;
         message = result.ok ? summary(result) : dbbIn.failureText(result);
     } catch (e) {
         message = "Daz Studio could not load it: " + (e && e.message ? e.message : e);
@@ -514,20 +547,25 @@ function handleClaimed(rootPath, claimedPath) {
     } catch (e) {
         warnings.push("Blender was not told the outcome: " + (e && e.message ? e.message : e));
     } finally {
-        finish(claimedPath);
+        if (kept && claimedPath.indexOf(rootPath + "/" + UNSENT + "/") === 0) {
+            removeFile(markerPath(claimedPath)); // it stays where it waited
+        } else {
+            finish(claimedPath);
+        }
     }
     return { reply: reply, result: result, message: message };
 }
 
-// The newest pending request for Daz that can be read, not claimed (for asking the user; loadOffered() then loads that
+// The newest request for Daz that waits and can be read, not claimed (for asking the user; loadOffered() then loads that
 // one), or null: { path, request, manifest: the text of its package's manifest now, null without one }.
 function newestPending(rootPath) {
-    const paths = pending(rootPath, "daz", true);
+    const paths = waiting(rootPath);
     for (let i = 0; i < paths.length; i++) {
         try {
             const request = readMessage(paths[i]);
-            if (request) {
-                return { path: paths[i], request: request, manifest: util.readText(request.manifest) };
+            const manifest = request ? util.readText(request.manifest) : null;
+            if (request && (manifest !== null || paths[i].indexOf("/" + UNSENT + "/daz/") < 0)) { // M20: its files gone
+                return { path: paths[i], request: request, manifest: manifest };
             }
         } catch (e) {
             // skip what cannot be read; the user can still pick a file
@@ -549,7 +587,7 @@ function loadOffered(rootPath, offer) {
 
 // Claim and load the newest pending request; null when there is none (or another receiver took it).
 function loadNewestPending(rootPath) {
-    const paths = pending(rootPath, "daz", true);
+    const paths = waiting(rootPath);
     for (let i = 0; i < paths.length; i++) {
         const claimed = claim(paths[i]);
         if (claimed) {
@@ -580,6 +618,7 @@ module.exports = {
     quietSend: quietSend,
     warningLines: warningLines,
     pending: pending,
+    waiting: waiting,
     claim: claim,
     finish: finish,
     writeReply: writeReply,

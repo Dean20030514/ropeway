@@ -241,7 +241,8 @@ Object.assign(globalThis, {
         selectAllNodes: () => {}, setPrimarySelection: () => {}, removeNode: () => true },
     App: { getTempPath: () => DAZ_TEMP, longVersionString: "6.26.0.0", getSimulationMgr: () => manager,
         getDocumentsPath: () => TMP + "/documents", showPrompts: () => false, statusLine: (t) => { scene.status.push(t); },
-        getContentMgr: () => ({ getNumContentDirectories: () => 0, contentDirectoryIsMapped: (d) => d !== TMP + "/unmapped" }),
+        getContentMgr: () => ({ getNumContentDirectories: () => 0, contentDirectoryIsMapped: (d) => d !== TMP + "/unmapped",
+        openFile: () => true }),
         getRenderMgr: () => ({ getRenderElementObjects: () => scene.render, getActiveRenderer: () => null,
             getRenderOptions: () => ({ imageSize: { width: 10, height: 10 }, setAspectRatio: () => {} }) }) },
     MainWindow: { getViewportMgr: () => { throw new Error("no viewport"); } },
@@ -690,6 +691,80 @@ const cases = {
         assert.equal(handled.result, null);
         assert.deepEqual([handled.reply.ok, handled.message], [false, sent.reply().error.message]);
         assert.match(handled.message, /^Daz Studio could not load it: .* is not a mailbox message$/);
+    },
+    // root plan item 118: the plugin takes what was sent while Daz Studio was closed before the user has opened a scene
+    "a package for a figure that is not in the scene is kept for later"() {
+        const mail = mailbox();
+        const sent = mail.send("pose");
+        const pose = folder("pose") + ".duf";
+        fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
+        const manifest = JSON.parse(fs.readFileSync(sent.manifest, "utf8"));
+        manifest.assets = [{ type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }];
+        fs.writeFileSync(sent.manifest, JSON.stringify(manifest));
+        const first = link.handleClaimed(mail.root, link.claim(sent.file));
+        assert.equal(first.reply.ok, false);
+        assert.match(first.message, /no figure in the scene matches Genesis 9/);
+        const offer = link.newestPending(mail.root);
+        assert.ok(offer, "nothing is offered any more");
+        assert.equal(offer.request.manifest, sent.manifest);
+        scene.selected = [node("Genesis 9", { cls: "DzFigure" })]; // the scene is open now
+        const second = link.loadOffered(mail.root, offer);
+        assert.deepEqual([second.result.ok, second.result.poses.length], [true, 1]);
+        assert.equal(link.newestPending(mail.root), null);
+        assert.equal(sent.reply().ok, true); // Blender, which still looks for the answer to its request, hears of it
+        assert.deepEqual(fs.readdirSync(mail.root + "/unsent/daz"), []);
+    },
+    // rule M20: what Blender set aside because no Daz Studio listened
+    "what waits for the user is offered with the rest, newest first"() {
+        const mail = mailbox();
+        const undo = loads();
+        try {
+            const [old, middle, last, gone] = ["old", "middle", "last", "gone"].map((n) => mail.send(n));
+            fs.mkdirSync(mail.root + "/unsent/daz", { recursive: true });
+            [old, last, gone].forEach((s) => fs.renameSync(s.file, mail.root + "/unsent/daz/" + s.id + ".json"));
+            fs.unlinkSync(gone.manifest); // its files are gone: not offered
+            assert.equal(link.pending(mail.root, "daz", true).length, 1, "only the inbox's is a listener's");
+            const order = [];
+            for (let offer = link.newestPending(mail.root); offer; offer = link.newestPending(mail.root)) {
+                order.push(offer.request.id);
+                assert.equal(link.loadOffered(mail.root, offer).reply.ok, true);
+            }
+            assert.deepEqual(order, [last.id, middle.id, old.id]);
+            assert.deepEqual(fs.readdirSync(mail.root + "/unsent/daz"), [gone.id + ".json"]);
+        } finally {
+            undo();
+        }
+    },
+    "a second whole package of one name leaves the files of the first"() {
+        const widget = class {
+            constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
+            addWidget() {} addItem() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
+        };
+        for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
+            "DzPushButton", "DzScrollArea", "DzComboBox"]) {
+            globalThis[name] = widget;
+        }
+        const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [],
+            dforceItems: () => [] };
+        const settings = new DzAppSettings("test" + (++made));
+        settings.setStringValue("folderParent", folder("exports"));
+        const texture = (name) => { fs.writeFileSync(DAZ_TEMP + "/" + name, name); return DAZ_TEMP + "/" + name; };
+        const sent = ["one.png", "two.png"].map((name) => {
+            const shirt = node("Shirt", { type: 1, texture: texture(name) });
+            scene.selected = [shirt];
+            const to = dialog.build(groups, settings).accept().folder;
+            assert.ok(send([shirt], { folder: to }).ok);
+            return to;
+        });
+        assert.ok(fs.existsSync(sent[0] + "/textures/one.png"), "the first figure's texture is gone");
+        assert.ok(fs.existsSync(sent[1] + "/textures/two.png"));
+        assert.deepEqual(sent.map((to) => to.replace(/^.*\//, "")), ["Shirt", "Shirt (2)"]);
+        // an update of the pose has no files to lose: one folder, written over
+        const pose = dialog.saved(groups, settings, true).folder;
+        fs.mkdirSync(pose, { recursive: true });
+        fs.writeFileSync(pose + "/manifest.json", "{}");
+        assert.equal(dialog.saved(groups, settings, true).folder, pose);
+        assert.match(dialog.saved(groups, settings, false).folder, /\/Shirt \(3\)$/);
     },
     "a selected bone stands for its figure"() {
         const manifest = folder("bones") + ".json";

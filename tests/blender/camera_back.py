@@ -268,8 +268,8 @@ def make(args):
         o.select_set(o == oneclick)
     bpy.context.view_layer.objects.active = oneclick
     r = bpy.ops.export_scene.dbb_send_to_daz()
-    inbox = mb.inbox_path(mailbox, "daz")
-    requests = [n for n in os.listdir(inbox) if n.endswith(".json")] if os.path.isdir(inbox) else []
+    kept = os.path.join(mailbox, "unsent", "daz")  # no Daz Studio listens (M20)
+    requests = [n for n in os.listdir(kept) if n.endswith(".json")] if os.path.isdir(kept) else []
     package = os.path.join(out, "to-daz", "cameras", "manifest.json")
     checks["one_click_sent"] = "FINISHED" in r and len(requests) == 1 and os.path.isfile(package)
     info["one_click"] = {"result": sorted(r), "requests": requests, "package": package}

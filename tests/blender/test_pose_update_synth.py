@@ -477,6 +477,26 @@ def twin_checks(tmp, checks, info):
     checks["twin_renamed_as_before"] = ok and off(b, mid) < TOL_CM and off(a, f2) < TOL_CM and off(a, mid) > 0.1
 
 
+    # root plan item 118: the one that is meant has another shape by now: refused, never given to the other one
+    importer = fresh()
+    wide = copy.deepcopy(base)
+    for v in wide[1]["CubeFigure"]["mesh"]["vertices"]:
+        v[0] *= 1.2
+    a, b = [parts(importer.import_package(write(tmp, f"twin-wide-{i}", *labelled(objs, label)), bpy.context),
+                  "CubeFigure", "CubeShirt") for i, (objs, label) in enumerate(((base, first), (wide, second)))]
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = None
+    was = [[evaluated_vertices(ob) for ob in figure[1:]] for figure in (a, b)]
+    try:
+        importer.import_package(write(tmp, "twin-reshaped", *labelled(posed[f2], second)), bpy.context)
+        info["twin_reshaped"] = "taken"
+    except Exception as e:  # noqa: BLE001
+        info["twin_reshaped"] = f"{type(e).__name__}: {e}"
+    moved = [max(max_error(evaluated_vertices(ob), w) for ob, w in zip(figure[1:], before))
+             for figure, before in zip((a, b), was)]
+    info["twin_reshaped_moved_cm"] = moved
+    checks["twin_reshaped_is_refused"] = info["twin_reshaped"] != "taken" and max(moved) == 0.0
+
 def main():
     args = _ext.script_args()
     checks, info = {}, {}

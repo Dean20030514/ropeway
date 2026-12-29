@@ -224,7 +224,7 @@ def main():
                                          scene_range=True, send=True)
     last = link.last_sent()
     request = last.get("request")
-    request_file = os.path.join(mailbox, "inbox", "daz", request["id"] + ".json") if request else None
+    request_file = os.path.join(mailbox, "unsent", "daz", request["id"] + ".json") if request else None
     with open(os.path.join(out_dir, "native-mailbox", "manifest.json"), encoding="utf-8") as f:
         sent_timeline = json.load(f).get("timeline")
     info["mailbox"] = {"operator": sorted(op), "state": last.get("state"), "text": last.get("text"),

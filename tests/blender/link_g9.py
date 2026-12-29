@@ -121,10 +121,16 @@ def main():
         o.select_set(False)
     bpy.context.view_layer.objects.active = mesh
     mesh.select_set(True)
-    # Without Daz's plugin the request waits in Daz's inbox ("pending"); with it, the button returns at once
+    # Without Daz's plugin the request is kept in unsent/daz ("pending", M20); with it, the button returns at once
     # ("waiting", plan item 12.3) and polling, as Blender's timer does, reads the plugin's reply ("loaded"): either way
     # link.last_sent() has the request
-    before = set(mb.pending(root, "daz"))
+    kept = os.path.join(root, "unsent", "daz")
+
+    def waits():
+        return sorted(mb.pending(root, "daz")) + sorted(
+            os.path.join(kept, n) for n in (os.listdir(kept) if os.path.isdir(kept) else ()) if n.endswith(".json"))
+
+    before = set(waits())
     t0 = time.monotonic()
     r = bpy.ops.export_scene.dbb_send_to_daz()
     info["send_s"] = round(time.monotonic() - t0, 2)
@@ -138,10 +144,10 @@ def main():
     info["request"] = request
     info["send_state"] = last.get("state")
     info["send_text"] = last.get("text")
-    waiting = [p for p in mb.pending(root, "daz") if p not in before]
+    waiting = [os.path.normpath(p) for p in waits() if p not in before]
     checks["sent_to_daz"] = r == {"FINISHED"} and request is not None \
         and request["sender"]["app_version"] == bpy.app.version_string \
-        and (waiting == [mb.request_path(root, "daz", request["id"])] if last.get("state") == "pending"
+        and (waiting == [os.path.normpath(os.path.join(kept, request["id"] + ".json"))] if last.get("state") == "pending"
              else last.get("state") == "loaded" and waiting == [])
     if not checks["sent_to_daz"]:
         return result()

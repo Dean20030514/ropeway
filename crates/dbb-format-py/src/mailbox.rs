@@ -220,6 +220,22 @@ fn is_claimed(root: PathBuf, app: &str, request_id: &str) -> PyResult<bool> {
     Ok(M::is_claimed_file(&request_file(&root, app, request_id)?))
 }
 
+/// Move the request `app` did not take to `<root>/unsent/<app>` (M20), for its user; whether it was there. `orphan`: also
+/// one whose receiver is gone.
+#[pyfunction]
+#[pyo3(signature = (root, app, request_id, orphan = false))]
+fn set_aside(root: PathBuf, app: &str, request_id: &str, orphan: bool) -> PyResult<bool> {
+    request_file(&root, app, request_id)?;
+    Ok(M::set_aside(&root, app, request_id, orphan))
+}
+
+/// Offer the package `manifest` in `<root>/unsent/<app>` no longer (M20). Returns the count.
+#[pyfunction]
+fn forget_unsent(root: PathBuf, app: &str, manifest: PathBuf) -> PyResult<usize> {
+    check_app(app)?;
+    Ok(M::forget_unsent(&root, app, &manifest))
+}
+
 /// The reply to the request, or None when there is none yet; it leaves the mailbox when `remove`.
 #[pyfunction]
 #[pyo3(signature = (root, request_id, remove = true))]
@@ -461,6 +477,8 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(send_request, &m)?)?;
     m.add_function(wrap_pyfunction!(pending, &m)?)?;
     m.add_function(wrap_pyfunction!(is_claimed, &m)?)?;
+    m.add_function(wrap_pyfunction!(set_aside, &m)?)?;
+    m.add_function(wrap_pyfunction!(forget_unsent, &m)?)?;
     m.add_function(wrap_pyfunction!(read_reply, &m)?)?;
     m.add_function(wrap_pyfunction!(reply_text, &m)?)?;
     Ok(m)

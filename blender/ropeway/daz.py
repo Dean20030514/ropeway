@@ -814,6 +814,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        link.give_way(os.path.join(package_dir, "manifest.json"))
         before = sent.marks(bpy.data.objects)
         if self.basis and not self.basis_name.strip():
             _say(self, "ERROR", "Give the sculpt on the Basis a name")
@@ -1000,6 +1001,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        link.give_way(os.path.join(package_dir, "manifest.json"))
         before = sent.marks(bpy.data.objects)
         if self.kind == "prop":
             try:
@@ -1090,6 +1092,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
 
     def execute(self, context):
         package_dir = bpy.path.abspath(self.package_dir or cameras_package_dir()).rstrip("\\/")
+        link.give_way(os.path.join(package_dir, "manifest.json"))
         before = sent.marks(bpy.data.objects)
         try:
             result = exporter.export_cameras(
@@ -1101,6 +1104,18 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
             return {"CANCELLED"}
         _report_sent(self, result, self.send, None, before)
         return {"FINISHED"}
+
+
+def _run(op, export, *how, **options):
+    """What `op` returns after the operator `export`, run as its own menu item runs it. A dialog gets True after
+    "INVOKE_DEFAULT": without it Blender takes it for a part of `op` and opens it with its defaults, not with what the
+    user chose last. What `export` refuses is an exception here; `op` reports the message (translated already)."""
+    try:
+        done = export(*how, **options)
+    except RuntimeError as e:
+        op.report({"ERROR"}, str(e).strip().removeprefix("Error: "))
+        return {"CANCELLED"}
+    return {"CANCELLED"} if "CANCELLED" in done else {"FINISHED"}
 
 
 class DBB_OT_send_to_daz(bpy.types.Operator):
@@ -1117,12 +1132,10 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
     def execute(self, context):
         prefs = _prefs(context)
         if _is_own_mesh(context.active_object):  # made in Blender: clothing or a prop, which the dialog asks
-            bpy.ops.export_scene.dbb_clothing_to_daz("INVOKE_DEFAULT")
-            return {"FINISHED"}
+            return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "INVOKE_DEFAULT", True)
         if context.active_object.type == "CAMERA":  # cameras alone: at the current frame (the dialog keys them)
-            r = bpy.ops.export_scene.dbb_cameras_to_daz("EXEC_DEFAULT", package_dir=cameras_package_dir(),
-                                                        animation=False, send=True)
-            return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
+            return _run(self, bpy.ops.export_scene.dbb_cameras_to_daz, "EXEC_DEFAULT",
+                        package_dir=cameras_package_dir(), animation=False, send=True)
         try:
             d = export_defaults(context, context.active_object, prefs)
         except exporter.ExportError_ as e:
@@ -1131,17 +1144,16 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
         if not d["content_dir"] or not os.path.isdir(bpy.path.abspath(d["content_dir"])):
             # no preference and a package without Daz's content directories (or none exists): the dialog asks once,
             # then it is remembered (keep_dir)
-            bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
-            return {"FINISHED"}
+            return _run(self, bpy.ops.export_scene.dbb_to_daz, "INVOKE_DEFAULT", True)
         if d["left_out"]:
             _say(self, "INFO", d["left_out"])
         more = [k for k in exporter.unsent_keys(exporter.figure_parts(context.active_object)[0]) if k != d["shape_key"]]
         note = f"Not sent: {some(more, 3)} (Send with Options... sends several shape keys)" if more else ""
-        r = bpy.ops.export_scene.dbb_to_daz(
-            "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
-            export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
-            basis=bool(d["basis_name"]), basis_name=d["basis_name"], send=True, note=note)
-        return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
+        return _run(
+            self, bpy.ops.export_scene.dbb_to_daz, "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"],
+            shape_key=d["shape_key"], export_pose=d["export_pose"], pose_name=d["pose_name"],
+            bake_detail=d["bake_detail"], animation=False, basis=bool(d["basis_name"]), basis_name=d["basis_name"],
+            send=True, note=note)
 
 
 def _options_dialog(context):

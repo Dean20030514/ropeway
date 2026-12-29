@@ -626,14 +626,13 @@ def find_fitted_figure(context, fitted):
     named, why = named_figures(context, fitted["label"], fitted["name"], fitted["asset_url"], fitted["vertex_count"])
     if not named:
         return None, None, why
-    fits, why = [], None
-    for obj, rig in named:
-        problem = _fit_problem(obj, rig, fitted)
-        if problem is None:
-            fits.append((obj, rig))
-        else:
-            why = problem
+    problems = [_fit_problem(obj, rig, fitted) for obj, rig in named]
+    meant = [i for i, (obj, _rig) in enumerate(named) if obj.get("dbb_label") == fitted["label"]]
+    if len(meant) == 1 and problems[meant[0]] is not None:  # it is this one, and never another that has the shape
+        named, problems = [named[meant[0]]], [problems[meant[0]]]
+    fits = [figure for figure, problem in zip(named, problems) if problem is None]
     if not fits:
+        why = problems[-1]
         if any(DAZ_SHAPE in rig for _obj, rig in named):  # plan item 21.2
             return None, None, (f"{fitted['label']} in this scene has another shape ({why}): its shape was applied in "
                                 f"Blender, which Daz Studio does not have, or sent to Daz Studio without being "

@@ -102,6 +102,10 @@
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
         }
+        const more = r.ok ? link.waiting(rootPath).length : 0;
+        if (more) {
+            text += "\n\nPackages from Blender still waiting: " + more + ". Run Load from Blender again for the next.";
+        }
         if (r.ok) {
             MessageBox.information(text, caption, "&OK");
         } else {

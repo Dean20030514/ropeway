@@ -136,6 +136,39 @@ fn withdrawing() {
 }
 
 #[test]
+fn a_package_nobody_took_is_set_aside() {
+    // rule M20: out of the listeners' reach, for the user of the other program
+    let root = Root::new();
+    let manifest = root.join("pkg").join("manifest.json");
+    let (id, path) = send(&root, "daz");
+    let sent = mb::read_message(&path, "Request").unwrap();
+    assert!(mb::set_aside(&root, "daz", &id, false));
+    assert!(root.names("inbox/daz").is_empty(), "no listener finds it");
+    assert_eq!(root.names("unsent/daz"), [format!("{id}.json")]);
+    assert_eq!(mb::read_message(&root.join(format!("unsent/daz/{id}.json")), "Request").unwrap(), sent);
+    assert!(!mb::set_aside(&root, "daz", &id, false), "gone from the inbox");
+    assert!(root.names("inbox/daz").is_empty(), "no marker stays");
+
+    // one a receiver has stays with it, unless that receiver is gone
+    let (id, path) = send(&root, "daz");
+    assert!(mb::claim(&path));
+    assert!(!mb::set_aside(&root, "daz", &id, false));
+    assert_eq!(root.names("inbox/daz"), [format!("{id}.claim"), format!("{id}.json")]);
+    assert!(mb::set_aside(&root, "daz", &id, true));
+    assert!(root.names("inbox/daz").is_empty());
+    assert_eq!(root.names("unsent/daz").len(), 2);
+
+    // both name the same package: written again, neither is offered; one that is being loaded stays
+    let being_loaded = mb::unclaimed(&mb::unsent_box(&root, "daz"), None).remove(0);
+    assert!(mb::claim(&being_loaded));
+    assert_eq!(mb::forget_unsent(&root, "daz", &root.join("other").join("manifest.json")), 0);
+    assert_eq!(mb::forget_unsent(&root, "daz", &manifest), 1);
+    assert!(being_loaded.exists());
+    mb::release(&being_loaded);
+    assert!(root.names("unsent/daz").is_empty());
+}
+
+#[test]
 fn a_marker_left_behind() {
     // rule M9: a program that ended between creating a marker and removing it keeps the request claimed (never run
     // twice)

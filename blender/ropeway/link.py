@@ -7,9 +7,10 @@
 Receiving: import_request() imports the package a request of Daz Studio's "Send to Blender" names, the way File > Import
 does; the listener (listen.py) claims the request, calls it and replies. unsent() is the package nobody took, for the
 sidebar's Import Sent Package (rule M20). Sending: after "Export to Daz" has written a
-package, a request in Daz's inbox asks Daz Studio's plugin to load it; without a listening Daz the request waits for
+package, a request in Daz's inbox asks Daz Studio's plugin to load it; without a listening Daz it is set aside for
 "Load from Blender". The buttons send without waiting (plan item 12.3): a timer polls for Daz's answer and the sidebar
-shows it. Background Blender (blender -b) runs no timers: tests call poll_sent() directly.
+shows it, however late it comes (root plan item 118). Background Blender (blender -b) runs no timers: tests call
+poll_sent() directly.
 """
 
 import os
@@ -24,6 +25,7 @@ from .dbb_format import mailbox
 from .language import some
 
 POLL_S = 0.2
+SLOW_POLL_S = 3.0
 REPLY_WAIT_S = 60.0
 UNSENT_S = 24 * 3600.0
 
@@ -32,8 +34,9 @@ UNDO_NAME = "Import from Daz Studio"
 _state = {"last": "", "warnings": [], "unsure": None}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
-# while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s"}
-_wait = {}
+# what send_to_daz waits for: request id -> {"root", "manifest", "started", "claimed": when it was seen claimed, "kept":
+# it is set aside for Load from Blender, "told": the user knows that it takes long, "claim_wait_s", "on_failed"}
+_waits = {}
 
 
 def sender():
@@ -83,8 +86,10 @@ def show_message(text, warnings=(), unsure=None):
 
 
 def forget():
-    """No message any more: another file is opened, and what it was about is gone."""
+    """No message and nothing to wait for any more: another file is opened, and what they were about is gone."""
     _state.update(last="", warnings=[], unsure=None)
+    _sent.clear()
+    _waits.clear()
 
 
 # ---------------------------------------------------------------- receiving
@@ -182,79 +187,117 @@ WAITING_TEXT = "Waiting for Daz Studio to load it"
 
 def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, on_failed=None):
     """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user, at once: "pending" (no Daz
-    listens: the request stays for the plugin or for Load from Blender) or "waiting".
+    listens: it is set aside for Load from Blender, rule M20) or "waiting".
 
-    poll_sent() (a timer in an interactive Blender) settles a waiting one, and last_sent(), sent_status() and
-    last_message() then say how: "loaded" / "failed" (Daz replied), "pending" (none claimed it in time), "no_reply"
-    (claimed, no reply yet). `on_failed()` is called when Daz replied that it could not load it.
+    poll_sent() (a timer in an interactive Blender) goes on looking at it until Daz has loaded it or could not, and
+    last_sent(), sent_status() and last_message() say how it stands: "loaded" / "failed" (Daz replied), "pending" (none
+    claimed it in time, or it waits for Load from Blender), "no_reply" (claimed, no reply yet). `on_failed()` is called
+    when Daz replied that it could not load it, or when a later export writes over the package (give_way).
     """
-    _stop_polling()
-    _sent.clear()
-    _wait.clear()
     request = mailbox.send_request(root, "daz", manifest, sender(), options)
-    _sent.update(request=request, state=None, text="", reply=None)
-    if not mailbox.listeners(root, "daz"):
-        return _settle("pending", "Daz Studio is not listening: in Daz Studio run Load from Blender, "
-                                  "it loads this package without asking for a file")
-    _wait.update(root=root, id=request["id"], started=time.monotonic(), claimed=None, claim_wait_s=claim_wait_s,
-                 on_failed=on_failed)
-    _sent.update(state="waiting", text=WAITING_TEXT)
-    if not bpy.app.background:
+    rid, manifest = request["id"], request["manifest"]
+    mailbox.forget_unsent(root, "daz", manifest)  # it is this one now
+    _sent.clear()
+    _sent.update(request=request, state="waiting", text=WAITING_TEXT, reply=None)
+    _waits[rid] = {"root": root, "manifest": manifest, "started": time.monotonic(), "claimed": None, "kept": False,
+                   "told": False, "claim_wait_s": claim_wait_s, "on_failed": on_failed}
+    if not bpy.app.background and not bpy.app.timers.is_registered(_poll_tick):
         bpy.app.timers.register(_poll_tick, first_interval=POLL_S)
+    if not mailbox.listeners(root, "daz") and mailbox.set_aside(root, "daz", rid):
+        _waits[rid]["kept"] = True
+        return _tell(rid, "pending", "Daz Studio is not listening: open the scene there and run Load from Blender, it "
+                                     "offers this package")
     return "waiting", WAITING_TEXT
 
 
+def give_way(manifest):
+    """The package at `manifest` is about to be written again: one sent before that Daz Studio has not taken is no longer
+    offered, and what its export noted as being in Daz goes back, so that the next has it."""
+    for rid, w in list(_waits.items()):
+        if os.path.normcase(os.path.abspath(w["manifest"])) != os.path.normcase(os.path.abspath(manifest)):
+            continue
+        if not w["kept"] and not mailbox.set_aside(w["root"], "daz", rid):
+            continue  # Daz Studio is loading it
+        mailbox.forget_unsent(w["root"], "daz", manifest)
+        del _waits[rid]
+        if w["on_failed"]:
+            w["on_failed"]()
+
+
 def poll_sent():
-    """One look at the request send_to_daz waits on: its (state, text) once Daz answered or the wait ran out, else
-    None (also when nothing waits)."""
-    if not _wait:
-        return None
-    root, rid = _wait["root"], _wait["id"]
+    """One look at what send_to_daz waits for: the (state, text) of what came of one, None when nothing is new."""
+    news = None
+    for rid, w in list(_waits.items()):
+        try:
+            news = _look(rid, w) or news
+        except (OSError, mailbox.MailboxError) as e:  # an unreadable reply: say so instead of looking forever
+            del _waits[rid]
+            news = _tell(rid, "failed", f"cannot read Daz Studio's answer: {type(e).__name__}: {e}")
+    return news
+
+
+def _look(rid, w):
+    root = w["root"]
+    there = w["kept"] and _is_kept(root, rid)
     reply = mailbox.read_reply(root, rid)
     if reply is not None:
         text, warnings = mailbox.reply_text(reply), reply["warnings"]
         if warnings:
             text = f"{text} ({len(warnings)} warnings: {'; '.join(warnings[:3])})"
-        if not reply["ok"] and _wait["on_failed"]:
-            _wait["on_failed"]()
-        return _settle("loaded" if reply["ok"] else "failed", text, reply)
+        if not reply["ok"] and _is_kept(root, rid):  # its figure is not in the scene: Load from Blender offers it
+            w["kept"] = True
+            return _tell(rid, "pending", text, reply)
+        del _waits[rid]
+        if reply["ok"]:
+            mailbox.forget_unsent(root, "daz", w["manifest"])
+        elif w["on_failed"]:
+            w["on_failed"]()
+        return _tell(rid, "loaded" if reply["ok"] else "failed", text, reply)
+    if w["kept"]:
+        if not there:  # nobody loaded it: too old
+            del _waits[rid]
+        return None
     now = time.monotonic()
-    if _wait["claimed"] is None and mailbox.is_claimed(root, "daz", rid):
-        _wait["claimed"] = now
-    if _wait["claimed"] is None and now - _wait["started"] > _wait["claim_wait_s"]:
-        return _settle("pending", "Daz Studio did not take the package within "
-                                  f"{_wait['claim_wait_s']:.0f} s (busy?); it loads it when it can, or run Load from "
-                                  "Blender")
-    if _wait["claimed"] is not None and now - _wait["claimed"] > REPLY_WAIT_S:
-        return _settle("no_reply", "Daz Studio took the package but has not answered yet")
+    if w["claimed"] is None and mailbox.is_claimed(root, "daz", rid):
+        w.update(claimed=now, told=False)
+    if not mailbox.listeners(root, "daz", clean=False) and mailbox.set_aside(root, "daz", rid, orphan=True):
+        w["kept"] = True
+        return _tell(rid, "pending", "Daz Studio was closed before it loaded the package: open the scene there and run "
+                                     "Load from Blender, it offers this package")
+    if w["told"]:
+        return None
+    if w["claimed"] is None and now - w["started"] > w["claim_wait_s"]:
+        w["told"] = True
+        return _tell(rid, "pending", f"Daz Studio did not take the package within {w['claim_wait_s']:.0f} s (busy?); it "
+                                     "loads it when it can, or run Load from Blender")
+    if w["claimed"] is not None and now - w["claimed"] > REPLY_WAIT_S:
+        w["told"] = True
+        return _tell(rid, "no_reply", "Daz Studio took the package but has not answered yet")
     return None
 
 
-def _settle(state, text, reply=None):
-    _wait.clear()
-    _sent.update(state=state, text=text, reply=reply)
+def _is_kept(root, rid):
+    return os.path.isfile(os.path.join(root, "unsent", "daz", f"{rid}.json"))
+
+
+def _tell(rid, state, text, reply=None):
+    if _sent["request"]["id"] == rid:  # not about one before the last
+        _sent.update(state=state, text=text, reply=reply)
     show_message(f"Send to Daz: {text}")
     return state, text
 
 
 def _poll_tick():
-    """The timer behind a send: polls until Daz answered, then redraws the sidebar and stops."""
-    try:
-        settled = poll_sent()
-    except Exception as e:  # an unreadable reply: say so instead of polling forever
-        settled = _settle("failed", f"cannot read Daz Studio's answer: {type(e).__name__}: {e}")
-    if settled is None and _wait:
-        return POLL_S
-    for window in getattr(bpy.context.window_manager, "windows", []):
-        for area in window.screen.areas:
-            if area.type == "VIEW_3D":
-                area.tag_redraw()
-    return None
-
-
-def _stop_polling():
-    if bpy.app.timers.is_registered(_poll_tick):
-        bpy.app.timers.unregister(_poll_tick)
+    """The timer behind the sends: looks until Daz answered each (slowly once the user was told how it stands), and
+    redraws the sidebar at news."""
+    if poll_sent() is not None:
+        for window in getattr(bpy.context.window_manager, "windows", []):
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.tag_redraw()
+    if not _waits:
+        return None
+    return SLOW_POLL_S if all(w["kept"] or w["told"] for w in _waits.values()) else POLL_S
 
 
 def sent_status():

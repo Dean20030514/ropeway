@@ -259,8 +259,11 @@ MESSAGES = {
     "{*} (warnings: {#})": "{0}（{1} 条警告）",
     "{*} ({#} warnings: {*})": "{0}（{1} 条警告：{2}）",
     "Waiting for Daz Studio to load it": "等 DAZ Studio 载入",
-    "Daz Studio is not listening: in Daz Studio run Load from Blender, it loads this package without asking for a file":
-        "DAZ Studio 没有在接收：在 DAZ Studio 里运行 Load from Blender，它会直接载入这个包，不用选文件",
+    "Daz Studio is not listening: open the scene there and run Load from Blender, it offers this package":
+        "DAZ Studio 没有在接收：在 DAZ 里打开场景，再运行 Load from Blender，它会提供这个包",
+    "Daz Studio was closed before it loaded the package: open the scene there and run Load from Blender, it offers this "
+    "package":
+        "DAZ Studio 还没载入这个包就关了：在 DAZ 里打开场景，再运行 Load from Blender，它会提供这个包",
     "Daz Studio did not take the package within {#} s (busy?); it loads it when it can, or run Load from Blender":
         "DAZ Studio 在 {0} 秒内没有接手（可能正忙）；它空下来会载入，也可以在 DAZ 里运行 Load from Blender",
     "Daz Studio took the package but has not answered yet": "DAZ Studio 已接手，还没有回复",

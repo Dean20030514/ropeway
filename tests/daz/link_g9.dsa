@@ -234,7 +234,7 @@
             rec.listedDirs = m.content_dirs === undefined ? null : m.content_dirs;
         });
 
-        // 3. what Blender sent back: waiting in Daz's inbox, or (job.plugin) already loaded by the plugin while
+        // 3. what Blender sent back: kept for Daz (unsent/daz), or (job.plugin) already loaded by the plugin while
         // Blender's Send to Daz waited, which read the reply file; so the request and the reply come from what
         // Blender wrote for the check
         const waiting = step("wait" + k, function () {
@@ -273,7 +273,7 @@
                 rec.loadMs = Date.now() - t;
                 rec.reply = link.readReply(job.mailbox, waiting.request.id, true); // kept for Blender and the check
             }
-            rec.toDazLeft = files(job.mailbox + "/inbox/daz");
+            rec.toDazLeft = files(job.mailbox + "/inbox/daz").concat(files(job.mailbox + "/unsent/daz"));
             rec.afterMenu = morphNames.map(function (name) {
                 let count = 0;
                 for (let i = 0; i < obj.getNumModifiers(); i++) { if (String(obj.getModifier(i).getName()) === name) { count++; } }

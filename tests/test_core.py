@@ -56,6 +56,7 @@ SIGNATURES = {
         "(root, app, program, tools=None, *, tool_error=None, importer=None, pid=None, busy=None, max_per_tick=1, "
         "heartbeat_s=5.0)",
     ("mailbox", "listeners"): "(root, app, clean=True)",
+    ("mailbox", "set_aside"): "(root, app, request_id, orphan=False)",
     ("material", "recipe"): "(material, resolve=None)",
     ("package", "new_manifest"):
         "(direction, app, app_version, plugin_version, objects=(), assets=(), created=None)",

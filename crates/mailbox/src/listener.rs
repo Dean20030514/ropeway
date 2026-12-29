@@ -1552,18 +1552,21 @@ mod tests {
             age(path, old);
         }
         // the inbox all instances share: a package may wait a day for one of them
-        let shared = mailbox::package_inbox(&root, "daz");
-        fs::create_dir_all(&shared).unwrap();
-        for (name, age_s) in [("waits.json", 24.0 * 3600.0), ("gone.json", 37.0 * 3600.0), ("gone.claim", 37.0 * 3600.0)] {
-            fs::write(shared.join(name), b"").unwrap();
-            age(&shared.join(name), age_s);
+        // and what waits for its user
+        let shared = [mailbox::package_inbox(&root, "daz"), mailbox::unsent_box(&root, "daz")];
+        for folder in &shared {
+            fs::create_dir_all(folder).unwrap();
+            for (name, age_s) in [("waits.json", 24.0 * 3600.0), ("gone.json", 37.0 * 3600.0), ("gone.claim", 37.0 * 3600.0)] {
+                fs::write(folder.join(name), b"").unwrap();
+                age(&folder.join(name), age_s);
+            }
         }
         // a listener sweeps when it starts (a user of the package transfer alone has no server that would)
         listener(&root).start(mailbox::now()).unwrap();
         assert_eq!(names(&inbox), ["z.json"]);
         assert_eq!(names(&root.join("replies")), ["new.json"]);
         assert_eq!(names(&root.join("results")), Vec::<String>::new());
-        assert_eq!(names(&shared), ["waits.json"]);
+        assert!(shared.iter().all(|folder| names(folder) == ["waits.json"]));
         assert_eq!(mailbox::sweep(&root), 0);
         const { assert!(mailbox::SHARED_SWEEP_AGE_S > mailbox::MAX_AGE_S) };
         // every deadline is shorter than the sweep age, so a request still running (a long render) is never swept

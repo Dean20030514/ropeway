@@ -74,6 +74,11 @@ def main():
         prefs.content_dir = ""
         root = mb.default_root()
 
+        def waiting():
+            """What was sent, set aside for Load from Blender: no Daz listens (rule M20)."""
+            folder = os.path.join(root, "unsent", "daz")
+            return [os.path.join(folder, n) for n in os.listdir(folder)] if os.path.isdir(folder) else []
+
         # the guard every test gets from _ext.install(): nothing outside work/ and the temp folder
         exporter = importlib.import_module(_ext.MODULE + ".exporter")
         probe = os.path.join(_ext.ROOT, "guard-probe")
@@ -104,7 +109,7 @@ def main():
         checks["sidebar_says_where"] = os.path.normcase(addon._send_target(bpy.context, prefs) or "") \
             == os.path.normcase(lib_a.replace("\\", "/"))
         r = bpy.ops.export_scene.dbb_send_to_daz()
-        sent = mb.pending(root, "daz")
+        sent = waiting()
         req = mb.read_message(sent[0], "Request") if sent else None
         written = files_under(lib_a)
         info["send"] = {"result": sorted(r), "library_a": written, "library_b": files_under(lib_b),
@@ -123,7 +128,7 @@ def main():
         # negative controls: no content_dirs (an older package) or none existing -> nothing written, nothing sent
         for case, dirs in (("absent", None), ("all_missing", [missing])):
             prefs.content_dir = ""
-            for p in mb.pending(root, "daz"):
+            for p in waiting():
                 os.remove(p)
             folder = os.path.join(work, "pkg-" + case)
             write_cube(folder, dirs)
@@ -138,7 +143,7 @@ def main():
             info[case] = {"defaults": [d["content_dir"], d["content_from"]], "result": sorted(r),
                           "sidebar": addon._send_target(bpy.context, prefs)}
             checks[f"{case}_writes_nothing"] = d["content_dir"] == "" and d["content_from"] == "" \
-                and mb.pending(root, "daz") == [] and (files_under(lib_a), files_under(lib_b)) == before \
+                and waiting() == [] and (files_under(lib_a), files_under(lib_b)) == before \
                 and not os.path.exists(os.path.join(folder, "to-daz")) and prefs.content_dir == "" \
                 and addon._send_target(bpy.context, prefs) == ""
     finally:

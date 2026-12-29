@@ -31,6 +31,18 @@ function selectedName(kind) {
     return cleanName(node ? node.getLabel() : "Scene", kind);
 }
 
+// Where the package of `kind` goes in the folder `parent` unless the user names a folder: a whole package beside the ones
+// that are there ("Genesis 9 (2)"), whose textures and caches a Blender scene may still use (root plan item 118); an
+// update of the pose or the controls has none of its own to lose, and writes over the last one.
+function freeFolder(parent, kind) {
+    const first = parent + "/" + selectedName(kind);
+    let folder = first;
+    for (let n = 2; kind !== "pose" && kind !== "sliders" && new DzFile(folder + "/manifest.json").exists(); n++) {
+        folder = first + " (" + n + ")";
+    }
+    return folder;
+}
+
 function parseList(text) {
     return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
         .filter(function (s) { return s.length > 0; });
@@ -73,7 +85,7 @@ function saved(dbb, settings, poseOnly) {
     }
     const off = savedKeys(settings, "slidersOff");
     const animation = settings.getBoolValue("animation", false);
-    return { folder: savedParent(settings) + "/" + selectedName(poseOnly ? "pose" : ""),
+    return { folder: freeFolder(savedParent(settings), poseOnly ? "pose" : ""),
         morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
         hd: settings.getBoolValue("hd", false),
         sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
@@ -260,7 +272,7 @@ function build(dbb, settings, startPoseOnly) {
     const folderEdit = put(new DzLineEdit(more));
     const remembered = savedParent(settings);
     function suggested(kind) {
-        return (remembered || App.getDocumentsPath() + "/Ropeway/Exports") + "/" + selectedName(kind);
+        return freeFolder(remembered || App.getDocumentsPath() + "/Ropeway/Exports", kind);
     }
     folderEdit.text = suggested(kindNow());
     const browse = put(new DzPushButton(more));

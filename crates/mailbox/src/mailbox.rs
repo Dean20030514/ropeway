@@ -289,6 +289,11 @@ pub fn package_inbox(root: &Path, app: &str) -> PathBuf {
     root.join("inbox").join(app)
 }
 
+/// Where packages for `app` that no instance of it took wait for its user (M20).
+pub fn unsent_box(root: &Path, app: &str) -> PathBuf {
+    root.join("unsent").join(app)
+}
+
 pub fn request_path(root: &Path, app: &str, pid: i64, request_id: &str) -> PathBuf {
     inbox_path(root, app, pid).join(format!("{request_id}.json"))
 }
@@ -518,6 +523,32 @@ pub fn withdraw_file(path: &Path) -> bool {
     let removed = remove(path);
     remove(&marker);
     removed
+}
+
+/// Move the unclaimed package request `request_id` out of the inbox into `unsent_box`, where no listener takes it (M20):
+/// its sender takes the marker first, as for a withdrawal. `orphan`: also one that is claimed, by a receiver that is
+/// gone. False when a receiver has it, or it was handled.
+pub fn set_aside(root: &Path, app: &str, request_id: &str, orphan: bool) -> bool {
+    let name = format!("{request_id}.json");
+    let from = package_inbox(root, app).join(&name);
+    let marker = marker_path(&from);
+    if !take_marker(&marker) && !(orphan && marker.exists()) {
+        return false;
+    }
+    let folder = unsent_box(root, app);
+    let moved = fs::create_dir_all(&folder).is_ok() && retry(|| fs::rename(&from, folder.join(&name))).is_ok();
+    remove(&marker);
+    moved
+}
+
+/// Offer the package `manifest` no longer (M20): it was loaded, or is about to be written again. Returns the count.
+pub fn forget_unsent(root: &Path, app: &str, manifest: &Path) -> usize {
+    let plain = |text: &str| text.replace('\\', "/").to_lowercase();
+    let gone = plain(&slashed(&absolute(manifest)));
+    let is_it = |path: &PathBuf| {
+        read_message(path, "Request").is_ok_and(|m| m["manifest"].as_str().is_some_and(|named| plain(named) == gone))
+    };
+    unclaimed(&unsent_box(root, app), None).iter().filter(|path| is_it(path) && withdraw_file(path)).count()
 }
 
 /// Ask the receiver to stop request `request_id` (M17): its `.stop` marker, made only while the request is still
@@ -792,9 +823,9 @@ pub(crate) fn sweep_older(root: &Path, age_s: f64, shared_age_s: f64) -> usize {
             }
         }
     }
-    let inbox = root.join("inbox");
-    for bx in names(&inbox) {
-        let folder = inbox.join(&bx);
+    let (inbox, unsent) = (root.join("inbox"), root.join("unsent"));
+    let boxes = names(&inbox).into_iter().map(|bx| (inbox.join(&bx), bx));
+    for (folder, bx) in boxes.chain(APPS.iter().map(|(app, _)| (unsent.join(app), app.to_string()))) {
         let age_s = if APPS.iter().any(|(app, _)| *app == bx) { shared_age_s } else { age_s };
         for name in names(&folder) {
             let path = folder.join(&name);

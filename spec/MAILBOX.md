@@ -30,7 +30,8 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   replies/<id>.json                  Reply to request <id>
   results/<id>/<file>                Files the reply's image blocks name (M12)
   results/<id>/progress.json         How far a running render is (M21)
-  unsent/<app>.json                  The last package written for <app> that no <app> took (M20)
+  unsent/blender.json                The last package written for Blender that no Blender took (M20)
+  unsent/daz/<id>.json               A package Blender sent that no Daz Studio has loaded (M20)
 ```
 
 - **M1 Folder.** `$ROPEWAY_MAILBOX` when set and not empty (every program, tests too), else `$DBMCP_MAILBOX`, else
@@ -109,8 +110,8 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   while its program is busy.
 - **M14 Sweeping.** Left behind by timeouts, cancellations or crashes, and removed: replies, results folders, `.tmp`
   files, and requests and markers (M7, M17) in the inboxes of single programs, older than two hours (every deadline is
-  shorter, so a tool call still running is never swept); requests and markers in `inbox/<app>` older than 36 hours
-  (receivers take none older than 24, M18, so nothing still wanted is swept). The server sweeps before sending, at most
+  shorter, so a tool call still running is never swept); requests and markers in `inbox/<app>` and `unsent/<app>`
+  older than 36 hours (none older than 24 is taken or offered, M18, so nothing still wanted is swept). The server sweeps before sending, at most
   once a minute, and every listener when it starts, so that a user of the package transfer alone does not collect
   files.
 - **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
@@ -152,21 +153,31 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
   `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it (and tells its user
   what Blender is busy with, M13), and otherwise waits for the reply. Its user may cancel: an unclaimed request is
-  withdrawn, a claimed one goes on without being waited for. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh
-  Daz presence lists `import_package` it waits up to 10 s for the claim and then for the reply; otherwise, or when
-  nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which offers the
-  newest pending request without asking for a file and loads the one it offered: nothing when that is gone, or its
-  manifest was written again, by the time the user answers. When Daz Studio replies that it could not load the package,
-  what the export noted on the objects as being in Daz Studio (shape values, sculpts, props sent) goes back to what it
-  was, so that the next send has it again (root plan item 108). Daz Studio's presence comes from its plugin; DAZ Script
+  withdrawn, a claimed one goes on without being waited for. Blender's Send to Daz returns at once. While a fresh Daz
+  presence lists `import_package`, its request stays in `inbox/daz` for the plugin, which takes it once Daz Studio is
+  idle; the sidebar says so when that takes more than 10 s, or the reply more than 60 s, and Blender goes on looking
+  for the reply, every 3 s from then on, until it is there or another file is opened. Without such a presence, at once
+  or later, the request is set aside (M20). When Daz Studio replies that it could not load the package, or the next
+  export writes over one that was not loaded, what the export noted on the objects as being in Daz Studio (shape
+  values, sculpts, props sent) goes back to what it was, so that the next send has it again (root plan items 108 and
+  118). Daz Studio's presence comes from its plugin; DAZ Script
   cannot listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
-- **M20 Sent, not taken.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
+- **M20 Sent, not taken: to Blender.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
   request to `unsent/blender.json` instead (an ordinary `import_package` Request, options included), so that Blender's
   sidebar can offer that package with one click. There is one such file: the next replaces it, and Send to Blender
   removes it once a Blender took a later package. A user who cancelled the wait gets none. Blender offers it only while
   the file is younger than 24 hours and the package's `manifest.json` is still there, and removes it when that package
   has been imported, by the button or by File > Import. No listener claims it, and nothing sweeps it: it is at most one
-  small file.
+  small file. **To Daz Studio** (root plan item 118): the plugin takes a package from the inbox as soon as Daz Studio is
+  idle, after a start before the user has opened the scene it is for. So Blender's Send to Daz moves its request to
+  `unsent/daz/<id>.json`, which no listener reads, when no Daz Studio listens, or when the one that did is gone before
+  it replied; and a receiver that fails because the package's figure is not in the scene, or several could be meant,
+  replies `failed` and puts the request there itself, so Blender counts that package as waiting, not as failed. Load
+  from Blender offers what waits there and in the inbox, the newest first, without asking for a file, and loads the one
+  it offered: nothing when that is gone, or its manifest was written again, by the time the user answers. It claims,
+  replies to and removes one as it does an inbox's (M7, M11), so Blender hears of it; one that fails for its figure
+  again stays. Several can wait, one for each package folder: writing a package again takes the older request of that
+  folder away. One older than 24 hours, or whose `manifest.json` is gone, is not offered.
 - **M21 How far a render is.** While a tool that can stop (M17) runs, its program may write what it knows to
   `results/<id>/progress.json`, over and over: a JSON object with `stage` (string, the renderer's own word for what it
   prepares), `iterations` (integer) and `converged` (number, percent of the image), each only when known. It is written

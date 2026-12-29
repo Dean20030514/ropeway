@@ -589,6 +589,23 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Blender: the geometry `evaluated_geometry()` returns has to be kept in a variable while its parts are read: they are
   freed with it.
 
+## Daz: parenting and pose presets (DS 6.26, root plan item 104, `tests/daz/hand_and_pose.dsa`, run 20261229-063303-HandPose)
+
+- **`parent.addNodeChild(node, true)` and `removeNodeChild(node, true)` keep the place the node has at time 0**, not at the
+  current time: a cup taken off a hand that moves landed 14 cm away at frame 7. Set the world transform again
+  (`setWSTransform` with the values read before) and leave one key at time 0. A node with keys of its own gets keys that
+  keep its path. Both return 0 when done; a node onto itself or below itself returns 96 and changes nothing.
+- A child's own Translate is measured along the axes of the figure at rest, whatever the bone's own axes are: a node's
+  centre lands on `parent.getOrigin() + offset - node.getOrigin()` turned with the bone (0.00003 cm).
+- Genesis 9 has bones for things held, `l_hand_anchor` and `r_hand_anchor`, in the palms: at rest 54.13, 93.1, 2.82 cm.
+- **A pose preset that holds a value beyond a property's limits switches the limits off when it is loaded**: a control set
+  by a script to more than Daz shows came back 70 degrees further. Save what Daz shows (`setIsClamped(false)` for a
+  moment, compare, put back).
+- `DzPoseAssetFilter` stores own values of every bone channel and `Modifier/Pose` control, zeros too; error 0 says
+  nothing about what is in the file. **`DzHierarchicalPoseAssetFilter` does not work the same way** (noted wrongly on
+  2026-12-25): it wrote 10 channels, all of the fitted mouth's chin. Ropeway writes the file itself.
+- `DzSkeleton.getAllBones()` does not hold the bones of clothing that is fitted to the figure.
+
 ## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`, `tests/daz/undo_timeline.dsa`)
 
 Reported by the AI tools (2026-12-06), which wrap `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo

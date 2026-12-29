@@ -22,13 +22,13 @@ import os
 import shutil
 import sys
 import tempfile
-import types
 
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
+from _layout import drawn  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 
@@ -209,29 +209,8 @@ def replaced(tmp, checks, info):
     checks["without_it_added"] = ok and len(lights()) > count[0] and len(cams()) > count[1] and "sent before" not in message
 
 
-class Layout:
-    """Takes a panel's drawing: its buttons ({operator: text})."""
-
-    def __init__(self, buttons=None):
-        self.buttons = {} if buttons is None else buttons
-
-    def operator(self, idname, text=None, **_k):
-        self.buttons[idname] = text
-        return types.SimpleNamespace()
-
-    def row(self, **_k):
-        return Layout(self.buttons)
-
-    column = box = row
-
-    def __getattr__(self, _name):
-        return lambda *_a, **_k: types.SimpleNamespace()
-
-
 def offered():
-    layout = Layout()
-    module("daz").DBB_PT_link.draw(types.SimpleNamespace(layout=layout), bpy.context)
-    return "scene.dbb_use_cycles" in layout.buttons
+    return "scene.dbb_use_cycles" in drawn(module("daz").DBB_PT_link, bpy.context).buttons
 
 
 def engine(tmp, checks):

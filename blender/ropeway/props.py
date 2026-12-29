@@ -105,7 +105,7 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
     if save_asset:
         content_dir, package_dir = exporter.check_folders(content_dir, package_dir)
     elif not package_dir:
-        raise PropError("no package folder given")
+        raise PropError("Choose a package folder")
     else:
         content_dir, package_dir = "", os.path.abspath(package_dir)
     active = context.view_layer.objects.active

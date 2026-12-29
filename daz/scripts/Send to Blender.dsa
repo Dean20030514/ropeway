@@ -5,7 +5,7 @@
 
 // "Daz to Blender": exports the selected figures, props (with everything fitted to them), cameras and lights, with
 // Iray's environment and tone mapper, as an exchange
-// package that the Ropeway Blender extension imports (File > Import > Daz Exchange Package).
+// package that the Ropeway Blender extension imports (File > Import > From Daz Studio).
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // When Blender listens (its 3D View sidebar > Ropeway > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
@@ -34,7 +34,7 @@
 // dialog (the dialog only when none were saved yet), and it sends as the dialog would; a pose goes to the folder's
 // " Pose" sibling, so the whole package stays as it was.
 // The report dialog is left out when the export and Blender's import went through without a warning
-// (dbb_link.js quietSend()); the outcome then goes to the status line and the log.
+// (dbb_link.js quietSend()); the outcome then goes to the status line and the log, notes to the log.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
@@ -74,19 +74,19 @@
         const manual = l && l.kept
             ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
             : opts.updateFigure && opts.updateMaterials
-            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Shape and Materials, then pick "
+            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Body Shape and Materials, then pick "
                 + "manifest.json."
             : opts.updateFigure
-            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Shape, then pick manifest.json."
+            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Body Shape, then pick manifest.json."
             : opts.updateMaterials
-            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Materials, then pick manifest.json."
-            : "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
+            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Materials, then pick manifest.json."
+            : "In Blender: File > Import > From Daz Studio, then pick manifest.json.";
         if (!l) {
             return manual;
         }
         const versions = l.otherVersions && l.otherVersions.length
-            ? "\nVersions differ: install both sides from one Ropeway release (Blender " + l.otherVersions.join(", ")
-                + ", Daz Studio " + dbb.PLUGIN_VERSION + ")."
+            ? "\nVersions differ (Blender " + l.otherVersions.join(", ") + ", Daz Studio " + dbb.PLUGIN_VERSION
+                + "): close both programs, run ropeway.exe of the newer package and choose 1."
             : "";
         if (l.state === "replied") {
             const warnings = l.reply.warnings || [];
@@ -157,8 +157,12 @@
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
             + "\n\n" + linkText(r.link, opts)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
-        if (r.warnings.length) {
-            text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
+        const warnings = link.realWarnings(r);
+        if (warnings.length) {
+            text += "\n\nWarnings:\n" + link.warningLines(warnings);
+        }
+        if (r.notes.length) {
+            text += "\n\nNotes:\n" + link.warningLines(r.notes);
         }
         MessageBox.information(text, TITLE, "&OK");
     }
@@ -217,6 +221,7 @@
         return;
     }
     if (link.quietSend(result)) {
+        result.notes.forEach(function (n) { print(TITLE + ": " + n); }); // for the log
         App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + ". Exported in "
             + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
             + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : ""), true);

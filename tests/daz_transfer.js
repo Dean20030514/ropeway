@@ -391,6 +391,18 @@ const cases = {
         assert.equal(typeof r.simulation.seconds, "number");
         assert.deepEqual([shirt.o.draped, fs.existsSync(r.folder)], [true, false]);
     },
+    "a note leaves Send to Blender quiet, a warning does not"() {
+        const lamp = node("Lamp", { cls: "DzPointLight" }); // without most of a light's properties
+        const r = send([lamp]);
+        assert.deepEqual(r.notes, r.warnings);
+        assert.match(r.notes.join("\n"), /^lights without .*; their defaults exported$/);
+        r.link = { state: "replied", reply: { ok: true, warnings: [] }, otherVersions: [] };
+        const quiet = (change) => link.quietSend(Object.assign({}, r, change));
+        assert.deepEqual([quiet({}), quiet({ notes: [] }), quiet({ warnings: r.warnings.concat(["Lamp: not sent"]) }),
+            quiet({ link: Object.assign({}, r.link, { reply: { ok: true, warnings: ["Lamp: dark"] } }) })],
+            [true, false, false, false]);
+        assert.deepEqual(link.realWarnings({ warnings: ["a", "b"], notes: ["b"] }), ["a"]);
+    },
     "Send to Blender cancelled after dForce ran: the status line says what stays"() {
         scene.selected = [node("Shirt", { type: 1 })];
         for (const simulate of [true, false]) {
@@ -802,7 +814,7 @@ const cases = {
             looked.length = 0;
             return dbbIn.loadPackage({ manifest: manifest }).failures[0];
         };
-        assert.equal(why(bone), "Skin: Genesis 9 has no material Torso");
+        assert.equal(why(bone), "Skin: Genesis 9 has no material Torso: send the figure to Blender again");
         assert.deepEqual([...new Set(looked)], [1]);
         assert.equal(why(node("Prop")), "Skin: several figures match Genesis 9: select the one to use");
     },
@@ -889,7 +901,7 @@ const cases = {
             scene.nodes = [figure];
 
             assert.equal(load(), "Daz Studio could not load the package: Skirt: the Transfer Utility did not fit Skirt to "
-                + "Genesis 9. The scene was put back.");
+                + "Genesis 9: send it as a prop, then fit it with Edit > Object > Transfer Utility. The scene was put back.");
         } finally {
             globalThis.App = app;
         }
@@ -952,7 +964,7 @@ const cases = {
             write(all.concat([prop("Gone", "Gone", files[2])]));
             const failed = dbbIn.loadOrPutBack({ manifest: manifest });
             assert.equal(dbbIn.failureText(failed), "Daz Studio could not load the package: Gone: the prop file " + files[2]
-                + " is missing. The scene was put back.");
+                + " is missing: send it from Blender again. The scene was put back.");
             assert.ok(added.length === 6 && scene.nodes.length === 4
                 && scene.nodes.every((n) => n === there || added.indexOf(n) < 3)); // the first load's stay
             // a prop of the package that is not in its file

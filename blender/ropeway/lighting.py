@@ -289,7 +289,7 @@ def match_colors(scene, tm, report):
     """The view of the scene as Iray's tone mapper `tm` shows a render (root plan item 113), next to the exposure: the
     Standard view, with the view's own curve where Daz's settings bend the picture (dbb_format.lights.view_curve)."""
     if not tm["enabled"]:
-        report.warn("Tone Mapping is off in Daz Studio, so the scene's view transform stays as it is")
+        report.note("Tone Mapping is off in Daz Studio, so the scene's view transform stays as it is")
         return
     view = scene.view_settings
     before = view.view_transform
@@ -400,7 +400,7 @@ def set_world(context, manifest, made_lights, report, colors=True):
             for o in hidden:
                 o.hide_render = True
             if hidden:
-                report.warn(f"Daz renders without its lights in this Environment Mode: {len(hidden)} lights are "
+                report.note(f"Daz renders without its lights in this Environment Mode: {len(hidden)} lights are "
                             f"hidden for rendering")
     if tm:
         before = scene.view_settings.exposure

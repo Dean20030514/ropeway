@@ -442,9 +442,10 @@ def frame_range(scene, frame_start=None, frame_end=None):
     first = first if frame_start is None else int(frame_start)
     last = last if frame_end is None else int(frame_end)
     if first < 0:
-        raise ExportError_(f"the animation starts at frame {first}; Daz Studio's timeline starts at frame 0")
+        raise ExportError_(f"the animation starts at frame {first}, and Daz Studio's timeline at 0: set the frame range's "
+                           "Start to 0 or more")
     if last < first:
-        raise ExportError_(f"the frame range {first} to {last} is empty")
+        raise ExportError_(f"the frame range {first} to {last} is empty: set End after Start")
     return first, last
 
 
@@ -578,7 +579,7 @@ def check_folders(content_dir, package_dir):
     if not content_dir or not os.path.isdir(content_dir):
         raise ExportError_(f"the Daz content directory {content_dir!r} does not exist")
     if not package_dir:
-        raise ExportError_("no package folder given")
+        raise ExportError_("Choose a package folder")
     content_dir, package_dir = os.path.abspath(content_dir), os.path.abspath(package_dir)
     if is_inside(package_dir, content_dir):
         raise ExportError_("put the package folder outside the content directory (Daz would list it as content)")
@@ -620,7 +621,7 @@ def plan_cameras(context, cameras, package_dir, animation=False, frame_start=Non
     `frame_end` (default: the scene's frame range, its preview range when that is on); the manifest gets a timeline
     when a camera changes over them. `report` (a dict) gets `cameras` and `camera_warnings`."""
     if not package_dir:
-        raise ExportError_("no package folder given")
+        raise ExportError_("Choose a package folder")
     cams = [o for o in cameras if o is not None and o.type == "CAMERA"]
     if not cams:
         raise ExportError_("no camera to export: select one")
@@ -676,7 +677,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                 raise ExportError_(f"two shape keys become the Daz name {name!r}; rename one")
             seen.add(name)
             if not shape_key_deltas(mesh, key_name):
-                raise ExportError_(f"shape key {key_name!r} does not move any vertex")
+                raise ExportError_(f"shape key {key_name!r} does not move any vertex: sculpt on it or pick another one")
             other = sent.sculpts(mesh).get(name, {}).get("key", key_name)
             if other != key_name and other in mesh.data.shape_keys.key_blocks:
                 raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "

@@ -875,7 +875,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   of three or more faces, leaving out (and listing) meshes over 200,000 vertices or past 2,000,000 in all. Paths are
   cut at 500 characters (B3).
 - **B13 Importing from Daz Studio.** `import_daz_package` imports an exchange package with the
-  extension's importer, as its File > Import > Daz Exchange Package does, into a new collection. `manifest` is an
+  extension's importer, as its File > Import > From Daz Studio does, into a new collection. `manifest` is an
   absolute path without
   `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as `invalid_arguments` a
   path that does not exist, another file, a folder without `manifest.json`, a manifest that cannot be read or is not

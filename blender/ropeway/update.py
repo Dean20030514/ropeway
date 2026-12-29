@@ -35,7 +35,7 @@ def _set_aside(id_data, what, report):
     action = ad.action
     action.use_fake_user = True
     ad.action = None
-    report.warn(f"{what}: the action {action.name} is set aside (kept) so that what Daz Studio sent shows")
+    report.note(f"{what}: the action {action.name} is set aside (kept) so that what Daz Studio sent shows")
     return action.name
 
 

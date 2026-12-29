@@ -5,7 +5,7 @@
 """Root plan item 80 on generated data, Blender's end:
 
 1. only the first package from Daz Studio sets the scene's world, exposure, camera and render size (rule M18); a request
-   that says so sets them again, and so does File > Import;
+   that says so sets them again (File > Import: test_sidebar_synth.py);
 2. a package nobody took (rule M20) is offered in the sidebar and imported with its options by one click; not when it is
    older than a day, broken or gone; importing it by hand takes the offer away, importing another package does not; one
    that cannot be imported stays;
@@ -39,6 +39,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
+from _layout import drawn  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 DAZ = {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": "0"}
@@ -66,35 +67,8 @@ def activate(obj):
     bpy.context.view_layer.objects.active = obj
 
 
-class Layout:
-    """Takes a panel's drawing: the texts it puts down and its buttons ({operator: text})."""
-
-    def __init__(self, labels=None, buttons=None):
-        self.labels = [] if labels is None else labels
-        self.buttons = {} if buttons is None else buttons
-
-    def label(self, text="", **_k):
-        self.labels.append(text)
-
-    label_multiline = label
-
-    def operator(self, idname, text=None, **_k):
-        self.buttons[idname] = text
-        return types.SimpleNamespace()
-
-    def row(self, **_k):
-        return Layout(self.labels, self.buttons)
-
-    column = box = row
-
-    def __getattr__(self, _name):
-        return lambda *_a, **_k: types.SimpleNamespace()
-
-
 def panel():
-    layout = Layout()
-    module("daz").DBB_PT_link.draw(types.SimpleNamespace(layout=layout), bpy.context)
-    return layout
+    return drawn(module("daz").DBB_PT_link, bpy.context, unfold=True)
 
 
 def look():
@@ -138,11 +112,6 @@ def first_package_only(tmp, checks, info):
     checks["second_leaves_it"] = ok2 and second == mine
     checks["asked_for_world"] = ok3 and third[0] not in (None, "Mine") and third[1] == first[1] and third[2:] == mine[2:]
     checks["asked_for_camera"] = ok4 and fourth[2] not in (None, "My Camera") and fourth[3:] == first[3:]
-    # File > Import does as its boxes say, as before
-    mine = the_users_look()
-    r = bpy.ops.import_scene.dbb_package(filepath=manifest)
-    info["look"]["file_import"] = look()
-    checks["file_import_as_before"] = r == {"FINISHED"} and look()[0] != mine[0] and look()[2] != mine[2]
     # a camera or a light from Daz Studio counts too, something else does not
     for name, made in (("dbb_camera", True), ("dbb_light", True), ("dbb_other", False)):
         fresh()
@@ -326,13 +295,13 @@ def sent_again(tmp, checks, info):
     info["file_import_message"] = link.last_message()
     checks["file_import_takes_it_away"] = offered == (True, True) and r == {"FINISHED"} and \
         anyway() == (False, False) and link.last_message().startswith("Imported ")
-    link.show_message("Blender could not import it", ["A warning"], {"manifest": first, "options": {}})
+    link.show_message("Blender could not import it", ["A warning"], ["A note"], {"manifest": first, "options": {}})
     offered = anyway()
     path = os.path.join(tmp, "another.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     bpy.ops.wm.open_mainfile(filepath=path)
     checks["another_file_takes_it_away"] = offered == (True, True) and anyway() == (False, False) and \
-        link.last_message() == "" and link.last_warnings() == []
+        link.last_message() == "" and link.last_warnings() == [] == link.last_notes()
 
     said = []
     op = types.SimpleNamespace(report=lambda kind, text: said.append((*kind, text)))

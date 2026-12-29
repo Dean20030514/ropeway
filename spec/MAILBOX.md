@@ -149,9 +149,10 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   to. Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be
   read, or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block,
   a line for the user saying what was imported (the error's `message` says why not), and `warnings` are the command's
-  warnings: of a package to Blender both programs show them, up to 12 in Daz Studio's report and in Blender's sidebar,
-  with how many more there are; of one to Daz Studio Blender's sidebar shows the first 3 with how many there are. A
-  receiver that cannot bring in the whole package takes back what it did before it replies, so its next undo is of the
+  warnings: both programs show them, up to 12 in Daz Studio's report and in Blender's sidebar, with how many more there
+  are. What Blender only notes, because what it has is as it should be (a part hidden as in Daz Studio, a value of the
+  user's that an update kept), is not in the reply: Blender's sidebar shows it, apart from the warnings, and Daz Studio
+  stays quiet. A receiver that cannot bring in the whole package takes back what it did before it replies, so its next undo is of the
   user's own last step: Blender the data-blocks, the scene settings, the selection and what it changed on a figure's
   armature (`rollback.py`), Daz Studio the nodes, morphs, values, keys, maps, timeline, viewport camera, render size
   and selection (`dbb_import.js` `loadOrPutBack`). The `message` says so, and names what could not be put back:
@@ -266,7 +267,7 @@ are) and longer texts (cut to the limits), so a newer program's presence stays r
 | `ok` | boolean | yes | | M11. |
 | `content` | array<Content> | yes | | M12; may be empty. |
 | `error` | Error\|null | yes | | M11. |
-| `warnings` | array<string> | import_package | | The command's warnings (M18). |
+| `warnings` | array<string> | import_package | | The command's warnings (M18), without what is only noted. |
 | `seconds` | number | yes | | Time from claim to reply. |
 
 ### Content

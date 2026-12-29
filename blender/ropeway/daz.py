@@ -40,7 +40,7 @@ from .language import draw_text, some, ui
 
 # Simplified Chinese for the names, descriptions and fixed texts below (language.py: the other messages)
 TRANSLATIONS = {
-    "Daz Exchange Package (manifest.json)": "DAZ 交换包 (manifest.json)",
+    "From Daz Studio (Ropeway package)": "从 DAZ Studio 导入（Ropeway 交换包）",
     "Import Daz Exchange Package": "导入 DAZ 交换包",
     "Import from Daz Studio": "从 DAZ Studio 导入",  # one-click import's undo step (link.py)
     "Import from Daz Studio (failed)": "从 DAZ Studio 导入（失败）",
@@ -79,7 +79,7 @@ TRANSLATIONS = {
         "导出场景的帧范围（开启预览范围时用预览范围）",
     "First frame to export": "导出的第一帧",
     "Last frame to export": "导出的最后一帧",
-    "Daz Morph and Pose": "DAZ 形变和姿势",
+    "To Daz Studio: Shape and Pose": "发到 DAZ Studio：形变和姿势",
     "Export to Daz": "导出到 DAZ",
     "Write a shape key as a Daz morph and the pose as a Daz pose preset":
         "把形态键写成 DAZ 形变、把姿势写成 DAZ 姿势预设",
@@ -101,10 +101,10 @@ TRANSLATIONS = {
     "Shape key to write as a Daz morph (empty: none)": "要写成 DAZ 形变的形态键（留空则不写）",
     "Morph Group": "形变分组",
     "Daz property group of the morph slider": "形变滑块在 DAZ 里的属性分组",
-    "Pose": "姿态",
+    "Daz Pose": "DAZ 姿势",  # Blender's own word for "Pose" would win
     "Write the armature's pose and the Daz sliders' values as a Daz pose preset":
         "把骨架的姿势和 DAZ 滑块的值写成 DAZ 姿势预设",
-    "Pose Name": "姿态名称",
+    "Daz Pose Name": "DAZ 姿势名称",
     "Bake Sculpted Detail": "烘焙雕刻细节",
     "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials":
         "把多级精度修改器上雕刻的细节烘焙成人物各材质的置换贴图",
@@ -124,11 +124,11 @@ TRANSLATIONS = {
     "Send to Daz": "发送到 DAZ",
     ("Export the active shape key and the pose (a mesh made in Blender: as clothing or a prop; cameras: as cameras) "
      "to Daz Studio and ask it to load them"):
-        "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 DAZ Studio 并让它载入",
+        "把当前形态键和姿势（Blender 里做的网格则作为服装或道具，相机则作为相机）导出到 DAZ Studio 并让它载入",
     "Selected Cameras": "选中的相机",
     "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them":
         "同时发送选中的相机：DAZ Studio 更新同名的相机，没有就新建",
-    "Daz Cameras": "DAZ 相机",
+    "To Daz Studio: Cameras": "发到 DAZ Studio：相机",
     "Export Cameras to Daz": "导出相机到 DAZ",
     "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them":
         "把选中的相机发到 DAZ Studio：更新同名的相机，没有就新建",
@@ -137,10 +137,12 @@ TRANSLATIONS = {
         "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；DAZ 会改用这里的帧率和范围",
     "Import what Daz Studio's Send to Blender sends, without File > Import":
         "自动导入 DAZ Studio 的 Send to Blender 发来的交换包，不用 File > Import",
-    "Listening": "正在接收",
-    "Not listening": "未在接收",
-    "Versions differ: install both sides from one Ropeway release":
-        "两端版本不同：请用同一个 Ropeway 发布包重装两端",
+    "Not listening for Daz Studio": "没有在接收 DAZ Studio 发来的内容",
+    "Connected to Daz Studio": "已连上 DAZ Studio",
+    "Daz Studio is not open or not listening": "DAZ Studio 没有打开，或没有在接收",
+    "Close Message": "关掉这条消息",
+    "Close this message and the warnings and notes that came with it": "关掉这条消息，连同它带来的警告和说明",
+    "Face Capture": "面部捕捉",
     "Import Daz Package...": "导入 DAZ 交换包...",
     "Import Sent Package": "导入发来的包",
     "Keep Clothing Out of the Body": "衣服不穿进身体",
@@ -155,18 +157,18 @@ TRANSLATIONS = {
     "Update Figures": "更新已有的人物",
     "Give the figures already in the scene the shape and materials they have in this package, and keep what was done to "
     "them in Blender": "把场景里已有人物的体形和材质换成这个包里的，在 Blender 里做过的改动留着",
-    "Shape": "形状",  # these two as Blender has them
-    "Materials": "材质",
+    "Body Shape": "体形",
+    "Materials": "材质",  # as Blender has it
     "Figure": "人物",
     "Scene": "场景",
     "Update Figures: Shape": "更新已有的人物：体形",
     "Update Figures: Materials": "更新已有的人物：材质",
     ("Give the figures already in the scene, their clothing and hair the materials they have in this package, except "
-     "those edited in Blender, instead of importing them again (only Shape matters then)"):
-        "把场景里已有的人物、衣服和头发的材质换成这个包里的，在 Blender 里改过的材质留着，不再导入一份（这时别的选项里只有“形状”起作用）",
+     "those edited in Blender, instead of importing them again (only Body Shape matters then)"):
+        "把场景里已有的人物、衣服和头发的材质换成这个包里的，在 Blender 里改过的材质留着，不再导入一份（这时别的选项里只有“体形”起作用）",
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
      "Blender, instead of importing them again (only Materials matters then)"):
-        "把场景里已有人物的身材换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时别的选项里只有“材质”起作用）",
+        "把场景里已有人物的体形换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时别的选项里只有“材质”起作用）",
     "Update Anyway": "照样更新",
     "Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay":
         "照样更新人物，直接雕在基型上的改动会丢；形态键、材质和动画都保留",
@@ -178,7 +180,7 @@ TRANSLATIONS = {
     ("When the figure's bones have keys, key the new rig's controls to play them, as Transfer Daz Animation to "
      "Rigify does; without it the figure stands still at the new rig's rest pose"):
         "人物骨骼带有关键帧时，同时给新骨架的控制器打关键帧来播放它们（同“把 DAZ 动画转到 Rigify”）；不勾时人物停在新骨架的静止姿势",
-    "Daz Clothing or Prop": "DAZ 服装或道具",
+    "To Daz Studio: Clothing or Prop": "发到 DAZ Studio：服装或道具",
     "Export Clothing or Prop to Daz": "导出服装或道具到 DAZ",
     "Send As": "发送为",
     "Clothing": "服装",
@@ -189,7 +191,7 @@ TRANSLATIONS = {
     "Also write the props into the content directory (Props/DazBlenderBridge), to load them from Daz's library later":
         "同时把道具写进内容目录（Props/DazBlenderBridge），以后可以从 DAZ 的内容库载入",
     "Send the mesh to Daz Studio as clothing, fitted to a figure there, or the selected meshes as props":
-        "把网格作为服装发到 DAZ Studio，由 DAZ 的 Transfer Utility 穿到人物身上",
+        "把网格作为服装发到 DAZ Studio，由它穿到那里的人物身上；或者把选中的网格作为道具发过去",
     # own words, not Blender's ("Projection" is the camera's): add-on translations apply everywhere
     "Daz Figure": "DAZ 人物",
     "The Daz figure the clothing is for (an imported figure at its rest pose)":
@@ -266,13 +268,13 @@ TRANSLATIONS = {
     "Daz Limits On": "DAZ 限位：开",
     "Daz Limits Off": "DAZ 限位：关",
     "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz":
-        "把人物的所有 DAZ 滑块和 ARKit 名字设为 0，身材滑块回到从 DAZ 发来时的身材",
-    "Apply Shape to Rest Pose": "应用身材到静止姿势",
+        "把人物的所有 DAZ 滑块和 ARKit 名字设为 0，体形滑块回到从 DAZ 发来时的体形",
+    "Apply Shape to Rest Pose": "应用体形到静止姿势",
     "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape":
-        "把滑块现在给出的身材设为人物的静止身材，如同 DAZ 按这个身材发送过来",
-    "Unlock Shape": "解锁身材",
+        "把滑块现在给出的体形设为人物的静止体形，如同 DAZ 按这个体形发送过来",
+    "Unlock Shape": "解锁体形",
     ("Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
-     "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
+     "applied"): "让体形滑块可以再拨：应用体形之前，Rigify 控制器停在旧关节",
     "No slider matches": "没有符合的滑块",
     "Face Capture for Daz Figure (.csv, .txt)": "DAZ 人物的面捕录制 (.csv, .txt)",
     "Import Face Capture": "导入面捕录制",
@@ -317,7 +319,7 @@ TRANSLATIONS = {
     "Export for Unity or Unreal...": "导出给 Unity 或 Unreal...",
     ("The figure as it is now, without its pose, as an FBX file with its shape keys, and beside it a .json file that "
      "says which bones drive the correctives; the figure stays as it is"):
-        "把人物按现在的身材、不带姿势导出为带形态键的 FBX 文件，旁边另写一个 .json 文件说明修正形态由哪些骨骼带动；"
+        "把人物按现在的体形、不带姿势导出为带形态键的 FBX 文件，旁边另写一个 .json 文件说明修正形态由哪些骨骼带动；"
         "人物本身不变",
     "Game Engine": "游戏引擎",
     "Pictures": "贴图",
@@ -356,23 +358,25 @@ TRANSLATIONS = {
 }
 
 
-SHOWN_WARNINGS = 12  # of the last package from Daz Studio, in the sidebar
-REPORTED_WARNINGS = 20  # ... and by the operator that imported it
+SHOWN = 12  # of the warnings and notes that came with the last message, in the sidebar
+REPORTED = 20  # ... and by the operator that imported it
 
 
-def _say(op, level, text, warnings=()):
-    """Report `text` after `warnings`, in the language of Blender's interface."""
+def _say(op, level, text, warnings=(), notes=()):
+    """Report `text` after `notes` and `warnings`, in the language of Blender's interface."""
+    for n in notes:
+        op.report({"INFO"}, ui(n))
     for w in warnings:
         op.report({"WARNING"}, ui(w))
     op.report({level}, ui(text))
 
 
-def _say_import(op, ok, message, warnings):
+def _say_import(op, ok, message, warnings, notes=()):
     """Report what an import said, which link.show_message has put into the system console in full."""
-    reported = warnings[:REPORTED_WARNINGS]
-    if len(warnings) > REPORTED_WARNINGS:
-        reported.append(f"... and {len(warnings) - REPORTED_WARNINGS} more (in the system console)")
-    _say(op, "INFO" if ok else "ERROR", message, reported)
+    reported = warnings[:REPORTED]
+    if len(warnings) > REPORTED:
+        reported.append(f"... and {len(warnings) - REPORTED} more (in the system console)")
+    _say(op, "INFO" if ok else "ERROR", message, reported, notes[:REPORTED])
 
 
 def _prefs(context):
@@ -433,6 +437,31 @@ def export_defaults(context, obj, prefs):
     return out
 
 
+def cannot_send(context, own=True):
+    """Why nothing of the active object can go to Daz Studio, "" when something can; `own`: a mesh made in Blender and a
+    camera can, too."""
+    obj = context.active_object
+    if obj is None:
+        return "Select what to send: a figure from Daz Studio, a mesh or a camera" if own else \
+            "Select a figure from Daz Studio"
+    if own and (_is_own_mesh(obj) or obj.type == "CAMERA"):
+        return ""
+    try:
+        exporter.figure_parts(obj)
+    except exporter.ExportError_:
+        return f"{obj.name} cannot go to Daz Studio: select a figure from there, a mesh or a camera" if own else \
+            f"{obj.name} is no figure from Daz Studio: select one"
+    return ""
+
+
+def _can_send(cls, context, own=True):
+    """An operator's poll(): the button is grey for what cannot go, and its tooltip says why."""
+    why = cannot_send(context, own)
+    if why:
+        cls.poll_message_set(ui(why))
+    return not why
+
+
 def content_trouble(path):
     """Why an export cannot save into the content directory `path`, "" when it can."""
     if not path:
@@ -443,7 +472,7 @@ def content_trouble(path):
 def package_trouble(path, content_dir=""):
     """Why a package cannot be written to the folder `path`, "" when it can."""
     if not path:
-        return "no package folder given"
+        return "Choose a package folder"
     at = os.path.abspath(bpy.path.abspath(path))
     if content_dir and exporter.is_inside(at, os.path.abspath(bpy.path.abspath(content_dir))):
         return "put the package folder outside the content directory (Daz would list it as content)"
@@ -451,12 +480,12 @@ def package_trouble(path, content_dir=""):
         at, below = os.path.dirname(at), at
         if at == below:
             break
-    return "" if os.path.isdir(at) else "This folder cannot be made"
+    return "" if os.path.isdir(at) else "This folder cannot be made: choose another one"
 
 
 class _StartsFresh:
-    """The export operators: what belongs to one object (its properties have SKIP_SAVE, so Blender does not start the
-    next dialog from them) starts from that object, unless the caller gave it."""
+    """What belongs to one object or scene (those properties have SKIP_SAVE, so Blender does not start the next dialog
+    from them) starts from that one, unless the caller gave it."""
 
     _outside = frozenset()  # folders the open dialog asks about outside Advanced
 
@@ -518,7 +547,7 @@ def _ask_update(op, value):
         op.update_figure = op.update_materials = bool(value)
 
 
-class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
+class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
     """Import a package written by Ropeway's Daz script"""
 
     bl_idname = "import_scene.dbb_package"
@@ -550,16 +579,17 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     use_daz_limits: BoolProperty(
         name="Use Daz Limits", default=True,
         description="Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)")
+    # these three start as a one-click send has them (link.default_look, rule M18)
     set_camera: BoolProperty(
-        name="Set Active Camera", default=True,
+        name="Set Active Camera", default=True, options={"SKIP_SAVE"},
         description="Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
                     "else the first) and its render size the scene's")
     set_world: BoolProperty(
-        name="Set World and Exposure", default=True,
+        name="Set World and Exposure", default=True, options={"SKIP_SAVE"},
         description="Light the scene with the package's Iray environment as its world, and give it the exposure of "
                     "Iray's tone mapping")
     match_colors: BoolProperty(
-        name="Colors as in Daz Studio", default=True,
+        name="Colors as in Daz Studio", default=True, options={"SKIP_SAVE"},
         description="Show the scene as Iray's tone mapping shows a render, with the view transform Standard instead of "
                     "Blender's own (AgX). Very bright areas turn white sooner")
     collision: BoolProperty(
@@ -574,7 +604,11 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     update_materials: BoolProperty(
         name="Update Figures: Materials", default=False, options={"SKIP_SAVE"},
         description="Give the figures already in the scene, their clothing and hair the materials they have in this "
-                    "package, except those edited in Blender, instead of importing them again (only Shape matters then)")
+                    "package, except those edited in Blender, instead of importing them again (only Body Shape matters then)")
+
+    def invoke(self, context, event):
+        self.start_from(link.default_look(context))
+        return ImportHelper.invoke(self, context, event)
 
     def draw(self, context):
         layout = self.layout
@@ -582,14 +616,17 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         update = self.update_figure or self.update_materials
         row = layout.row()
         row.enabled = update
-        row.prop(self, "update_figure", text="Shape")
+        row.prop(self, "update_figure", text="Body Shape")
         row.prop(self, "update_materials", text="Materials")
         header, figure = layout.panel("dbb_import_figure")
         header.label(text="Figure")
         header, scene = layout.panel("dbb_import_scene")
         header.label(text="Scene")
-        for body, names in ((figure, ("apply_daz_pose", "animation", "subdivision", "use_daz_limits", "collision")),
-                            (scene, ("set_timeline", "set_camera", "set_world"))):
+        header, more = layout.panel("dbb_import_more", default_closed=True)  # what is as easily changed afterwards
+        header.label(text="Advanced")
+        for body, names in ((figure, ("apply_daz_pose", "animation")),
+                            (scene, ("set_timeline", "set_camera", "set_world")),
+                            (more, ("subdivision", "use_daz_limits", "collision"))):
             if body is not None:
                 body.enabled = not update
                 for name in names:
@@ -603,6 +640,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         path = self.filepath
         folder = path if os.path.isdir(path) else os.path.dirname(path)
         first = not importer.has_daz_content(context.scene)
+        self.start_from(link.default_look(context))
         try:
             result = rollback.import_package(rollback.Snapshot(context), folder, context,
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
@@ -619,7 +657,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 if name in bpy.data.objects:
                     importer.set_limits(bpy.data.objects[name], False)
         link.forget_unsent(link.mailbox_root(), os.path.join(folder, "manifest.json"))
-        notes, _warnings = picture.after_import(context, result, first)
+        more, _warnings = picture.after_import(context, result, first)
         what, seconds = importer.what_imported(result), result["timings"]["total"]
         done = {"pose": f"Posed {what} in {seconds:.1f} s",
                 "sliders": f"Added sliders to {what} in {seconds:.1f} s",
@@ -628,16 +666,17 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                 "shape and materials": f"Updated the shape and {link.looked(result)} materials of {what} in "
                                        f"{seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
-        done = "; ".join([done, *notes])
-        link.show_message(done, result["warnings"])
-        _say_import(self, True, done, result["warnings"])
+        done = "; ".join([done, *more])
+        warnings, notes = importer.two_kinds(result)
+        link.show_message(done, warnings, notes)
+        _say_import(self, True, done, warnings, notes)
         return {"FINISHED"}
 
 
 def _import_request(op, request, **options):
     """An operator's import of the package a request of Daz Studio's names."""
     ok, message, warnings = link.import_request(request, **options)
-    _say_import(op, ok, message, warnings)
+    _say_import(op, ok, message, warnings, link.last_notes())
     if ok:
         link.forget_unsent(link.mailbox_root(), request["manifest"])
     return {"FINISHED"} if ok else {"CANCELLED"}
@@ -712,10 +751,10 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
                                description="What that shape key and the morph are called")
     group: StringProperty(name="Morph Group", description="Daz property group of the morph slider",
                           default=exporter.DEFAULT_GROUP)
-    export_pose: BoolProperty(name="Pose",
+    export_pose: BoolProperty(name="Daz Pose",
                               description="Write the armature's pose and the Daz sliders' values as a Daz pose preset",
                               default=True, options={"SKIP_SAVE"})
-    pose_name: StringProperty(name="Pose Name", options={"SKIP_SAVE"})
+    pose_name: StringProperty(name="Daz Pose Name", options={"SKIP_SAVE"})
     animation: BoolProperty(
         name="Animation", default=False,
         description="Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
@@ -743,7 +782,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.active_object is not None
+        return _can_send(cls, context, own=False)
 
     def invoke(self, context, event):
         try:
@@ -1128,7 +1167,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.active_object is not None
+        return _can_send(cls, context)
 
     def execute(self, context):
         prefs = _prefs(context)
@@ -1161,7 +1200,7 @@ def _options_dialog(context):
     """The operator whose dialog has the options of what Send to Daz would send now, None when that button opens the
     dialog itself (clothing, props) or can send nothing."""
     obj = context.active_object
-    if obj is None or _is_own_mesh(obj):
+    if _is_own_mesh(obj) or cannot_send(context):
         return None
     return DBB_OT_cameras_to_daz.bl_idname if obj.type == "CAMERA" else DBB_OT_export_to_daz.bl_idname
 
@@ -1189,29 +1228,19 @@ class DBB_PT_link(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         prefs = _prefs(context)
-        if prefs:
-            layout.prop(prefs, "listen_for_daz")
-            root = link.mailbox_root()
-            col = layout.column(align=True)
-            listening = listen.serves_daz()
-            col.label(text="Listening" if listening else "Not listening", icon="CHECKMARK" if listening else "X")
-            draw_text(col, context, link.daz_status(root))
-            others = link.daz_versions_differ(root)
-            if others:
-                col.label(text="Versions differ: install both sides from one Ropeway release", icon="ERROR")
-                col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}", translate=False)
+        root = link.mailbox_root() if prefs else None
         col = layout.column(align=True)
         col.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
         dialog = _options_dialog(context)
         if dialog:
             col.operator(dialog, text="Send with Options...", icon="OPTIONS")
+        if prefs:
+            _draw_connection(layout, context, prefs, root)
         target = _send_target(context, prefs)
         if target is not None:  # where Send to Daz saves (plan item 12.2)
             draw_text(layout, context, f"Saves into {target}" if target else
                       "No Daz content directory yet: Send to Daz asks", "FILE_FOLDER")
-        last = link.sent_status()
-        if last:  # the last send to Daz: waiting, then Daz's answer
-            draw_text(layout, context, *last)
+        _draw_said(layout, context)
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
         waiting = link.unsent(root) if prefs else None
         if waiting:  # rule M20
@@ -1220,32 +1249,95 @@ class DBB_PT_link(bpy.types.Panel):
             draw_text(col, context, f"Sent from Daz Studio at {time.strftime('%H:%M', time.localtime(waiting[1]))}, not "
                                     f"imported yet: {name}", "INFO")
             col.operator(DBB_OT_import_sent.bl_idname, icon="IMPORT")
-        figure = motion.figure_of(context.active_object)
-        if figure is not None and rigify_rig.control_rig(figure) is None and not rigify_rig.missing_bones(figure):
-            layout.operator(DBB_OT_add_rigify.bl_idname, text="Add Rigify Control Rig", icon="ARMATURE_DATA")
-        if figure is not None:
-            layout.operator(DBB_OT_export_engine.bl_idname, text="Export for Unity or Unreal...", icon="EXPORT")
-        rig = importer.limits_rig(context.active_object)
-        if rig is not None:  # plan item 17.3
-            on = bool(importer.limits_state(rig))
-            layout.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
-                            icon="CON_ROTLIMIT", depress=on)
         if picture.wants_cycles(context.scene):
             col = layout.column(align=True)
             draw_text(col, context, "Daz Studio's lights look right in Cycles only: how they fade, light profiles and "
                                     "spot lights with a shape", "INFO")
             col.operator(DBB_OT_use_cycles.bl_idname, icon="SHADING_RENDERED")
-        if link.last_message() and not (last and link.last_message().endswith(last[0])):
-            draw_text(layout, context, link.last_message())
-        if link.unsure() is not None:  # root plan item 83
-            layout.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
-        warnings = link.last_warnings()  # what the package came in with (plan item 75)
-        if warnings:
-            col = layout.column(align=True)
-            for w in warnings[:SHOWN_WARNINGS]:
-                draw_text(col, context, w, "ERROR")
-            if len(warnings) > SHOWN_WARNINGS:
-                draw_text(col, context, f"... and {len(warnings) - SHOWN_WARNINGS} more (in the system console)", "BLANK1")
+        _draw_figure(layout, context)
+
+
+def _draw_connection(layout, context, prefs, root):
+    """One line on how the two programs stand, and the switch for listening while it is off."""
+    if not prefs.listen_for_daz:
+        layout.label(text="Not listening for Daz Studio", icon="X")
+        layout.prop(prefs, "listen_for_daz")
+    elif not listen.serves_daz():
+        why = listen.state["error"]
+        draw_text(layout, context, f"Not listening: {why}" if why else "Not listening", "ERROR")
+    elif link.daz_listens(root):
+        layout.label(text="Connected to Daz Studio", icon="CHECKMARK")
+    else:
+        layout.label(text="Daz Studio is not open or not listening", icon="UNLINKED")
+    others = link.daz_versions_differ(root)
+    if others:
+        draw_text(layout, context, f"Versions differ (Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}): "
+                                   "close both programs, run ropeway.exe of the newer package and choose 1", "ERROR")
+
+
+def _draw_said(layout, context):
+    """What the last transfer said, how many warnings and notes came with it (they unfold), and the button that closes
+    it all."""
+    sent_to_daz, text = link.sent_status(), link.last_message()  # waiting for Daz's answer, or that answer
+    lines = [sent_to_daz] if sent_to_daz else []
+    if text and not (sent_to_daz and text.endswith(sent_to_daz[0])):
+        lines.append((text, link.last_icon()))
+    if not lines:
+        return
+    row = layout.row()
+    col = row.column(align=True)
+    for line in lines:
+        draw_text(col, context, *line, beside=24)
+    row.operator(DBB_OT_dismiss.bl_idname, text="", icon="X", emboss=False)
+    if link.unsure() is not None:  # root plan item 83
+        layout.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
+    warnings, notes = link.last_warnings(), link.last_notes()
+    said = [(w, "ERROR") for w in warnings] + [(n, "INFO") for n in notes]
+    if not said:
+        return
+    count = f"{len(warnings)} warnings, {len(notes)} notes" if warnings and notes else \
+        f"{len(warnings)} warnings" if warnings else f"{len(notes)} notes"
+    header, body = layout.panel("dbb_link_said", default_closed=True)
+    header.label(text=ui(count), icon=said[0][1], translate=False)
+    if body is None:
+        return
+    col = body.column(align=True)
+    for line in said[:SHOWN]:
+        draw_text(col, context, *line)
+    if len(said) > SHOWN:
+        draw_text(col, context, f"... and {len(said) - SHOWN} more (in the system console)", "BLANK1")
+
+
+def _draw_figure(layout, context):
+    """The section of what is seldom done with the active figure."""
+    figure = motion.figure_of(context.active_object)
+    rig = importer.limits_rig(context.active_object)
+    if figure is None and rig is None:
+        return
+    header, body = layout.panel("dbb_link_figure", default_closed=True)
+    header.label(text="Figure")
+    if body is None:
+        return
+    if figure is not None and rigify_rig.control_rig(figure) is None and not rigify_rig.missing_bones(figure):
+        body.operator(DBB_OT_add_rigify.bl_idname, text="Add Rigify Control Rig", icon="ARMATURE_DATA")
+    if figure is not None:
+        body.operator(DBB_OT_export_engine.bl_idname, text="Export for Unity or Unreal...", icon="EXPORT")
+    if rig is not None:  # plan item 17.3
+        on = bool(importer.limits_state(rig))
+        body.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
+                      icon="CON_ROTLIMIT", depress=on)
+
+
+class DBB_OT_dismiss(bpy.types.Operator):
+    """Close this message and the warnings and notes that came with it"""
+
+    bl_idname = "wm.dbb_dismiss"
+    bl_label = "Close Message"
+    bl_options = {"INTERNAL"}
+
+    def execute(self, context):
+        link.dismiss()
+        return {"FINISHED"}
 
 
 class DBB_OT_use_cycles(bpy.types.Operator):
@@ -1627,11 +1719,6 @@ class DBB_PT_sliders(bpy.types.Panel):
         row.prop(wm, "dbb_slider_search", text="", icon="VIEWZOOM")
         row.prop(wm, "dbb_slider_nonzero", text="", icon="FILTER")
         row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
-        if importer.arkit_layer(rig)["names"]:
-            row = layout.row(align=True)
-            row.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
-            row.operator(DBB_OT_bake_arkit.bl_idname, text="Bake ARKit Shape Keys...", icon="SHAPEKEY_DATA")
-            draw_live(layout.box(), context)
         text = wm.dbb_slider_search.strip().lower()
         groups = {}
         for s in slider_items(rig):
@@ -1667,6 +1754,29 @@ class DBB_PT_sliders(bpy.types.Panel):
             col = body.column(align=True)
             for s in items:
                 col.prop(rig, importer.prop_path(s["prop"]), text=s["label"], translate=False, slider=True)
+
+
+class DBB_PT_face_capture(bpy.types.Panel):
+    """Recordings and live capture for the figure's ARKit names"""
+
+    bl_label = "Face Capture"
+    bl_idname = "VIEW3D_PT_dbb_face_capture"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Ropeway"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        return rig is not None and bool(importer.arkit_layer(rig)["names"])
+
+    def draw(self, context):
+        layout = self.layout
+        col = layout.column(align=True)
+        col.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
+        col.operator(DBB_OT_bake_arkit.bl_idname, text="Bake ARKit Shape Keys...", icon="SHAPEKEY_DATA")
+        draw_live(layout.box(), context)
 
 
 class DBB_OT_add_rigify(bpy.types.Operator):
@@ -1858,32 +1968,35 @@ class DBB_PT_motion(bpy.types.Panel):
 
 
 def menu_func_object(self, context):
+    if motion.figure_of(context.active_object) is None:
+        return
     self.layout.operator(DBB_OT_add_rigify.bl_idname)
     self.layout.operator(DBB_OT_rigify_transfer.bl_idname)
     self.layout.operator(DBB_OT_bake_arkit.bl_idname)
 
 
 def menu_func_import(self, context):
-    self.layout.operator(DBB_OT_import_package.bl_idname, text="Daz Exchange Package (manifest.json)")
+    self.layout.operator(DBB_OT_import_package.bl_idname, text="From Daz Studio (Ropeway package)")
     self.layout.operator(DBB_OT_import_face_capture.bl_idname, text="Face Capture for Daz Figure (.csv, .txt)")
     self.layout.operator(DBB_OT_load_motion.bl_idname, text="Motion for Daz Figure (.bvh, .fbx)")
 
 
 def menu_func_export(self, context):
-    self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
-    self.layout.operator(DBB_OT_export_clothing.bl_idname, text="Daz Clothing or Prop")
-    self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
+    self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="To Daz Studio: Shape and Pose")
+    self.layout.operator(DBB_OT_export_clothing.bl_idname, text="To Daz Studio: Clothing or Prop")
+    self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="To Daz Studio: Cameras")
     self.layout.operator(DBB_OT_export_engine.bl_idname, text="Daz Figure for Unity or Unreal (.fbx)")
 
 
 CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
            DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
-           DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_use_cycles,
+           DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_dismiss, DBB_OT_use_cycles,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_export_engine, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, motion.DBB_MotionBone,
-           DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders, DBB_PT_motion)
+           DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders,
+           DBB_PT_face_capture, DBB_PT_motion)
 
 
 @bpy.app.handlers.persistent

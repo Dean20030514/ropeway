@@ -151,7 +151,7 @@ function readMessage(path) {
     }
     if (m.format_version !== VERSION) {
         throw new Error(path + " has mailbox version " + m.format_version + "; this script reads " + VERSION
-            + " (update the Blender add-on and the Daz scripts together)");
+            + " (close both programs, run ropeway.exe of the newer package and choose 1)");
     }
     return m;
 }
@@ -383,12 +383,18 @@ function warningLines(warnings) {
     return shown.join("\n");
 }
 
-// Whether Send to Blender can end without its report dialog (plan item 12.1): the export `r` worked with no warning
-// and Blender replied that it imported the package with no warning, from the same release. Anything else, including
-// "nobody listens", is worth a dialog.
+// The warnings of the export `r` that are more than notes (dbb_export.js note()).
+function realWarnings(r) {
+    const notes = r.notes || [];
+    return (r.warnings || []).filter(function (w) { return notes.indexOf(w) < 0; });
+}
+
+// Whether Send to Blender can end without its report dialog (plan item 12.1): the export `r` worked with no warning but
+// notes, and Blender replied that it imported the package with no warning, from the same release. Anything else,
+// including "nobody listens", is worth a dialog.
 function quietSend(r) {
     const l = r && r.link;
-    return !!(r && r.ok && !(r.warnings || []).length && l && l.state === "replied" && l.reply && l.reply.ok
+    return !!(r && r.ok && !realWarnings(r).length && l && l.state === "replied" && l.reply && l.reply.ok
         && !(l.reply.warnings || []).length && !(l.otherVersions || []).length);
 }
 
@@ -616,6 +622,7 @@ module.exports = {
     busyText: busyText,
     quietSend: quietSend,
     warningLines: warningLines,
+    realWarnings: realWarnings,
     pending: pending,
     waiting: waiting,
     claim: claim,

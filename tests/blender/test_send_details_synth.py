@@ -4,7 +4,7 @@
 
 """Plan item 75 on generated data, all but its fifth point (test_failed_import_synth.py):
 
-1. a package Daz sent that came in with warnings: the last message counts them and the sidebar shows them (rule M18);
+1. a package Daz sent that came in with warnings: the sidebar counts them and shows them (rule M18);
 2. with a Rigify rig on the figure active, Send to Daz sends the figure the rig poses, and the sidebar names the target;
 3. with one of Daz's own morphs active, or a key that moves nothing, the pose still goes, and the result names the key
    left out; a key named outright is refused as before, and a sculpted key still goes;
@@ -42,6 +42,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _layout  # noqa: E402
 import _synth as synth  # noqa: E402
 from dbb_format import package  # noqa: E402
 
@@ -81,9 +82,7 @@ class Layout:
 
 
 def panel():
-    layout = Layout()
-    module("daz").DBB_PT_link.draw(types.SimpleNamespace(layout=layout), bpy.context)
-    return layout.labels
+    return _layout.drawn(module("daz").DBB_PT_link, bpy.context, unfold=True).labels
 
 
 class Reports:
@@ -107,7 +106,7 @@ def warnings_shown(tmp, checks, info):
     shown = panel()
     info["warnings"] = {"message": message, "warnings": warnings, "last_message": link.last_message(), "panel": shown}
     checks["came_in_with_a_warning"] = ok and len(warnings) == 1
-    checks["last_message_counts_warnings"] = "(warnings: 1)" in link.last_message()
+    checks["sidebar_counts_the_warning"] = "1 warnings" in shown
     checks["reply_message_as_before"] = "warning" not in message  # Daz's side shows the reply's list itself
     checks["sidebar_shows_the_warning"] = any(warnings[0][:40] in t for t in shown)
     # the next one without warnings does not keep the old ones
@@ -435,11 +434,11 @@ def import_dialog(_tmp, checks, info):
     parts = {"update_figure", "update_materials"}
 
     def seen():
-        layout = Drawn()
+        layout = Drawn(True)
         cls.draw(types.SimpleNamespace(layout=layout, update_figure=props.update_figure, set_world=props.set_world,
                                        update_materials=props.update_materials), bpy.context)
         return props.what, props.update_figure, props.update_materials, layout.shown[0], set(layout.shown[1:]) - {
-            "open at first"}, set(layout.off)
+            "open at first", "closed at first"}, set(layout.off)
 
     was = [seen()]
     props.what = "UPDATE"

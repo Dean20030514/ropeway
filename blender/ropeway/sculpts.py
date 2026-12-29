@@ -75,7 +75,7 @@ def follow(obj, rec):
 
 def warn_kept(obj, names, report):
     if names:
-        report.warn(f"{obj.name}: shape keys keep the values you gave them: {some(names)}")
+        report.note(f"{obj.name}: shape keys keep the values you gave them: {some(names)}")
 
 
 # ------------------------------------------------------------------ sculpted on the Basis

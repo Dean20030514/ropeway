@@ -62,6 +62,7 @@ class Report:
     def __init__(self, folder):
         self.folder = folder
         self.warnings = []
+        self.notes = []  # those of the warnings that only say what was done (note)
         self.objects = {}
         self.timings = {}
         self.pose_deviation_cm = {}
@@ -81,12 +82,18 @@ class Report:
     def warn(self, text):
         self.warnings.append(text)
 
+    def note(self, text):
+        """A warning that asks nothing of the user: what is in Blender is as it should be (root plan item 123)."""
+        self.warnings.append(text)
+        self.notes.append(text)
+
     def as_dict(self):
         return {
             "folder": self.folder,
             "objects": self.objects,
             "materials": self.materials,
             "warnings": self.warnings,
+            "notes": self.notes,
             "timings": self.timings,
             "pose_deviation_cm": self.pose_deviation_cm,
             "follower_offsets": self.follower_offsets,
@@ -1226,13 +1233,13 @@ def add_arkit(rig, rec, recs, report):
     if not lay["names"]:
         return 0
     if lay["missing"]:
-        report.warn(f"{rec['label']}: {len(lay['missing'])} ARKit names have no slider (send their groups from Daz to "
+        report.note(f"{rec['label']}: {len(lay['missing'])} ARKit names have no slider (send their groups from Daz to "
                     f"use them): {some(lay['missing'])}")
     if lay["none"]:
-        report.warn(f"{rec['label']}: {len(lay['none'])} ARKit names have no counterpart on this figure: "
+        report.note(f"{rec['label']}: {len(lay['none'])} ARKit names have no counterpart on this figure: "
                     f"{some(lay['none'])}")
     if lay["approximate"]:
-        report.warn(f"{rec['label']}: its {len(lay['names'])} ARKit names move the figure's own face controls, which "
+        report.note(f"{rec['label']}: its {len(lay['names'])} ARKit names move the figure's own face controls, which "
                     f"only come close to ARKit's shapes, and a control for both sides moves both")
     for name in lay["names"]:
         rig[name] = 0.0
@@ -1691,6 +1698,12 @@ def allow_cutouts(context, report):
         cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
 
 
+def two_kinds(result):
+    """(warnings, notes) of an import's result, whose `warnings` have both."""
+    notes = [str(n) for n in result["notes"]]
+    return [w for w in map(str, result["warnings"]) if w not in notes], notes
+
+
 def what_imported(result):
     """'N objects and M cameras and K lights' for an import's result (the objects left out when only cameras or
     lights came), with its groups and instances: 'N objects with 1 groups, 3 instances of Chair'."""
@@ -1778,7 +1791,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         control = rig_pair.control_rig(rig)
         own = [b["name"] for b in rec["skeleton"] if b["name"] not in rig.data.bones]
         if control is not None and own:
-            report.warn(f"{rec['label']}: its own bones ({some(own)}) follow the Daz bones; the Rigify rig "
+            report.note(f"{rec['label']}: its own bones ({some(own)}) follow the Daz bones; the Rigify rig "
                         f"{control.name} has no controls for them")
         rid = ATTACHED_ROOT + rig.name
         objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
@@ -1791,7 +1804,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     animated = animation and not still and pkg.manifest.get("timeline") is not None and (any(
         r.get("animation") or r.get("cache") for r in ordered) or any(c.get("animation") for c in camera_recs))
     if animated and not apply_daz_pose:
-        report.warn("the Daz pose is applied: the animation starts from it")
+        report.note("the Daz pose is applied: the animation starts from it")
         apply_daz_pose = True
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
@@ -1853,7 +1866,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             mod.object = rig
             mod.use_deform_preserve_volume = rec["skin"]["method"] != "linear"
             if rec["skin"]["method"] == "blended":
-                report.warn(f"{rec['label']}: blended skinning approximated with dual quaternions")
+                report.note(f"{rec['label']}: blended skinning approximated with dual quaternions")
             obj.parent = rig
             obj.matrix_parent_inverse = Matrix.Identity(4)
             obj.matrix_basis = Matrix.Identity(4)

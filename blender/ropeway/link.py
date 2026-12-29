@@ -31,7 +31,7 @@ UNSENT_S = 24 * 3600.0
 
 UNDO_NAME = "Import from Daz Studio"
 
-_state = {"last": "", "warnings": [], "unsure": None}
+_state = {"last": "", "warnings": [], "notes": [], "unsure": None, "failed": False}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # what send_to_daz waits for: request id -> {"root", "manifest", "started", "claimed": when it was seen claimed, "kept":
@@ -63,8 +63,18 @@ def last_message():
 
 
 def last_warnings():
-    """What the package last_message() is about came in with (none after another message)."""
+    """What is not as it should be with what last_message() is about (none after another message)."""
     return list(_state["warnings"])
+
+
+def last_notes():
+    """What else is worth knowing about it, with nothing to do for the user (importer.Report.note)."""
+    return list(_state["notes"])
+
+
+def last_icon():
+    """How the sidebar marks last_message()."""
+    return "CANCEL" if _state["failed"] else "CHECKMARK"
 
 
 def unsure():
@@ -78,16 +88,24 @@ def last_sent():
     return dict(_sent)
 
 
-def show_message(text, warnings=(), unsure=None):
-    """The message, its warnings and unsure() the sidebar shows from now on; the texts go to the system console too."""
-    _state.update(last=text, warnings=list(warnings), unsure=unsure)
-    for line in (text, *warnings):
+def show_message(text, warnings=(), notes=(), unsure=None, failed=False):
+    """The message, its warnings, its notes and unsure() the sidebar shows from now on; the texts go to the system
+    console too. `failed`: it says that something could not be done."""
+    _state.update(last=text, warnings=list(warnings), notes=list(notes), unsure=unsure, failed=failed)
+    for line in (text, *warnings, *notes):
         print(f"Ropeway: {line}")
+
+
+def dismiss():
+    """The user has read it: no message until the next. Daz Studio's answer to what was sent is one."""
+    _state.update(last="", warnings=[], notes=[], unsure=None, failed=False)
+    if _sent:
+        _sent["state"] = None
 
 
 def forget():
     """No message and nothing to wait for any more: another file is opened, and what they were about is gone."""
-    _state.update(last="", warnings=[], unsure=None)
+    dismiss()
     _sent.clear()
     _waits.clear()
 
@@ -98,8 +116,8 @@ def note_unsure(manifest, error, materials=False):
     """File > Import could not update a figure (`error`, rollback.Failed): when it could with what was sculpted lost,
     the sidebar offers that. `materials`: its materials were to be updated too."""
     if isinstance(error.__cause__, resend.Unsure):
-        show_message(str(error), unsure={"manifest": manifest, "options": {"update_figure": True,
-                                                                           "update_materials": materials}})
+        show_message(str(error), failed=True, unsure={"manifest": manifest, "options": {
+            "update_figure": True, "update_materials": materials}})
 
 
 def looked(result):
@@ -108,28 +126,34 @@ def looked(result):
                if o.get("updated"))
 
 
+def default_look(context):
+    """The import options for the scene's own look, unless a request or the user says otherwise (rule M18): the
+    package's world, exposure, camera and render size when the scene has nothing from Daz Studio yet; with the exposure
+    the view's colors, unless the preferences say not to."""
+    first = not importer.has_daz_content(context.scene)
+    addon = context.preferences.addons.get(__package__)
+    return {"set_camera": first, "set_world": first,
+            "match_colors": bool(getattr(addon and addon.preferences, "match_colors", True))}
+
+
 def import_request(request, lose_sculpts=False):
-    """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's world,
-    exposure, camera and render size become the package's when the scene has nothing from Daz Studio yet, or when the
-    request says so, and with the exposure the view's colors, unless the preferences say not to. What else becomes of the
-    scene: picture.after_import. `lose_sculpts`: importer.import_package's. Returns what the reply says: (ok, message,
-    warnings)."""
-    warnings, unsure_of = [], None
+    """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's look:
+    default_look; what else becomes of the scene: picture.after_import. `lose_sculpts`: importer.import_package's.
+    Returns what the reply says: (ok, message, warnings); the notes stay in Blender (last_notes)."""
+    warnings, notes, unsure_of = [], [], None
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
-        addon = bpy.context.preferences.addons.get(__package__)
         with bpy.context.temp_override(**tools.override()):
             first = not importer.has_daz_content(bpy.context.scene)
+            look = {k: bool(opts.get(k, v)) for k, v in default_look(bpy.context).items()}
             result = rollback.import_package(
                 rollback.Snapshot(bpy.context), folder, bpy.context,
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
                 animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
-                set_camera=bool(opts.get("set_camera", first)), set_world=bool(opts.get("set_world", first)),
-                match_colors=bool(opts.get("match_colors", getattr(addon and addon.preferences, "match_colors", True))),
-                update_figure=bool(opts.get("update_figure", False)),
+                **look, update_figure=bool(opts.get("update_figure", False)),
                 update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts)
-            notes, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
+            done, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -142,8 +166,9 @@ def import_request(request, lose_sculpts=False):
                    "materials": f"Blender updated {looked(result)} materials of {labels}",
                    "shape and materials": f"Blender updated the shape and {looked(result)} materials of {labels}"}.get(
             result.get("update"), f"Blender imported {what}: {labels}")
-        message = "; ".join([message, *notes])
-        warnings = [str(w) for w in result["warnings"]] + more
+        message = "; ".join([message, *done])
+        warnings, notes = importer.two_kinds(result)
+        warnings += more
     except rollback.Failed as e:
         ok, message = False, f"Blender could not import it: {e}"
         if isinstance(e.__cause__, resend.Unsure):
@@ -152,7 +177,7 @@ def import_request(request, lose_sculpts=False):
             tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    show_message(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings, unsure_of)
+    show_message(message, warnings, notes, unsure_of, failed=not ok)
     return ok, message, warnings
 
 
@@ -245,9 +270,7 @@ def _look(rid, w):
     there = w["kept"] and _is_kept(root, rid)
     reply = mailbox.read_reply(root, rid)
     if reply is not None:
-        text, warnings = mailbox.reply_text(reply), reply["warnings"]
-        if warnings:
-            text = f"{text} ({len(warnings)} warnings: {'; '.join(warnings[:3])})"
+        text = mailbox.reply_text(reply)
         if not reply["ok"] and _is_kept(root, rid):  # its figure is not in the scene: Load from Blender offers it
             w["kept"] = True
             return _tell(rid, "pending", text, reply)
@@ -287,7 +310,7 @@ def _is_kept(root, rid):
 def _tell(rid, state, text, reply=None):
     if _sent["request"]["id"] == rid:  # not about one before the last
         _sent.update(state=state, text=text, reply=reply)
-    show_message(f"Send to Daz: {text}")
+    show_message(f"Send to Daz: {text}", reply["warnings"] if reply else (), failed=state == "failed")
     return state, text
 
 
@@ -309,17 +332,13 @@ def sent_status():
     state = _sent.get("state")
     if not state:
         return None
-    icon = {"waiting": "TIME", "loaded": "CHECKMARK", "failed": "ERROR"}.get(state, "INFO")
+    icon = {"waiting": "TIME", "loaded": "CHECKMARK", "failed": "CANCEL"}.get(state, "INFO")
     return _sent["text"], icon
 
 
-def daz_status(root):
-    """A line about Daz Studio's side, for the panel."""
-    found = mailbox.listeners(root, "daz", clean=False)
-    if found:
-        program = found[0]["program"]
-        return f"Daz Studio {program['app_version']} is listening (plugin {program['plugin_version']})"
-    return "Daz Studio is not listening (Load from Blender picks up what is sent)"
+def daz_listens(root):
+    """Whether a Daz Studio takes what is sent right away."""
+    return bool(mailbox.listeners(root, "daz", clean=False))
 
 
 def daz_versions_differ(root):

@@ -234,7 +234,7 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     if figure is None:
         raise ClothingError("pick the Daz figure the clothing is for")
     if projection not in schema.PROJECTIONS:
-        raise ClothingError(f"unknown projection {projection!r}")
+        raise ClothingError(f"there is no weight projection {projection!r}")
     content_dir, package_dir = exporter.check_folders(content_dir, package_dir)
     fig_mesh, arm = figure_of(figure)
     active = context.view_layer.objects.active

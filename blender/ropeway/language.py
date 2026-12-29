@@ -53,24 +53,23 @@ def ui(text):
     return chinese(text) if is_chinese() else text
 
 
-# one Chinese character (or its punctuation) may start a line; other text only after a space
-_TOKENS = re.compile(r"[\u2e80-\u9fff\uff00-\uffef]|[^\s\u2e80-\u9fff\uff00-\uffef]+\s*|\s+")
-_NOT_FIRST = "，。；：、）”！？"  # no line starts with these
+# one Chinese character may start a line, but not the punctuation after it; other text only after a space
+_TOKENS = re.compile(r"(?:[\u2e80-\u9fff\uff00-\uffef]|[^\s\u2e80-\u9fff\uff00-\uffef]+)[，。；：、）”！？]*\s*|\s+")
 
 
 def wrap(text, fits):
     """`text` in lines that `fits(line)` accepts; a word too long for a line of its own stays whole."""
     lines, line = [], ""
     for token in _TOKENS.findall(text):
-        if line and token not in _NOT_FIRST and not fits(line + token.rstrip()):
+        if line and not fits(line + token.rstrip()):
             lines.append(line.rstrip())
             line = ""
         line += token
     return [*lines, line.rstrip()] if line.strip() else lines
 
 
-def draw_text(layout, context, text, icon="NONE"):
-    """A label for a message, in as many lines as the region's width needs."""
+def draw_text(layout, context, text, icon="NONE", beside=0):
+    """A label for a message, in as many lines as the region's width needs. `beside`: the width of what is next to it."""
     text = ui(text)
     if hasattr(layout, "label_multiline"):  # Blender 5.3
         layout.label_multiline(text=text, icon=icon, translate=False)
@@ -79,7 +78,7 @@ def draw_text(layout, context, text, icon="NONE"):
     prefs = context.preferences
     scale = prefs.system.ui_scale
     blf.size(0, prefs.ui_styles[0].widget.points * scale)
-    room = context.region.width - (56 + (32 if icon != "NONE" else 0)) * scale  # margins, the tabs, the icon
+    room = context.region.width - (56 + beside + (32 if icon != "NONE" else 0)) * scale  # margins, the tabs, the icon
     col = layout.column(align=True)
     for k, line in enumerate(wrap(text, lambda s: blf.dimensions(0, s)[0] <= room)):
         col.label(text=line, icon=icon if k == 0 or icon == "NONE" else "BLANK1", translate=False)
@@ -138,7 +137,7 @@ _MARK = re.compile(r"\{[#*,]?\}")
 @functools.cache
 def _sentences():
     """(its own words between the marks, pattern, fills, Chinese) of each message with marks: first those that add
-    something after another message (`{*} (warnings: {#})`), then the one with the most words of its own."""
+    something after another message (`{*}; {} made again`), then the one with the most words of its own."""
     out = []
     for english, chinese_ in MESSAGES.items():
         marks = _MARK.findall(english)
@@ -173,9 +172,9 @@ MESSAGES = {
     "Imported {*} in {#} s": "已导入{0}，用时 {1} 秒",
     "Posed {*} in {#} s": "已给{0}摆好姿势，用时 {1} 秒",
     "Added sliders to {*} in {#} s": "已给{0}补上滑块，用时 {1} 秒",
-    "Updated the shape of {*} in {#} s": "已更新{0}的身材，用时 {1} 秒",
+    "Updated the shape of {*} in {#} s": "已更新{0}的体形，用时 {1} 秒",
     "Updated {#} materials of {*} in {#} s": "已更新{1}的 {0} 个材质，用时 {2} 秒",
-    "Updated the shape and {#} materials of {*} in {#} s": "已更新{1}的身材和 {0} 个材质，用时 {2} 秒",
+    "Updated the shape and {#} materials of {*} in {#} s": "已更新{1}的体形和 {0} 个材质，用时 {2} 秒",
     "{#} objects": " {0} 个物体",
     "{#} cameras": " {0} 台相机",
     "{#} lights": " {0} 盏灯",
@@ -187,7 +186,19 @@ MESSAGES = {
     "{#} groups": "{0} 个群组",
     "{#} instances of {}": "{1} 的实例 {0} 个",
     "instances of {#} others": "另外 {0} 种实例",
-    "process {#}": "进程 {0}",
+    "{#} warnings": "{0} 条警告",
+    "{#} notes": "{0} 条说明",
+    "{#} warnings, {#} notes": "{0} 条警告，{1} 条说明",
+    "Not listening": "没有在接收",
+    "Not listening: {*}": "没有在接收：{0}",
+    "cannot write the mailbox presence: {*}": "写不了信箱文件夹：{0}",
+    "Versions differ (Daz Studio {}, Blender {}): close both programs, run ropeway.exe of the newer package and choose 1":
+        "两端版本不同（DAZ Studio 是 {0}，Blender 是 {1}）：请关掉两个程序，双击较新的发布包里的 ropeway.exe，选 1",
+    "Select what to send: a figure from Daz Studio, a mesh or a camera": "请先选中要发送的：从 DAZ Studio 来的人物、网格或相机",
+    "Select a figure from Daz Studio": "请先选中从 DAZ Studio 来的人物",
+    "{} cannot go to Daz Studio: select a figure from there, a mesh or a camera":
+        "{0} 发不到 DAZ Studio：请选中从那里来的人物、网格或相机",
+    "{} is no figure from Daz Studio: select one": "{0} 不是从 DAZ Studio 来的人物：请选中一个",
     # what Python says when a file cannot be read or written
     "[Errno {#}] No such file or directory: {}": "找不到文件或文件夹 {1}",
     "FileNotFoundError: [Errno {#}] No such file or directory: {}": "找不到文件或文件夹 {1}",
@@ -200,7 +211,7 @@ MESSAGES = {
     "Not sent: {} (Send with Options... sends several shape keys)": "没有发送：{0}（用“带选项发送...”可以一次发多个形态键）",
     "Choose a Daz content directory: what is sent is saved in it": "请选一个 DAZ 内容目录，送过去的东西存在里面",
     "This folder does not exist": "这个文件夹不存在",
-    "This folder cannot be made": "没法建立这个文件夹",
+    "This folder cannot be made: choose another one": "没法建立这个文件夹：请换一个",
     "Wrote {,}. In Daz: Load from Blender, then pick {}": "已写出{0}。在 DAZ 里运行 Load from Blender，选 {1}",
     "Wrote {,}, but could not send it ({}). In Daz: Load from Blender, then pick {}":
         "已写出{0}，但发送不出去（{1}）。在 DAZ 里运行 Load from Blender，选 {2}",
@@ -210,7 +221,7 @@ MESSAGES = {
     "pose {}": "姿势 {0}",
     "displacement map {}": "置换贴图 {0}",
     "clothing {}": "服装 {0}",
-    "shape {}": "身材 {0}",
+    "shape {}": "体形 {0}",
     "camera {}": "相机 {0}",
     "Sent to Daz Studio; the Ropeway tab in the sidebar shows its answer":
         "已发给 DAZ Studio；它的回复会显示在侧栏的 Ropeway 标签里",
@@ -218,7 +229,7 @@ MESSAGES = {
     "No Daz content directory yet: Send to Daz asks": "还没有 DAZ 内容目录：发送到 DAZ 时会问",
     "... and {#} more (in the system console)": "……还有 {0} 条（在系统控制台里）",
     "{}: shape applied, {#} bones and {#} meshes at the new rest shape":
-        "{0}：身材已应用，{1} 根骨骼和 {2} 个网格换成新的静止身材",
+        "{0}：体形已应用，{1} 根骨骼和 {2} 个网格换成新的静止体形",
     "{*}; {} made again": "{0}；{1} 已重新生成",
     "{}: {#} ARKit names keyed from {#} rows, frames {#} to {#}":
         "{0}：{1} 个 ARKit 名字已按 {2} 行录制打好关键帧，第 {3} 到 {4} 帧",
@@ -226,8 +237,8 @@ MESSAGES = {
     "{}: {#} meshes with {#} ARKit shape keys on {} ({#} s)": "{0}：{1} 个网格，各有 {2} 个 ARKit 形态键，骨架是 {3}（{4} 秒）",
     "{}: {#} frames, {#} fps": "{0}：收到 {1} 帧，{2} 帧/秒",
     "Stop Recording ({#})": "停止录制（{0}）",
-    "Shape locked: {} was made at this shape": "身材已锁定：{0} 是按这个身材生成的",
-    "{}: controls at the old joints until the shape is applied": "{0}：应用身材之前，控制器停在旧关节",
+    "Shape locked: {} was made at this shape": "体形已锁定：{0} 是按这个体形生成的",
+    "{}: controls at the old joints until the shape is applied": "{0}：应用体形之前，控制器停在旧关节",
     "Rigify was off: enabled it (Edit > Preferences > Add-ons)": "Rigify 原来没有启用，已经启用（编辑 > 偏好设置 > 插件）",
     "{}: {#} Daz bones follow it; IK Stretch starts off (stretched limbs deform differently in Daz)":
         "{0}：{1} 根 DAZ 骨骼跟着它动；IK 拉伸默认关闭（拉长的四肢在 DAZ 里变形不同）",
@@ -249,9 +260,9 @@ MESSAGES = {
     # ---- one-click send (link.py)
     "Blender posed {*}: {}": "Blender 已给{0}摆好姿势：{1}",
     "Blender added sliders to {*}: {}": "Blender 已给{0}补上滑块：{1}",
-    "Blender updated the shape of {}": "Blender 已更新身材：{0}",
+    "Blender updated the shape of {}": "Blender 已更新体形：{0}",
     "Blender updated {#} materials of {}": "Blender 已更新 {0} 个材质：{1}",
-    "Blender updated the shape and {#} materials of {}": "Blender 已更新身材和 {0} 个材质：{1}",
+    "Blender updated the shape and {#} materials of {}": "Blender 已更新体形和 {0} 个材质：{1}",
     "Blender imported {*}: {}": "Blender 已导入{0}：{1}",
     "{#} cameras and lights sent before gave way to these": "{0} 个以前发来的相机和灯光已换成这次的",
     "the new file's own {,} hidden, unchanged": "新建文件自带、没动过的 {0} 已藏起来（没有删）",
@@ -261,8 +272,6 @@ MESSAGES = {
     "Blender could not import it: {*}": "Blender 导入不了：{0}",
     "Sent from Daz Studio at {}, not imported yet: {}": "DAZ Studio 在 {0} 发来，还没有导入：{1}",
     "The package from Daz Studio is gone: send it again": "DAZ Studio 发来的交换包已经不在了：请重新发送",
-    "{*} (warnings: {#})": "{0}（{1} 条警告）",
-    "{*} ({#} warnings: {*})": "{0}（{1} 条警告：{2}）",
     "Waiting for Daz Studio to load it": "等 DAZ Studio 载入",
     "Daz Studio is not listening: open the scene there and run Load from Blender, it offers this package":
         "DAZ Studio 没有在接收：在 DAZ 里打开场景，再运行 Load from Blender，它会提供这个包",
@@ -274,9 +283,6 @@ MESSAGES = {
     "Daz Studio took the package but has not answered yet": "DAZ Studio 已接手，还没有回复",
     "Send to Daz: {*}": "发送到 DAZ：{0}",
     "cannot read Daz Studio's answer: {}": "读不了 DAZ Studio 的回复：{0}",
-    "Daz Studio {} is listening (plugin {})": "DAZ Studio {0} 正在接收（插件 {1}）",
-    "Daz Studio is not listening (Load from Blender picks up what is sent)":
-        "DAZ Studio 没有在接收（发出的内容可在 DAZ 里用 Load from Blender 载入）",
 
     # ---- what a failed import left (rollback.py)
     "nothing was changed": "什么都没有改动",
@@ -287,9 +293,10 @@ MESSAGES = {
     # ---- the extension itself (__init__.py)
     "Ropeway could not load": "Ropeway 没能载入",
     "Ropeway's compiled module (dbb_format) did not load: {}. It is built for 64-bit Windows and Linux (this is {}); on "
-    "Windows, Smart App Control or an antivirus may block it (README).":
+    "Windows, Smart App Control or an antivirus may block it: double-click ropeway.exe and choose 3, which says what is "
+    "wrong.":
         "Ropeway 的编译模块（dbb_format）没能载入：{0}。它只支持 64 位 Windows 和 Linux（这里是 {1}）。在 Windows 上，"
-        "可能是智能应用控制或杀毒软件拦住了它（见 README）。",
+        "可能是智能应用控制或杀毒软件拦住了它：双击 ropeway.exe 选 3，它会说明哪里不对。",
     "Restart Blender to finish updating Ropeway": "重启 Blender 以完成 Ropeway 的更新",
 
     # ---- importing (importer.py, animation.py, hair.py, cameras.py)
@@ -343,15 +350,15 @@ MESSAGES = {
     # why a follower was not attached, or a figure to update not found
     "no bone {}": "没有骨骼 {0}",
     "joint {} moved": "关节 {0} 的位置不同",
-    "another rest shape": "静止身材不同",
+    "another rest shape": "静止体形不同",
     "{} in this scene is deformed by the Rigify rig {}, not by its Daz bones (a Rigify rig not made by Ropeway)":
         "场景里的 {0} 由 Rigify 骨架 {1} 带动，不是由它的 DAZ 骨骼带动（不是 Ropeway 生成的 Rigify 骨架）",
     "no {} from Daz Studio in this scene": "场景里没有从 DAZ Studio 导入的 {0}",
     "{} in this scene has another shape ({*}): its shape was applied in Blender, which Daz Studio does not have, or sent "
     "to Daz Studio without being applied in Blender":
-        "场景里的 {0} 身材不同（{1}）：在 Blender 里应用过身材而 DAZ Studio 没有，或者身材发到了 DAZ Studio 而 Blender 里没有应用",
+        "场景里的 {0} 体形不同（{1}）：在 Blender 里应用过体形而 DAZ Studio 没有，或者体形发到了 DAZ Studio 而 Blender 里没有应用",
     "{} in this scene has another shape ({*}): changed in Daz Studio since, or exported with other morphs":
-        "场景里的 {0} 身材不同（{1}）：之后在 DAZ Studio 里改过，或者导出时带的形变不同",
+        "场景里的 {0} 体形不同（{1}）：之后在 DAZ Studio 里改过，或者导出时带的形变不同",
     "{#} figures {} fit: select the one to attach to": "有 {0} 个 {1} 都符合：请选中要接到的那一个",
     "{} is hidden and {} brings bones of its own": "{0} 被隐藏了，而 {1} 自带骨骼要加进去",
     "sliders move bones of {}'s own": "滑块会移动 {0} 自己的骨骼",
@@ -413,7 +420,7 @@ MESSAGES = {
         "包里缺少它的形变 {0}：请带上以前发送时的那些形变",
     "the package has none of its corrective morphs: send it with them": "包里没有它的矫正形变：请带上它们发送",
     "{} is not in this view layer": "{0} 不在当前视图层里",
-    "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的身材滑块保持原值：{1}",
+    "{}: the shape sliders you set in Blender keep their values: {}": "{0}：你在 Blender 里调过的体形滑块保持原值：{1}",
     "{}: skewed in Daz Studio, not in Blender": "{0}：在 DAZ 里是斜切变形的，Blender 里没有斜切",
     "{#} hidden, as in Daz Studio: {}": "{0} 个和 DAZ 里一样隐藏着：{1}",
     "{#} hidden in the viewport, as in Daz Studio: {}": "{0} 个和 DAZ 里一样只在视口里隐藏：{1}",
@@ -425,13 +432,13 @@ MESSAGES = {
     "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
     "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or from an older version of "
     "Ropeway): {}": "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过，或者来自旧版本的 Ropeway）：{1}",
-    "{}: morphs this shape does not use any more are at 0: {}": "{0}：新身材不再用到的形变已设为 0：{1}",
-    "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新身材：{1}",
-    "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新身材：{1}",
-    "{}: bound to the shape before, bind them again: {}": "{0}：绑定的是原来的身材，请重新绑定：{1}",
-    "only the shape is updated; left out: {}": "这次只更新身材，没有导入：{0}",
+    "{}: morphs this shape does not use any more are at 0: {}": "{0}：新体形不再用到的形变已设为 0：{1}",
+    "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新体形：{1}",
+    "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新体形：{1}",
+    "{}: bound to the shape before, bind them again: {}": "{0}：绑定的是原来的体形，请重新绑定：{1}",
+    "only the shape is updated; left out: {}": "这次只更新体形，没有导入：{0}",
     "only the materials are updated; left out: {}": "这次只更新材质，没有导入：{0}",
-    "only the shape and the materials are updated; left out: {}": "这次只更新身材和材质，没有导入：{0}",
+    "only the shape and the materials are updated; left out: {}": "这次只更新体形和材质，没有导入：{0}",
     "the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and animation in "
     "Daz Studio's send dialog brings them)":
         "包里的动画没有套用：更新时 Blender 里的姿势和动画保持不变（要带过来，在 DAZ Studio 的发送窗口选“姿势和动画”）",
@@ -443,7 +450,7 @@ MESSAGES = {
     "{}: these surfaces have another material in Blender, which stays: {}":
         "{0}：这些表面在 Blender 里换成了别的材质，留着没动：{1}",
     "{}: materials linked from another file stay as they are: {}": "{0}：从别的文件链接来的材质留着没动：{1}",
-    "the shape you set in Blender was not applied to the rest pose again: {*}": "你在 Blender 里调的身材没能重新应用：{0}",
+    "the shape you set in Blender was not applied to the rest pose again: {*}": "你在 Blender 里调的体形没能重新应用：{0}",
     "{} was made again without {}": "{0} 已重新生成，但少了 {1}",
 
     # ---- the controls' formulas (formula.rs, sliders.rs, drivers.rs)
@@ -502,9 +509,9 @@ MESSAGES = {
 
     # ---- the figure's shape (shapes.py)
     "The figure has no shape sliders (send it from Daz Studio with a shape group)":
-        "人物没有身材滑块（请从 DAZ Studio 连同身材组一起发送）",
-    "The shape sliders are at the rest shape already": "身材滑块已经是静止身材",
-    "The shape is locked by the Rigify rig {}: Unlock Shape first": "身材被 Rigify 控制骨架 {0} 锁定：请先点“解锁身材”",
+        "人物没有体形滑块（请从 DAZ Studio 连同体形组一起发送）",
+    "The shape sliders are at the rest shape already": "体形滑块已经是静止体形",
+    "The shape is locked by the Rigify rig {}: Unlock Shape first": "体形被 Rigify 控制骨架 {0} 锁定：请先点“解锁体形”",
     "{} deforms two meshes from the same Daz object ({}): delete the copy, or take its Armature modifier off":
         "{0} 带动了来自同一个 DAZ 物体（{1}）的两个网格：请删掉副本，或去掉副本的骨架修改器",
     "{}: its figure's mesh, with the formulas it was imported with, is not in the scene":
@@ -512,16 +519,16 @@ MESSAGES = {
     "{} is hidden or cannot be selected: its rest bones are edited, show it first":
         "{0} 被隐藏或不能选中：要改它的静止骨骼，请先让它显示出来",
     "{}: at this shape the end of {} passes its joint centre, which turns the bone around; nothing changed":
-        "{0}：在这个身材下，{1} 的末端越过了它的关节，骨骼会反向；什么都没有改动",
+        "{0}：在这个体形下，{1} 的末端越过了它的关节，骨骼会反向；什么都没有改动",
     "{}: the shape was applied, but the Rigify rig {} was not made again ({*}): Edit > Undo takes it back":
-        "{0}：身材已应用，但 Rigify 控制骨架 {1} 没能重新生成（{2}）：可用 编辑 > 撤销 退回",
+        "{0}：体形已应用，但 Rigify 控制骨架 {1} 没能重新生成（{2}）：可用 编辑 > 撤销 退回",
 
     # ---- Rigify (rigify_rig.py)
     "Rigify is not enabled (Edit > Preferences > Add-ons > Rigify)": "Rigify 没有启用（编辑 > 偏好设置 > 插件 > Rigify）",
     "select the armature of a figure imported from Daz": "请选中从 DAZ 导入的人物的骨架",
     "{} already has the Rigify rig {}": "{0} 已经有 Rigify 控制骨架 {1}",
     "{}'s shape sliders differ from the shape sent from Daz ({}): Reset Daz Sliders first":
-        "{0} 的身材滑块和从 DAZ 发来时不同（{1}）：请先点“DAZ 滑块归零”",
+        "{0} 的体形滑块和从 DAZ 发来时不同（{1}）：请先点“DAZ 滑块归零”",
     "{} is not a Genesis 9, 8, 8.1 or 3 armature (missing {})": "{0} 不是 Genesis 9、8、8.1、3 的骨架（缺少 {1}）",
     "Rigify did not add its human metarig": "Rigify 没有加上它的人体元骨架",
     "Rigify's human metarig has no bone {}": "Rigify 的人体元骨架没有骨骼 {0}",
@@ -566,9 +573,9 @@ MESSAGES = {
     "{}: the geograft's vertex pairs ({}) are missing; import it again": "{0}：几何嫁接体的顶点对应（{1}）没有了；请重新导入",
     "{}: bone parents form a loop": "{0}：骨骼的父子关系成环",
     "{} has no bones imported from Daz": "{0} 没有从 DAZ 导入的骨骼",
-    "the animation starts at frame {#}; Daz Studio's timeline starts at frame 0":
-        "动画从第 {0} 帧开始，而 DAZ Studio 的时间线从第 0 帧开始",
-    "the frame range {#} to {#} is empty": "帧范围 {0} 到 {1} 是空的",
+    "the animation starts at frame {#}, and Daz Studio's timeline at 0: set the frame range's Start to 0 or more":
+        "动画从第 {0} 帧开始，而 DAZ Studio 的时间线从 0 开始：请把帧范围的起始帧设成 0 或更大",
+    "the frame range {#} to {#} is empty: set End after Start": "帧范围 {0} 到 {1} 是空的：请把结束帧设在起始帧之后",
     "{}: the figure's own movement is not exported (it was imported from a package without the figure node's rotation "
     "order; import it from Daz again)":
         "{0}：人物整体的移动没有导出（导入它的交换包里没有人物节点的旋转顺序；请从 DAZ 重新导入）",
@@ -578,14 +585,14 @@ MESSAGES = {
     "{}: {#} sliders cannot be named in a Daz pose preset and keep their value in Daz, e.g. {}":
         "{0}：{1} 个滑块写不进 DAZ 姿势预设，在 DAZ 里保持原来的值，例如 {2}",
     "{}: {#} shape sliders cannot be named in a Daz shape preset and keep their value in Daz, e.g. {}":
-        "{0}：{1} 个身材滑块写不进 DAZ 身材预设，在 DAZ 里保持原来的值，例如 {2}",
+        "{0}：{1} 个体形滑块写不进 DAZ 体形预设，在 DAZ 里保持原来的值，例如 {2}",
     "{} was imported without its formulas (before version 0.3.0): its pose preset holds what Blender shows, and Daz adds "
     "what formulas give (twist bones, eyes, sliders' parts) when the preset is loaded on its own; \"Load from Blender\" "
     "corrects it. Send the figure from Daz again":
         "{0} 导入时没有带公式（0.3.0 以前的版本）：姿势预设里是 Blender 显示的姿势，单独载入预设时 DAZ 会再加上公式给的部分"
         "（扭转骨骼、眼睛、滑块带动的部分）；用 Load from Blender 载入会自动改正。请从 DAZ 重新发送人物",
     "{}: the formulas' parts stay in the pose preset ({*})": "{0}：公式给的部分留在了姿势预设里（{1}）",
-    "no package folder given": "没有指定交换包文件夹",
+    "Choose a package folder": "请选一个交换包文件夹",
     "put the package folder outside the content directory (Daz would list it as content)":
         "请把交换包文件夹放到内容目录外面（否则 DAZ 会把它列成内容）",
     "no camera to export: select one": "没有可导出的相机：请选中一台",
@@ -599,12 +606,13 @@ MESSAGES = {
     "{}: what was sculpted on the Basis is the shape key {} now": "{0}：Basis 上的雕刻现在是形态键 {1}",
     "{}: what is sculpted on its Basis is not sent (Send to Daz in Blender's sidebar sends it as a shape key)":
         "{0}：直接雕在 Basis 上的改动没有发送（用 Blender 侧栏的“发送到 DAZ”会把它作为形态键送出）",
-    "shape key {} does not move any vertex": "形态键 {0} 没有移动任何顶点",
+    "shape key {} does not move any vertex: sculpt on it or pick another one":
+        "形态键 {0} 没有移动任何顶点：请在它上面雕刻，或者换一个",
     "{} is already a Daz morph of {}; rename the shape key": "{1} 已经有叫 {0} 的 DAZ 形变；请给形态键改名",
     "the animation is written as a pose preset: turn on the pose too": "动画是作为姿势预设写出的：请把姿势也勾上",
     "{} has no armature to take a pose from": "{0} 没有骨架，取不到姿势",
     "nothing to export: pick a shape key, the pose or the sculpted detail (the shape goes when it differs from the one "
-    "Daz has)": "没有可导出的内容：请选形态键、姿势或雕刻细节（身材和 DAZ 里不同时会自动带上）",
+    "Daz has)": "没有可导出的内容：请选形态键、姿势或雕刻细节（体形和 DAZ 里不同时会自动带上）",
     "{}: what is sculpted on {} above the base level is not sent ({*})": "{0}：{1} 上基础级别以上的雕刻没有发送（{2}）",
     'turn on "Bake sculpted detail"': "要发送请勾选“烘焙雕刻细节”",
     "{} may use only letters, digits and '_'": "{0} 只能用字母、数字和 '_'",
@@ -658,7 +666,7 @@ MESSAGES = {
     "{} came from Daz; send changes to it as morphs (File > Export > Daz Morph and Pose)":
         "{0} 是从 DAZ 来的；它的改动请作为形变发送（文件 > 导出 > DAZ 形变和姿势）",
     "pick the Daz figure the clothing is for": "请选服装要穿到的 DAZ 人物",
-    "unknown projection {}": "未知的权重来源 {0}",
+    "there is no weight projection {}": "没有名为 {0} 的权重来源",
     "{} has a vertex at an invalid position": "{0} 有顶点的位置无效",
     "{} has no faces": "{0} 没有面",
     "{}: image {} is {*}; save it as a picture file to send it to Daz": "{0}：图像 {1} {2}；存成图片文件才能发到 DAZ",
@@ -793,7 +801,7 @@ MESSAGES = {
     "Without correctives, as a formula of {} cannot be worked out ({}): {}": "没有带修正形态，因为 {0} 有一条公式算不出来（{1}）：{2}",
     "{} is mirrored by a negative scale, which no engine's skeleton can have: make its scale positive first":
         "{0} 的缩放是负数（镜像），引擎的骨架不支持：请先把缩放改成正数",
-    "Set to 0 in the file, as they are no part of the body's shape: {}": "文件里按 0 处理，因为不属于身材：{0}",
+    "Set to 0 in the file, as they are no part of the body's shape: {}": "文件里按 0 处理，因为不属于体形：{0}",
     "The animation has the bones they turn, not their shapes: {}": "动画里只有它们转动的骨骼，没有它们的形态：{0}",
     "They turn bones of the body, so they are no shape keys in the file: {}":
         "没有导出成形态键，因为会转动身体的骨骼：{0}",
@@ -849,8 +857,8 @@ MESSAGES = {
     "morph {} on {}": "形变 {0}（{1}）",
     "morph {} (updated)": "形变 {0}（已更新）",
     "morph {} (updated) on {}": "形变 {0}（{1}，已更新）",
-    "shape {} ({#} sliders)": "身材 {0}（{1} 个滑块）",
-    "shape {} ({#} sliders) on {}": "身材 {0}（{2}，{1} 个滑块）",
+    "shape {} ({#} sliders)": "体形 {0}（{1} 个滑块）",
+    "shape {} ({#} sliders) on {}": "体形 {0}（{2}，{1} 个滑块）",
     "pose {} ({#} channels)": "姿势 {0}（{1} 个通道）",
     "pose {} ({#} channels) on {}": "姿势 {0}（{2}，{1} 个通道）",
     "pose {} ({#} channels, {#} frames)": "姿势 {0}（{1} 个通道，{2} 帧）",
@@ -876,8 +884,9 @@ MESSAGES = {
     "the request's id {} is not its file's": "请求的编号 {0} 和它的文件名不一致",
     "unknown action {}": "不认识的操作 {0}",
     "{} is not a mailbox message": "{0} 不是 Ropeway 的信箱消息",
-    "{} has mailbox version {}; this script reads {} (update the Blender add-on and the Daz scripts together)":
-        "{0} 的信箱版本是 {1}，DAZ 脚本读的是 {2}（请把 Blender 扩展和 DAZ 脚本一起更新）",
+    "{} has mailbox version {}; this script reads {} (close both programs, run ropeway.exe of the newer package and choose "
+    "1)":
+        "{0} 的信箱版本是 {1}，DAZ 脚本读的是 {2}（请关掉两个程序，双击较新的发布包里的 ropeway.exe，选 1）",
     "there is nothing in it to load": "包里没有可载入的内容",
     "new objects ({})": "新加的物体（{0}）",
     "new morphs ({})": "新加的形变（{0}）",
@@ -890,13 +899,15 @@ MESSAGES = {
     "{} is compressed; this loader reads the uncompressed files the Blender add-on writes":
         "{0} 是压缩过的；这里只读 Blender 扩展写出的未压缩文件",
     "{} is not a Ropeway exchange package": "{0} 不是 Ropeway 的交换包",
-    "{} has format {}; this script reads {} (update the Blender add-on and the Daz scripts together)":
-        "{0} 的格式是 {1}，DAZ 脚本读的是 {2}（请把 Blender 扩展和 DAZ 脚本一起更新）",
+    "{} has format {}; this script reads {} (close both programs, run ropeway.exe of the newer package and choose "
+    "1)":
+        "{0} 的格式是 {1}，DAZ 脚本读的是 {2}（请关掉两个程序，双击较新的发布包里的 ropeway.exe，选 1）",
     "{} was written for Blender (direction {}), not for Daz": "{0} 是写给 Blender 的（方向 {1}），不是给 DAZ 的",
     "no figure in the scene matches {} (load it first)": "DAZ 场景里没有和 {0} 对应的人物（请先载入它）",
     "several figures match {}: select the one to use": "DAZ 场景里有几个人物都符合 {0}：请选中要用的那个",
     "{} holds no morph": "{0} 里没有形变",
-    "made for {#} vertices, {} has {#}": "它是给 {0} 个顶点做的，而 {1} 有 {2} 个",
+    "made for {#} vertices, {} has {#}: select the figure it came from; if its mesh has changed, send it to Blender again":
+        "它是给 {0} 个顶点做的，而 {1} 有 {2} 个：请选中它原来的那个人物；人物的网格改过的话，重新发到 Blender",
     "already a morph of {} ({}); rename the shape key in Blender": "{0} 已经有同名的形变（{1}）；请在 Blender 里给形态键改名",
     "Daz did not load {} (see Help > Troubleshooting > View Log File)":
         "DAZ 没有载入 {0}（见 DAZ 的 Help > Troubleshooting > View Log File）",
@@ -919,22 +930,23 @@ MESSAGES = {
     "{}: {} is {#} instead of {#} at frame {#} (and {#} more frames) (outside its limits {#} to {#}; turn limits off to "
     "reach it)": "{0}：第 {4} 帧的 {1} 是 {2}，应为 {3}（还有 {5} 帧；超出了 {6} 到 {7} 的限位；关掉限位才能到）",
     "{}: {#} shape sliders of {} are animated; only frame 0 was set, e.g. {}":
-        "{0}：{2} 有 {1} 个身材滑块带动画；只设了第 0 帧，例如 {3}",
+        "{0}：{2} 有 {1} 个体形滑块带动画；只设了第 0 帧，例如 {3}",
     "Daz Studio's frame rate is 4800 over a whole number: {#} fps became {#} fps":
         "DAZ Studio 的帧率只能是 4800 除以整数：{0} 帧/秒改成了 {1} 帧/秒",
     "{} has no key at frame {#}": "{0} 在第 {1} 帧没有关键帧",
-    "{} has no material {}": "{0} 没有材质 {1}",
-    "{} ({}) has no {} property; displacement maps need an Iray Uber material":
-        "{0}（{1}）没有属性 {2}；置换贴图需要 Iray Uber 材质",
-    "the map {} is missing": "找不到贴图 {0}",
+    "{} has no material {}: send the figure to Blender again": "{0} 没有材质 {1}：请把人物重新发到 Blender",
+    "{} ({}) has no {} property: displacement maps need an Iray Uber material, so give it one":
+        "{0}（{1}）没有属性 {2}：置换贴图需要 Iray Uber 材质，请给它换成这种",
+    "the map {} is missing: send it from Blender again": "找不到贴图 {0}：请从 Blender 重新发送",
     "{} / {}: displacement map {} replaced": "{0} / {1}：原来的置换贴图 {2} 已换掉",
-    "Daz could not load {}": "DAZ 载入不了 {0}",
+    "Daz could not load {}: look at the picture, then send it from Blender again":
+        "DAZ 载入不了 {0}：请看看这张图片能不能打开，再从 Blender 重新发送",
     "the mesh smoothing modifier has no {}": "网格平滑修改器没有属性 {0}",
     "{}: Daz did not take the smoothing settings ({})": "{0}：DAZ 没有接受平滑设置（{1}）",
     "{}: Daz kept the content type {}, not {}": "{0}：DAZ 保留了内容类型 {1}，没有改成 {2}",
     "Daz could not save {} (error {})": "DAZ 存不了 {0}（错误 {1}）",
-    "the clothing file {} is missing": "找不到服装文件 {0}",
-    "the prop file {} is missing": "找不到道具文件 {0}",
+    "the clothing file {} is missing: send it from Blender again": "找不到服装文件 {0}：请从 Blender 重新发送",
+    "the prop file {} is missing: send it from Blender again": "找不到道具文件 {0}：请从 Blender 重新发送",
     "Daz did not load {} from {}": "DAZ 没能从 {1} 载入 {0}",
     "{}: {} has no {} projection template; weights come from the figure itself":
         "{0}：{1} 没有 {2} 投影模板；权重取自人物本身",
@@ -943,7 +955,8 @@ MESSAGES = {
     "{}: {} is in {}, which Blender does not have: its own movement is off by where that stands (send both to Blender, "
     "then it fits)":
         "{0}：{1} 在 {2} 里，Blender 里没有它：人物自己的移动会偏，差的就是它所在的位置（把两样都送到 Blender 就对得上了）",
-    "the Transfer Utility did not fit {} to {}": "Transfer Utility 没能把 {0} 穿到 {1} 身上",
+    "the Transfer Utility did not fit {} to {}: send it as a prop, then fit it with Edit > Object > Transfer Utility":
+        "Transfer Utility 没能把 {0} 穿到 {1} 身上：请把它作为道具发送，再用 DAZ 的 Edit > Object > Transfer Utility 穿上",
     "{}: up to {#} cm from where it was modelled; the Transfer Utility carries the figure's morphs that are on through its "
     "projection, which is not exact":
         "{0}：和建模时的位置最多差 {1} 厘米；Transfer Utility 投影时会带上人物当前开着的形变，不完全精确",

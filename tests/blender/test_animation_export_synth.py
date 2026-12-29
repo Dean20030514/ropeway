@@ -188,7 +188,7 @@ def main():
             export("Negative", animation=True, frame_start=-2, frame_end=4)
             checks["negative_start_refused"] = False
         except exporter.ExportError_ as e:
-            checks["negative_start_refused"] = "frame 0" in str(e)
+            checks["negative_start_refused"] = "timeline at 0" in str(e)
 
         # an IK target and a second armature move the bones: nothing keyed on them, the preset follows Blender
         target = bpy.data.objects.new("IKTarget", None)

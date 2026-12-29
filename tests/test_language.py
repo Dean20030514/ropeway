@@ -93,7 +93,7 @@ def messages(source):
             found = n.exc.args
         elif isinstance(n, ast.Call):
             name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
-            if name in SHOWN_BY:
+            if name in SHOWN_BY or name == "note" and ast.unparse(n.func).endswith("report.note"):
                 found = n.args
             elif name == "append" and isinstance(n.func, ast.Attribute) and getattr(n.func.value, "id", "") in LISTS:
                 found = n.args
@@ -228,7 +228,8 @@ class SentencesTest(unittest.TestCase):
                 ("Imported 3 objects with 1 groups, 3 instances of Chair in 2.5 s",
                  "已导入 3 个物体（1 个群组、Chair 的实例 3 个），用时 2.5 秒"),
                 ("Genesis 9: controls not driven: unknown control 'a b'", "Genesis 9：控制项没有生效：控制项 'a b' 不存在"),
-                ("Blender imported 2 objects: Cube, Hat (warnings: 1)", "Blender 已导入 2 个物体：Cube, Hat（1 条警告）"),
+                ("Blender imported 2 objects: Cube, Hat", "Blender 已导入 2 个物体：Cube, Hat"),
+                ("1 warnings, 2 notes", "1 条警告，2 条说明"),
                 ("Skirt: imported on its own, not attached (no Genesis 9 from Daz Studio in this scene)",
                  "Skirt：单独导入，没有接到人物上（场景里没有从 DAZ Studio 导入的 Genesis 9）"),
                 ("G9: 9 sliders not in Rig, left out: a, b, c and 3 more", "G9：9 个滑块在 Rig 里没有，已略过：a, b, c 和另外 3 个"),
@@ -263,7 +264,7 @@ class SentencesTest(unittest.TestCase):
         """Chinese breaks between characters, other text at spaces, and no line starts with a comma or full stop."""
         fits = lambda line: len(line) <= 6
         self.assertEqual(language.wrap("已经写出两个文件，然后停下", fits), ["已经写出两个", "文件，然后停", "下"])
-        self.assertEqual(language.wrap("已写出两个文，停", fits), ["已写出两个文，", "停"])
+        self.assertEqual(language.wrap("已写出两个文，停", fits), ["已写出两个", "文，停"])
         self.assertEqual(language.wrap("one two three_four 五六", fits), ["one", "two", "three_four", "五六"])
         self.assertEqual(language.wrap("", fits), [])
 

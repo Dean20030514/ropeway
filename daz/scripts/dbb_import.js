@@ -83,7 +83,7 @@ function readManifest(path) {
     }
     if (m.format_version !== FORMAT_VERSION) {
         throw new Error(path + " has format " + m.format_version + "; this script reads " + FORMAT_VERSION
-            + " (update the Blender add-on and the Daz scripts together)");
+            + " (close both programs, run ropeway.exe of the newer package and choose 1)");
     }
     if (m.direction !== "blender_to_daz") {
         throw new Error(path + " was written for Blender (direction " + m.direction + "), not for Daz");
@@ -197,7 +197,8 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
     const obj = fig.getObject();
     const nv = obj.getCurrentShape().getGeometry().getNumVertices();
     if (lib.morph.vertex_count !== nv) {
-        throw new Error("made for " + lib.morph.vertex_count + " vertices, " + fig.getLabel() + " has " + nv);
+        throw new Error("made for " + lib.morph.vertex_count + " vertices, " + fig.getLabel() + " has " + nv
+                + ": select the figure it came from; if its mesh has changed, send it to Blender again");
     }
     const cm = App.getContentMgr();
     const mapped = !!cm.contentDirectoryIsMapped(asset.content_dir);
@@ -660,19 +661,19 @@ function loadDisplacement(fig, asset, warnings) {
         }
     }
     if (!mat) {
-        throw new Error(fig.getLabel() + " has no material " + asset.material);
+        throw new Error(fig.getLabel() + " has no material " + asset.material + ": send the figure to Blender again");
     }
     const props = {};
     DISPLACEMENT.forEach(function (label) {
         const p = mat.findProperty(label) || mat.findPropertyByLabel(label);
         if (!p) {
             throw new Error(asset.material + " (" + mat.className() + ") has no " + label
-                + " property; displacement maps need an Iray Uber material");
+                + " property: displacement maps need an Iray Uber material, so give it one");
         }
         props[label] = p;
     });
     if (!new DzFileInfo(asset.path).exists()) {
-        throw new Error("the map " + asset.path + " is missing");
+        throw new Error("the map " + asset.path + " is missing: send it from Blender again");
     }
     const strength = props["Displacement Strength"];
     const old = strength.getMapValue();
@@ -682,7 +683,7 @@ function loadDisplacement(fig, asset, warnings) {
     }
     const tex = App.getImageMgr().getImage(asset.path);
     if (!tex) {
-        throw new Error("Daz could not load " + asset.path);
+        throw new Error("Daz could not load " + asset.path + ": look at the picture, then send it from Blender again");
     }
     tex.setGamma(1.0); // the image manager's gamma 0 (automatic) would read the grey values as sRGB
     strength.setMap(tex);
@@ -903,7 +904,7 @@ function fitClothing(fig, asset, warnings) {
     // spec/FORMAT.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
     // back, and save it when asked
     if (!new DzFileInfo(asset.path).exists()) {
-        throw new Error("the clothing file " + asset.path + " is missing");
+        throw new Error("the clothing file " + asset.path + " is missing: send it from Blender again");
     }
     const author = (function () {
         try {
@@ -961,7 +962,8 @@ function fitClothing(fig, asset, warnings) {
             })[0] || null;
         }
         if (!item) {
-            throw new Error("the Transfer Utility did not fit " + label + " to " + fig.getLabel());
+            throw new Error("the Transfer Utility did not fit " + label + " to " + fig.getLabel()
+            + ": send it as a prop, then fit it with Edit > Object > Transfer Utility");
         }
         if (String(item.getName()) !== asset.name) {
             item.setName(asset.name); // the Transfer Utility appends the vertex count (DS 6.26)
@@ -1018,7 +1020,7 @@ function loadProps(path, assets, warnings) {
     // The scene file `path`, which holds a prop and what is parented to it, merged as File > Merge does; `assets` are
     // the props in it. Returns a row of the report for each.
     if (!new DzFileInfo(path).exists()) {
-        throw new Error("the prop file " + path + " is missing");
+        throw new Error("the prop file " + path + " is missing: send it from Blender again");
     }
     const known = {};
     const labels = {};

@@ -65,7 +65,7 @@ def _load_module():
         # extension in Preferences reports the message; one enabled at startup would fail silently without the popup
         message = (f"Ropeway's compiled module (dbb_format) did not load: {str(e).rstrip('.。')}. It is built for 64-bit "
                    f"Windows and Linux (this is {sys.platform}); on Windows, Smart App Control or an antivirus may "
-                   "block it (README).")
+                   "block it: double-click ropeway.exe and choose 3, which says what is wrong.")
         print(f"Ropeway: {message}")
         _popup("Ropeway could not load", message)
         del sys.modules[language.__name__]  # as if never imported: enabling a repaired installation reads its file again
@@ -124,7 +124,6 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
     def draw(self, context):
         layout = self.layout
         _draw_problem(layout, context)
-        layout.label(text="Content directory for exports to Daz")
         layout.prop(self, "content_dir")
         layout.prop(self, "listen_for_daz")
         layout.prop(self, "listen_for_ai")
@@ -152,7 +151,6 @@ class ROPEWAY_PT_notice(bpy.types.Panel):
 # Simplified Chinese for the names and labels above (language.py has the messages); daz.py and ai/panel.py have theirs
 TRANSLATIONS = {
     "Daz Content Directory": "DAZ 内容目录",
-    "Content directory for exports to Daz": "导出到 DAZ 用的内容目录",
     "Listen for Daz Studio": "接收 DAZ Studio 发来的内容",
     "Listen for AI Assistants": "接收 AI 助手的请求",
     "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)":

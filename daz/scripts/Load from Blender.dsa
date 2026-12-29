@@ -141,7 +141,7 @@
                 warnings: handled.gone ? [] : [handled.message], timings: { total: 0 } };
         }
     } catch (e) {
-        result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
+        result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message + "; send it from Blender again"], timings: { total: 0 } };
     } finally {
         clearBusyCursor();
     }

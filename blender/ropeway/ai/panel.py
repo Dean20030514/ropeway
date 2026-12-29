@@ -8,7 +8,6 @@ and the switch for running AI-written Python, off at every start (rule B5)."""
 import bpy
 
 from .. import listen
-from ..language import draw_text
 
 # names, descriptions and fixed labels in Simplified Chinese (language.py)
 TRANSLATIONS = {
@@ -16,8 +15,9 @@ TRANSLATIONS = {
     "Allow AI Python (This Session)": "允许 AI 运行 Python（本次会话）",
     ("Let AI assistants run Python code in this Blender until it closes; their client still asks you "
      "before each call"): "让 AI 助手在这个 Blender 关闭前可以运行 Python 代码；它们的客户端每次调用前仍会问你",
-    "AI Python is allowed until Blender closes": "关闭 Blender 前都允许 AI 运行 Python",
-    "AI Python is off": "AI 运行 Python 已关闭",
+    "AI assistants can use this Blender": "AI 助手可以操作这个 Blender",
+    "Not listening for AI assistants": "没有在接收 AI 助手的请求",
+    "AI Python Is Allowed Until Blender Closes": "关闭 Blender 前都允许 AI 运行 Python",
 }
 
 
@@ -46,17 +46,15 @@ class DBMCP_PT_panel(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         addon = context.preferences.addons.get(__package__.rpartition(".")[0])
-        if addon:
-            layout.prop(addon.preferences, "listen_for_ai")
-        listening = listen.serves_ai()
-        col = layout.column(align=True)
-        col.label(text="Listening" if listening else "Not listening", icon="CHECKMARK" if listening else "X")
-        if listening:
-            draw_text(col, context, f"process {listen.state['listener'].pid}")
+        if listen.serves_ai():
+            layout.label(text="AI assistants can use this Blender", icon="CHECKMARK")
+        else:
+            layout.label(text="Not listening for AI assistants", icon="X")
+            if addon:
+                layout.prop(addon.preferences, "listen_for_ai")
         on = listen.state["allow_python"]
-        layout.operator(DBMCP_OT_allow_python.bl_idname, depress=on, icon="CONSOLE")
-        layout.label(text="AI Python is allowed until Blender closes" if on else "AI Python is off",
-                     icon="ERROR" if on else "LOCKED")
+        layout.operator(DBMCP_OT_allow_python.bl_idname, depress=on, icon="ERROR" if on else "LOCKED",
+                        text="AI Python Is Allowed Until Blender Closes" if on else "Allow AI Python (This Session)")
 
 
 CLASSES = (DBMCP_OT_allow_python, DBMCP_PT_panel)

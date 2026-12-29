@@ -829,15 +829,15 @@ def _kept(label, changes, report):
     """Warnings for the materials the update `changes` left as they are."""
     kept = changes.kept
     if kept["edited"]:
-        report.warn(f"{label}: materials you edited in Blender stay as they are, not as in Daz Studio now: "
+        report.note(f"{label}: materials you edited in Blender stay as they are, not as in Daz Studio now: "
                     f"{some(kept['edited'])}")
     if kept["unknown"]:
-        report.warn(f"{label}: materials from an older version of Ropeway stay as they are, as they may be edited in "
+        report.note(f"{label}: materials from an older version of Ropeway stay as they are, as they may be edited in "
                     f"Blender: {some(kept['unknown'])}")
     if kept["other"]:
-        report.warn(f"{label}: these surfaces have another material in Blender, which stays: {some(kept['other'])}")
+        report.note(f"{label}: these surfaces have another material in Blender, which stays: {some(kept['other'])}")
     if kept["linked"]:
-        report.warn(f"{label}: materials linked from another file stay as they are: {some(kept['linked'])}")
+        report.note(f"{label}: materials linked from another file stay as they are: {some(kept['linked'])}")
 
 
 # ------------------------------------------------------------------ the update
@@ -848,15 +848,15 @@ def _said(p, done, report):
     names = {str(s["id"]): s["label"] for s in p["rig"].get("dbb_sliders", [])}
     yours = [names[c] for c, v in p["yours"].items() if abs(v - p["shape"][c]) > shapes.TOLERANCE]
     if yours:
-        report.warn(f"{label}: the shape sliders you set in Blender keep their values: {some(yours)}")
+        report.note(f"{label}: the shape sliders you set in Blender keep their values: {some(yours)}")
     for obj, keys in done["keys"].items():
         if keys["kept"]:
-            report.warn(f"{obj}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or "
+            report.note(f"{obj}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or "
                         f"from an older version of Ropeway): {some(keys['kept'])}")
         if keys["yours"]:
-            report.warn(f"{obj}: shape keys keep the values you gave them: {some(keys['yours'])}")
+            report.note(f"{obj}: shape keys keep the values you gave them: {some(keys['yours'])}")
         if keys["unused"]:
-            report.warn(f"{obj}: morphs this shape does not use any more are at 0: {some(keys['unused'])}")
+            report.note(f"{obj}: morphs this shape does not use any more are at 0: {some(keys['unused'])}")
     if p["left"]:
         left = some([o.name for o, _k in p["left"]])
         report.warn(f"{label}: not in the package, so not fitted to the new shape: {left}")
@@ -924,13 +924,13 @@ def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materia
     kind = " and ".join(["shape"] * shape + ["materials"] * materials)
     if rest:
         if not materials:
-            report.warn(f"only the shape is updated; left out: {some(rest)}")
+            report.note(f"only the shape is updated; left out: {some(rest)}")
         elif not shape:
-            report.warn(f"only the materials are updated; left out: {some(rest)}")
+            report.note(f"only the materials are updated; left out: {some(rest)}")
         else:
-            report.warn(f"only the shape and the materials are updated; left out: {some(rest)}")
+            report.note(f"only the shape and the materials are updated; left out: {some(rest)}")
     if pkg.manifest.get("timeline") is not None and any(r.get("animation") for r in ordered):
-        report.warn("the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and "
+        report.note("the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and "
                     "animation in Daz Studio's send dialog brings them)")
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()

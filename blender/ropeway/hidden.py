@@ -76,7 +76,7 @@ def parts(ordered, objects, made, grafts, surfaces, report):
                     marks[i] = True
                 importer._set_attribute(me, name, "BOOLEAN", "FACE", marks)
             if rec["id"] == rid:
-                report.warn(f"{rec['label']}: {len(always) + len(render)} faces hidden, as in Daz Studio")
+                report.note(f"{rec['label']}: {len(always) + len(render)} faces hidden, as in Daz Studio")
         _modifier(made[rid])
 
 
@@ -111,8 +111,8 @@ def things(context, ordered, made, rigs, lights, made_lights, instances, copied,
         _hide(context, obj, *_flags(rec), shown)
     both, viewport, render = said.values()
     if both:
-        report.warn(f"{len(both)} hidden, as in Daz Studio: {some(both, 5)}")
+        report.note(f"{len(both)} hidden, as in Daz Studio: {some(both, 5)}")
     if viewport:
-        report.warn(f"{len(viewport)} hidden in the viewport, as in Daz Studio: {some(viewport, 5)}")
+        report.note(f"{len(viewport)} hidden in the viewport, as in Daz Studio: {some(viewport, 5)}")
     if render:
-        report.warn(f"{len(render)} hidden in renders, as in Daz Studio: {some(render, 5)}")
+        report.note(f"{len(render)} hidden in renders, as in Daz Studio: {some(render, 5)}")

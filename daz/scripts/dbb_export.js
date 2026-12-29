@@ -51,16 +51,27 @@ const writeText = util.writeText;
 const readText = util.readText;
 const folderOf = util.folderOf;
 
+function noFolder(path) {
+    return new Error("cannot create folder " + path + ": choose another folder under Advanced");
+}
+
+// A warning that asks nothing of the user: what goes is as it should be, or as good as Blender can have it (root plan
+// item 123). The report has these also as `notes`, and Send to Blender stays quiet when there is nothing else.
+function note(warnings, text) {
+    warnings.push(text);
+    warnings.notes = (warnings.notes || []).concat([text]);
+}
+
 function prepareFolder(folder, keepFiles) {
     // keepFiles (a pose update): only the object files go; textures, strands and caches a Blender scene may still use
     // stay
     const dir = new DzDir(folder);
     if (!dir.exists() && !dir.mkpath(folder)) {
-        throw new Error("cannot create folder " + folder);
+        throw noFolder(folder);
     }
     const objects = folder + "/objects";
     if (!new DzDir(objects).exists() && !dir.mkpath(objects)) {
-        throw new Error("cannot create folder " + objects);
+        throw noFolder(objects);
     }
     // A package written earlier into the same folder: its files go, so none are left over. Only those the exporter wrote
     // for the objects its manifest lists and the textures these name, never another file: the user chose the folder.
@@ -1353,7 +1364,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
         const id = idOf(prop);
         if (!(id in controls)) {
             if (ch) {
-                warnings.push(label + ": " + id + " (a bone " + ch.channel + ") drives a formula; its current value is used");
+                note(warnings, label + ": " + id + " (a bone " + ch.channel + ") drives a formula; its current value is used");
                 controls[id] = constant(prop, id);
             } else if (!isPoseDriven(prop) && !isSliderDriven(prop)) {
                 controls[id] = constant(prop, id);
@@ -1370,7 +1381,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
         for (let i = 0; i < n; i++) {
             const c = prop.getController(i);
             if (!c || !c.inherits || !c.inherits("DzERCLink")) {
-                warnings.push(label + ": " + id + ": controller " + (c ? c.className() : "null") + " not supported; left out");
+                note(warnings, label + ": " + id + ": controller " + (c ? c.className() : "null") + " not supported; left out");
                 continue;
             }
             if (c.active === false) {
@@ -1379,7 +1390,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             const op = ERC_OPS[c.type];
             const src = c.getProperty ? c.getProperty() : null;
             if (!op || !src) {
-                warnings.push(label + ": " + id + ": ERC type " + c.type + " not supported; left out");
+                note(warnings, label + ": " + id + ": ERC type " + c.type + " not supported; left out");
                 continue;
             }
             const inp = { op: op, source: visit(src) };
@@ -1392,7 +1403,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
                 }
                 inp.interpolation = ERC_INTERPOLATION[c.keyInterpolation] || "tcb";
                 if (tcb) {
-                    warnings.push(label + ": " + id + ": spline tension/continuity/bias other than 0 written as 0");
+                    note(warnings, label + ": " + id + ": spline tension/continuity/bias other than 0 written as 0");
                 }
             } else {
                 inp.scalar = Number(c.scalar);
@@ -1409,7 +1420,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
                 addend: -Number(fp.getDefaultValue ? fp.getDefaultValue() : 0) });
         }
         if (prop.isLinked && prop.isLinked()) {
-            warnings.push(label + ": " + id + " is linked to another property; the link is not exported");
+            note(warnings, label + ": " + id + " is linked to another property; the link is not exported");
         }
         return record(prop, id, rawValue(prop), !!(prop.isClamped && prop.isClamped()), inputs);
     }
@@ -1504,7 +1515,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             return;
         }
         if (axis !== "general") {
-            warnings.push(label + ": " + where + " scale " + axis + " follows a slider; its current value is used");
+            note(warnings, label + ": " + where + " scale " + axis + " follows a slider; its current value is used");
             return;
         }
         const id = idOf(c);
@@ -1600,7 +1611,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
         const o = figure.getOrigin ? vec3(figure.getOrigin()) : [0, 0, 0];
         const fsLive = fs && fs.getNumControllers && fs.getNumControllers() && isSliderDriven(fs) && !isPoseDriven(fs);
         if (fsLive && Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) > CONSTANT_PART) {
-            warnings.push(label + ": the figure's scale follows a slider but its centre is not at its origin; "
+            note(warnings, label + ": the figure's scale follows a slider but its centre is not at its origin; "
                 + "its current value is used");
         } else if (fs) {
             scaleChannel(fs, null, "general");
@@ -1927,7 +1938,7 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
         });
     });
     if (missing.length && !restOnly) {
-        warnings.push("morphs not found: " + missing.join(", "));
+        warnings.push("morphs not found: " + missing.join(", ") + " (check their names under Advanced)");
     }
 
     const deltaCache = {};
@@ -2620,7 +2631,7 @@ function exportStrands(node, root, folder, id, mats, surface, warnings) {
         }
         const dir = new DzDir(folder);
         if (!new DzDir(folder + "/" + STRAND_DIR).exists() && !dir.mkpath(folder + "/" + STRAND_DIR)) {
-            throw new Error("cannot create folder " + folder + "/" + STRAND_DIR);
+            throw noFolder(folder + "/" + STRAND_DIR);
         }
         writeBinary(folder + "/" + STRAND_DIR + "/" + id + ".bin", [counts.buffer, matIndex.buffer, pts.buffer]);
     } finally {
@@ -2758,7 +2769,7 @@ function exportHD(node, root, folder, id, mesh, worldMatrix, warnings, sliders) 
             }
         }
         if (!new DzDir(folder + "/" + HD_DIR).exists() && !new DzDir(folder).mkpath(folder + "/" + HD_DIR)) {
-            throw new Error("cannot create folder " + folder + "/" + HD_DIR);
+            throw noFolder(folder + "/" + HD_DIR);
         }
         writeBinary(folder + "/" + HD_DIR + "/" + id + ".bin", [pts.buffer]);
     } finally {
@@ -2965,7 +2976,7 @@ function writeCache(folder, id, c, timeline) {
     view.setFloat32(24, 1, true);
     view.setInt32(28, timeline.frame_count, true);
     if (!new DzDir(folder + "/" + CACHE_DIR).exists() && !new DzDir(folder).mkpath(folder + "/" + CACHE_DIR)) {
-        throw new Error("cannot create folder " + folder + "/" + CACHE_DIR);
+        throw noFolder(folder + "/" + CACHE_DIR);
     }
     writeBinary(folder + "/" + CACHE_DIR + "/" + id + ".pc2", [header, c.data.buffer]);
     return { file: CACHE_DIR + "/" + id + ".pc2", vertex_count: c.n, frame_count: timeline.frame_count };
@@ -3043,7 +3054,7 @@ function packageBone(node, parent, bone, warnings) {
     // parent_bone of what hangs from `bone` of `parent`. Hair written as strands has no bones in the package: what
     // hangs from one hangs from the hair itself
     if (bone && isStrands(parent)) {
-        warnings.push(node.getLabel() + ": hangs from " + parent.getLabel() + " itself in Blender, not from its bone "
+        note(warnings, node.getLabel() + ": hangs from " + parent.getLabel() + " itself in Blender, not from its bone "
             + bone + " (the hair goes there as strands, without bones)");
         return null;
     }
@@ -3340,7 +3351,7 @@ function environmentRecords(warnings) {
         }
     }
     if (missing.length) {
-        warnings.push("render settings without " + missing.join(", ") + "; their defaults exported");
+        note(warnings, "render settings without " + missing.join(", ") + "; their defaults exported");
     }
     return out;
 }
@@ -3672,7 +3683,7 @@ function poseRoots(nodes, warnings, what) {
         }
     }
     if (skipped.length) {
-        warnings.push(what + ": " + skipped.join(", ") + " left out (not a figure or fitted to one)");
+        note(warnings, what + ": " + skipped.join(", ") + " left out (not a figure or fitted to one)");
     }
     return out;
 }
@@ -3747,11 +3758,11 @@ function exportPackageNow(opts, made) {
         warnings.push(otherLights + " lights of other kinds not exported (only point, spot and distant lights)");
     }
     if (update && cameraNodes.length) {
-        warnings.push(what + ": cameras are not part of an update (" + cameraNodes.length + " left out)");
+        note(warnings, what + ": cameras are not part of an update (" + cameraNodes.length + " left out)");
         cameraNodes.length = 0;
     }
     if (update && lightNodes.length) {
-        warnings.push(what + ": lights are not part of an update (" + lightNodes.length + " left out)");
+        note(warnings, what + ": lights are not part of an update (" + lightNodes.length + " left out)");
         lightNodes.length = 0;
     }
     if (opts.allLights && !update) {
@@ -3810,7 +3821,7 @@ function exportPackageNow(opts, made) {
             return ok;
         });
         if (left.length) {
-            warnings.push(what + ": " + left.length + " objects are left as they are in Blender: "
+            note(warnings, what + ": " + left.length + " objects are left as they are in Blender: "
                 + left.slice(0, 6).join(", ") + (left.length > 6 ? ", ..." : ""));
         }
     }
@@ -3860,7 +3871,7 @@ function exportPackageNow(opts, made) {
         return lightRecord(l.node, lightKind(l.node), l.id, exportedId, missingLightProps, warnings);
     });
     if (Object.keys(missingLightProps).length) {
-        warnings.push("lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");
+        note(warnings, "lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");
     }
     const targetIds = {};
     entries.concat(chosen.groups).forEach(function (e) {
@@ -4015,7 +4026,7 @@ function exportPackageNow(opts, made) {
             const labels = corr.unused.map(function (id) { return chosen[id] ? chosen[id].label : id; });
             corr.unused.forEach(function (id) { delete chosen[id]; });
             if (!e.reference) {
-                warnings.push(e.node.getLabel() + ": " + labels.length + " shape control(s) move nothing of the "
+                note(warnings, e.node.getLabel() + ": " + labels.length + " shape control(s) move nothing of the "
                     + "figure itself and stay baked: " + labels.slice(0, 8).join(", ")
                     + (labels.length > 8 ? ", ..." : ""));
             }
@@ -4096,7 +4107,7 @@ function exportPackageNow(opts, made) {
     cached.forEach(function (n) { cacheKeys[nodeKey(n)] = true; });
     let anim = null;
     if (opts.animation && slidersOnly) {
-        warnings.push("sliders only: the animation is not exported");
+        note(warnings, "sliders only: the animation is not exported");
     } else if (opts.animation) {
         t = Date.now();
         if (keyJournal) {
@@ -4249,7 +4260,7 @@ function exportPackageNow(opts, made) {
                 record.offset_channels = corr ? corr.offsets : [];
                 record.driven_pivots = corr ? corr.pivots : [];
                 if (corr && corr.scales.length && slidersOnly) { // spec/FORMAT.md rule 26
-                    warnings.push(record.label + ": sliders only: the scales the added sliders give are not added; "
+                    note(warnings, record.label + ": sliders only: the scales the added sliders give are not added; "
                         + "their current values are used");
                 } else if (corr && corr.scales.length) {
                     record.scale_channels = corr.scales;
@@ -4324,7 +4335,7 @@ function exportPackageNow(opts, made) {
     writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
     timings.total = Date.now() - t0;
     const asSimulated = anim ? Object.keys(anim.caches).map(function (k) { return anim.caches[k].label; }) : [];
-    return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
+    return { ok: true, folder: folder, objects: written, warnings: warnings.slice(), notes: warnings.notes || [], timings: timings,
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
         groups: groupRecords.map(function (r) { return { id: r.id, label: r.label }; }),

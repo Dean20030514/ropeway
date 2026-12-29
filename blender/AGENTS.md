@@ -27,6 +27,8 @@ conventions and the shared decisions are there. Paths are from the repository ro
   `crates/dbb-format` or `daz/scripts`) is in `MESSAGES` of `language.py`, by whole sentence with marks for names and
   numbers. Show a message through `ui` or `draw_text` and leave it English until then: the AI tools, the console and Daz
   Studio get it too. `tests/test_language.py` names what has no Chinese.
+- An import says with `report.warn` what the user should look at, with `report.note` what is as it should be (hidden as in
+  Daz Studio, kept on purpose): a warning opens Daz Studio's report after a quiet send, a note does not.
 
 ## Human decisions
 

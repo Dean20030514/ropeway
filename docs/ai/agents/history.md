@@ -108,6 +108,9 @@
 - **第 119 项** 导出给 Unity、Unreal：场景一定复原，文件和看到的一样，带不出去的都点名（2026-12-29，`09dd85d`；审7）。形态键在文件里从 0 开始（以前是 100%）。现在：`spec/ENGINE.md`、`blender/ropeway/engine.py`、`engine_textures.py`、`arkit_bake.py`。全文 `archive/plan-119.md`
 - **第 120 项** 删掉从 Ferry、DazBlenderMCP 换过来的代码：安装程序不再找旧产品，环境变量只剩一个名字，`accept install` 只剩 fresh、window；净删约 1,100 行全文 `archive/plan-120.md`
 - **第 121 项** AI 存姿势、挂到手上：写明是哪个人物，PowerPose 的表情不再丢，可以不带表情，旧文件先挪开再换；锁着、限着的道具不再悄悄跳开；从一只手直接换到另一只手留在原地全文 `archive/plan-121.md`
+- **第 122 项** 一个勾出图像 DAZ：灯光、相机、环境、曝光和正在看的视角一起带；第一次发到新建的 Blender 文件时藏起自带的方块、灯和相机；渲染引擎不是 Cycles 时给一个按钮全文 `archive/plan-122.md`
+- **第 123 项** Blender 侧栏重新排过：发送、连接状态在最上面，面部捕捉单独一个面板；消息分成警告和说明，能展开、能关掉；手动导入和一键发送同一条规则；菜单和提示换成看得懂的话全文 `archive/plan-123.md`
+- **第 124 项** 安装程序把发布包里的文件留在自己旁边：以后换 Blender 版本、补装某一步都不用再找下载的包全文 `archive/plan-124.md`
 - **第 127 项** 给 agent 看的文档瘦身（2026-12-29；文2）：做完的项一项一个文件放进 `archive/`，每行不超过 500 个字符，出处能不能找到由 `xtask/src/docs.rs` 的测试看着。全文 `archive/plan-127.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`

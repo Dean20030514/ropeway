@@ -229,7 +229,7 @@ def add_shape_keys(obj, rec, rest=None):
     values = {mo["name"]: mo["value"] for mo in morphs}
     for s in rec.get("sculpts") or []:
         if s["name"] in values:
-            sent.put_sculpt(obj, s["name"], s["name"], values[s["name"]])
+            sent.put_sculpt(obj, s["name"], s["name"], values[s["name"]], True)
 
 
 FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are made from (plan item 14.3), JSON
@@ -1808,7 +1808,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         if twice[rec["id"]]:
             report.warn(f"{rec['label']} was in this scene already ({some([r.name for _m, r in twice[rec['id']]])}): "
                         f"{rig.name} is another one. To change the one that was there instead, choose \"Pose and "
-                        f"animation only\" or \"Update the figure already in Blender\" in Daz Studio's Send to Blender")
+                        f"animation\" or \"New shape or materials\" in Daz Studio's Send to Blender")
     followers = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is not r]
     extra_bones = defaultdict(dict)  # root id -> bone name -> follower record
     for rec in followers:

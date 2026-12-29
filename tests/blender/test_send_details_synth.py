@@ -19,6 +19,12 @@ And plan item 99:
 9. the clothing dialog keeps what few people change folded away;
 10. a figure sent whole that is in the scene already: the result says that it is another one, and how to change the first.
 
+And root plan item 109:
+
+11. the import dialog asks first whether the package comes in as new or updates figures; what does not matter is off;
+12. the export dialogs keep their folders folded away, but for one that cannot be used, which is shown with why;
+13. one-click Send to Daz names the other sculpted keys that Daz Studio does not have as they are.
+
 Run: cargo xtask blender-run --version all tests/blender/test_send_details_synth.py
 No Daz content involved (crates/dbb-synth).
 """
@@ -249,8 +255,9 @@ def dialog_of(op, **values):
         def report(self, kind, text):
             self.reports.append([next(iter(kind)), text])
 
-        def __getattr__(self, name):  # the operator's own methods
-            return types.MethodType(getattr(cls, name), self)
+        def __getattr__(self, name):  # the operator's own methods and class attributes
+            own = getattr(cls, name)
+            return types.MethodType(own, self) if callable(own) else own
 
     class Items(list):  # a collection property
         def add(self):
@@ -272,12 +279,15 @@ def dialog_of(op, **values):
 class Drawn(Layout):
     """A dialog's drawing: the names of the properties it shows; a folded panel has no body."""
 
-    def __init__(self, open_=False, shown=None):
-        super().__init__()
-        self.open, self.shown = open_, [] if shown is None else shown
+    def __init__(self, open_=False, shown=None, labels=None, off=None):
+        super().__init__(labels)
+        self.open, self.shown, self.enabled = open_, [] if shown is None else shown, True
+        self.off = [] if off is None else off  # those shown that cannot be changed
 
     def prop(self, _data, name, **_k):
         self.shown.append(name)
+        if not self.enabled:
+            self.off.append(name)
 
     def prop_search(self, _data, name, *_a, **_k):
         self.shown.append(name)
@@ -286,13 +296,13 @@ class Drawn(Layout):
         self.shown.append(name)
 
     def row(self, **_k):
-        return Drawn(self.open, self.shown)
+        return Drawn(self.open, self.shown, self.labels, self.off)
 
     column = box = row
 
     def panel(self, _idname, default_closed=False):
         self.shown.append("closed at first" if default_closed else "open at first")
-        return Drawn(self.open, self.shown), Drawn(self.open, self.shown) if self.open else None
+        return self.row(), self.row() if self.open or not default_closed else None
 
 
 def drawn(cls, dialog, open_=False):
@@ -356,12 +366,132 @@ def clothing_folded(tmp, checks, info):
     bpy.context.scene.collection.objects.link(scarf)
     bpy.context.view_layer.objects.active = scarf
     cls, op = dialog_of("DBB_OT_export_clothing")
-    folded = {"smoothing", "smoothing_type", "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups"}
+    folded = {"smoothing", "smoothing_type", "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups",
+              "projection", "package_dir"}
     closed, opened = drawn(cls, op), drawn(cls, op, True)
     info["clothing_dialog"] = closed, opened
     checks["clothing_advanced_is_folded"] = "closed at first" in closed and not folded & set(closed)
     checks["clothing_advanced_has_it_all"] = folded <= set(opened) and len(closed) + len(folded) == len(opened) \
-        and {"figure", "projection", "content_type", "content_dir", "save_asset", "send"} <= set(closed)
+        and {"figure", "content_type", "content_dir", "save_asset", "send"} <= set(closed)
+
+
+def import_dialog(_tmp, checks, info):
+    fresh()
+    cls = module("daz").DBB_OT_import_package
+    props = bpy.context.window_manager.operator_properties_last("import_scene.dbb_package")
+    new = {"apply_daz_pose", "animation", "subdivision", "use_daz_limits", "collision", "set_timeline", "set_camera",
+           "set_world"}
+    parts = {"update_figure", "update_materials"}
+
+    def seen():
+        layout = Drawn()
+        cls.draw(types.SimpleNamespace(layout=layout, update_figure=props.update_figure,
+                                       update_materials=props.update_materials), bpy.context)
+        return props.what, props.update_figure, props.update_materials, layout.shown[0], set(layout.shown[1:]) - {
+            "open at first"}, set(layout.off)
+
+    was = [seen()]
+    props.what = "UPDATE"
+    was.append(seen())
+    props.update_figure = False
+    was.append(seen())
+    props.what = "UPDATE"  # again: what was chosen of it stays
+    was.append(seen())
+    props.what = "NEW"
+    was.append(seen())
+    info["import_dialog"] = [[*w[:4], sorted(w[4]), sorted(w[5])] for w in was]
+    everything = new | parts
+    checks["import_dialog_asks_first"] = was == [
+        ("NEW", False, False, "what", everything, parts), ("UPDATE", True, True, "what", everything, new),
+        ("UPDATE", False, True, "what", everything, new), ("UPDATE", False, True, "what", everything, new),
+        ("NEW", False, False, "what", everything, parts)]
+    checks["import_dialog_has_every_option"] = everything == {
+        p.identifier for p in bpy.ops.import_scene.dbb_package.get_rna_type().properties
+        if not p.is_hidden and p.identifier not in ("rna_type", "filepath", "check_existing", "files", "directory")}
+
+
+def folders_folded(tmp, checks, info):
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "cube-folders"), synth.cube_figure_package())
+    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    bpy.context.view_layer.objects.active = mesh
+    content = os.path.join(tmp, "content-folders")
+    os.makedirs(content)
+    gone, inside = os.path.join(tmp, "gone"), os.path.join(content, "to-daz")
+    file = os.path.join(tmp, "a-file")
+    with open(file, "w", encoding="ascii"):
+        pass
+
+    def seen(op, open_=False, **values):
+        cls, dialog = dialog_of(op, **values)
+        first = drawn(cls, dialog, open_)
+        return cls, dialog, first, dialog.layout.labels
+
+    good = {"content_dir": content, "package_dir": os.path.join(tmp, "out-folders")}
+    for op, name in (("DBB_OT_export_to_daz", "figure"), ("DBB_OT_export_clothing", "clothing"),
+                     ("DBB_OT_cameras_to_daz", "cameras")):
+        closed, opened = seen(op, **good), seen(op, True, **good)
+        info[f"folders_{name}"] = closed[2], opened[2]
+        checks[f"{name}_folders_are_folded"] = not {"content_dir", "package_dir"} & set(closed[2]) \
+            and opened[2].index("package_dir") > opened[2].index("closed at first") \
+            and ("content_dir" in opened[2]) == (name != "cameras")
+    checks["morph_group_is_folded"] = "group" not in seen("DBB_OT_export_to_daz", **good)[2] \
+        and "group" in seen("DBB_OT_export_to_daz", True, **good)[2]
+    # a folder that cannot be used is asked about, with why, and stays there once it is right
+    bad = {"no_content": ({"content_dir": ""}, "Choose a Daz content directory"),
+           "content_gone": ({"content_dir": gone}, "This folder does not exist"),
+           "package_inside": ({"package_dir": inside}, "outside the content directory"),
+           "package_under_a_file": ({"package_dir": os.path.join(file, "x")}, "This folder cannot be made")}
+    for name, (values, why) in bad.items():
+        cls, dialog, shown, labels = seen("DBB_OT_export_to_daz", True, **{**good, **values})
+        folder = next(iter(values))
+        right = shown.count(folder) == 1 and shown.index(folder) < shown.index("closed at first") \
+            and [t for t in labels if why in t] == [t for t in labels if t not in ("Shape Keys", "Advanced")]
+        setattr(dialog, folder, good[folder])
+        again = drawn(cls, dialog, True)
+        info[f"folder_{name}"] = shown, labels, again, dialog.layout.labels
+        checks[f"{name}_is_said"] = right and again == shown and not any(why in t for t in dialog.layout.labels)
+    # props are saved nowhere unless asked for
+    cls, dialog, shown, _labels = seen("DBB_OT_export_clothing", True, kind="prop", content_dir="",
+                                       package_dir=good["package_dir"])
+    dialog.save_prop = True
+    checks["props_need_it_only_to_be_saved"] = "content_dir" not in shown and "content_dir" in drawn(cls, dialog)
+
+
+def keys_not_sent(tmp, checks, info):
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "cube-one-click"), synth.cube_figure_package())
+    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    for i, name in enumerate(("Smile", "Frown", "Blink")):
+        mesh.shape_key_add(name=name, from_mix=False).points[8].co.z += 0.01 * (i + 1)
+    bpy.context.view_layer.objects.active = mesh
+    content = os.path.join(tmp, "content-one-click")
+    os.makedirs(content)
+    daz, link = module("daz"), module("link")
+    bpy.context.preferences.addons[_ext.MODULE].preferences.content_dir = content
+    keys = mesh.data.shape_keys.key_blocks
+
+    def click(name):
+        said, real = [], (daz._say, link.send_to_daz)
+        daz._say = lambda _op, _level, text, _warnings=(): said.append(text)
+        link.send_to_daz = lambda _root, _manifest, **_k: ("pending", "It waits.")
+        mesh.active_shape_key_index = keys.find(name)
+        try:
+            Reports(daz.DBB_OT_send_to_daz).run()
+        finally:
+            daz._say, link.send_to_daz = real
+        return said
+
+    was = [click("Smile"), click("Frown"), click("Smile")]
+    keys["Frown"].points[3].co.x += 0.002
+    was.append(click("Smile"))
+    was += [click("Blink"), click("Frown"), click("Smile")]
+    info["one_click"] = was
+    rest = " (Send with Options... sends several shape keys). It waits."
+    ends = [t[-1].partition("one-click. ")[2] for t in was]
+    checks["one_click_names_what_stays"] = all(len(t) == 1 for t in was) and ends == [
+        "Not sent: Frown, Blink" + rest, "Not sent: Blink" + rest, "Not sent: Blink" + rest, "Not sent: Frown, Blink" + rest,
+        "Not sent: Frown" + rest, "It waits.", "It waits."]
 
 
 def second_figure(tmp, checks, info):
@@ -377,7 +507,7 @@ def second_figure(tmp, checks, info):
     info["second_figure"] = again
     rigs = [o.name for o in bpy.data.objects if o.type == "ARMATURE"]
     checks["a_second_one_is_said"] = ok and len(told) == 1 and len(rigs) == 2 and all(r in told[0] for r in rigs) \
-        and "Pose and animation only" in told[0] and "Update the figure already in Blender" in told[0]
+        and "Pose and animation" in told[0] and "New shape or materials" in told[0]
     # clothing sent alone, which joins the figure, makes no second one
     alone = os.path.join(tmp, "alone")
     package.write_package(alone, *synth.person_shirt_alone_package())
@@ -472,7 +602,8 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for step in (warnings_shown, rigify_selected, daz_key_active, not_remembered, window_with_a_view,
-                     shared_mesh_material, several_keys, clothing_folded, second_figure):
+                     shared_mesh_material, several_keys, clothing_folded, second_figure, import_dialog, folders_folded,
+                     keys_not_sent):
             try:
                 step(tmp, checks, info)
             except Exception:

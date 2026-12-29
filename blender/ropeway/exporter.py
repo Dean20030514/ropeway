@@ -171,6 +171,15 @@ def sendable_keys(obj):
             and safe_name(kb.name) not in daz and moves(kb)]
 
 
+def unsent_keys(obj):
+    """Names of the shape keys of `obj` that could go (sendable_keys) and that Daz Studio does not have as they are now:
+    never sent, or changed since. One noted before its shape was (sent.key_sums) counts as sent."""
+    had = {note["key"]: note.get("sums") for note in sent.sculpts(obj).values()}
+    keys, count = obj.data.shape_keys, len(obj.data.vertices)
+    return [name for name in sendable_keys(obj) if name not in had
+            or had[name] and not sent.same(had[name], sent.key_sums(keys.key_blocks[name]), count)]
+
+
 # ------------------------------------------------------------------ geografts
 
 GRAFT_PAIR = "dbb_graft_pair"  # the importer's attribute: target vertex of each graft vertex, -1 for none
@@ -343,7 +352,7 @@ def keys_sent(report):
     """Note on the meshes the shape keys `plan_export` put in `report` ("sent_keys"), once its package is written: what
     they are called in Daz Studio, and their values there (sculpts.py)."""
     for obj_name, name, key_name, value in (report or {}).get("sent_keys", []):
-        sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value)
+        sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value, True)
 
 
 def figure_formulas(arm):

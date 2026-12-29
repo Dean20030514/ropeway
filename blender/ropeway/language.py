@@ -197,6 +197,10 @@ MESSAGES = {
     "OSError: [Errno {#}] No space left on device": "磁盘空间不够",
     "Shape key {} is Daz's own morph: not sent": "形态键 {0} 是 DAZ 自带的形变，不发送",
     "Shape key {} moves no vertex: not sent": "形态键 {0} 没有移动任何顶点，不发送",
+    "Not sent: {} (Send with Options... sends several shape keys)": "没有发送：{0}（用“带选项发送...”可以一次发多个形态键）",
+    "Choose a Daz content directory: what is sent is saved in it": "请选一个 DAZ 内容目录，送过去的东西存在里面",
+    "This folder does not exist": "这个文件夹不存在",
+    "This folder cannot be made": "没法建立这个文件夹",
     "Wrote {,}. In Daz: Load from Blender, then pick {}": "已写出{0}。在 DAZ 里运行 Load from Blender，选 {1}",
     "Wrote {,}, but could not send it ({}). In Daz: Load from Blender, then pick {}":
         "已写出{0}，但发送不出去（{1}）。在 DAZ 里运行 Load from Blender，选 {2}",
@@ -422,9 +426,9 @@ MESSAGES = {
     "only the shape is updated; left out: {}": "这次只更新身材，没有导入：{0}",
     "only the materials are updated; left out: {}": "这次只更新材质，没有导入：{0}",
     "only the shape and the materials are updated; left out: {}": "这次只更新身材和材质，没有导入：{0}",
-    "the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and animation only in "
+    "the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and animation in "
     "Daz Studio's send dialog brings them)":
-        "包里的动画没有套用：更新时 Blender 里的姿势和动画保持不变（要带过来，在 DAZ Studio 的发送窗口选“只发送姿势和动画”）",
+        "包里的动画没有套用：更新时 Blender 里的姿势和动画保持不变（要带过来，在 DAZ Studio 的发送窗口选“姿势和动画”）",
     "not in this scene, so not updated: {}": "这个场景里没有，所以没更新：{0}",
     "{}: materials you edited in Blender stay as they are, not as in Daz Studio now: {}":
         "{0}：你在 Blender 里改过的材质留着，没有换成 DAZ Studio 现在的：{1}",
@@ -646,9 +650,9 @@ MESSAGES = {
     "{} has no faces": "{0} 没有面",
     "{}: image {} is {*}; save it as a picture file to send it to Daz": "{0}：图像 {1} {2}；存成图片文件才能发到 DAZ",
     "{} was in this scene already ({}): {} is another one. To change the one that was there instead, choose \"Pose and "
-    "animation only\" or \"Update the figure already in Blender\" in Daz Studio's Send to Blender":
-        "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。想改原来那个，下次在 DAZ Studio 的 Send to Blender 里选“只发送姿势和动画”"
-        "或“更新 Blender 里已有的角色”",
+    "animation\" or \"New shape or materials\" in Daz Studio's Send to Blender":
+        "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。想改原来那个，下次在 DAZ Studio 的 Send to Blender 里选“姿势和动画”"
+        "或“新的体型或材质”",
     "a film, an image sequence or a UDIM set": "是影片、图像序列或 UDIM 贴图组",
     "not readable ({})": "读不出来（{0}）",
     "missing ({})": "找不到文件（{0}）",

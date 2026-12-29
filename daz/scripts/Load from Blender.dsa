@@ -35,20 +35,11 @@
         return { manifest: String(path).replace(/\\/g, "/") };
     }
 
-    function assetNames(manifestPath) {
+    function contents(manifestPath) {
         try {
-            const m = dbbIn.readManifest(manifestPath);
-            const labels = {}; // of a prop, "=" + label: whether the scene has one of this name (loading adds another)
-            for (let i = 0; i < Scene.getNumNodes(); i++) {
-                labels["=" + Scene.getNode(i).getLabel()] = true;
-            }
-            return m.assets.map(function (a) {
-                return a.type !== "prop" ? a.type + " " + a.name : "prop " + a.target_label
-                    + (labels["=" + a.target_label] ? " (the scene has one of this name: this will be another)" : "");
-            })
-                .concat((m.cameras || []).map(function (c) { return "camera " + c.label; })).join(", ");
+            return dbbIn.contents(dbbIn.readManifest(manifestPath)).join("\n");
         } catch (e) {
-            return "(" + e.message + ")";
+            return e.message;
         }
     }
 
@@ -59,7 +50,7 @@
             return pickFile();
         }
         const when = new Date(p.request.created).toLocaleString();
-        const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + assetNames(p.request.manifest)
+        const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + contents(p.request.manifest)
             + "\n\n" + p.request.manifest + "\n\nLoad it?", caption, "&Load", "&Choose File...", "&Cancel");
         if (choice === 0) {
             return { offer: p }; // this one, also when a newer one has come meanwhile

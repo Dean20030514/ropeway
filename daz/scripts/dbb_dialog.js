@@ -105,31 +105,41 @@ function build(dbb, settings, startPoseOnly) {
     const whatBox = new DzGroupBox(dlg);
     whatBox.title = "What to send";
     const whatGrid = new DzGridLayout(whatBox);
-    function radio(row, text, checked) {
+    function radio(row, column, span, text, checked) {
         const b = new DzRadioButton(whatBox);
         b.text = text;
         b.checked = checked;
-        whatGrid.addWidget(b, row, 0, 1, 2);
+        whatGrid.addWidget(b, row, column, 1, span);
         return b;
     }
-    const wholeButton = radio(0, "Everything (shape, materials, pose, and what is fitted to it)", !poseStart);
+    const wholeButton = radio(0, 0, 5, "Everything", !poseStart);
+    const updateLabel = new DzLabel(whatBox);
+    updateLabel.text = "To the figure already in Blender:";
+    whatGrid.addWidget(updateLabel, 1, 0, 1, 5);
     // plan item 14.2: the figure is in Blender already, only its pose and animation go (spec/FORMAT.md "Pose
     // updates"); its morphs and sliders still name the rest shape Blender knows it by
-    const poseButton = radio(1, "Pose and animation only (the figure is already in Blender; keep the morphs and controls "
-        + "below as they were for it)", poseStart);
+    const poseButton = radio(2, 1, 4, "Pose and animation", poseStart);
     // plan item 14.3: the ticked pose control groups added to the figure in Blender (spec/FORMAT.md "Slider updates");
     // not remembered: each top-up is chosen anew
-    const slidersButton = radio(2, "Add the ticked pose controls to the figure already in Blender (tick only the groups "
-        + "it does not have yet; they must have been at 0 when it was sent)", false);
+    const slidersButton = radio(3, 1, 4, "More pose controls", false);
     // root plan item 83 and plan item 100: a whole package whose shape, materials or both the figure in Blender takes
     // (its import options update_figure and update_materials); not remembered either
-    const shapeButton = radio(3, "Update the figure already in Blender (what was done to it there stays; keep the morphs "
-        + "and controls below as they were for it)", false);
+    const shapeButton = radio(4, 1, 1, "New shape or materials:", false);
     const updateShape = checkBox(whatBox, "Its shape", true);
-    const updateMaterials = checkBox(whatBox, "Its materials (one you edited in Blender stays as it is)", true);
-    [updateShape, updateMaterials].forEach(function (b, i) { whatGrid.addWidget(b, 4 + i, 1); });
-    whatGrid.setColSpacing(0, 24); // they are part of the choice above them
-    whatGrid.setColStretch(1, 1);
+    const updateMaterials = checkBox(whatBox, "Its materials", true);
+    [updateShape, updateMaterials].forEach(function (b, i) { whatGrid.addWidget(b, 4, 2 + i); });
+    // what the choice does, and what to mind: one line that changes with it (root plan item 109)
+    const whatText = new DzLabel(whatBox);
+    whatGrid.addWidget(whatText, 5, 0, 1, 5);
+    const WHAT = {
+        "": "Its shape, materials and pose, and what is fitted to it.",
+        pose: "Keep the morphs and controls below as they were when the figure was sent.",
+        sliders: "Tick only the groups the figure does not have yet; they must have been at 0 when it was sent.",
+        shape: "What was done to it in Blender stays, a material edited there too. Keep the morphs and controls below as "
+            + "they were when the figure was sent.",
+    };
+    whatGrid.setColSpacing(0, 24); // the three are part of the line above them
+    whatGrid.setColStretch(4, 1);
     dlg.addWidget(whatBox);
     function kindNow() {
         return slidersButton.checked ? "sliders" : (poseButton.checked ? "pose" : (shapeButton.checked ? "shape" : ""));
@@ -139,21 +149,46 @@ function build(dbb, settings, startPoseOnly) {
     const animBox = checkBox(dlg, "Export the animation of the play range (every frame)",
         settings.getBoolValue("animation", false));
     dlg.addWidget(animBox);
-    // root plan item 84 (dbb_simulate.js); not remembered: it takes long and replaces the simulation in the scene
-    const dforceBox = checkBox(dlg, "Run dForce first and send the clothing as it drapes (replaces its earlier simulation; "
-        + "seconds for a pose, often minutes for an animation)", false);
+    // root plan items 84, 99 and 109: how dForce clothing goes. The first and the second are remembered as they are chosen
+    // with the animation; without it the first is chosen each time (in the second the clothing stops following the pose),
+    // and running dForce is never remembered: it takes long and replaces the simulation in the scene
+    const FOLLOW = 0;
+    const KEEP = 1;
+    const RUN = 2;
+    const hasDforce = dbb.dforceItems(null).length > 0;
+    const remembersKeep = settings.getBoolValue("simulation", true);
+    const dforceBox = new DzGroupBox(dlg);
+    dforceBox.title = "Clothing and props with dForce";
+    const dforceGrid = new DzGridLayout(dforceBox);
+    const dforceList = new DzComboBox(dforceBox);
+    dforceList.addItem("Follow the pose in Blender");
+    dforceList.addItem("Keep the shape simulated in Daz Studio");
+    dforceList.addItem("Run dForce first, then keep its shape");
+    dforceGrid.addWidget(dforceList, 0, 0);
+    const dforceText = new DzLabel(dforceBox);
+    dforceGrid.addWidget(dforceText, 0, 1);
+    dforceGrid.setColStretch(1, 1);
+    dforceBox.visible = hasDforce;
     dlg.addWidget(dforceBox);
-    // plan item 99; not remembered: what it is asked for is this drape, and the clothing stops following the pose
-    const drapeBox = checkBox(dlg, "Send dForce clothing as it is draped now (in Blender it keeps that shape and does not "
-        + "follow the pose)", false);
-    dlg.addWidget(drapeBox);
+    function dforceWords(chosen, animated) {
+        if (chosen === FOLLOW) {
+            return "Like any other clothing.";
+        }
+        if (chosen === KEEP) {
+            return animated ? "Its shape at every frame goes along." : "As it is draped now; it does not follow the pose there.";
+        }
+        return animated ? "Often takes minutes, and replaces its earlier simulation."
+            : "Takes seconds, and replaces its earlier simulation; it does not follow the pose there.";
+    }
     // plan items 19.1 and 19.2: the scene's cameras and lights besides those selected (none in an update); Iray's
     // environment and tone mapper always go
     const camBox = checkBox(dlg, "Export every camera in the scene, not only the selected ones",
         settings.getBoolValue("allCameras", false));
+    camBox.visible = dbb.sceneCameras().length > 0;
     dlg.addWidget(camBox);
     const lightBox = checkBox(dlg, "Export every light in the scene, not only the selected ones",
         settings.getBoolValue("allLights", false));
+    lightBox.visible = dbb.sceneLights().length > 0;
     dlg.addWidget(lightBox);
 
     // ---- the control groups kept adjustable in Blender; [{ key, box }]
@@ -200,9 +235,8 @@ function build(dbb, settings, startPoseOnly) {
     const hd = settings.getBoolValue("hd", false);
     const activeMorphs = settings.getBoolValue("activeMorphs", false);
     const morphNames = String(settings.getStringValue("morphs", ""));
-    const simulation = settings.getBoolValue("simulation", true);
-    const advanced = checkBox(dlg, "Advanced options (HD detail, morphs, dForce, folder)",
-        settings.getBoolValue("advanced", false) || hd || activeMorphs || !!parseList(morphNames).length || !simulation);
+    const advanced = checkBox(dlg, "Advanced options (HD detail, morphs, folder)",
+        settings.getBoolValue("advanced", false) || hd || activeMorphs || !!parseList(morphNames).length);
     dlg.addWidget(advanced);
     const more = new DzGroupBox(dlg);
     more.title = "Advanced";
@@ -213,9 +247,6 @@ function build(dbb, settings, startPoseOnly) {
         return widget;
     }
     const hdBox = put(checkBox(more, "Export HD detail (the subdivided shape of HD morphs that are on; large files)", hd));
-    // dForce results: the shape of every simulated object at every frame (spec/FORMAT.md "Vertex caches")
-    const simBox = put(checkBox(more, "With the animation, export dForce simulation results (the shape at every frame)",
-        simulation));
     const lookBox = put(checkBox(more, "Use this scene's lighting, exposure and camera in Blender (without this, only the "
         + "first package in a Blender scene sets them)", false));
     const activeBox = put(checkBox(more, "Export every morph that is not at 0 as a shape key", activeMorphs));
@@ -251,23 +282,36 @@ function build(dbb, settings, startPoseOnly) {
     connect(updateShape, "toggled(bool)", function (on) { if (!on) { updateMaterials.checked = true; } });
     connect(updateMaterials, "toggled(bool)", function (on) { if (!on) { updateShape.checked = true; } });
     let folderKind = kindNow();
+    let dforceChosen = false; // until the user picks one, the list goes with the animation
+    let choosing = false;
     function follow() {
         const kind = kindNow();
         const whole = kind === "";
+        whatText.text = WHAT[kind];
+        if (!dforceChosen) {
+            choosing = true;
+            dforceList.currentItem = animBox.checked && remembersKeep ? KEEP : FOLLOW;
+            choosing = false;
+        }
+        dforceText.text = dforceWords(dforceList.currentItem, animBox.checked);
         [dforceBox, camBox, lightBox, hdBox, lookBox].forEach(function (b) { b.enabled = whole; });
         [updateShape, updateMaterials].forEach(function (b) { b.enabled = kind === "shape"; });
         animBox.enabled = whole || kind === "pose";
         // a slider update adds pose controls only (spec/FORMAT.md "Slider updates")
         [activeBox, morphEdit].forEach(function (w) { w.enabled = kind !== "sliders"; });
         shapeGroups.forEach(function (g) { g.box.enabled = kind !== "sliders"; });
-        simBox.enabled = whole && animBox.checked && !dforceBox.checked; // after dForce its result always goes
-        drapeBox.enabled = whole && !animBox.checked && !dforceBox.checked;
         // the suggested folder follows; one the user typed stays
         if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
         folderKind = kind;
     }
-    [wholeButton, poseButton, slidersButton, shapeButton, animBox, dforceBox].forEach(function (b) {
+    [wholeButton, poseButton, slidersButton, shapeButton, animBox].forEach(function (b) {
         connect(b, "toggled(bool)", follow);
+    });
+    connect(dforceList, "currentIndexChanged(int)", function () {
+        if (!choosing) {
+            dforceChosen = true;
+            follow();
+        }
     });
     follow();
 
@@ -275,6 +319,7 @@ function build(dbb, settings, startPoseOnly) {
         const kind = kindNow();
         const slidersOnly = kind === "sliders";
         const whole = kind === "";
+        const drape = dforceList.currentItem; // FOLLOW, KEEP or RUN
         const typed = String(folderEdit.text).replace(/\\/g, "/").replace(/^\s+|[\s\/]+$/g, "");
         const folder = isFullPath(typed) ? typed : suggested(kind); // emptied, or a name alone: no place to write to
         settings.setStringValue("folderParent", new DzFileInfo(folder).path());
@@ -291,7 +336,9 @@ function build(dbb, settings, startPoseOnly) {
         saveKeys(settings, "slidersOff", off);
         if (!slidersOnly) {
             settings.setBoolValue("animation", animBox.checked);
-            settings.setBoolValue("simulation", simBox.checked);
+            if (whole && hasDforce && animBox.checked && drape !== RUN) {
+                settings.setBoolValue("simulation", drape === KEEP);
+            }
             // groups the figures do not have now stay remembered for those that have them
             shapeGroups.forEach(function (g) { on[g.key] = g.box.checked; });
             saveKeys(settings, "shapesOn", on);
@@ -301,8 +348,8 @@ function build(dbb, settings, startPoseOnly) {
         }
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
-            animation: animBox.checked && (whole || kind === "pose"), simulation: (animBox.checked ? simBox : drapeBox).checked && whole,
-            simulate: dforceBox.checked && whole,
+            animation: animBox.checked && (whole || kind === "pose"), simulation: drape === KEEP && whole,
+            simulate: drape === RUN && whole,
             allCameras: camBox.checked && whole, allLights: lightBox.checked && whole,
             poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape" && updateShape.checked,
             updateMaterials: kind === "shape" && updateMaterials.checked,
@@ -310,9 +357,10 @@ function build(dbb, settings, startPoseOnly) {
     }
 
     return { dlg: dlg, accept: accept, follow: follow, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
-        shape: shapeButton, updateShape: updateShape, updateMaterials: updateMaterials, animation: animBox, dforce: dforceBox, drape: drapeBox, cameras: camBox, lights: lightBox,
+        shape: shapeButton, updateShape: updateShape, updateMaterials: updateMaterials, whatText: whatText,
+        animation: animBox, dforceBox: dforceBox, dforce: dforceList, dforceText: dforceText, cameras: camBox, lights: lightBox,
         poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
-        simulation: simBox, look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
+        look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }
 
 function openProgress() {

@@ -29,7 +29,8 @@ from .dbb_format import arrays
 REST = "dbb_rest"  # on a mesh: float32 x, y, z of every vertex (Blender metres), as bytes
 HD_REST = "dbb_rest_hd"
 SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones": {name: [x, y, z]}}, 1 left out
-KEYS = "dbb_sent_keys"  # on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio}]
+# on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio, "sums": of its shape there}]
+KEYS = "dbb_sent_keys"
 DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
 PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
 SUMS = 32  # how many numbers `sums` gives
@@ -87,14 +88,27 @@ def morph_sums(count, morph):
     return sums(np.frombuffer(arrays.key_coordinates(np.zeros(3 * count), morph["deltas"]), dtype=np.float32))
 
 
+def key_sums(kb):
+    """The sums of a relative shape key as it is now."""
+    a, b = (np.empty(3 * len(k.points), dtype=np.float32) for k in (kb.relative_key, kb))
+    kb.relative_key.points.foreach_get("co", a)
+    kb.points.foreach_get("co", b)
+    return sums(b.astype(np.float64) - a)
+
+
 def sculpts(obj):
-    """Name of the Daz morph -> {"key", "value"} of the sculpts noted on `obj`."""
-    return {str(k["name"]): {"key": str(k["key"]), "value": float(k["value"])} for k in obj.get(KEYS, [])}
+    """Name of the Daz morph -> {"key", "value"} of the sculpts noted on `obj`, with "sums" where its shape was noted."""
+    return {str(k["name"]): {"key": str(k["key"]), "value": float(k["value"]),
+                             **({"sums": [float(v) for v in k["sums"]]} if "sums" in k else {})}
+            for k in obj.get(KEYS, [])}
 
 
-def put_sculpt(obj, name, key, value):
-    """Note that Daz Studio has the shape key `key` of `obj` as the morph `name`, at `value`."""
-    notes = {**sculpts(obj), name: {"key": key, "value": float(value)}}
+def put_sculpt(obj, name, key, value, as_now=False):
+    """Note that Daz Studio has the shape key `key` of `obj` as the morph `name`, at `value`; `as_now`: with the shape
+    the key has now (else the shape noted before stays)."""
+    notes = sculpts(obj)
+    made = key_sums(obj.data.shape_keys.key_blocks[key]) if as_now else notes.get(name, {}).get("sums")
+    notes[name] = {"key": key, "value": float(value), **({"sums": made} if made else {})}
     obj[KEYS] = [{"name": n, **v} for n, v in notes.items()]
 
 

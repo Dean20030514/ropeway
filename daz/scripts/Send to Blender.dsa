@@ -68,12 +68,16 @@
     }
 
     function linkText(l, opts) {
-        const boxes = (opts.updateFigure ? ["Update Figures: Shape"] : [])
-            .concat(opts.updateMaterials ? ["Update Figures: Materials"] : []).join(" and ");
         const manual = l && l.kept
             ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
-            : "In Blender: File > Import > Daz Exchange Package, " + (boxes ? "tick " + boxes + ", " : "")
-                + "then pick manifest.json.";
+            : opts.updateFigure && opts.updateMaterials
+            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Shape and Materials, then pick "
+                + "manifest.json."
+            : opts.updateFigure
+            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Shape, then pick manifest.json."
+            : opts.updateMaterials
+            ? "In Blender: File > Import > Daz Exchange Package, choose Update Figures with Materials, then pick manifest.json."
+            : "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
         if (!l) {
             return manual;
         }
@@ -167,7 +171,7 @@
     const sceneAll = (dbb.sceneCameras().length && (asks || settings.getBoolValue("allCameras", false)))
         || (dbb.sceneLights().length && (asks || settings.getBoolValue("allLights", false)));
     if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !sceneAll)) {
-        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a camera or a light first.",
+        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a group, a camera or a light first.",
             TITLE, "&OK");
         return;
     }
@@ -210,9 +214,9 @@
         return;
     }
     if (link.quietSend(result)) {
-        App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + " (" + (result.timings.total / 1000).toFixed(1)
-            + " s, " + result.folder + ")" + (result.simulation && result.simulation.ran ? ". "
-                + ranText(result.simulation) : ""), true);
+        App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + ". Exported in "
+            + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
+            + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : ""), true);
         return;
     }
     report(result, opts);

@@ -1652,10 +1652,27 @@ function failureText(result) {
         + (saved.length ? " The clothing files it saved stay: " + saved.join(", ") + "." : "");
 }
 
+// What a package holds, for the question before it is loaded: a line for each part.
+function contents(manifest) {
+    const labels = {}; // of a prop, "=" + label: whether the scene has one of this name (loading adds another)
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        labels["=" + Scene.getNode(i).getLabel()] = true;
+    }
+    return manifest.assets.map(function (a) {
+        if (a.type === "prop") {
+            return labels["=" + a.target_label] ? "A prop: " + a.target_label + " (the scene has one of this name: this "
+                + "will be another)" : "A prop: " + a.target_label;
+        }
+        return a.type === "morph" ? "A morph: " + a.name : a.type === "shape" ? "A body shape: " + a.name
+            : a.type === "pose" ? "A pose: " + a.name : "Clothing: " + a.name;
+    }).concat((manifest.cameras || []).map(function (c) { return "A camera: " + c.label; }));
+}
+
 module.exports = {
     loadPackage: loadPackage,
     loadOrPutBack: loadOrPutBack,
     failureText: failureText,
+    contents: contents,
     readManifest: readManifest,
     channelOf: channelOf,
     transfer: transfer, // for tests: the same Transfer Utility settings on another mesh

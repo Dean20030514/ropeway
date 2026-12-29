@@ -53,10 +53,12 @@ or changing its parameters or its result's structure, changes the tools in the s
   `lights[]` with `id`, `label`, `groups[]` with `id`, `label`, `instances[]` with `id`, `label`, `of`, `count`; `cancelled` only when `progress(text, part)`, which the tools leave out, returned false
   before a file was written, then with `simulation` too); `sliderGroups(nodes)` (`[{key, count}]`); `shapeGroups(nodes)`
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
+  `dforceItems(nodes)` (the nodes a dForce simulation would move; the dialog asks);
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
 - `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., undo})` (`loadPackage` in one undo step named
   `undo`, or the scene as it was) and its result (after a failure `warnings` is empty, they were about what was put
-  back, and `saved_files` lists what clothing saved in part left), `failureText(result)`, `readManifest`, `FORMAT_VERSION`,
+  back, and `saved_files` lists what clothing saved in part left), `failureText(result)`, `readManifest`, `contents(manifest)`
+  (a line for each part of the package), `FORMAT_VERSION`,
   `PLUGIN_VERSION`.
 
 Both modules must be of the plugin's own version (`PLUGIN_VERSION`), else the tools answer `failed`: after a version bump

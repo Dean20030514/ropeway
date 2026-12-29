@@ -20,6 +20,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ropeway-daz-")).replace(/\\/g
 const DAZ_TEMP = TMP + "/daz-temp";
 fs.mkdirSync(DAZ_TEMP);
 let made = 0;
+const signals = []; // what was connected
 const folder = (name) => TMP + "/" + (++made) + "-" + name;
 
 // ---------------------------------------------------------------- files
@@ -256,7 +257,10 @@ Object.assign(globalThis, {
         setStringValue(k, v) { this.group[k] = String(v); }
         setBoolValue(k, v) { this.group[k] = !!v; }
     },
-    connect: (sender, signal, slot) => { if (signal.indexOf("simulationFinished") === 0) { manager.end = slot; } },
+    connect: (sender, signal, slot) => {
+        signals.push({ from: sender, then: slot });
+        if (signal.indexOf("simulationFinished") === 0) { manager.end = slot; }
+    },
     disconnect: () => {}, processEvents: () => {}, sleep: () => {}, setBusyCursor: () => {}, clearBusyCursor: () => {},
 });
 
@@ -571,7 +575,7 @@ const cases = {
             getNodeParent: () => null });
         const none = send([camera], {});
         assert.deepEqual([none.ok, none.warnings.length, none.warnings[0]],
-            [false, 2, "nothing to export: select a figure, a prop, a camera or a light"]);
+            [false, 2, "nothing to export: select a figure, a prop, a group, a camera or a light"]);
         const shirt = node("Shirt", { type: 1 });
         scene.simulate = () => { throw new Error("Device lost"); };
         const failed = send([camera, shirt], { simulate: true });
@@ -806,6 +810,12 @@ const cases = {
             assert.deepEqual(opened, [[files[0], true], [files[1], true]]); // merged, each file once
             const row = (name, label, parent, saved) => ({ name: name, label: label, vertices: 4, surfaces: 1, parent: parent,
                 saved: saved });
+            assert.deepEqual(dbbIn.contents({ assets: all.concat([{ type: "morph", name: "Smile" }, { type: "shape", name: "Tall" },
+                { type: "pose", name: "Walk" }, { type: "clothing", name: "Shirt" }]), cameras: [{ label: "Camera 1" }] }), [
+                "A prop: Crate (the scene has one of this name: this will be another)", "A prop: Lid 1 (the scene has one of this "
+                    + "name: this will be another)", "A prop: Stool (the scene has one of this name: this will be another)",
+                "A morph: Smile", "A body shape: Tall", "A pose: Walk", "Clothing: Shirt", "A camera: Camera 1"]);
+            assert.deepEqual(dbbIn.contents({ assets: [prop("New", "New", files[0])] }), ["A prop: New"]);
             assert.deepEqual(r.props, [row("Crate", "Crate (2)", null, null), row("Lid_1", "Lid 1", "Crate (2)", null),
                 row("Stool", "Stool", null, TMP + "/unmapped/Stool.duf")]);
             assert.deepEqual(r.warnings, [TMP + "/unmapped is not a Daz content directory, so Daz does not list the props "
@@ -833,14 +843,16 @@ const cases = {
     "an emptied or relative package folder: the suggested one"() {
         const widget = class {
             constructor() { Object.assign(this, { text: "", checked: false, enabled: true, visible: true, caption: "" }); }
-            addWidget() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
+            addWidget() {} addItem() {} setWidget() {} setColSpacing() {} setColStretch() {} adjustSize() {} getWidget() { return {}; }
         };
         for (const name of ["DzBasicDialog", "DzCheckBox", "DzGroupBox", "DzGridLayout", "DzRadioButton", "DzLabel", "DzLineEdit",
-            "DzPushButton", "DzScrollArea"]) {
+            "DzPushButton", "DzScrollArea", "DzComboBox"]) {
             globalThis[name] = widget;
         }
         scene.selected = [node("Shirt")];
-        const groups = { sliderGroups: () => [], shapeGroups: () => [] };
+        const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [{}],
+            dforceItems: () => [{}] };
+        for (const name of Object.keys(groups)) { assert.equal(typeof dbb[name], "function", name); }
         const open = (parent) => {
             const settings = new DzAppSettings("test" + (++made));
             if (parent !== undefined) { settings.setStringValue("folderParent", parent); }
@@ -858,22 +870,58 @@ const cases = {
             assert.equal(o.d.accept().folder, chosen, JSON.stringify([parent, text]));
             assert.equal(o.settings.getStringValue("folderParent", ""), chosen.replace(/\/[^\/]*$/, ""));
         }
-        // plan item 99: dForce clothing as it is draped now, without the animation; asked for each time
+        // root plan item 109: one list for dForce; what the settings of before say goes on meaning the same
+        const [FOLLOW, KEEP, RUN] = [0, 1, 2];
         const o = open("D:/Out");
         const w = o.d.widgets;
-        const drape = () => [w.drape.checked, w.drape.enabled, o.d.accept().simulation];
-        assert.deepEqual(drape(), [false, true, false]);
-        w.drape.checked = true;
-        assert.deepEqual(drape(), [true, true, true]);
-        assert.equal(dialog.saved(groups, o.settings, false).simulation, false); // the one-click send keeps to the pose
-        assert.equal(dialog.build(groups, o.settings).widgets.drape.checked, false);
-        for (const other of ["animation", "dforce", "pose"]) { // the animation brings every frame, dForce its own drape
-            w[other].checked = true;
+        const now = () => {
             o.d.follow();
-            assert.equal(w.drape.enabled, false, other);
-            assert.equal(o.d.accept().simulation, other !== "pose", other);
-            w[other].checked = false;
-        }
+            const r = o.d.accept();
+            return [w.dforce.currentItem, w.dforceBox.enabled, r.simulation, r.simulate, o.settings.getBoolValue("simulation", null)];
+        };
+        const pick = (which, d) => { // as the list's signal says it
+            (d || w).dforce.currentItem = which;
+            signals.filter((s) => s.from === (d || w).dforce).forEach((s) => s.then(which));
+        };
+        assert.deepEqual([w.cameras.visible, w.lights.visible, w.dforceBox.visible], [false, true, true]);
+        assert.deepEqual(now(), [FOLLOW, true, false, false, null]); // as before: a pose goes without its drape...
+        w.animation.checked = true;
+        assert.deepEqual(now(), [KEEP, true, true, false, true]); // ... and the animation with every frame's
+        w.animation.checked = false;
+        assert.deepEqual(now(), [FOLLOW, true, false, false, true]);
+        pick(KEEP); // plan item 99: as it is draped now, asked for each time
+        assert.deepEqual(now(), [KEEP, true, true, false, true]);
+        assert.equal(dialog.saved(groups, o.settings, false).simulation, false); // the one-click send keeps to the pose
+        assert.equal(dialog.build(groups, o.settings).widgets.dforce.currentItem, FOLLOW);
+        pick(RUN); // root plan item 84: never remembered
+        assert.deepEqual(now(), [RUN, true, false, true, true]);
+        w.animation.checked = true;
+        assert.deepEqual(now(), [RUN, true, false, true, true]); // what was picked stays
+        pick(FOLLOW);
+        assert.deepEqual(now(), [FOLLOW, true, false, false, false]);
+        assert.equal(dialog.saved(groups, o.settings, false).simulation, false);
+        assert.equal(dialog.build(groups, o.settings).widgets.dforce.currentItem, FOLLOW); // animation, simulation off
+        w.pose.checked = true;
+        pick(KEEP);
+        assert.deepEqual(now(), [KEEP, false, false, false, false]); // not for a pose, and not kept from there
+        w.pose.checked = false;
+        // nothing dForce moves: no list, and the setting stays as it was
+        const none = open("D:/Out");
+        none.settings.setBoolValue("simulation", false);
+        const bare = dialog.build(Object.assign({}, groups, { dforceItems: () => [] }), none.settings);
+        bare.widgets.animation.checked = true;
+        bare.follow();
+        assert.deepEqual([bare.widgets.dforceBox.visible, bare.accept().simulation, none.settings.getBoolValue("simulation", null)],
+            [false, false, false]);
+        // the line under the choices changes with them
+        const words = () => { o.d.follow(); return w.whatText.text; };
+        const all = [words()].concat(["pose", "sliders", "shape"].map((k) => {
+            w[k].checked = true;
+            const said = words();
+            w[k].checked = false;
+            return said;
+        }));
+        assert.ok(all.every((t, i) => t.length > 20 && t.length < 160 && all.indexOf(t) === i), all.join("\n"));
         assert.deepEqual([dialog.hasSaved(open(".").settings), dialog.hasSaved(open("").settings),
             dialog.hasSaved(open("D:/Out").settings)], [false, false, true]);
     },

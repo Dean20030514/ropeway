@@ -403,7 +403,7 @@ def _put_keys(obj, rec, sums):
         if change in ("added", "rewritten"):
             kb, _made, entry = importer.put_shape_key(obj, mo, basis)
         if change == "added" and name in theirs:
-            sent.put_sculpt(obj, name, name, mo["value"])
+            sent.put_sculpt(obj, name, name, mo["value"], True)
         if was is not None and mo["kind"] == "shape" and kb.path_from_id("value") not in driven:
             if abs(kb.value - float(was.get("value") or 0.0)) <= SAME:
                 kb.value = float(mo["value"])
@@ -932,7 +932,7 @@ def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materia
             report.warn(f"only the shape and the materials are updated; left out: {some(rest)}")
     if pkg.manifest.get("timeline") is not None and any(r.get("animation") for r in ordered):
         report.warn("the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and "
-                    "animation only in Daz Studio's send dialog brings them)")
+                    "animation in Daz Studio's send dialog brings them)")
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()
     first = plans[0]["meshes"][0]["object"] if plans else dressed[0][2]

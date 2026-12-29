@@ -131,7 +131,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
   `subdivision`, `animation`, `set_timeline`, `set_camera`, `set_world`, `update_figure`, `update_materials`; Daz
   Studio: `morphs`, `pose`); receivers ignore options they do not know. `update_figure` and `update_materials` (false
-  when left out; the dialog's "Update the figure", "Its shape" and "Its materials") give the figures already in the
+  when left out; the dialog's "New shape or materials", with "Its shape" and "Its materials") give the figures already in the
   scene the shape and the materials of a whole package instead of importing it (`FORMAT.md` "Shape updates", "Material
   updates"). Without `set_camera` and `set_world` Blender makes the package's camera, render size,
   world and exposure the scene's only while the scene has nothing from Daz Studio (no object with `dbb_id`,

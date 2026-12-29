@@ -140,14 +140,24 @@ TRANSLATIONS = {
      "it on in the modifier's header"):
         "DAZ 用网格平滑让衣服不穿进身体的，在 Blender 里加一个缩裹修改器，渲染时把陷进身体的点推出来，什么姿势都管用（近似的效果）。"
         "视口里默认关着，因为会拖慢播放：要看就在修改器标题栏里打开",
+    "Import As": "导入方式",
+    "Import as New": "作为新的导入",
+    "Everything in the package as new objects": "把包里的内容都作为新物体导入",
+    "Update Figures": "更新已有的人物",
+    "Give the figures already in the scene the shape and materials they have in this package, and keep what was done to "
+    "them in Blender": "把场景里已有人物的体形和材质换成这个包里的，在 Blender 里做过的改动留着",
+    "Shape": "形状",  # these two as Blender has them
+    "Materials": "材质",
+    "Figure": "人物",
+    "Scene": "场景",
     "Update Figures: Shape": "更新已有的人物：体形",
     "Update Figures: Materials": "更新已有的人物：材质",
     ("Give the figures already in the scene, their clothing and hair the materials they have in this package, except "
-     "those edited in Blender, instead of importing them again (the options above do not matter then)"):
-        "把场景里已有的人物、衣服和头发的材质换成这个包里的，在 Blender 里改过的材质留着，不再导入一份（这时上面的选项不起作用）",
+     "those edited in Blender, instead of importing them again (only Shape matters then)"):
+        "把场景里已有的人物、衣服和头发的材质换成这个包里的，在 Blender 里改过的材质留着，不再导入一份（这时别的选项里只有“形状”起作用）",
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
-     "Blender, instead of importing them again (the options above do not matter then)"):
-        "把场景里已有人物的身材换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时上面的选项不起作用）",
+     "Blender, instead of importing them again (only Materials matters then)"):
+        "把场景里已有人物的身材换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时别的选项里只有“材质”起作用）",
     "Update Anyway": "照样更新",
     "Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay":
         "照样更新人物，直接雕在基型上的改动会丢；形态键、材质和动画都保留",
@@ -393,9 +403,32 @@ def export_defaults(context, obj, prefs):
     return out
 
 
+def content_trouble(path):
+    """Why an export cannot save into the content directory `path`, "" when it can."""
+    if not path:
+        return "Choose a Daz content directory: what is sent is saved in it"
+    return "" if os.path.isdir(bpy.path.abspath(path)) else "This folder does not exist"
+
+
+def package_trouble(path, content_dir=""):
+    """Why a package cannot be written to the folder `path`, "" when it can."""
+    if not path:
+        return "no package folder given"
+    at = os.path.abspath(bpy.path.abspath(path))
+    if content_dir and exporter.is_inside(at, os.path.abspath(bpy.path.abspath(content_dir))):
+        return "put the package folder outside the content directory (Daz would list it as content)"
+    while not os.path.lexists(at):  # made when it is written, if what is above it is there
+        at, below = os.path.dirname(at), at
+        if at == below:
+            break
+    return "" if os.path.isdir(at) else "This folder cannot be made"
+
+
 class _StartsFresh:
     """The export operators: what belongs to one object (its properties have SKIP_SAVE, so Blender does not start the
     next dialog from them) starts from that object, unless the caller gave it."""
+
+    _outside = frozenset()  # folders the open dialog asks about outside Advanced
 
     def start_from(self, values):
         for key, value in values.items():
@@ -414,10 +447,45 @@ class _StartsFresh:
         if prefs and offered is not None and content_dir != bpy.path.abspath(offered).rstrip("\\/"):
             prefs.content_dir = content_dir
 
+    def troubles(self, needs_content=True):
+        """What is wrong with the dialog's folders: {the property's name: why, "" when nothing is}."""
+        out = {}
+        if needs_content:
+            out["content_dir"] = content_trouble(self.content_dir)
+        out["package_dir"] = package_trouble(self.package_dir, self.content_dir if needs_content else "")
+        return out
+
+    def draw_folders(self, layout, needs_content=True):
+        """Root plan item 109: the folders that are nothing to ask about stay under Advanced (draw_advanced); one that
+        cannot be used is here, with why, and stays here while the dialog is open."""
+        for name, why in self.troubles(needs_content).items():
+            if why:
+                self._outside = {*self._outside, name}
+            if name in self._outside:
+                layout.prop(self, name)
+            if why:
+                layout.label(text=ui(why), icon="ERROR", translate=False)
+
+    def draw_advanced(self, layout, idname, needs_content=True):
+        """The panel of what is seldom changed, with the folders; its body, None while it is folded."""
+        header, more = layout.panel(idname, default_closed=True)
+        header.label(text="Advanced")
+        if more is not None:
+            for name in self.troubles(needs_content):
+                if name not in self._outside:
+                    more.prop(self, name)
+        return more
+
     def start_range(self, context):
         """The custom frame range starts from the scene's."""
         first, last = (max(0, v) for v in exporter.scene_frame_range(context.scene))
         self.start_from({"frame_start": first, "frame_end": last})
+
+
+def _ask_update(op, value):
+    """The import's `what` was chosen: both parts of an update, or none."""
+    if value != int(op.update_figure or op.update_materials):
+        op.update_figure = op.update_materials = bool(value)
 
 
 class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
@@ -429,6 +497,13 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
 
     filename_ext = ".json"
     filter_glob: StringProperty(default="manifest.json", options={"HIDDEN"})
+    # root plan item 109: the dialog's first question, which is what update_figure and update_materials say together
+    what: EnumProperty(
+        name="Import As", options={"SKIP_SAVE", "HIDDEN"},
+        items=[("NEW", "Import as New", "Everything in the package as new objects"),
+               ("UPDATE", "Update Figures", "Give the figures already in the scene the shape and materials they have in "
+                                            "this package, and keep what was done to them in Blender")],
+        get=lambda self: int(self.update_figure or self.update_materials), set=_ask_update)
     apply_daz_pose: BoolProperty(
         name="Apply Daz Pose", description="Pose the armature as it was in Daz Studio", default=True)
     subdivision: BoolProperty(
@@ -461,12 +536,30 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     update_figure: BoolProperty(
         name="Update Figures: Shape", default=False, options={"SKIP_SAVE"},
         description="Give the figures already in the scene the shape they have in this package and keep what was done "
-                    "to them in Blender, instead of importing them again (the options above do not matter then)")
+                    "to them in Blender, instead of importing them again (only Materials matters then)")
     update_materials: BoolProperty(
         name="Update Figures: Materials", default=False, options={"SKIP_SAVE"},
         description="Give the figures already in the scene, their clothing and hair the materials they have in this "
-                    "package, except those edited in Blender, instead of importing them again (the options above do not "
-                    "matter then)")
+                    "package, except those edited in Blender, instead of importing them again (only Shape matters then)")
+
+    def draw(self, context):
+        layout = self.layout
+        layout.row().prop(self, "what", expand=True)
+        update = self.update_figure or self.update_materials
+        row = layout.row()
+        row.enabled = update
+        row.prop(self, "update_figure", text="Shape")
+        row.prop(self, "update_materials", text="Materials")
+        header, figure = layout.panel("dbb_import_figure")
+        header.label(text="Figure")
+        header, scene = layout.panel("dbb_import_scene")
+        header.label(text="Scene")
+        for body, names in ((figure, ("apply_daz_pose", "animation", "subdivision", "use_daz_limits", "collision")),
+                            (scene, ("set_timeline", "set_camera", "set_world"))):
+            if body is not None:
+                body.enabled = not update
+                for name in names:
+                    body.prop(self, name)
 
     def execute(self, context):
         path = self.filepath
@@ -605,6 +698,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     cameras: BoolProperty(
         name="Selected Cameras", default=True,
         description="Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them")
+    note: StringProperty(options={"SKIP_SAVE", "HIDDEN"})  # what Send to Daz adds to the result
 
     @classmethod
     def poll(cls, context):
@@ -635,8 +729,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         mesh, arm = exporter.figure_parts(context.active_object)
-        layout.prop(self, "content_dir")
-        layout.prop(self, "package_dir")
+        self.draw_folders(layout)
         if self.keys:
             layout.label(text="Shape Keys")
             layout.template_list(DBB_UL_keys_to_send.bl_idname, "", self, "keys", self, "keys_index",
@@ -649,7 +742,6 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             sub = row.row()
             sub.enabled = self.basis
             sub.prop(self, "basis_name")
-        layout.prop(self, "group")
         row = layout.row()
         row.enabled = arm is not None
         row.prop(self, "export_pose")
@@ -675,6 +767,9 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         if _selected_cameras(context):
             layout.prop(self, "cameras")
         layout.prop(self, "send")
+        more = self.draw_advanced(layout, "dbb_export_advanced")
+        if more is not None:
+            more.prop(self, "group")
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
@@ -700,7 +795,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         if result["basis_moved"]:
             tools.push_undo("Sculpt to Shape Key")
         self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir, before)
+        _report_sent(self, result, self.send, content_dir, before, self.note)
         return {"FINISHED"}
 
 
@@ -717,10 +812,11 @@ WRITTEN = {"morph": "morph {}", "pose": "pose {}", "displacement": "displacement
            "shape": "shape {}", "prop": "prop {}", "camera": "camera {}"}
 
 
-def _report_sent(op, result, send, content_dir, before):
+def _report_sent(op, result, send, content_dir, before, note=""):
     """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
     answer). `content_dir` None: nothing went into a content directory (cameras, or props that are not saved).
-    `before`: the marks (sent.marks) before the export, which come back when Daz cannot load it."""
+    `before`: the marks (sent.marks) before the export, which come back when Daz cannot load it. `note`: a sentence to
+    add."""
     names = ", ".join([WRITTEN[a["type"]].format(a["target_label"] if a["type"] == "prop" else a["name"])
                        for a in result["assets"]]
                       + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])])
@@ -741,7 +837,7 @@ def _report_sent(op, result, send, content_dir, before):
         return
     if state == "waiting":
         text = "Sent to Daz Studio; the Ropeway tab in the sidebar shows its answer"
-    _say(op, "WARNING" if state == "failed" else "INFO", f"Wrote {names}. {text}", warnings)
+    _say(op, "WARNING" if state == "failed" else "INFO", f"Wrote {names}. {note + '. ' if note else ''}{text}", warnings)
 
 
 def _chosen(context):
@@ -827,17 +923,15 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         if self.kind == "prop":
             self.draw_props(context, layout)
             return
+        self.draw_folders(layout)
         layout.prop_search(self, "figure", context.scene, "objects")
-        layout.prop(self, "projection")
         layout.prop(self, "content_type")
-        layout.prop(self, "content_dir")
-        layout.prop(self, "package_dir")
         layout.prop(self, "save_asset")
         layout.prop(self, "send")
-        header, more = layout.panel("dbb_clothing_advanced", default_closed=True)
-        header.label(text="Advanced")
+        more = self.draw_advanced(layout, "dbb_clothing_advanced")
         if more is None:
             return
+        more.prop(self, "projection")
         more.prop(self, "smoothing")
         col = more.column()
         col.enabled = self.smoothing
@@ -858,12 +952,10 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         if again:
             draw_text(layout, context, f"Sent before: {some([o.name for o in again])}. Daz gets another one, and the one "
                                        "there stays as it is", icon="INFO")
+        self.draw_folders(layout, self.save_prop)
         layout.prop(self, "save_prop")
-        row = layout.row()
-        row.enabled = self.save_prop
-        row.prop(self, "content_dir")
-        layout.prop(self, "package_dir")
         layout.prop(self, "send")
+        self.draw_advanced(layout, "dbb_clothing_advanced", self.save_prop)
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
@@ -943,7 +1035,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(self, "package_dir")
+        self.draw_folders(layout, False)
         row = layout.row()
         row.prop(self, "animation")
         sub = row.row()
@@ -954,6 +1046,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
         sub.prop(self, "frame_start")
         sub.prop(self, "frame_end")
         layout.prop(self, "send")
+        self.draw_advanced(layout, "dbb_cameras_advanced", False)
 
     def execute(self, context):
         package_dir = bpy.path.abspath(self.package_dir or cameras_package_dir()).rstrip("\\/")
@@ -1002,10 +1095,12 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return {"FINISHED"}
         if d["left_out"]:
             _say(self, "INFO", d["left_out"])
+        more = [k for k in exporter.unsent_keys(exporter.figure_parts(context.active_object)[0]) if k != d["shape_key"]]
+        note = f"Not sent: {some(more, 3)} (Send with Options... sends several shape keys)" if more else ""
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
-            basis=bool(d["basis_name"]), basis_name=d["basis_name"], send=True)
+            basis=bool(d["basis_name"]), basis_name=d["basis_name"], send=True, note=note)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
 
 

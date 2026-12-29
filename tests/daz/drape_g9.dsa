@@ -57,7 +57,7 @@
             const w = d.widgets;
             w.folder.text = dir + "/pkg-" + name;
             w.animation.checked = false;
-            w.drape.checked = drape;
+            w.dforce.currentItem = drape ? 1 : 0;
             for (let i = 0; i < 5; i++) { processEvents(); }
             d.dlg.grab().save(dir + "/dialog-" + name + ".png");
             const opts = d.accept();
@@ -98,6 +98,42 @@
         processEvents();
     });
     step("truth_drape", function () { truth("drape"); });
+    // root plan item 109: the list the dialog has for them, and what it says beside it
+    step("list", function () {
+        settings.setBoolValue("simulation", true);
+        const d = dialog.build(dbb, settings, undefined);
+        const w = d.widgets;
+        const looks = [];
+        const texts = [];
+        function look(name) {
+            for (let i = 0; i < 5; i++) { processEvents(); }
+            const o = d.accept();
+            looks.push([name, w.dforce.count, w.dforce.currentItem, o.simulation, o.simulate, settings.getBoolValue("simulation", false)]);
+            texts.push(String(w.dforceText.text));
+            d.dlg.grab().save(dir + "/dialog-list-" + name + ".png");
+        }
+        out.info.shown = [w.dforceBox.hidden, w.cameras.hidden, w.lights.hidden];
+        look("start");
+        w.animation.checked = true;
+        look("animation");
+        w.dforce.currentItem = 2;
+        look("run_animation");
+        w.animation.checked = false;
+        look("run");
+        w.dforce.currentItem = 1;
+        look("keep");
+        w.dforce.currentItem = 0;
+        w.animation.checked = true;
+        look("follow_animation");
+        out.info.looks = looks;
+        out.info.texts = texts;
+        out.checks = { list_shown: JSON.stringify(out.info.shown) === "[false,true,true]",
+            list: JSON.stringify(looks) === JSON.stringify([["start", 3, 0, false, false, true], ["animation", 3, 1, true, false, true],
+                ["run_animation", 3, 2, false, true, true], ["run", 3, 2, false, true, true], ["keep", 3, 1, true, false, true],
+                ["follow_animation", 3, 0, false, false, false]]),
+            words: texts.every(function (t, i) { return t && (texts.indexOf(t) === i || i === 5 && t === texts[0]); }) };
+        settings.setBoolValue("simulation", true);
+    });
     sent("plain", false);
     sent("drape", true);
     step("turn", function () {
@@ -107,6 +143,7 @@
     step("truth_turned", function () { truth("turned"); });
     sent("turned", true);
 
-    out.ok = h.noErrors(out) && ["plain", "drape", "turned"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
+    out.failed = Object.keys(out.checks || { list: false }).filter(function (k) { return !out.checks || !out.checks[k]; });
+    out.ok = h.noErrors(out) && !out.failed.length && ["plain", "drape", "turned"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
     h.finish(dbb, dir, out, {});
 })();

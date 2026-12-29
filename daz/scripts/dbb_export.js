@@ -946,6 +946,17 @@ function sliderCandidates(figure) {
     return out;
 }
 
+function dforceMoves(entries) {
+    return entries.filter(function (e) {
+        return !e.reference && !isStrands(e.node) && !e.node.inherits("DzGeometryShellNode") && dforce.moves(e.node);
+    }).map(function (e) { return e.node; });
+}
+
+function dforceItems(nodes) {
+    // of what would be exported, the nodes a dForce simulation moves (the options dialog asks about them)
+    return dforceMoves(collectEntries(gather(nodes && nodes.length ? nodes : Scene.getSelectedNodeList()).nodes, []));
+}
+
 function sliderGroups(nodes) {
     // the pose control groups of the figures that would be exported (not fitted to another one): [{ key, count }],
     // sorted; the shape groups are shapeGroups()'s
@@ -3693,12 +3704,10 @@ function exportPackageNow(opts, made) {
     }
     if (!entries.length && !cameraEntries.length && !lightEntries.length) {
         return refused(update ? "nothing to export: select a figure"
-            : "nothing to export: select a figure, a prop, a camera or a light");
+            : "nothing to export: select a figure, a prop, a group, a camera or a light");
     }
     // the objects a simulation moves (an update has no vertices to move), which dForce is run for when asked to
-    const movable = update ? [] : entries.filter(function (e) {
-        return !e.reference && !isStrands(e.node) && !e.node.inherits("DzGeometryShellNode") && dforce.moves(e.node);
-    }).map(function (e) { return e.node; });
+    const movable = update ? [] : dforceMoves(entries);
     let simulated = null;
     if (opts.simulate && !update) {
         stage("Simulating dForce", 0);
@@ -4215,6 +4224,7 @@ module.exports = {
     FORMAT_VERSION: FORMAT_VERSION,
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
+    dforceItems: dforceItems,
     shapeGroups: shapeGroups,
     sceneCameras: sceneCameras,
     cameraRecord: cameraRecord, // dbb_import.js reads back the cameras it loads

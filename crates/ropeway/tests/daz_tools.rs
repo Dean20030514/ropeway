@@ -261,22 +261,22 @@ const NO: Value = Value::Null;
 
 // ---------------------------------------------------------------- the tools, the script and the stand-ins
 
-const DAZ_TOOLS: [&str; 20] = [
+const DAZ_TOOLS: [&str; 22] = [
     "get_scene_summary", "get_node_details", "find_properties", "capture_viewport", "run_daz_script",
     "search_content", "load_content", "set_properties", "set_keyframes", "set_surface", "create_node",
-    "frame_camera", "render_image", "export_to_blender", "load_from_blender", "set_environment", "export_file",
-    "save_scene", "delete_nodes", "send_to_blender",
+    "set_parent", "frame_camera", "render_image", "export_to_blender", "load_from_blender", "set_environment",
+    "export_file", "save_scene", "save_pose", "delete_nodes", "send_to_blender",
 ];
-const CONFIRMED: [&str; 3] = ["export_file", "save_scene", "delete_nodes"]; // S16, D14 to D16
+const CONFIRMED: [&str; 4] = ["export_file", "save_scene", "delete_nodes", "save_pose"]; // S16, D14 to D16, D21
 
 fn changing() -> BTreeSet<&'static str> {
     let mut out: BTreeSet<&str> = [
         "load_content", "set_properties", "set_keyframes", "set_surface", "create_node", "frame_camera",
-        "render_image", "export_to_blender", "load_from_blender", "set_environment",
+        "render_image", "export_to_blender", "load_from_blender", "set_environment", "set_parent",
         "send_to_blender", "wait_for_job",
     ]
     .into();
-    out.extend(CONFIRMED); // S9, D6 to D19, S18; S17 and M17: its cancel stops a render
+    out.extend(CONFIRMED); // S9, D6 to D21, S18; S17 and M17: its cancel stops a render
     out
 }
 
@@ -542,6 +542,13 @@ fn run_for(program: &Path, args: &[&OsStr], limit: Duration) -> (Option<i32>, Ve
     (status.code(), stdout, stderr)
 }
 
+/// What the plugin's dbb::findScript finds: Scripts/Ropeway of the first content directory that has it, else null.
+fn scripts_folder(case: &Map<String, Value>) -> Value {
+    let dirs = case.get("content").and_then(|c| c["dirs"].as_array()).cloned().unwrap_or_default();
+    let found = dirs.iter().map(|d| format!("{}/Scripts/Ropeway", st(d))).find(|d| Path::new(d).is_dir());
+    json!(found)
+}
+
 impl Dsa {
     /// A new temporary folder, removed when the test ends.
     fn tmp(&self) -> PathBuf {
@@ -561,7 +568,8 @@ impl Dsa {
         let mut job = json!({"tool": tool, "argumentsJson": arguments.to_string(),
                              "resultsDir": results.display().to_string(),
                              "outFile": tmp.join("out.json").display().to_string(), "appVersion": "6.26.2026.30901",
-                             "pluginVersion": "0.1.0", "pid": 4242, "mailbox": "C:/m", "rawScripts": kw.raw});
+                             "pluginVersion": "0.1.0", "pid": 4242, "mailbox": "C:/m", "rawScripts": kw.raw,
+                             "scripts": scripts_folder(&kw.extra)});
         if truthy(&kw.job) {
             extend(&mut job, kw.job);
         }
@@ -1471,8 +1479,7 @@ fn exists(path: &str) -> bool {
 #[test]
 fn test_export_to_blender() {
     let Some(t) = dsa() else { return };
-    // rule D11: the transfer's own exporter writes the package, found through ROPEWAY_SCRIPTS or else in a content
-    // directory; the folder is new or empty and outside the content directories; slider groups are matched by key;
+    // rule D11: the transfer's own exporter writes the package, found where the plugin says the scripts are; the folder is new or empty and outside the content directories; slider groups are matched by key;
     // the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history;
     // animation is passed on (false unless asked for)
     let tmp = t.folder();
@@ -1506,7 +1513,6 @@ fn test_export_to_blender() {
     let calls = got.k("bridge");
     same!(pluck(calls, "call"), ["require", "sliderGroups", "exportPackage"]);
     same!(calls.i(0).k("file"), format!("{lib}/Scripts/Ropeway/dbb_export.js"));
-    same!(got.k("finds"), [{"path": "/Scripts/Ropeway/dbb_export.js", "dirTypes": 9}]);
     let export = calls.i(2);
     same!(json!([export.k("folder"), export.k("nodes"), export.k("morphs"), export.k("activeMorphs"), export.k("hd"),
                  export.k("sliders"), export.k("busyCursor")]),
@@ -1575,24 +1581,19 @@ fn test_export_to_blender() {
     is_in!("already imported", r.k("next"));
     same!(got.k("bridge").last_item().k("nodes"), ["Shirt"]);
 
-    // defaults: the selected nodes, a new folder in Daz Studio's documents folder; ROPEWAY_SCRIPTS comes first
-    let env = json!({"ROPEWAY_SCRIPTS": format!("{}\\", scripts.replace('/', "\\"))});
+    // defaults: the selected nodes, a new folder in Daz Studio's documents folder; the scripts' folder is the plugin's
+    // word, however it is written
+    let elsewhere = json!({"scripts": format!("{}\\", scripts.replace('/', "\\"))});
     let got = t.ok("export_to_blender", json!({"active_morphs": true, "hd": true, "sliders": ["all"]}),
-                   kw().x("env", env).with(&base));
+                   kw().with(&json!({"job": elsewhere})).with(&base));
     let r = parse(got.k("out").k("content").i(0).k("text"));
     // was assertRegex(r"/docs/Ropeway/exports/Genesis 9-\d{8}-\d{6}$")
     assert!(stamped(st(r.k("folder")), "/docs/Ropeway/exports/Genesis 9-", ""), "{}", r.k("folder"));
     assert!(Path::new(st(r.k("manifest"))).is_file());
-    same!(json!([got.k("bridge").i(0).k("file"), got.k("finds")]), [format!("{scripts}/dbb_export.js"), []]);
+    same!(got.k("bridge").i(0).k("file"), format!("{scripts}/dbb_export.js"));
     let export = got.k("bridge").i(2);
     same!(json!([export.k("nodes"), export.k("morphs"), export.k("activeMorphs"), export.k("hd"), export.k("sliders")]),
           [["Genesis9"], [], true, true, ["/Pose Controls/Head/Expressions", "/Pose Controls/Hands"]]);
-    // its old name DBB_SCRIPTS counts while the new one is not set
-    for (name, env) in [("old", json!({"DBB_SCRIPTS": scripts})),
-                        ("both", json!({"DBB_SCRIPTS": format!("{tmp}/noscripts"), "ROPEWAY_SCRIPTS": scripts}))] {
-        let got = t.ok("export_to_blender", json!({"folder": format!("{out}/{name}")}), kw().x("env", env).with(&base));
-        same_msg!(name; json!([got.k("bridge").i(0).k("file"), got.k("finds")]), [format!("{scripts}/dbb_export.js"), []]);
-    }
     mkdir(&format!("{out}/empty"));
     same!(t.text("export_to_blender", json!({"folder": format!("{out}/empty")}), kw().with(&base)).k("folder"),
           format!("{out}/empty"));
@@ -1621,14 +1622,10 @@ fn test_export_to_blender() {
     is_in!(concat!("nothing to export: give nodes, select a figure, prop, camera or light in Daz Studio, or set ",
                    "all_cameras or all_lights"), e.k("message"));
 
-    // the Daz scripts missing: from the content directories (Scripts/DazBlenderBridge there, from before root plan
-    // item 70, is not looked at), and from a folder a variable names without it
-    makedirs(&format!("{tmp}/nolib/Scripts/DazBlenderBridge"));
-    touch(&format!("{tmp}/nolib/Scripts/DazBlenderBridge/dbb_export.js"));
+    // the Daz scripts missing: the plugin found none, or not this one
     for (extra, words) in [
-            (json!({"content": {"dirs": [format!("{tmp}/nolib")], "loads": {}}}), "in the mapped content directories."),
-            (json!({"env": {"ROPEWAY_SCRIPTS": format!("{tmp}/noscripts")}}), "or in ROPEWAY_SCRIPTS ("),
-            (json!({"env": {"DBB_SCRIPTS": format!("{tmp}/noscripts")}}), "or in DBB_SCRIPTS (")] {
+            (json!({"content": {"dirs": [format!("{tmp}/nolib")], "loads": {}}}), "in the mapped content directories (or in "),
+            (json!({"job": {"scripts": format!("{tmp}/noscripts")}}), "no Scripts/Ropeway/dbb_export.js")] {
         let got = t.run_tool("export_to_blender", json!({"folder": format!("{out}/none")}), kw().with(&dict(&base, extra.clone())));
         same_msg!(extra; got.k("out").k("error").k("code"), "failed");
         is_in!("Ropeway's Daz scripts are not installed", got.k("out").k("error").k("message"));
@@ -1931,20 +1928,18 @@ fn test_load_from_blender() {
           [[format!("{}...[cut]", "w".repeat(300))], 1, []]);
     let calls = got.k("bridge");
     same!(pluck(calls, "call"), ["require", "readManifest", "loadOrPutBack"]);
-    same!(got.k("finds"), [{"path": "/Scripts/Ropeway/dbb_import.js", "dirTypes": 9}]);
     let load = calls.i(2);
     same!(json!([load.k("manifest"), load.k("figure"), load.k("morphs"), load.k("pose"), load.k("maps"),
                  load.k("clothing"), load.k("busyCursor"), load.k("undo")]),
           [format!("{pkg}/manifest.json"), null, true, true, true, true, true, ["hold"]]);
     same!(json!([got.k("cursor"), got.k("undo")]), [["set", "clear"], ["hold", "Ropeway load_from_blender"]]);
 
-    // the figure and what to load are passed on; ROPEWAY_SCRIPTS comes first
-    let env = json!({"ROPEWAY_SCRIPTS": format!("{tmp}/lib/Scripts/Ropeway")});
+    // the figure and what to load are passed on
     let got = t.ok("load_from_blender", json!({"manifest": format!("{pkg}/manifest.json"), "figure": "Genesis 9", "pose": false,
-                                               "clothing": false}), kw().x("env", env).with(&base));
+                                               "clothing": false}), kw().with(&base));
     let load = got.k("bridge").i(2);
-    same!(json!([load.k("figure"), load.k("morphs"), load.k("pose"), load.k("maps"), load.k("clothing"), got.k("finds")]),
-          ["Genesis9", true, false, true, false, []]);
+    same!(json!([load.k("figure"), load.k("morphs"), load.k("pose"), load.k("maps"), load.k("clothing")]),
+          ["Genesis9", true, false, true, false]);
 
     // refused before anything is loaded: no load, no busy cursor, no undo step
     makedirs(saved.rsplit_once('/').expect("a folder").0);
@@ -2598,6 +2593,203 @@ fn test_delete_nodes() {
     same!(got.k("out").k("error").k("code"), "failed");
     is_in!("did not delete Genesis9; nothing was deleted", got.k("out").k("error").k("message"));
     same!(got.k("undo"), ["hold", "cancel"]);
+}
+
+/// A figure with a hand (its centre at 50, 90, 3), a fitted shirt, a held knife, and a sword and a moving ball beside it.
+fn hand_scene() -> Value {
+    let knife = json!({"name": "Knife", "id": 31, "pos": [55, 90, 3], "object": {"vertices": 8}});
+    let hand = bone("r_hand", vec![knife], json!({"id": 12, "origin": [50, 90, 3]}));
+    json!([
+        {"name": "Genesis9", "label": "Genesis 9", "id": 10, "cls": "DzFigure", "object": {},
+         "children": [bone("hip", vec![hand], json!({"id": 11, "origin": [0, 95, 0]})),
+                      {"name": "Shirt", "id": 20, "cls": "DzFigure", "follow": "Genesis9", "object": {}}]},
+        {"name": "Sword", "id": 40, "pos": [100, 0, 0], "origin": [0, 20, 0], "object": {"vertices": 8},
+         "children": [{"name": "Tassel", "id": 41, "object": {}}]},
+        {"name": "Ball", "id": 50, "object": {}, "keyed": {"XTranslate": [[0, 0], [4800, 30]]}},
+        {"name": "Pinned", "id": 60, "object": {}, "locked": ["YRotate"]},
+        {"name": "Stone", "id": 70, "object": {}, "stuck": true},
+    ])
+}
+
+#[test]
+fn test_set_parent() {
+    let Some(t) = dsa() else { return };
+    // rule D20: a node goes onto a bone or another node where it is, or at a place given from the parent's centre in the
+    // figure's rest space (its translation is parent centre + place - its own centre); one undo step
+    fn row(got: &Value, id: u64) -> &Value {
+        first(got.k("state"), |n| n.k("id") == &json!(id))
+    }
+    let got = t.ok("set_parent", json!({"node": "Sword", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene()));
+    same!(got.k("parentCalls"), [["add", "r_hand", "Sword", true]]);
+    let r = parse(got.k("out").k("content").i(0).k("text"));
+    same!(json!([r.k("node"), r.k("parent"), r.get("parent_before"), r.k("undo")]),
+          ["Genesis9/hip/r_hand/Sword", "Genesis9/hip/r_hand", null, "Ropeway set_parent"]);
+    same!(json!([row(&got, 40).k("pos"), got.k("undo")]), [[100, 0, 0], ["hold", "Ropeway set_parent"]]);
+    same!(json!([r.k("position"), r.k("rotation")]), [[50, -70, -3], [0, 0, 0]]); // where it is, told the same way
+
+    let args = json!({"node": "Sword", "parent": "Genesis9/r_hand", "position": [1, -5, 10], "rotation": [10, 20, 30]});
+    let timeline = json!({"time": 1120}); // frame 7: a node that is not animated is not keyed there
+    let got = t.ok("set_parent", args, kw().nodes(hand_scene()).x("timeline", timeline));
+    let r = parse(got.k("out").k("content").i(0).k("text"));
+    same!(json!([row(&got, 40).k("pos"), row(&got, 40).k("rot")]), [[51, 65, 13], [10, 20, 30]]);
+    same!(json!([r.k("position"), r.k("rotation"), row(&got, 40).get("keys")]), [[1, -5, 10], [10, 20, 30], null]);
+    // in place at another frame than 0: put back where it is there (Daz Studio goes by time 0), and still not keyed
+    let got = t.ok("set_parent", json!({"node": "Sword", "parent": "Genesis9/r_hand"}),
+                   kw().nodes(hand_scene()).x("timeline", json!({"time": 1120})));
+    same!(got.k("parentCalls"), [["add", "r_hand", "Sword", true], ["place", "Sword"]]);
+    same!(json!([row(&got, 40).k("pos"), row(&got, 40).get("keys")]), [[100, 0, 0], null]);
+    // only one of the two given: the other stays as it is
+    let got = t.ok("set_parent", json!({"node": "Knife", "parent": "Sword", "rotation": [0, 90, 0]}), kw().nodes(hand_scene()));
+    same!(json!([row(&got, 31).k("path"), row(&got, 31).k("pos"), row(&got, 31).k("rot")]),
+          ["Sword/Knife", [55, 90, 3], [0, 90, 0]]);
+    same!(parse(got.k("out").k("content").i(0).k("text")).k("parent_before"), "Genesis9/hip/r_hand");
+
+    // without parent it is taken off; an animated node goes over as it is
+    let got = t.ok("set_parent", json!({"node": "Knife"}), kw().nodes(hand_scene()));
+    same!(json!([got.k("parentCalls"), row(&got, 31).k("path")]), [[["remove", "r_hand", "Knife", true]], "Knife"]);
+    let r = parse(got.k("out").k("content").i(0).k("text"));
+    same!(json!([r.get("parent"), r.k("parent_before"), r.get("position")]), [null, "Genesis9/hip/r_hand", null]);
+    t.ok("set_parent", json!({"node": "Ball", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene()));
+
+    // refused before anything changes
+    for (args, words) in [
+            (json!({"node": "Genesis9/r_hand", "parent": "Sword"}), "is a bone"),
+            (json!({"node": "Shirt", "parent": "Sword"}), "is fitted to Genesis9"),
+            (json!({"node": "Sword"}), "has no parent"),
+            (json!({"node": "Knife", "position": [0, 0, 0]}), "relative to a parent"),
+            (json!({"node": "Sword", "parent": "Sword"}), "itself or a part of it"),
+            (json!({"node": "Sword", "parent": "Tassel"}), "itself or a part of it"),
+            (json!({"node": "Genesis9", "parent": "Genesis9/r_hand"}), "itself or a part of it"),
+            (json!({"node": "Sword", "parent": "Genesis9/r_hand", "position": [0, 1]}), "position must be [x, y, z]"),
+            (json!({"node": "Ball", "parent": "Genesis9/r_hand", "position": [0, 0, 0]}), "is animated (XTranslate)"),
+            (json!({"node": "Pinned", "parent": "Genesis9/r_hand", "rotation": [0, 0, 0]}), "YRotate is locked")] {
+        let got = t.run_tool("set_parent", args.clone(), kw().nodes(hand_scene()));
+        same_msg!(args; got.k("out").k("error").k("code"), "invalid_arguments");
+        is_in!(words, got.k("out").k("error").k("message"), args);
+        same_msg!(args; json!([got.k("parentCalls"), got.k("undo")]), [[], []]);
+    }
+    t.ok("set_parent", json!({"node": "Pinned", "parent": "Genesis9/r_hand", "position": [0, 0, 0]}), kw().nodes(hand_scene()));
+    // Daz Studio does not do it: the undo step is cancelled
+    let got = t.run_tool("set_parent", json!({"node": "Sword", "parent": "Stone"}), kw().nodes(hand_scene()));
+    same!(json!([got.k("out").k("error").k("code"), got.k("undo")]), ["failed", ["hold", "cancel"]]);
+    is_in!("did not change the parent of Sword (error 1)", got.k("out").k("error").k("message"));
+}
+
+/// A figure with a bent arm, pose controls and things that are not its pose, wearing a shirt; nothing selected.
+fn posed_scene() -> Value {
+    let arm = bone("l_upperarm", vec![], json!({"id": 12, "rot": [0, 0, -45.5]}));
+    let control = |name: &str, path: &str, value: f64, more: Value| {
+        dial(name, name, path, json!(value), dict(&json!({"type": "Modifier/Pose"}), more))
+    };
+    json!([
+        {"name": "Genesis9", "label": "Genesis 9", "id": 10, "cls": "DzFigure",
+         "props": [{"name": "XTranslate", "value": 30, "type": "Modifier/Pose", "path": "/General/Transforms/Translation"},
+                   {"name": "Bend Far", "value": 9, "min": -1, "max": 1, "clamped": true, "type": "Modifier/Pose",
+                    "path": "/Pose Controls/Arms"},
+                   {"name": "Bend Both", "value": 0.25, "type": "Modifier/Pose", "path": "/Pose Controls/Arms"},
+                   {"name": "Bend Alias", "value": 0.25, "type": "Modifier/Pose", "path": "/Pose Controls/Arms", "alias": true},
+                   {"name": "Visible", "cls": "DzBoolProperty", "value": 1, "def": 1}],
+         "object": {"modifiers": [
+             control("body_ctrl_Hunch", "/Pose Controls/Torso", 0.5, json!({"raw": 0.2})),
+             control("facs_JawOpen", "/Pose Controls/Head", 0.0, json!({"hidden": true})),
+             control("facs_cbs", "/Hidden/FACS", 0.7, NO),
+             dial("body_bs_Tall", "Tall", "/Actor/Body", json!(1), json!({"type": "Modifier/Shape"})),
+             dial("plain", "Plain", "/General", json!(1), NO)]},
+         "children": [bone("hip", vec![arm], json!({"id": 11, "pos": [0, -5, 0]})),
+                      {"name": "Shirt", "id": 20, "cls": "DzFigure", "follow": "Genesis9", "object": {},
+                       "children": [bone("hip", vec![], json!({"id": 21}))]}]},
+        {"name": "Sword", "id": 40, "object": {}},
+    ])
+}
+
+#[test]
+fn test_save_pose() {
+    let Some(t) = dsa() else { return };
+    // rule D21: the bones' and pose controls' own values, zeros too, at the current time, as Daz Studio's own presets hold
+    // them (beyond the limits: the limit, which is what shows); not where the figure stands, shapes, hidden workings or
+    // aliases (a control would be set twice)
+    let tmp = t.folder();
+    let (lib, out) = (format!("{tmp}/lib"), format!("{tmp}/out"));
+    for d in [&lib, &out] {
+        mkdir(d);
+    }
+    let base = json!({"nodes": posed_scene(), "content": {"dirs": [lib], "loads": {}}});
+    let r = t.text("save_pose", json!({"file": "Leaning on", "figure": "Genesis9"}), kw().with(&base));
+    let file = format!("{lib}/Presets/Poses/Leaning on.duf");
+    same!(json!([r.k("file"), r.k("figure"), r.k("channels"), r.k("pose_controls"), r.get("overwritten"), r.get("note")]),
+          [file, "Genesis9", 16, 4, false, null]);
+    let preset = parse(&json!(fs::read_to_string(&file).expect("the preset")));
+    same!(json!([preset.k("asset_info").k("id"), preset.k("asset_info").k("type")]),
+          ["/Presets/Poses/Leaning%20on.duf", "preset_pose"]);
+    let mut want: Vec<Value> = Vec::new();
+    for (bone, channel, values) in [("hip", "translation", [0.0, -5.0, 0.0]), ("hip", "rotation", [0.0; 3]),
+                                    ("l_upperarm", "translation", [0.0; 3]), ("l_upperarm", "rotation", [0.0, 0.0, -45.5])] {
+        for (axis, value) in ["x", "y", "z"].iter().zip(values) {
+            want.push(json!({"url": format!("name://@selection/{bone}:?{channel}/{axis}/value"), "keys": [[0, value]]}));
+        }
+    }
+    for (name, value) in [("Bend%20Far", 1.0), ("Bend%20Both", 0.25), ("body_ctrl_Hunch", 0.2), ("facs_JawOpen", 0.0)] {
+        want.push(json!({"url": format!("name://@selection#{name}:?value/value"), "keys": [[0, value]]}));
+    }
+    same!(preset.k("scene").k("animations"), want);
+    same!(listdir(&format!("{lib}/Presets/Poses")), ["Leaning on.duf"]); // no draft left
+
+    // the figure: the selected one, a bone or something it wears standing for it, or the only one there is
+    let pick = |name: &str| {
+        let mut nodes = posed_scene();
+        match name {
+            "Sword" => nodes[1]["selected"] = json!(true),
+            "Shirt" => nodes[0]["children"][1]["selected"] = json!(true),
+            "hip" => nodes[0]["children"][0]["selected"] = json!(true),
+            _ => {}
+        }
+        kw().with(&dict(&base, json!({"nodes": nodes})))
+    };
+    for name in ["Shirt", "hip", ""] {
+        same_msg!(name; t.text("save_pose", json!({"file": format!("{out}/{name}1.duf")}), pick(name)).k("figure"), "Genesis9");
+    }
+    // outside the content directories: saved, and said
+    let r = t.text("save_pose", json!({"file": format!("{out}/far.duf")}), kw().with(&base));
+    is_in!("load_content cannot load it", r.k("note"));
+
+    // over a file: a preview first (S16), and the old one stays until the new one is whole
+    fs::write(&file, "old").unwrap();
+    let preview = t.text("save_pose", json!({"file": "Leaning on.duf"}), kw().with(&base));
+    same!(json!([preview.k("tool"), preview.k("needs_confirmation"), pluck(preview.k("will_overwrite"), "file")]),
+          ["save_pose", true, [file]]);
+    let sure = json!({"file": "Leaning on.duf", "_confirmed": preview.k("fingerprint")});
+    let e = t.error("save_pose", sure.clone(), kw().with(&base).x("diskFull", json!(true)));
+    same!(e.k("code"), "failed");
+    is_in!("the old file is still there", e.k("message"));
+    same!(json!([fs::read_to_string(&file).unwrap(), listdir(&format!("{lib}/Presets/Poses"))]), ["old", ["Leaning on.duf"]]);
+    let r = t.text("save_pose", sure.clone(), kw().with(&base));
+    same!(json!([r.k("overwritten"), r.k("channels")]), [true, 16]);
+    assert!(fs::read_to_string(&file).unwrap().len() > 1000);
+    let e = t.error("save_pose", sure, kw().with(&base));
+    is_in!("changed since the preview", e.k("message"));
+
+    // refused, nothing written
+    let two = {
+        let mut nodes = posed_scene();
+        nodes.as_array_mut().unwrap().push(json!({"name": "Genesis9 2", "id": 80, "cls": "DzFigure", "object": {}}));
+        nodes
+    };
+    for (args, words, case) in [
+            (json!({"file": "x"}), "Sword is not a figure", pick("Sword")),
+            (json!({"file": "x"}), "2 figures and none selected: give figure, one of Genesis9, Genesis9 2",
+             kw().with(&dict(&base, json!({"nodes": two})))),
+            (json!({"file": "x"}), "no figure in the scene", kw().with(&dict(&base, json!({"nodes": []})))),
+            (json!({"file": "a?b"}), "is not a file name", kw().with(&base)),
+            (json!({"file": format!("{out}/x.txt")}), "file must end in .duf", kw().with(&base)),
+            (json!({"file": format!("{out}/missing/x.duf")}), "does not exist", kw().with(&base)),
+            (json!({"file": "../x.duf"}), "absolute path", kw().with(&base)),
+            (json!({"file": "x"}), "no content directory mapped", kw().nodes(posed_scene()))] {
+        let e = t.error("save_pose", args.clone(), case);
+        same_msg!(args; e.k("code"), "invalid_arguments");
+        is_in!(words, e.k("message"), args);
+    }
+    let left: BTreeSet<String> = listdir(&out).into_iter().collect();
+    same!(left, ["1.duf", "Shirt1.duf", "far.duf", "hip1.duf"]);
 }
 
 impl Dsa {

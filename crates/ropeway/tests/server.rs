@@ -378,10 +378,10 @@ fn tools_list() {
     let names: Vec<&str> = listed.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names[..3], ["list_instances", "use_instance", "get_app_info"]);
     let changing = ["load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
-        "export_to_blender", "set_environment", "send_to_blender", "set_surface",
+        "export_to_blender", "set_environment", "send_to_blender", "set_surface", "set_parent",
         "wait_for_job"]; // rules S17, M17: its cancel stops a render
-    // clients ask first; the last three after a preview (S16)
-    let destructive = ["run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes"];
+    // clients ask first; the last four after a preview (S16)
+    let destructive = ["run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes", "save_pose"];
     for t in tools("daz") {
         let name = t["name"].as_str().unwrap();
         assert_eq!(t["inputSchema"]["additionalProperties"], false);
@@ -402,7 +402,7 @@ fn tools_list() {
     assert!(zap["inputSchema"]["properties"].get("confirm").is_some());
     let mut asking: Vec<&str> = listed.iter().filter(|t| t.get("_meta").is_some()).map(|t| t["name"].as_str().unwrap()).collect();
     asking.sort();
-    assert_eq!(asking, ["delete_nodes", "export_file", "save_scene", "zap"]);
+    assert_eq!(asking, ["delete_nodes", "export_file", "save_pose", "save_scene", "zap"]);
     // how tools find objects (B3) and nodes (D3): each server's instructions say so once, not each description
     let mut blender = Harness::with(0.3, "blender", Some(&h.root));
     let (b, d) = (blender.server.instructions(), h.server.instructions());

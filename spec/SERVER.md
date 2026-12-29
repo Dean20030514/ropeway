@@ -62,14 +62,15 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5), those that may overwrite files in a content directory or replace
   a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14; `send_to_daz`, S18) and those that overwrite or delete after a preview
-  (Daz: `export_file`, `save_scene`, `delete_nodes`, D14 to D16; Blender: `export_file`, `save_file`,
+  (Daz: `export_file`, `save_scene`, `delete_nodes`, `save_pose`, D14 to D16 and D21; Blender: `export_file`, `save_file`,
   `delete_objects`, `set_modifiers`, B16 to B18 and B20; S16) are marked not read-only, destructive and not
   idempotent, so clients ask the user before each call; of these all but `set_modifiers` also carry
   `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code ask in its auto modes too
   (`set_modifiers` needs a token only for an `apply`, and its other calls run at once: user decision 2026-12-08).
   Tools that change the scene or write files without deleting anything (Daz:
   `load_content`, `set_properties`, `set_keyframes`, `create_node`, `frame_camera`, `render_image`,
-  `export_to_blender`, `set_environment`, `send_to_blender`, `set_surface`, D6 to D11, D13, D17, D19 and S18;
+  `export_to_blender`, `set_environment`, `send_to_blender`, `set_surface`, `set_parent`, D6 to D11, D13, D17, D19, D20
+  and S18;
   Blender: `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material`, `frame_camera`,
   `render_image`, `import_daz_package`, `set_world`, `edit_shader`, `apply_motion`, B6 to B11, B13, B15, B19, B21
   and B22) are not read-only and not destructive (keys `set_keyframes` removes or `apply_motion` replaces and nodes
@@ -267,8 +268,9 @@ cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`cargo xtask accept daz 5a`), D12 with B14 (`cargo xtask accept daz 5b`), D13 to D16 with S16 and S24
 (`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`cargo xtask accept daz 19`), D18 and D19 with D8's and
-D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
-to D19 also by `crates/ropeway/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
+D17's addresses (`cargo xtask accept daz 22`), D20 and D21 (`cargo xtask accept daz 104`, their places, angles and
+frames by `tests/daz/hand_and_pose.dsa`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
+to D21 also by `crates/ropeway/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
 - **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` (or, while it is not set, its old
@@ -401,8 +403,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
   needs Iray's `Max Time` anyway.
 - **D11 Sending to Blender.** `export_to_blender` writes an exchange package with the transfer's own exporter,
-  `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the plugin finds
-  the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content directories
+  `dbb_export.js`. The plugin finds it and hands the tool script its folder: `ROPEWAY_SCRIPTS` (older name
+  `DBB_SCRIPTS`) when it is set, else `Scripts/Ropeway` in the native and built-in content directories
   (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is `failed`,
   saying Ropeway's Daz scripts are not installed, and so is it with Daz scripts of another version than the plugin's
   (the module's `PLUGIN_VERSION`, older, newer or none), telling the user to close Daz Studio and then run `ropeway.exe`
@@ -637,6 +639,31 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   as D8), a keyed property or a frame other than 0 gives `keyed_frame` (D8), and a colour or map that does not read
   back as set cancels the step (`failed`). The result gives per surface and property `before` and `after`, or
   `map_before` and `map_after`, and `undo`.
+- **D20 Parenting.** `set_parent` hangs `node` on `parent`, a bone or any other node (both found as D3 does), with
+  `parent.addNodeChild(node, true)`, or without `parent` takes it off (`removeNodeChild(node, true)`), as one undo step
+  named `Ropeway set_parent` (D6). The node keeps its place in the world at the current time. Daz Studio itself keeps it
+  at time 0 (measured in DS 6.26: a cup taken off a moving hand at frame 7 landed where the hand was at frame 0), so at
+  another time the tool sets the world place again and gives the node one key at time 0; a node with an animation of its
+  own gets keys from Daz Studio that keep its path. `position` is the vector from the parent's centre (`getOrigin()`) to
+  the node's while the figure is at rest, x to its left, y up, z forward, whatever the bone's own axes are, and
+  `rotation` the node's X, Y and Z Rotate; each left out stays as in place. Refused as `invalid_arguments` before
+  anything changes: a bone as `node`, an item fitted to a figure, a node without a parent to take off, a parent that is
+  the node or below it, `position` or `rotation` without `parent`, on an animated node or on a locked channel. The
+  result gives `node` and `parent` (paths), `parent_before`, `world_position` and, with a parent, `position` and
+  `rotation`, which given back put it there again.
+- **D21 Saving a pose.** `save_pose` writes the pose of `figure` (found as D3 does; default the selected one, else the
+  only one in the scene; a bone or something it wears stands for it) as a DSON pose preset: for every bone its X, Y and Z
+  Rotate and Translate, and every control whose presentation type is `Modifier/Pose` outside the group `/Hidden`
+  (expressions among them; no aliases), as the property's own value at the current time, zeros too, so that a figure
+  that takes the preset keeps nothing of its old pose. That is what Daz Studio's own pose presets hold (compared with
+  `DzPoseAssetFilter`'s, measured in DS 6.26). A value beyond limits that are on, which only a script sets, is saved as
+  what Daz Studio shows. Where the figure stands (its own transforms), its shape and other nodes are left out. `file` is
+  an absolute `.duf` path without `..` in an existing folder, or a name alone: that preset in `Presets/Poses` (made when
+  missing) of the first content directory. An existing file needs confirmation (S16; the fingerprint holds the file, its
+  size and time and the figure). The preset is written beside it, read back and then takes its place, so a failed write
+  leaves the old one. The scene, its undo history and the selection stay as they were. The result gives `file`, `size`,
+  `figure`, `frame`, the numbers of `channels` and `pose_controls`, `overwritten`, and a note when the file is outside
+  the content directories, where `load_content` does not reach.
 
 ## Blender side
 

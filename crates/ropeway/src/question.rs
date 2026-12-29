@@ -48,6 +48,7 @@ pub fn form(app_name: &str, arguments: &Value, preview: &Row) -> Option<Value> {
         "delete_nodes" => deleted_nodes(app_name, preview)?,
         "delete_objects" => deleted_objects(app_name, preview)?,
         "save_scene" | "save_file" => saved(app_name, preview)?,
+        "save_pose" => saved_pose(app_name, preview)?,
         "export_file" => exported(app_name, preview)?,
         "set_modifiers" => applied(app_name, arguments, preview)?,
         _ => return None,
@@ -311,6 +312,16 @@ fn saved(app_name: &str, p: &Row) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// D21
+fn saved_pose(app_name: &str, p: &Row) -> Option<Vec<String>> {
+    let files = rows(p, "will_overwrite")?;
+    let (line, list) = overwritten(&files, files.len())?;
+    let mut out = vec![format!("把 {app_name} 里 {} 的姿势存成预设，覆盖 {} 个文件，不能撤销。",
+                               name(last(p.get("figure")?.as_str()?)), files.len()), line];
+    out.extend(list);
+    Some(out)
+}
+
 /// D14, B16
 fn exported(app_name: &str, p: &Row) -> Option<Vec<String>> {
     let files = rows(p, "will_overwrite")?;
@@ -402,6 +413,8 @@ mod tests {
             ("daz", nodes(vec![node("Lamp", "Lamp", "light")], 1)),
             ("daz", json!({"tool": "save_scene", "file": "D:/a/s.duf", "will_overwrite": [file("D:/a/s.duf"),
                 file("D:/a/s.duf.png")], "open_file": false, "unsaved_changes": true})),
+            ("daz", json!({"tool": "save_pose", "file": "D:/a/p.duf", "figure": "Genesis9",
+                "will_overwrite": [file("D:/a/p.duf")]})),
             ("daz", json!({"tool": "export_file", "file": "D:/a/s.obj", "nodes": ["Genesis9/Shirt"], "node_count": 1,
                 "will_overwrite": [file("D:/a/s.obj")]})),
             ("blender", json!({"tool": "export_file", "file": "D:/a/s.obj", "objects": ["a/b"], "object_count": 1,
@@ -433,6 +446,8 @@ mod tests {
             "保存 DAZ Studio 的场景，覆盖 2 个文件，不能撤销。\n覆盖：“s.duf”、“s.duf.png”，在 “D:/a” 里。\n\
              DAZ Studio 现在打开的不是它：它原来的内容会换成现在打开的场景。\n\
              1. “s.duf”：现在 12.3 MB，2026-12-24 18:02:11 改过。\n2. “s.duf.png”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
+            "把 DAZ Studio 里 “Genesis9” 的姿势存成预设，覆盖 1 个文件，不能撤销。\n覆盖：“p.duf”，在 “D:/a” 里。\n\
+             1. “p.duf”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
             "从 DAZ Studio 导出 1 个物体，覆盖 1 个文件，不能撤销。\n覆盖：“s.obj”，在 “D:/a” 里。\n导出的是：“Shirt”。\n\
              1. “s.obj”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
             "从 Blender 导出 1 个物体，覆盖 1 个文件，不能撤销。\n覆盖：“s.obj”，在 “D:\\a” 里。\n导出的是：“a/b”。\n\

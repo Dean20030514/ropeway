@@ -11,12 +11,14 @@
 //   case: {job: {...}, scene: {nodes: [<node>], file, needsSave}, viewport: {width, height, color, isNull, camera},
 //          content: {dirs: [...], loads: {<absolute path>: <load>}}, settings: {key: value}, documents,
 //          render: {renderer, maxTime, options: {...}, fail, ticks, stopAt, stopFile, killedNoFile}}
-//   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object}
+//   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object,
+//            origin, locked (names of its own channels), keyed (the same: {name: [[ticks, value]]}), stuck (it takes no
+//            child)}
 //   object: {vertices, materials (a count), modifiers: [{name, props}], surfaces: [{name, label, cls, shader, props}]}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
 //            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated),
 //            fcolor (a DzFloatColorProperty's linear [r, g, b]), fdef (its default, [0, 0, 0] when not given),
-//            ignores (colour setters do nothing)}
+//            ignores (colour setters do nothing), type (its presentation's, such as "Modifier/Pose")}
 //   <load>: {ok, nodes: [<node>], parent: "selection" (fitted to the primary selection), apply: {prop: value},
 //            remove: [names of nodes the load removes]}
 // Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
@@ -220,6 +222,9 @@ function makeProp(p) {
                 state.raw = valueAt(timeline.time);
             }
         },
+        deleteAllKeys: () => { state.keys = null; state.raw = p.def || 0; },
+        // the limits a value goes beyond, off for a moment
+        setIsClamped: (on) => { p.clamped = on; },
         getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
         getStringValue: () => (p.items || [])[state.raw], getBoolValue: () => !!state.raw,
         getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
@@ -233,6 +238,7 @@ function makeProp(p) {
         // a node property's node (`target`: its name), as DzNodeProperty.getValue() and DzNumericNodeProperty.getNode()
         getNode: () => (p.target ? all.find((n) => n.getName() === p.target) || null : null),
         isHidden: () => !!p.hidden, isLocked: () => !!p.locked, isAlias: () => !!p.alias,
+        getPresentation: () => (p.type ? {type: p.type} : null),  // DzPresentation: "Modifier/Pose" for a pose control
         setValue: (a, b) => {
             if (cls === "DzImageProperty") {  // setValue(imgFile) (SDK), a path or null here
                 state.map = takeMap(p, a);
@@ -294,8 +300,8 @@ function propValue(prop) {
 }
 
 // A transform channel: a property named like Daz Studio's own
-function channel(name, value) {
-    return makeProp({name: name, value: value, min: -100000, max: 100000});
+function channel(name, value, more) {
+    return makeProp(Object.assign({name: name, value: value, min: -100000, max: 100000}, more));
 }
 
 const all = [];
@@ -307,8 +313,9 @@ function makeNode(s, parent) {
     const children = [];
     const pos = (s.pos || [0, 0, 0]).slice();
     const rot = (s.rot || [0, 0, 0]).slice();
-    const tx = ["XTranslate", "YTranslate", "ZTranslate"].map((n, i) => channel(n, pos[i]));
-    const rx = ["XRotate", "YRotate", "ZRotate"].map((n, i) => channel(n, rot[i]));
+    const own = (n, value) => channel(n, value, {locked: (s.locked || []).includes(n), keys: (s.keyed || {})[n]});
+    const tx = ["XTranslate", "YTranslate", "ZTranslate"].map((n, i) => own(n, pos[i]));
+    const rx = ["XRotate", "YRotate", "ZRotate"].map((n, i) => own(n, rot[i]));
     const props = (s.props || (cls === "DzEnvironmentNode" ? environmentProps(s) : [])).map(makeProp);
     let object = null;
     if (s.object) {
@@ -344,6 +351,26 @@ function makeNode(s, parent) {
         getName: () => state.name, getLabel: () => (state.label === undefined ? state.name : state.label),
         setName: (n) => { state.name = n; }, setLabel: (l) => { state.label = l; },
         getNodeParent: () => state.parent,
+        getOrigin: () => vec(s.origin || [0, 0, 0]),
+        // measured in DS 6.26 (root plan item 104): 0 when done, 96 for a node on itself or below; a child of another
+        // node moves straight over. In place (the second argument): its world place stays, which this stand-in has nodes
+        // without turns for: a node's place is its translation and its parents'
+        addNodeChild: (child, inPlace) => {
+            parentCalls.push(["add", node.getName(), child.getName(), inPlace]);
+            if (child === node || descendants(child).includes(node)) {
+                return 96;
+            }
+            if (s.stuck) {
+                return 1;
+            }
+            hang(child, node);
+            return 0;
+        },
+        removeNodeChild: (child, inPlace) => {
+            parentCalls.push(["remove", node.getName(), child.getName(), inPlace]);
+            hang(child, null);
+            return 0;
+        },
         getNodeChildren: (recurse) => (recurse ? descendants(node) : children.slice()),
         isEditorNode: () => !!s.editor, isVisible: () => !state.hidden, isVisibleInRender: () => !state.hidden,
         isSelected: () => state.selected, select: (on) => { state.selected = !!on; },
@@ -360,6 +387,12 @@ function makeNode(s, parent) {
         getWSPos: () => vec(where()),
         setWSPos: (v) => { tx[0]._state.raw = v.x; tx[1]._state.raw = v.y; tx[2]._state.raw = v.z; },
         getWSRot: () => ({_rot: [rx[0]._state.raw, rx[1]._state.raw, rx[2]._state.raw]}),
+        getWSScale: () => null,
+        setWSTransform: (v, q) => {  // keys the current time, as setValue(value) does
+            parentCalls.push(["place", node.getName()]);
+            [v.x, v.y, v.z].forEach((x, i) => { tx[i].setValue(x); });
+            q._rot.forEach((x, i) => { rx[i].setValue(x); });
+        },
         setWSRot: (q) => { [0, 1, 2].forEach((i) => { rx[i]._state.raw = q._rot[i]; }); },
         getWSBoundingBox: () => (s.box ? makeBox(s.box[0], s.box[1], true)
                                        : object ? makeBox([0, 0, 0], [1, 1, 1], true) : makeBox(where(), where(), false)),
@@ -383,6 +416,18 @@ function makeNode(s, parent) {
         children.push(makeNode(c, node));
     }
     return node;
+}
+
+const parentCalls = [];
+function hang(child, parent) {
+    const old = child._state.parent;
+    if (old) {
+        old._children.splice(old._children.indexOf(child), 1);
+    }
+    child._state.parent = parent;
+    if (parent) {
+        parent._children.push(child);
+    }
 }
 
 function addTree(node) {
@@ -532,9 +577,15 @@ class DzFile {
     constructor(file) {
         this.path = file;
     }
-    open() {
-        fs.writeFileSync(this.path, "");
-        return true;
+    open(mode) {
+        if (mode === DzFile.WriteOnly) {
+            fs.writeFileSync(this.path, "");
+        }
+        return fs.existsSync(this.path);
+    }
+    read() {
+        const text = fs.readFileSync(this.path, "latin1");
+        return spec.diskFull ? text.slice(0, -10) : text;  // `diskFull`: a write that did not go through
     }
     write(text) {
         for (let i = 0; i < text.length; i++) {
@@ -553,6 +604,7 @@ class DzFile {
         return true;
     }
 }
+DzFile.ReadOnly = 1;
 DzFile.WriteOnly = 2;
 
 class DzFileInfo {
@@ -579,6 +631,13 @@ class DzDir {
     }
     exists() {
         return fs.existsSync(this.dir) && fs.statSync(this.dir).isDirectory();
+    }
+    rename(from, to) {  // QDir::rename: names in this folder; an existing file is not replaced
+        if (fs.existsSync(path.join(this.dir, to))) {
+            return false;
+        }
+        fs.renameSync(path.join(this.dir, from), path.join(this.dir, to));
+        return true;
     }
     mkpath(dir) {
         fs.mkdirSync(dir, {recursive: true});
@@ -609,7 +668,6 @@ Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 // exportPackage writes a manifest and one object file per object.
 const bridgeSpec = spec.bridge || {};
 const bridgeCalls = [];
-const finds = [];
 const cursor = [];
 let busyCursor = false;
 // the transfer's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js)
@@ -890,10 +948,6 @@ const sandbox = {
         bridgeCalls.push({call: "require", file: file});
         return which[1] === "dbb_export" ? bridgeModule : importModule;
     },
-    // a static slot in Daz Studio: "NAME=value" strings
-    DzProcess: function () {
-        return {systemEnvironment: () => Object.entries(spec.env || {}).map(([k, v]) => k + "=" + v)};
-    },
     DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size, DzTimer, connect, disconnect,
     // `environment.noClass`: a Daz Studio whose scripts cannot make the node
     DzEnvironmentNode: (spec.environment || {}).noClass ? undefined : function () { return created("DzEnvironmentNode"); },
@@ -912,8 +966,7 @@ const sandbox = {
         getContentMgr: () => ({
             getNumContentDirectories: () => content.dirs.length,
             getContentDirectoryPath: (i) => content.dirs[i],
-            findFile: (rel, dirTypes) => {
-                finds.push({path: rel, dirTypes: dirTypes === undefined ? null : dirTypes});
+            findFile: (rel) => {
                 for (const d of content.dirs) {
                     if (fs.existsSync(d + rel)) {
                         return slash(path.resolve(d + rel));  // Daz Studio resolves "..", as measured
@@ -1119,7 +1172,9 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
     for (const p of n._props.filter((x) => x._spec.map !== undefined)) {
         maps[p.getName()] = p._state.map;
     }
-    for (const p of n._props.concat(...(object ? [...Array(object.getNumModifiers()).keys()].map(
+    const channels = [n.getXPosControl(), n.getYPosControl(), n.getZPosControl(),
+                      n.getXRotControl(), n.getYRotControl(), n.getZRotControl()];
+    for (const p of n._props.concat(channels, ...(object ? [...Array(object.getNumModifiers()).keys()].map(
         (i) => object.getModifier(i).getPropertyList()) : []))) {
         if (p._state.keys) {
             keys[p.getName()] = p._state.keys.map((k) => [k.time, k.value, k.interp]);
@@ -1161,7 +1216,7 @@ process.stdout.write(JSON.stringify({
                   aspect: [options.aspectWidth, options.aspectHeight], constrained: options.isAspectConstrained,
                   constrain: constrainProp.getBoolValue(), type: options.renderType,
                   renderer: render.renderer === undefined ? "NVIDIA Iray" : render.renderer, set: rendererLog},
-    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
+    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, parentCalls, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
     maps: mapCalls, timers: timerLog, progress, listening: listening.length,
 }));

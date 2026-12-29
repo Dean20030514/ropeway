@@ -1510,7 +1510,6 @@
             }
             ok = manager.doRender(options);
         } finally {
-            quiet();
             if (timer) {
                 timer.stop();
             }
@@ -1520,6 +1519,7 @@
             if (marker && exists(marker)) {
                 removeFile(marker);
             }
+            quiet();
         }
         var elapsed = secondsSince(started);
         var image = new Image();
@@ -1548,41 +1548,17 @@
 
     // ---- export_to_blender (rule D11)
 
-    var NATIVE_AND_BUILT_IN_DIRS = 0x09;  // DzContentMgr.NativeAndBuiltInDirs (SDK): no cloud folders
     var INSTALL = "The user can close Daz Studio and then run ropeway.exe from the current Ropeway release package, which " +
                   "installs the plugin, the Daz scripts and the Blender extension together";
 
-    function environment(name) {
-        // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; dbb_link.js reads it the same way)
-        try {
-            var p = new DzProcess();
-            var list = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
-            list = list ? Array.prototype.slice.call(list) : [];
-            for (var i = 0; i < list.length; i++) {
-                var s = String(list[i]);
-                if (s.toUpperCase().indexOf(name + "=") === 0) {
-                    return s.slice(name.length + 1);
-                }
-            }
-        } catch (e) {
-            // no environment: as if the variable were not set
-        }
-        return "";
-    }
-
-    // One of the transfer's script modules (dbb_export.js, dbb_import.js), found as the plugin finds Load from Blender.dsa:
-    // in $ROPEWAY_SCRIPTS (else its old name $DBB_SCRIPTS) when that is set (live tests), else in a mapped content
-    // directory. One of another version than the plugin's is refused: the release package installs both together.
+    // One of the transfer's script modules (dbb_export.js, dbb_import.js), in the folder where the plugin found them
+    // (job.scripts, null: nowhere). One of another version than the plugin's is refused: the release package installs both
+    // together.
     function bridgeScript(name) {
-        var wanted = "Scripts/Ropeway/" + name;
-        var variable = environment("ROPEWAY_SCRIPTS") ? "ROPEWAY_SCRIPTS" : "DBB_SCRIPTS";
-        var env = environment(variable);
-        var file = env ? slashes(env).replace(/\/+$/, "") + "/" + name
-                       : slashes(App.getContentMgr().findFile("/" + wanted, NATIVE_AND_BUILT_IN_DIRS) || "");
+        var file = job.scripts ? slashes(job.scripts).replace(/\/+$/, "") + "/" + name : "";
         if (!file || !exists(file)) {
-            fail("failed", "Ropeway's Daz scripts are not installed in Daz Studio: no " + wanted + " in the mapped " +
-                 "content directories" + (env ? " or in " + variable + " (" + clip(env, 300) + ")" : "") + ". " +
-                 INSTALL + ".");
+            fail("failed", "Ropeway's Daz scripts are not installed in Daz Studio: no Scripts/Ropeway/" + name + " in the " +
+                 "mapped content directories (or in the folder ROPEWAY_SCRIPTS names, when that is set). " + INSTALL + ".");
         }
         var loaded = require(file);
         var version = loaded.PLUGIN_VERSION === undefined || loaded.PLUGIN_VERSION === null ? null
@@ -2591,6 +2567,241 @@
         delete out.will_delete;
         out.undo = "Ropeway delete_nodes";
         return [text(out)];
+    };
+
+    // ------------------------------------------------------------------ props in the hand, poses (root plan item 104)
+
+    // ---- set_parent (rule D20)
+
+    // a node's own channels: the three translations, then the three rotations
+    function placeChannels(node) {
+        return [node.getXPosControl(), node.getYPosControl(), node.getZPosControl(),
+                node.getXRotControl(), node.getYRotControl(), node.getZRotControl()];
+    }
+
+    tools.set_parent = function (args) {
+        var node = findNode(args.node);
+        var parent = args.parent !== undefined ? findNode(args.parent) : null;
+        var position = args.position !== undefined ? triple(args.position, "position") : null;
+        var angles = args.rotation !== undefined ? triple(args.rotation, "rotation") : null;
+        var where = pathOf(node);
+        var old = node.getNodeParent();
+        var target = followTarget(node);
+        if (node.inherits("DzBone")) {
+            fail("invalid_arguments", where + " is a bone: its figure can be parented, not a bone");
+        }
+        if (target) {
+            fail("invalid_arguments", where + " is fitted to " + pathOf(target) + " and moves with it");
+        }
+        if (!parent && !old) {
+            fail("invalid_arguments", where + " has no parent to be taken off: give parent");
+        }
+        if (!parent && (position || angles)) {
+            fail("invalid_arguments", "position and rotation are relative to a parent: give parent, or use set_properties");
+        }
+        for (var n = parent; n; n = n.getNodeParent()) {
+            if (n.elementID === node.elementID) {
+                fail("invalid_arguments", pathOf(parent) + " is " + where + " itself or a part of it");
+            }
+        }
+        if (position || angles) {
+            placeChannels(node).forEach(function (c, i) {
+                if (c.isLocked() && (i < 3 ? position : angles)) {
+                    fail("invalid_arguments", where + " " + c.getName() + " is locked");
+                }
+                if (c.getNumKeys() > 1) {
+                    fail("invalid_arguments", where + " is animated (" + c.getName() + "): parent it without position and " +
+                         "rotation, then set_keyframes");
+                }
+            });
+        }
+        var place = [node.getWSPos(), node.getWSRot(), node.getWSScale()];
+        var transforms = placeChannels(node).concat([node.getXScaleControl(), node.getYScaleControl(),
+                                                     node.getZScaleControl(), node.getScaleControl()]);
+        var animated = transforms.some(function (c) { return c.getNumKeys() > 1; });
+        withUndo("set_parent", function () {
+            var error = parent ? parent.addNodeChild(node, true) : old.removeNodeChild(node, true);
+            var now = node.getNodeParent();
+            if ((now ? now.elementID : null) !== (parent ? parent.elementID : null)) {
+                fail("failed", "Daz Studio did not change the parent of " + where + " (error " + error + ")");
+            }
+            // "In place" is where things are at time 0 for Daz Studio, unless the node is animated (measured): what hangs
+            // on a hand that moves would jump. Setting the place keys the current time; one key at 0 keeps it still.
+            if (Scene.getTime() !== 0 && !animated && !(position && angles)) {
+                node.setWSTransform(place[0], place[1], place[2]);
+                transforms.forEach(function (c) {
+                    if (c.getNumKeys() > 1) {
+                        var value = c.getRawValue();
+                        c.deleteAllKeys();
+                        c.setValue(0, value);
+                    }
+                });
+            }
+            // The figure's rest space: there a bone's child without a turn of its own has its origin at its translation
+            // plus its own origin, whatever the bone's axes are. At time 0: a node that is not animated stays so.
+            var channels = placeChannels(node);
+            if (position) {
+                var from = vec(parent.getOrigin());
+                var own = vec(node.getOrigin());
+                position.forEach(function (x, i) { channels[i].setValue(0, from[i] + x - own[i]); });
+            }
+            if (angles) {
+                angles.forEach(function (x, i) { channels[3 + i].setValue(0, x); });
+            }
+        });
+        var out = record({node: pathOf(node), id: node.elementID, parent: parent ? pathOf(parent) : null,
+                          parent_before: old ? pathOf(old) : null, world_position: vec(node.getWSPos())});
+        if (parent) {
+            var values = placeChannels(node).map(function (c) { return c.getRawValue(); });
+            var centre = vec(parent.getOrigin());
+            var origin = vec(node.getOrigin());
+            out.position = values.slice(0, 3).map(function (x, i) { return round(x + origin[i] - centre[i]); });
+            out.rotation = values.slice(3).map(round);
+        }
+        out.undo = "Ropeway set_parent";
+        return [text(out)];
+    };
+
+    // ---- save_pose (rule D21)
+
+    var OWN_PLACE = /^([XYZ](Translate|Rotate|Scale)|Scale)$/;  // a figure's own channels: where it stands, not its pose
+
+    // the figure `spec` names, or the selected one, or the only one; a bone or something fitted stands for its figure
+    function poseFigure(spec) {
+        var node = spec !== undefined ? findNode(spec) : Scene.getPrimarySelection();
+        if (!node) {
+            var figures = allNodes().filter(function (n) { return n.inherits("DzSkeleton") && !followTarget(n); });
+            if (figures.length !== 1) {
+                fail("invalid_arguments", (figures.length ? figures.length + " figures and none selected" : "no figure in " +
+                     "the scene") + ": give figure" + (figures.length ? ", one of " +
+                     figures.slice(0, 10).map(pathOf).join(", ") : ""));
+            }
+            node = figures[0];
+        }
+        node = node.inherits("DzBone") && node.getSkeleton() ? node.getSkeleton() : node;
+        while (followTarget(node)) {
+            node = followTarget(node);
+        }
+        if (!node.inherits("DzSkeleton")) {
+            fail("invalid_arguments", pathOf(node) + " is not a figure");
+        }
+        return node;
+    }
+
+    // The own value that shows on another figure what this one shows. It is the property's own, except beyond the limits,
+    // where only a script puts it: Daz Studio shows the limit then, but loading such a value turns the limits off.
+    function poseValue(prop) {
+        var own = prop.getRawValue();
+        if (!prop.isClamped() || (own >= prop.getMin() && own <= prop.getMax())) {
+            return own;
+        }
+        var shown = prop.getValue();
+        prop.setIsClamped(false);
+        var unlimited = prop.getValue();
+        prop.setIsClamped(true);
+        return own + shown - unlimited;
+    }
+
+    // [{url, keys}] of the figure's pose at the current time: every bone's rotations and translations and every pose
+    // control, zeros too (what the target has more is cleared), as the user's own values: what controls add to a bone comes
+    // from the controls again. Daz Studio's own presets hold the same.
+    function poseChannels(figure) {
+        var out = [];
+        function add(url, prop) {
+            out.push({url: "name://@selection" + url + "/value", keys: [[0, Math.round(poseValue(prop) * 1e6) / 1e6]]});
+        }
+        figure.getAllBones().filter(function (b) {  // not those of a figure held in a hand
+            return b.getSkeleton() && b.getSkeleton().elementID === figure.elementID;
+        }).forEach(function (b) {
+            placeChannels(b).forEach(function (c, i) {
+                add("/" + encodeURIComponent(b.getName()) + ":?" + (i < 3 ? "translation/" : "rotation/") + "xyz"[i % 3], c);
+            });
+        });
+        var bones = out.length;
+        nodeProperties(figure).forEach(function (entry) {
+            var prop = entry[0];
+            var shown = prop.getPresentation();
+            // "Modifier/Pose": what poses; shapes, corrections and tools are of other types
+            if (shown && shown.type === "Modifier/Pose" && !prop.isAlias() && String(prop.getPath()).indexOf("/Hidden") !== 0 &&
+                    !(entry[1] === null && OWN_PLACE.test(prop.getName()))) {
+                add("#" + encodeURIComponent(entry[1] === null ? prop.getName() : entry[1]) + ":?value", prop);
+            }
+        });
+        return {list: out, controls: out.length - bones};
+    }
+
+    // `spec` as newFile() takes it, or a name alone: that preset in the first content directory's Presets/Poses
+    function poseFile(spec) {
+        var name = String(spec).trim();
+        if (!/[\\\/:]/.test(name)) {
+            var first = contentDirectories()[0];
+            if (!first || /[*?"<>|]/.test(name)) {
+                fail("invalid_arguments", first ? JSON.stringify(clip(name)) + " is not a file name"
+                                                : "Daz Studio has no content directory mapped: give the file's path");
+            }
+            var folder = first.replace(/\/+$/, "") + "/Presets/Poses";
+            if (!new DzDir(folder).exists() && !new DzDir(folder).mkpath(folder)) {
+                fail("failed", "cannot make the folder " + folder);
+            }
+            name = folder + "/" + name.replace(/\.duf$/i, "") + ".duf";
+        }
+        return newFile(name, [".duf"]).file;
+    }
+
+    function readBack(path) {
+        var file = new DzFile(path);
+        if (!file.open(DzFile.ReadOnly)) {
+            return null;
+        }
+        var data = file.read();
+        file.close();
+        return data;
+    }
+
+    tools.save_pose = function (args) {
+        var figure = poseFigure(args.figure);
+        var file = poseFile(args.file);
+        var existing = exists(file) ? [file] : [];
+        var preview = {tool: "save_pose", file: file, figure: pathOf(figure), will_overwrite: existing.map(fileRow)};
+        var gated = confirmGate(args, existing.length > 0, {file: file, was: statOf(file), figure: figure.elementID}, preview);
+        if (gated) {
+            return gated;
+        }
+        var pose = poseChannels(figure);
+        var relative = App.getContentMgr().getRelativePaths(file, false);
+        var inside = !!relative && relative.length > 0;
+        var leaf = file.split("/").pop();
+        var data = ascii(JSON.stringify({file_version: "0.6.0.0",
+            asset_info: {id: encodeURI(inside ? slashes(relative[0]) : "/" + leaf), type: "preset_pose",
+                         contributor: {author: "", email: "", website: ""}, revision: "1.0",
+                         modified: new Date().toISOString().slice(0, 19) + "Z"},
+            scene: {animations: pose.list}}));
+        // written beside the old preset and read back before it takes its place: a full disk leaves the old one
+        var draft = file + ".tmp";
+        var out = new DzFile(draft);
+        if (!out.open(DzFile.WriteOnly)) {
+            fail("failed", "cannot write " + JSON.stringify(clip(file, 500)));
+        }
+        out.write(data);
+        out.close();
+        if (readBack(draft) !== data) {
+            removeFile(draft);
+            fail("failed", "Daz Studio did not write the whole pose to " + JSON.stringify(clip(file, 500)) +
+                 (existing.length ? "; the old file is still there" : ""));
+        }
+        if (existing.length) {
+            removeFile(file);
+        }
+        if (!new DzDir(existingFolderOf(file)).rename(leaf + ".tmp", leaf)) {
+            fail("failed", "cannot rename " + JSON.stringify(clip(draft, 500)) + ", which has the pose, to " + leaf);
+        }
+        var result = record({file: file, size: new DzFileInfo(file).size(), figure: pathOf(figure),
+                             frame: toFrames(Scene.getTime(), Scene.getTimeStep()), channels: pose.list.length,
+                             pose_controls: pose.controls, overwritten: existing.length > 0});
+        if (!inside) {
+            result.note = "outside Daz Studio's content directories: load_content cannot load it";
+        }
+        return [text(result)];
     };
 
     // ------------------------------------------------------------------ third batch (plan item 22)

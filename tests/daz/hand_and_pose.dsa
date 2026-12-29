@@ -1,0 +1,344 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 104: set_parent and save_pose of the tool script (rules D20 and D21), called as the plugin calls it, in
+// an isolated Daz Studio with two Genesis 9 (read only), one wearing a shirt; and dbb_import.js' warning for a figure
+// that moves in a group standing elsewhere (root plan item 108). `cargo xtask accept daz 104` has the server's side.
+//   hand       a prop on r_hand where it is, then at a place and angle: where the bone's own matrix puts it (HOLD_TOL), also
+//              after the arm bends; from one hand to the other; taken off where it is; each one undo step
+//   animated   the same with a figure whose arm has keys: what the prop does at each frame
+//   pose       one figure's pose, expression and pose controls saved and loaded on the other: every bone turned alike and
+//              every pose control the same (POSE_TOL), nothing of the pose that was there left; its place and shape stay
+//   over       a preset saved over: a preview first, then the new one
+// Everything is written into the run folder. Run: cargo xtask daz-run transfer --script tests\daz\hand_and_pose.dsa
+//      --instance HandPose --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIBRARY = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9";
+    const HOLD_TOL = 1e-3; // cm
+    const POSE_TOL = 1e-4; // degrees, cm and the controls' own values
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, errors: {}, checks: {}, failed: [], info: {} };
+    const step = h.stepper(out, "info");
+    const source = dbb.readText(job.dazScripts + "/../plugin/scripts/dbmcp_tools.dsa");
+    let calls = 0;
+
+    function check(name, ok) {
+        out.checks[name] = !!ok;
+        if (!ok) { out.failed.push(name); }
+    }
+    function run(tool, args) {
+        const file = dir + "/answer-" + ++calls + ".json";
+        const call = { tool: tool, argumentsJson: JSON.stringify(args), resultsDir: dir, outFile: file, pluginVersion: "",
+            pid: 0, mailbox: "", scripts: job.dazScripts };
+        new Function("getArguments", source)(function () { return [call]; });
+        processEvents();
+        return JSON.parse(dbb.readText(file));
+    }
+    function use(tool, args) {
+        const answer = run(tool, args);
+        if (!answer.ok) { throw new Error(tool + ": " + JSON.stringify(answer.error)); }
+        return JSON.parse(answer.content[0].text);
+    }
+    function v3(p) { return [p.x, p.y, p.z]; }
+    function far(a, b) { return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])); }
+    function turns(n) { return [n.getXRotControl(), n.getYRotControl(), n.getZRotControl()]; }
+    function moves(n) { return [n.getXPosControl(), n.getYPosControl(), n.getZPosControl()]; }
+    function rows(n) {
+        const m = n.getWSTransform();
+        return [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34]];
+    }
+    // the world place of what stands `p` from the bone's centre while the figure is at rest
+    function carried(bone, p) {
+        return rows(bone).map(function (r) { return r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]; });
+    }
+    function parentName(n) { const p = n.getNodeParent(); return p ? String(p.getName()) : null; }
+    function path(fig, bone) { return "#" + fig.findBone(bone).elementID; }
+    function undo() { UndoStack.undo(); processEvents(); }
+    function figures() {
+        const all = [];
+        for (let i = 0; i < Scene.getNumSkeletons(); i++) {
+            const s = Scene.getSkeleton(i);
+            if (s.inherits("DzFigure") && !s.getFollowTarget()) { all.push(s); }
+        }
+        return all;
+    }
+    function posed(fig) { // name -> own value of every pose control, the hidden group left out
+        const at = {};
+        const obj = fig.getObject();
+        function see(name, c) {
+            const p = c && typeof c.getRawValue === "function" ? c.getPresentation() : null;
+            if (p && String(p.type) === "Modifier/Pose" && /^\/Pose Controls/.test(String(c.getPath()))) { at[name] = c.getRawValue(); }
+        }
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            see(String(m.getName()), typeof m.getValueControl === "function" ? m.getValueControl() : null);
+        }
+        fig.getPropertyList().forEach(function (c) { see(String(c.getName()), c); });
+        return at;
+    }
+    function control(fig, name) { // most are modifiers' of its mesh, some properties of the figure itself
+        const m = fig.getObject().findModifier(name);
+        return m ? m.getValueControl() : fig.findProperty(name);
+    }
+    function dial(fig, name, value) { control(fig, name).setValue(value); }
+    function apart(a, b) { // the worst difference of two figures: the bones as shown and the pose controls' own values
+        const worst = { shown: [0, ""], control: [0, ""], bones: 0, controls: 0 };
+        function see(k, d, what) { if (!(Math.abs(d) <= worst[k][0])) { worst[k] = [Math.abs(d), what]; } }
+        a.getAllBones().forEach(function (x) {
+            const y = b.findBone(String(x.getName())), other = turns(y).concat(moves(y));
+            worst.bones++;
+            turns(x).concat(moves(x)).forEach(function (c, i) {
+                const what = String(x.getName()) + "." + String(c.getName());
+                see("shown", c.getValue() - other[i].getValue(), what);
+            });
+        });
+        const at = posed(a), bt = posed(b);
+        Object.keys(at).forEach(function (n) { worst.controls++; see("control", at[n] - bt[n], n); });
+        return worst;
+    }
+    function alike(d) { return d.shown[0] <= POSE_TOL && d.control[0] <= POSE_TOL; }
+
+    let first = null, second = null;
+    step("load", function () {
+        App.getContentMgr().openFile(LIBRARY + "/Genesis 9.duf", false);
+        processEvents();
+        first = figures()[0];
+        first.select(true);
+        App.getContentMgr().openFile(LIBRARY + "/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf", true);
+        processEvents();
+        Scene.selectAllNodes(false);
+        App.getContentMgr().openFile(LIBRARY + "/Genesis 9.duf", true);
+        processEvents();
+        second = figures().filter(function (f) { return f.elementID !== first.elementID; })[0];
+        second.getXPosControl().setValue(120);
+        const own = first.getAllBones(), of = {};
+        own.forEach(function (b) { const k = String(b.getSkeleton().getName()); of[k] = (of[k] || 0) + 1; });
+        const worn = [];
+        for (let i = 0; i < Scene.getNumSkeletons(); i++) {
+            const s = Scene.getSkeleton(i);
+            if (s.getFollowTarget()) { worn.push(String(s.getName())); }
+        }
+        check("the first figure wears the shirt", worn.length > 0);
+        return { bones_by_skeleton: of, worn: worn, anchors: ["r_hand_anchor", "l_hand_anchor"].map(function (n) {
+            const b = first.findBone(n); return b ? v3(b.getOrigin()) : null; }), hand: v3(first.findBone("r_hand").getOrigin()) };
+    });
+
+    step("hand", function () {
+        const elbow = first.findBone("r_forearm").getYRotControl(), hand = first.findBone("r_hand"), left = first.findBone("l_hand");
+        const at = [70, 40, 20], place = [1, -5, 10], info = {};
+        use("create_node", { kind: "null", label: "Sword", position: at });
+        const sword = Scene.findNodeByLabel("Sword");
+        elbow.setValue(40);
+        processEvents();
+
+        let r = use("set_parent", { node: "Sword", parent: path(first, "r_hand") });
+        info.in_place = { result: r, off: far(v3(sword.getWSPos()), at) };
+        check("hung in place: on the hand, not moved", parentName(sword) === "r_hand" && info.in_place.off <= HOLD_TOL);
+        // the result's place, given back, puts it where it is
+        const again = use("set_parent", { node: "Sword", parent: path(first, "r_hand"), position: r.position, rotation: r.rotation });
+        check("the place a call tells is the place it takes", far(v3(sword.getWSPos()), at) <= HOLD_TOL &&
+            far(again.position, r.position) <= HOLD_TOL && far(again.rotation, r.rotation) <= HOLD_TOL);
+        undo();
+        undo();
+        check("two undos take it off again", parentName(sword) === null && far(v3(sword.getWSPos()), at) <= HOLD_TOL);
+
+        r = use("set_parent", { node: "Sword", parent: path(first, "r_hand"), position: place, rotation: [0, 0, 0] });
+        info.placed = { result: r, got: v3(sword.getWSPos()), want: carried(hand, place) };
+        info.placed.off = far(info.placed.got, info.placed.want);
+        const turn = rows(sword), bone = rows(hand);
+        info.placed.turned = Math.max.apply(null, turn.map(function (x, i) { return far(x, bone[i]); }));
+        check("placed: where the hand's matrix puts it, turned as the hand", info.placed.off <= HOLD_TOL && info.placed.turned <= 1e-5);
+        const caption = String(UndoStack.getUndoCaption());
+        elbow.setValue(90);
+        first.findBone("r_upperarm").getZRotControl().setValue(35);
+        processEvents();
+        info.moved = { off: far(v3(sword.getWSPos()), carried(hand, place)), way: far(v3(sword.getWSPos()), info.placed.got) };
+        check("it goes with the arm", info.moved.off <= HOLD_TOL && info.moved.way > 5);
+        check("the undo step has the tool's name", caption.indexOf("Ropeway set_parent") === 0);
+
+        r = use("set_parent", { node: "Sword", parent: path(first, "l_hand"), position: place });
+        info.other = { result: r, off: far(v3(sword.getWSPos()), carried(left, place)) };
+        check("from one hand to the other", parentName(sword) === "l_hand" && String(r.parent_before).slice(-6) === "r_hand" &&
+            info.other.off <= HOLD_TOL);
+        const held = v3(sword.getWSPos()), stood = rows(sword);
+        r = use("set_parent", { node: "Sword" });
+        info.off = { result: r, off: far(v3(sword.getWSPos()), held), turned: Math.max.apply(null, rows(sword).map(function (x, i) {
+            return far(x, stood[i]); })) };
+        check("taken off where it is", parentName(sword) === null && info.off.off <= HOLD_TOL && info.off.turned <= 1e-5);
+        undo();
+        check("one undo gives it back to the hand", parentName(sword) === "l_hand" && far(v3(sword.getWSPos()), held) <= HOLD_TOL);
+        const refused = run("set_parent", { node: "#" + first.elementID, parent: path(first, "r_hand") });
+        check("a figure does not go onto its own hand", !refused.ok && refused.error.code === "invalid_arguments");
+        info.refused = refused.error;
+        return info;
+    });
+
+    step("animated", function () {
+        const s = Scene.getTimeStep(), arm = second.findBone("r_upperarm").getZRotControl(), info = {};
+        arm.setValue(0, 0);
+        arm.setValue(20 * s, 60);
+        Scene.setTime(7 * s);
+        const place = [0, -8, 0];
+        function world(n) {
+            return [0, 7, 20].map(function (f) { Scene.setTime(f * s); processEvents(); return v3(n.getWSPos()); });
+        }
+        function keys(n) { return moves(n).concat(turns(n)).map(function (c) { return c.getNumKeys(); }); }
+        use("create_node", { kind: "null", label: "Cup" });
+        const cup = Scene.findNodeByLabel("Cup"), hand = second.findBone("r_hand"), left = second.findBone("l_hand");
+        use("set_parent", { node: "Cup", parent: path(second, "r_hand"), position: place, rotation: [0, 0, 0] });
+        info.keys_placed = keys(cup);
+        const got = world(cup);
+        info.off = Math.max.apply(null, [0, 7, 20].map(function (f, i) {
+            Scene.setTime(f * s);
+            processEvents();
+            return far(got[i], carried(hand, place));
+        }));
+        check("on a moving hand it stays in it at every frame", info.off <= HOLD_TOL && far(got[0], got[2]) > 5);
+        // over to the still hand at frame 7, place and angle given
+        Scene.setTime(7 * s);
+        const over = run("set_parent", { node: "Cup", parent: path(second, "l_hand"), position: place, rotation: [0, 0, 0] });
+        info.over = over.ok ? JSON.parse(over.content[0].text) : over.error;
+        info.keys_over = keys(cup);
+        info.over_off = [0, 7, 20].map(function (f) {
+            Scene.setTime(f * s);
+            processEvents();
+            return far(v3(cup.getWSPos()), carried(left, place));
+        });
+        check("from a moving hand to a still one", over.ok && Math.max.apply(null, info.over_off) <= HOLD_TOL);
+        Scene.setTime(7 * s);
+        info.times = [Scene.getTime() / s];
+        if (over.ok) { undo(); }
+        info.times.push(Scene.getTime() / s); // an undo goes back to the time of the step, too
+        info.keys_undone = keys(cup);
+        Scene.setTime(7 * s);
+        const free = run("set_parent", { node: "Cup" });
+        info.free = free.ok ? JSON.parse(free.content[0].text) : free.error;
+        info.times.push(Scene.getTime() / s);
+        info.keys_free = keys(cup);
+        info.path_free = world(cup).map(function (p, i) { return far(p, got[i]); });
+        check("taken off a moving hand it stays where that frame has it", free.ok && info.path_free[1] <= HOLD_TOL &&
+            info.times[2] === 7 && Math.max.apply(null, info.keys_free) === 1);
+        Scene.setTime(0);
+        arm.deleteAllKeys();
+        arm.setValue(0, 0);
+        return info;
+    });
+
+    const file = dir + "/leaning.duf";
+    step("pose", function () {
+        const info = {};
+        ["body_ctrl_ArmsUpDwnLeft", "body_ctrl_WaistBend", "body_ctrl_lHandSpread", "facs_bs_JawOpen"].forEach(function (n, i) {
+            dial(first, n, [0.5, 0.3, 1, 0.4][i]);
+        });
+        first.findBone("l_upperarm").getZRotControl().setValue(10); // a bone its control turns too
+        first.findBone("hip").getYPosControl().setValue(-5);
+        first.getYRotControl().setValue(20);
+        // the other one has a pose of its own: nothing of it may stay
+        dial(second, "facs_ctrl_EyeBlink", 1);
+        second.findBone("head").getYRotControl().setValue(15);
+        dial(second, "body_bs_ProportionHeight", 0.5);
+        processEvents();
+        // beyond a limit, as a script may leave it: Daz shows the limit
+        const beyond = first.findBone("l_forearm").getYRotControl();
+        beyond.setValue(beyond.getMin() - 30);
+        processEvents();
+        info.beyond = [beyond.getRawValue(), beyond.getValue(), beyond.isClamped()];
+        info.before = apart(first, second);
+        const undoBefore = UndoStack.getNumUndoItems();
+        info.saved = use("save_pose", { file: file, figure: "#" + first.elementID });
+        check("saving leaves no undo step and the limits as they were", UndoStack.getNumUndoItems() === undoBefore &&
+            beyond.isClamped() && beyond.getRawValue() === info.beyond[0]);
+        const preset = JSON.parse(dbb.readText(file)), seen = {};
+        preset.scene.animations.forEach(function (a) { seen[a.url] = (seen[a.url] || 0) + 1; });
+        info.urls_twice = Object.keys(seen).filter(function (u) { return seen[u] > 1; }).slice(0, 5);
+        check("each channel is in the preset once", !info.urls_twice.length);
+        Scene.selectAllNodes(false);
+        second.select(true);
+        Scene.setPrimarySelection(second);
+        const t = Date.now();
+        App.getContentMgr().openFile(file, true);
+        processEvents();
+        info.load_ms = Date.now() - t;
+        info.after = apart(first, second);
+        info.place = v3(second.getWSPos());
+        info.height = control(second, "body_bs_ProportionHeight").getRawValue();
+        check("the poses differed", !alike(info.before));
+        check("the second figure has the first one's pose", alike(info.after) && info.after.bones > 100 && info.after.controls > 300);
+        check("it keeps its place and shape", Math.abs(info.place[0] - 120) <= HOLD_TOL && second.getYRotControl().getValue() === 0 &&
+            info.height === 0.5);
+        return info;
+    });
+
+    step("over", function () {
+        const size = new DzFileInfo(file).size(), info = {};
+        first.findBone("head").getYRotControl().setValue(-15);
+        const preview = use("save_pose", { file: file, figure: "#" + first.elementID });
+        info.preview = preview;
+        check("over a preset: a preview first, nothing written", preview.needs_confirmation === true && new DzFileInfo(file).size() === size
+            && JSON.parse(dbb.readText(file)).scene.animations.every(function (a) {
+                return a.url !== "name://@selection/head:?rotation/y/value" || a.keys[0][1] !== -15; }));
+        info.saved = use("save_pose", { file: file, figure: "#" + first.elementID, _confirmed: preview.fingerprint });
+        check("then the new pose", info.saved.overwritten === true && JSON.parse(dbb.readText(file)).scene.animations.some(function (a) {
+            return a.url === "name://@selection/head:?rotation/y/value" && a.keys[0][1] === -15; }));
+        check("no draft left", !new DzFileInfo(file + ".tmp").exists());
+        // the frame shown is the one saved
+        const c = first.findBone("head").getYRotControl(), s = Scene.getTimeStep();
+        Scene.setTime(7 * s);
+        c.setValue(20);
+        use("save_pose", { file: dir + "/frame7.duf", figure: "#" + first.elementID });
+        const seven = JSON.parse(dbb.readText(dir + "/frame7.duf")).scene.animations.filter(function (a) {
+            return a.url === "name://@selection/head:?rotation/y/value"; })[0];
+        info.frame7 = seven;
+        check("the current frame is saved, as a still pose", seven.keys.length === 1 && seven.keys[0][0] === 0 && seven.keys[0][1] === 20);
+        Scene.setTime(0);
+        return info;
+    });
+
+    step("moved_group", function () { // T3: Blender's own movement of a figure that hangs in a group standing elsewhere
+        const imp = require(job.dazScripts + "/dbb_import.js");
+        const range = 3;
+        function pack(name, values) {
+            const folder = dir + "/" + name, preset = folder + "/walk.duf";
+            new DzDir(dir).mkpath(folder);
+            const keys = values.map(function (v, i) { return [i / 30, v]; });
+            dbb.writeText(preset, JSON.stringify({ file_version: "0.6.0.0", asset_info: { id: "/walk.duf", type: "preset_pose",
+                contributor: { author: "", email: "", website: "" }, revision: "1.0", modified: "2026-12-29T00:00:00Z" },
+                scene: { animations: [{ url: "name://@selection:?translation/z/value", keys: keys }] } }));
+            dbb.writeText(folder + "/manifest.json", JSON.stringify({ format: "dazblender-exchange", format_version: dbb.FORMAT_VERSION,
+                direction: "blender_to_daz", created: "2026-12-29T00:00:00Z", generator: { app: "Blender", app_version: "5.3.1",
+                    plugin_version: "" }, units: "cm", up_axis: "Y", objects: [],
+                timeline: { fps: 30, start_frame: 0, frame_count: range, current_frame: 0 },
+                assets: [{ type: "pose", path: preset, content_dir: folder, name: "walk", target_geometry_url: null,
+                    target_label: String(second.getLabel()), value: null, shown: {}, in_world: true }] }));
+            return folder + "/manifest.json";
+        }
+        const manifest = pack("walk", [0, 10, 20]), info = {};
+        const group = new DzGroupNode();
+        group.setName("Stage");
+        group.setLabel("Stage");
+        Scene.addNode(group);
+        group.addNodeChild(second, true);
+        function load() {
+            const r = imp.loadOrPutBack({ manifest: manifest, figure: second, undo: "walk" });
+            processEvents();
+            return { ok: r.ok, failures: r.failures, warnings: (r.warnings || []).map(String) };
+        }
+        function told(r) { return r.warnings.filter(function (w) { return w.indexOf("Stage") >= 0; }).length; }
+        info.still = load();
+        check("in a group at the origin: nothing to tell", info.still.ok && told(info.still) === 0);
+        group.getXPosControl().setValue(50);
+        processEvents();
+        info.moved = load();
+        check("in a group that stands elsewhere: said", info.moved.ok && told(info.moved) === 1);
+        return info;
+    });
+
+    step("clear", function () { Scene.clear(); });
+    out.ok = !out.failed.length && h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

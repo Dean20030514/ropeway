@@ -38,6 +38,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QTimer>
 
 #include <exception>
@@ -64,8 +65,9 @@ const QStringList &toolNames()
                                    QStringLiteral("get_node_details"), QStringLiteral("get_scene_summary"),
                                    QStringLiteral("load_content"),     QStringLiteral("load_from_blender"),
                                    QStringLiteral("render_image"),     QString::fromLatin1(kRawTool),
-                                   QStringLiteral("save_scene"),       QStringLiteral("set_environment"),
-                                   QStringLiteral("set_keyframes"),    QStringLiteral("set_properties"),
+                                   QStringLiteral("save_pose"),        QStringLiteral("save_scene"),
+                                   QStringLiteral("set_environment"),  QStringLiteral("set_keyframes"),
+                                   QStringLiteral("set_parent"),       QStringLiteral("set_properties"),
                                    QStringLiteral("set_surface")};
     return names;
 }
@@ -92,6 +94,13 @@ QString toolScriptPath()
     return folder.isEmpty() ? QString()
                             : QDir::cleanPath(QDir::fromNativeSeparators(folder) + QLatin1Char('/')
                                               + QLatin1String(kToolScript));
+}
+
+// The folder of the transfer's Daz scripts, which the tool script takes its two modules from, or empty
+QString transferScripts()
+{
+    const QString path = dbb::findScript(QStringLiteral("dbb_export.js"));
+    return path.isEmpty() ? QString() : QFileInfo(path).path();
 }
 
 // Runs `script` with one argument and gives its reference back; why it stopped, empty when it ran to its end.
@@ -350,6 +359,7 @@ private:
             {QStringLiteral("pid"), QCoreApplication::applicationPid()},
             {QStringLiteral("mailbox"), m_listener->root()},
             {QStringLiteral("rawScripts"), dbmcp::scriptsAllowed()},
+            {QStringLiteral("scripts"), transferScripts()},
         };
         QString failure;
         if (DzScript *script = toolScript(&failure)) {

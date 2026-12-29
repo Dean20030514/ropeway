@@ -40,11 +40,12 @@ use std::path::PathBuf;
 // (21,527 read, +1,235). For root plan items 102 to 104 the user let them rise by what each item measures (2026-12-25):
 // item 102's sliders (get_object_details) and update_figure and update_materials (import_daz_package, send_to_blender)
 // took Daz to 20,648 (17,197 read, +105) and Blender to 25,751 (22,032 read, +506); item 103's previews
-// (search_content) took Daz to 20,802 (17,351 read, +154).
-const BUDGET: [(&str, usize); 2] = [("daz", 20805), ("blender", 25755)];
+// (search_content) took Daz to 20,802 (17,351 read, +154), item 104's two tools (set_parent, save_pose) to 22,592
+// (18,826 read, +1,788).
+const BUDGET: [(&str, usize); 2] = [("daz", 22595), ("blender", 25755)];
 // what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after; 18,822 for Blender
 // with set_camera
-const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 17355), ("blender", 22035)];
+const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 18830), ("blender", 22035)];
 const CLAUDE_CODE_DESCRIPTION_LIMIT: usize = 4096; // Claude Code cuts longer descriptions and searches only this much
 // dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 // of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),
@@ -425,8 +426,9 @@ fn the_sizes_are_counted_as_before() {
     // Item 103: search_content's previews, 154 more in both of daz's
     // Item 113: import_daz_package's match_colors (send_to_blender's too), 2 more in daz's and none in blender's after the
     // two descriptions got shorter
+    // Item 104: set_parent and save_pose, 1,788 more in daz's list, 1,473 of them read
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20804, 17353, 25751, 22032]);
+    assert_eq!(sizes, [22592, 18826, 25751, 22032]);
 }
 
 #[test]

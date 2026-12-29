@@ -28,6 +28,7 @@ mod blender5c;
 mod blender5d;
 mod blender9a;
 mod daz;
+mod daz104;
 mod daz11;
 mod daz12;
 mod daz13;
@@ -117,6 +118,8 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
   daz 51 [--handoff <file>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
+  daz 104 [--repo-scripts]
+      root plan item 104: set_parent and save_pose through the plugin, with the confirmation (rules D20, D21, S16)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
@@ -172,6 +175,8 @@ fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
         ("daz-check", "5d") => daz5d::check_main,
         ("daz", "9b") => daz9b::main,
         ("daz-check", "9b") => daz9b::check_main,
+        ("daz", "104") => daz104::main,
+        ("daz-check", "104") => daz104::check_main,
         ("daz", "11") => daz11::main,
         ("daz-check", "11") => daz11::check_main,
         ("daz", "12") => daz12::main,

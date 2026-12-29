@@ -86,6 +86,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `find_properties` | 按词找属性（标签、内部名、分组、形变所在的修改器名），给出能交给 `set_properties`、`set_keyframes` 的写法。 |
 | `set_surface` | 查看、修改材质表面的数值、颜色和贴图，一步撤销。 |
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
+| `set_parent` | 把东西挂到骨骼（例如手）或别的节点上，跟着一起动；也能取下。默认留在原地，也可以给出相对手的位置和角度。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。渲染时报告准备阶段、迭代次数和收敛百分比。 |
 | `export_to_blender` | 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果（可以先跑模拟）；只给衣服时单独送，到 Blender 挂到已导入的人物上；`update` 只送姿势或补滑杆组，更新 Blender 里已有的同一人物。 |
@@ -93,6 +94,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 | `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
 | `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |
 | `save_scene` | 把场景存成 `.duf`（等于“另存为”），或存回原处。 |
+| `save_pose` | 把人物当前这一帧的姿势（连同表情）存成姿势预设，能套到同一代的别的人物上；不含人物站的位置、体形和手里的东西。 |
 | `delete_nodes` | 删除节点，连同挂在它下面的骨骼、道具和穿着的衣物。 |
 | `send_to_blender` | 一次调用送到 Blender：先在 DAZ 里 `export_to_blender`，再让 Blender `import_daz_package`。 |
 

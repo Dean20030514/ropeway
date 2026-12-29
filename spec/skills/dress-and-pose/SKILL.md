@@ -1,6 +1,6 @@
 ---
 name: dress-and-pose
-description: Dress a Daz Studio figure and pose it with what the user has in the content library, then adjust pose and expression. Use when the user asks for clothes, hair, a pose or an expression on a Daz figure.
+description: Dress a Daz Studio figure and pose it with what the user has in the content library, put things in its hands, adjust pose and expression and save the pose. Use when the user asks for clothes, hair, a prop to hold, a pose or an expression on a Daz figure.
 ---
 
 # Dress and pose a figure from the content library
@@ -32,7 +32,19 @@ No figure yet: `search_content` with `kind` `character`, then `load_content`.
 3. Expression: `find_properties` with "smile", "eyes closed" and so on. Values of 0.3 to 0.7 mostly look more natural
    than 1.
 
-## 4. Check
+4. Keep it: `save_pose` with a name saves the pose, expression included, as a preset in the user's library.
+
+## 4. Something in the hand
+
+1. `load_content` the prop (`search_content` with `kind` `prop`), then `set_parent` with `parent` the hand and `position`
+   [0, 0, 0]: the prop's own centre goes there. On Genesis 9 give the palm, such as
+   `Genesis9/r_hand_anchor`; Genesis 8 and 3 have only the wrist, `rHand` or `lHand`: start about 7 cm from it towards the
+   fingers.
+2. Where the centre lies in the prop differs: `capture_viewport`, then again with a better `position` and `rotation`.
+3. The fingers stay as they are: `find_properties` with "fist" or "grasp" and the figure as `node`, or a hand pose from
+   the library.
+
+## 5. Check
 
 - `capture_viewport` after each step: clothes that poke through the skin, hands in the body, feet above the floor.
 - Clothes poke through: the item often has morphs of its own for that. `find_properties` with the item as `node` and a

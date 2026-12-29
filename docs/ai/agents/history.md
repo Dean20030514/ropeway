@@ -106,6 +106,8 @@
 - **第 117 项** 带 Rigify 控制骨架的人物：第二次搬动画、删掉再加、改名和复制、改缩放都对（2026-12-29，`6e1ac3b`）。控制骨架和人物顺着约束互找，只在场景里的才算。现在：`blender/ropeway/rig_pair.py`、`rigify_rig.py`。全文 `archive/plan-117.md`
 - **第 118 项** DAZ 没开或场景不对时，Blender 发来的包不丢，由 Load from Blender 再给；同名人物不覆盖、不认错（2026-12-29，`01e7330`；并入审5）。现在：`spec/MAILBOX.md` M14、M19、M20，`blender/ropeway/daz.py`，`daz/scripts/dbb_link.js`。全文 `archive/plan-118.md`
 - **第 119 项** 导出给 Unity、Unreal：场景一定复原，文件和看到的一样，带不出去的都点名（2026-12-29，`09dd85d`；审7）。形态键在文件里从 0 开始（以前是 100%）。现在：`spec/ENGINE.md`、`blender/ropeway/engine.py`、`engine_textures.py`、`arkit_bake.py`。全文 `archive/plan-119.md`
+- **第 120 项** 删掉从 Ferry、DazBlenderMCP 换过来的代码：安装程序不再找旧产品，环境变量只剩一个名字，`accept install` 只剩 fresh、window；净删约 1,100 行全文 `archive/plan-120.md`
+- **第 121 项** AI 存姿势、挂到手上：写明是哪个人物，PowerPose 的表情不再丢，可以不带表情，旧文件先挪开再换；锁着、限着的道具不再悄悄跳开；从一只手直接换到另一只手留在原地全文 `archive/plan-121.md`
 - **第 127 项** 给 agent 看的文档瘦身（2026-12-29；文2）：做完的项一项一个文件放进 `archive/`，每行不超过 500 个字符，出处能不能找到由 `xtask/src/docs.rs` 的测试看着。全文 `archive/plan-127.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`

@@ -124,7 +124,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   provider, as it does the pictures of `capture_viewport`. The figure
   a file is made for is in its path: Daz content puts it in the folder under a top-level `People` folder
   (`/People/Genesis 9/...`). The server only reads the content directories.
-- **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18, B20) has a `confirm` argument and runs
+- **S16 Confirmation.** A tool marked for confirmation (D14 to D16, D21, B16 to B18, B20) has a `confirm` argument and runs
   in two steps when it would overwrite a file, delete something or apply a modifier. A call without `confirm` goes to the app, which checks
   all the arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text
   block, a JSON object with `needs_confirmation` true, a `fingerprint` (a hash of what the call depends on: the target
@@ -251,7 +251,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   arguments or another lease (S19) are `isError` results. The answers: accepted with `run` true, the call goes to the
   app as a confirmed one and a note after the result says that the user agreed; accepted without it, declined, or
   cancelled, nothing runs, and the result (`executed` false, `asked` the first three lines, `answer` `not_ticked`,
-  `declined` or `closed`, and `next`) has no token. Declined, cancelled or no answer within 1.5 s of the question means
+  `declined` or `closed`, and `next`) has no token. Anything but a ticked box within 1.5 s of the question means
   that the client answered by itself and nobody saw it (measured: 1 to 39 ms, reported up to 1.1 s; people from 1.8 s):
   the result is S16's preview and token, saying why. A preview the server cannot put into words in full, one of a call that
   became a job or a task (S17, S22), and every client without forms get S16's token too. `requiresUserInteraction` (S9)
@@ -639,29 +639,45 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `map_before` and `map_after`, and `undo`.
 - **D20 Parenting.** `set_parent` hangs `node` on `parent`, a bone or any other node (both found as D3 does), with
   `parent.addNodeChild(node, true)`, or without `parent` takes it off (`removeNodeChild(node, true)`), as one undo step
-  named `Ropeway set_parent` (D6). The node keeps its place in the world at the current time. Daz Studio itself keeps it
+  named `Ropeway set_parent` (D6). From one parent to another it is both, off and on: straight over Daz Studio keeps the
+  node's channels, not its place (measured: 104 cm off). The node keeps its place in the world at the current time. Daz
+  Studio itself keeps it
   at time 0 (measured in DS 6.26: a cup taken off a moving hand at frame 7 landed where the hand was at frame 0), so at
   another time the tool sets the world place again and gives the node one key at time 0; a node with an animation of its
-  own gets keys from Daz Studio that keep its path. `position` is the vector from the parent's centre (`getOrigin()`) to
-  the node's while the figure is at rest, x to its left, y up, z forward, whatever the bone's own axes are, and
+  own gets keys from Daz Studio that keep its path. A locked channel does not take the value that keeps the place, one
+  beyond its limits does not show it, and Daz Studio says neither (measured: 51 and 24 cm off): when the node (not an
+  animated one) is then more than 0.01 cm or 1e-4 of its world matrix off, or a channel is beyond its limits, the step
+  is cancelled and the call is `failed`, naming the channels. `position` is the vector from the parent's centre
+  (`getOrigin()`) to the node's while the figure is at rest, x to its left, y up, z forward, whatever the bone's own
+  axes are, and
   `rotation` the node's X, Y and Z Rotate; each left out stays as in place. Refused as `invalid_arguments` before
   anything changes: a bone as `node`, an item fitted to a figure, a node without a parent to take off, a parent that is
   the node or below it, `position` or `rotation` without `parent`, on an animated node or on a locked channel. The
-  result gives `node` and `parent` (paths), `parent_before`, `world_position` and, with a parent, `position` and
-  `rotation`, which given back put it there again.
-- **D21 Saving a pose.** `save_pose` writes the pose of `figure` (found as D3 does; default the selected one, else the
-  only one in the scene; a bone or something it wears stands for it) as a DSON pose preset: for every bone its X, Y and Z
-  Rotate and Translate, and every control whose presentation type is `Modifier/Pose` outside the group `/Hidden`
-  (expressions among them; no aliases), as the property's own value at the current time, zeros too, so that a figure
-  that takes the preset keeps nothing of its old pose. That is what Daz Studio's own pose presets hold (compared with
+  result gives `node`, `parent` and `parent_before` (paths) with `id`, `parent_id` and `parent_before_id`,
+  `world_position` and, with a parent, `position` and `rotation`, which given back put it there again.
+- **D21 Saving a pose.** `save_pose` writes the pose of `figure` (found as D3 does; default the figure the selection
+  leads to, else the only one in the scene; a bone or something it wears stands for it) as a DSON pose preset: for every
+  bone its X, Y and Z Rotate and Translate, and every control whose presentation type is `Modifier/Pose` outside the
+  group `/Hidden`, with the hidden dials that Genesis 9's PowerPose turns, `/Hidden/PowerPose` (no aliases), as the
+  property's own value at the current time, zeros too, so that a figure that takes the preset keeps nothing of its old
+  pose. That is what Daz Studio's own pose presets hold (compared with
   `DzPoseAssetFilter`'s, measured in DS 6.26). A value beyond limits that are on, which only a script sets, is saved as
-  what Daz Studio shows. Where the figure stands (its own transforms), its shape and other nodes are left out. `file` is
+  what Daz Studio shows. With `expression` false the bones below `head` and the controls of the groups
+  `/Pose Controls/Head`, `/Actor/Head/Expressions` and `/Hidden/PowerPose` and the `facs_` ones of `/Pose Controls/Neck`
+  are left out (on Genesis 9, 8 and 3 a head turns by the neck's others), so the target keeps its own; the result counts
+  them, since an expression product may put its controls elsewhere. Where the figure stands (its own transforms), its
+  shape and other nodes are left out. `file` is
   an absolute `.duf` path without `..` in an existing folder, or a name alone: that preset in `Presets/Poses` (made when
-  missing) of the first content directory. An existing file needs confirmation (S16; the fingerprint holds the file, its
-  size and time and the figure). The preset is written beside it, read back and then takes its place, so a failed write
-  leaves the old one. The scene, its undo history and the selection stay as they were. The result gives `file`, `size`,
-  `figure`, `frame`, the numbers of `channels` and `pose_controls`, `overwritten`, and a note when the file is outside
-  the content directories, where `load_content` does not reach.
+  missing, just before the preset is written) of the first content directory that exists. A read-only file is `failed`
+  before anybody is asked. An existing file needs confirmation (S16; the preview names the figure by `figure`,
+  `figure_label` and `figure_id`, and says `without_expression`; the fingerprint holds the file, its size and time, the
+  figure and the open scene). The preset is written beside it and read back, the old file moves aside, the new one takes
+  its place and the old one is removed; at a failure it moves back, so the old preset is there whatever happens. Names
+  of files that are there already are not used for this. The scene, its undo history and the selection stay as they
+  were. The result gives `file`, `size`, the figure as the preview does, `frame`, the numbers of `channels` and
+  `pose_controls`, `expression_channels_left_out`, `overwritten`, and a note when the file is outside the content
+  directories, where `load_content` does not reach, when its preview picture is still the old pose's (it may be the
+  user's own, so it stays) or when the old file could not be removed.
 
 ## Blender side
 
@@ -1007,8 +1023,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   export and put back afterwards, failed or not; the scene is otherwise unchanged and no undo step is pushed. The
   result gives the file, format, exporter, objects (up to 50) and their number, every file in the folder and its
   `textures/` that is new or changed afterwards, with sizes, those that existed before, seconds and notes.
-  A note there, and `note` in the preview, names the meshes whose shape keys the file does not hold (the exporters drop
-  them silently): every one's in an `.obj`; in FBX one's with a modifier shown beside the Armature one while
+  A note there, and `note` and `shape_keys_lost` in the preview, name the meshes whose shape keys the file does not hold
+  (the exporters drop them silently): every one's in an `.obj`; in FBX one's with a modifier shown beside the Armature one while
   `use_mesh_modifiers` is on, as it is by default; in glTF with `export_apply` one's whose modifiers change its vertices.
 - **B17 Saving.** `save_file` saves the `.blend` with `wm.save_as_mainfile` to `file` (an absolute `.blend` path
   without `..` in an existing folder; Save As, so the open file becomes that one, or with `copy` true Save Copy,

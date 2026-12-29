@@ -1359,17 +1359,17 @@ impl Server {
                 lock(&call.notes).push("执行之前用表单问过用户，用户同意了。".into());
                 return self.call_previewed(call, definition, plain, &form.of);
             }
-            Answer::Unticked => (
-                "not_ticked",
-                "已经用表单问过用户：用户提交了，但没有勾选执行，所以没有执行。把这件事告诉用户；用户说还要做，再调用一次。",
-            ),
-            Answer::Declined | Answer::Closed if took < UNSEEN_S => {
+            Answer::Unticked | Answer::Declined | Answer::Closed if took < UNSEEN_S => {
                 let why = format!(
                     "本来要用表单直接问用户，但表单没有显示出来（客户端 {} 毫秒就自己回了话），改用令牌。",
                     (took * 1000.0).round()
                 );
                 return Ok(self.token_for(&mut lock(&self.state), form.of, &why));
             }
+            Answer::Unticked => (
+                "not_ticked",
+                "已经用表单问过用户：用户提交了，但没有勾选执行，所以没有执行。把这件事告诉用户；用户说还要做，再调用一次。",
+            ),
             Answer::Declined => (
                 "declined",
                 "已经用表单问过用户：用户选了拒绝，没有执行。不要再问，也不要换别的办法做同一件事；告诉用户没有执行，等用户说接下来怎么做。",

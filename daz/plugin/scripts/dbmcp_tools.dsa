@@ -4,7 +4,7 @@
 
 // The tools for AI assistants in Daz Studio (mcp 2; spec/SERVER.md "DAZ Studio tools"). dsp_Ropeway.dll runs
 // this script on the main thread for each request it claimed, one at a time, with getArguments()[0] as the job:
-//   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, rawScripts}
+//   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, scripts, rawScripts}
 // It writes {"ok": true, "content": [...]} or {"ok": false, "error": {"code", "message"}} to job.outFile as ASCII
 // JSON (DzFile writes Latin-1) and the plugin turns that into the reply (M11, M12).
 // Nodes and properties are found by getName() and element ID, never by label: labels may be translated.
@@ -107,6 +107,11 @@
         return names.join("/");
     }
 
+    // for messages: two figures of one name differ in the id only
+    function withId(node) {
+        return pathOf(node) + " (#" + node.elementID + ")";
+    }
+
     // Every scene node in tree order (roots in scene order, then children), bones included; editor nodes left out.
     function allNodes() {
         var out = [];
@@ -196,7 +201,7 @@
             fail("invalid_arguments", "no node " + JSON.stringify(clip(spec)) + ": get_scene_summary lists paths and ids");
         }
         fail("invalid_arguments", hits.length + " nodes match " + JSON.stringify(clip(spec)) + ", use a path or #id: " +
-            hits.slice(0, 10).map(function (n) { return pathOf(n) + " (#" + n.elementID + ")"; }).join(", "));
+            hits.slice(0, 10).map(withId).join(", "));
     }
 
     function nodeRow(node, kind) {
@@ -2579,6 +2584,12 @@
                 node.getXRotControl(), node.getYRotControl(), node.getZRotControl()];
     }
 
+    // where a node stands in the world: how it is turned and sized, then its place
+    function standing(node) {
+        var m = node.getWSTransform();
+        return [m.m11, m.m12, m.m13, m.m21, m.m22, m.m23, m.m31, m.m32, m.m33].concat(vec(node.getWSPos()));
+    }
+
     tools.set_parent = function (args) {
         var node = findNode(args.node);
         var parent = args.parent !== undefined ? findNode(args.parent) : null;
@@ -2604,9 +2615,11 @@
                 fail("invalid_arguments", pathOf(parent) + " is " + where + " itself or a part of it");
             }
         }
+        var transforms = placeChannels(node).concat([node.getXScaleControl(), node.getYScaleControl(),
+                                                     node.getZScaleControl(), node.getScaleControl()]);
         if (position || angles) {
-            placeChannels(node).forEach(function (c, i) {
-                if (c.isLocked() && (i < 3 ? position : angles)) {
+            transforms.forEach(function (c, i) {
+                if (c.isLocked() && (i < 3 ? position : i < 6 && angles)) {
                     fail("invalid_arguments", where + " " + c.getName() + " is locked");
                 }
                 if (c.getNumKeys() > 1) {
@@ -2616,11 +2629,18 @@
             });
         }
         var place = [node.getWSPos(), node.getWSRot(), node.getWSScale()];
-        var transforms = placeChannels(node).concat([node.getXScaleControl(), node.getYScaleControl(),
-                                                     node.getZScaleControl(), node.getScaleControl()]);
+        var stood = standing(node);
         var animated = transforms.some(function (c) { return c.getNumKeys() > 1; });
         withUndo("set_parent", function () {
-            var error = parent ? parent.addNodeChild(node, true) : old.removeNodeChild(node, true);
+            var error = 0;
+            // Off its old parent first: straight from one parent to another Daz Studio keeps the node's channels, not its
+            // place (measured: 104 cm off)
+            if (old && !(parent && parent.elementID === old.elementID)) {
+                error = old.removeNodeChild(node, true);
+            }
+            if (parent) {
+                error = parent.addNodeChild(node, true);
+            }
             var now = node.getNodeParent();
             if ((now ? now.elementID : null) !== (parent ? parent.elementID : null)) {
                 fail("failed", "Daz Studio did not change the parent of " + where + " (error " + error + ")");
@@ -2648,9 +2668,26 @@
             if (angles) {
                 angles.forEach(function (x, i) { channels[3 + i].setValue(0, x); });
             }
+            // A locked channel does not take the value that keeps the node in place, one at its limit does not show it, and
+            // Daz Studio says nothing (measured: 51 cm off)
+            var beyond = transforms.filter(function (c) {
+                return c.isClamped() && (c.getRawValue() < c.getMin() || c.getRawValue() > c.getMax());
+            });
+            var stands = standing(node);
+            var moved = !animated && stood.some(function (x, i) {
+                return (i < 9 ? !angles : !position) && Math.abs(x - stands[i]) > (i < 9 ? 1e-4 : 0.01);
+            });
+            if (moved || beyond.length) {
+                var why = transforms.filter(function (c) { return c.isLocked(); }).map(function (c) {
+                    return c.getName() + " is locked";
+                }).concat(beyond.map(function (c) { return c.getName() + " is at its limit"; }));
+                fail("failed", where + " would not be where it belongs" + (why.length ? ": " + why.join(", ") : "") +
+                     "; nothing was changed");
+            }
         });
         var out = record({node: pathOf(node), id: node.elementID, parent: parent ? pathOf(parent) : null,
-                          parent_before: old ? pathOf(old) : null, world_position: vec(node.getWSPos())});
+                          parent_id: parent ? parent.elementID : null, parent_before: old ? pathOf(old) : null,
+                          parent_before_id: old ? old.elementID : null, world_position: vec(node.getWSPos())});
         if (parent) {
             var values = placeChannels(node).map(function (c) { return c.getRawValue(); });
             var centre = vec(parent.getOrigin());
@@ -2666,26 +2703,31 @@
 
     var OWN_PLACE = /^([XYZ](Translate|Rotate|Scale)|Scale)$/;  // a figure's own channels: where it stands, not its pose
 
-    // the figure `spec` names, or the selected one, or the only one; a bone or something fitted stands for its figure
+    // the figure `spec` names; without it the one the selection leads to, else the only one there is. A bone or something
+    // fitted stands for its figure
     function poseFigure(spec) {
+        function figureOf(node) {
+            node = node.inherits("DzBone") && node.getSkeleton() ? node.getSkeleton() : node;
+            while (followTarget(node)) {
+                node = followTarget(node);
+            }
+            return node.inherits("DzSkeleton") ? node : null;
+        }
         var node = spec !== undefined ? findNode(spec) : Scene.getPrimarySelection();
-        if (!node) {
+        var found = node ? figureOf(node) : null;
+        if (!found && spec !== undefined) {
+            fail("invalid_arguments", pathOf(node) + " is not a figure");
+        }
+        if (!found) {
             var figures = allNodes().filter(function (n) { return n.inherits("DzSkeleton") && !followTarget(n); });
             if (figures.length !== 1) {
                 fail("invalid_arguments", (figures.length ? figures.length + " figures and none selected" : "no figure in " +
                      "the scene") + ": give figure" + (figures.length ? ", one of " +
-                     figures.slice(0, 10).map(pathOf).join(", ") : ""));
+                     figures.slice(0, 10).map(withId).join(", ") : ""));
             }
-            node = figures[0];
+            found = figures[0];
         }
-        node = node.inherits("DzBone") && node.getSkeleton() ? node.getSkeleton() : node;
-        while (followTarget(node)) {
-            node = followTarget(node);
-        }
-        if (!node.inherits("DzSkeleton")) {
-            fail("invalid_arguments", pathOf(node) + " is not a figure");
-        }
-        return node;
+        return found;
     }
 
     // The own value that shows on another figure what this one shows. It is the property's own, except beyond the limits,
@@ -2702,17 +2744,37 @@
         return own + shown - unlimited;
     }
 
+    // what belongs to the expression (measured on Genesis 9, 8 and 3): the bones below the head and the head's groups of
+    // pose controls, which leave the head's turn to the neck's; Genesis 9 has face controls in the neck's too
+    function isFaceBone(bone) {
+        for (var p = bone.getNodeParent(); p && p.inherits("DzBone"); p = p.getNodeParent()) {
+            if (p.getName() === "head") {
+                return true;
+            }
+        }
+        return false;
+    }
+    function isFaceControl(name, group) {
+        return /^\/(Pose Controls\/Head|Actor\/Head\/Expressions|Hidden\/PowerPose)(\/|$)/.test(group) ||
+               /^\/Pose Controls\/Neck/.test(group) && /^facs_/.test(name);
+    }
+
     // [{url, keys}] of the figure's pose at the current time: every bone's rotations and translations and every pose
     // control, zeros too (what the target has more is cleared), as the user's own values: what controls add to a bone comes
-    // from the controls again. Daz Studio's own presets hold the same.
-    function poseChannels(figure) {
+    // from the controls again. Daz Studio's own presets hold the same. Without the expression when not `face`.
+    function poseChannels(figure, face) {
         var out = [];
+        var left = 0;
         function add(url, prop) {
             out.push({url: "name://@selection" + url + "/value", keys: [[0, Math.round(poseValue(prop) * 1e6) / 1e6]]});
         }
         figure.getAllBones().filter(function (b) {  // not those of a figure held in a hand
             return b.getSkeleton() && b.getSkeleton().elementID === figure.elementID;
         }).forEach(function (b) {
+            if (!face && isFaceBone(b)) {
+                left += 6;
+                return;
+            }
             placeChannels(b).forEach(function (c, i) {
                 add("/" + encodeURIComponent(b.getName()) + ":?" + (i < 3 ? "translation/" : "rotation/") + "xyz"[i % 3], c);
             });
@@ -2721,31 +2783,40 @@
         nodeProperties(figure).forEach(function (entry) {
             var prop = entry[0];
             var shown = prop.getPresentation();
-            // "Modifier/Pose": what poses; shapes, corrections and tools are of other types
-            if (shown && shown.type === "Modifier/Pose" && !prop.isAlias() && String(prop.getPath()).indexOf("/Hidden") !== 0 &&
+            var group = String(prop.getPath());
+            // "Modifier/Pose": what poses; shapes, corrections and tools are of other types. Of the hidden ones only the
+            // dials PowerPose turns: other controls turn the rest
+            if (shown && shown.type === "Modifier/Pose" && !prop.isAlias() &&
+                    (group.indexOf("/Hidden") !== 0 || group === "/Hidden/PowerPose") &&
                     !(entry[1] === null && OWN_PLACE.test(prop.getName()))) {
-                add("#" + encodeURIComponent(entry[1] === null ? prop.getName() : entry[1]) + ":?value", prop);
+                var name = entry[1] === null ? prop.getName() : entry[1];
+                if (!face && isFaceControl(name, group)) {
+                    left++;
+                } else {
+                    add("#" + encodeURIComponent(name) + ":?value", prop);
+                }
             }
         });
-        return {list: out, controls: out.length - bones};
+        return {list: out, controls: out.length - bones, left: left};
     }
 
-    // `spec` as newFile() takes it, or a name alone: that preset in the first content directory's Presets/Poses
+    // {file, make}: `spec` as newFile() takes it, or a name alone: that preset in Presets/Poses of the first content
+    // directory that is there, and the folder to make for it, null when it exists
     function poseFile(spec) {
         var name = String(spec).trim();
-        if (!/[\\\/:]/.test(name)) {
-            var first = contentDirectories()[0];
-            if (!first || /[*?"<>|]/.test(name)) {
-                fail("invalid_arguments", first ? JSON.stringify(clip(name)) + " is not a file name"
-                                                : "Daz Studio has no content directory mapped: give the file's path");
-            }
-            var folder = first.replace(/\/+$/, "") + "/Presets/Poses";
-            if (!new DzDir(folder).exists() && !new DzDir(folder).mkpath(folder)) {
-                fail("failed", "cannot make the folder " + folder);
-            }
-            name = folder + "/" + name.replace(/\.duf$/i, "") + ".duf";
+        if (/[\\\/:]/.test(name)) {
+            return {file: newFile(name, [".duf"]).file, make: null};
         }
-        return newFile(name, [".duf"]).file;
+        name = name.replace(/\.duf$/i, "").trim();
+        if (/^\.*$|[*?"<>|]/.test(name)) {
+            fail("invalid_arguments", JSON.stringify(clip(String(spec))) + " is not a file name");
+        }
+        var there = contentDirectories().filter(function (d) { return d && new DzDir(d).exists(); });
+        if (!there.length) {
+            fail("invalid_arguments", "Daz Studio has no content directory mapped that exists: give the file's path");
+        }
+        var folder = there[0].replace(/\/+$/, "") + "/Presets/Poses";
+        return {file: folder + "/" + name + ".duf", make: new DzDir(folder).exists() ? null : folder};
     }
 
     function readBack(path) {
@@ -2758,48 +2829,92 @@
         return data;
     }
 
-    tools.save_pose = function (args) {
-        var figure = poseFigure(args.figure);
-        var file = poseFile(args.file);
-        var existing = exists(file) ? [file] : [];
-        var preview = {tool: "save_pose", file: file, figure: pathOf(figure), will_overwrite: existing.map(fileRow)};
-        var gated = confirmGate(args, existing.length > 0, {file: file, was: statOf(file), figure: figure.elementID}, preview);
-        if (gated) {
-            return gated;
-        }
-        var pose = poseChannels(figure);
-        var relative = App.getContentMgr().getRelativePaths(file, false);
-        var inside = !!relative && relative.length > 0;
-        var leaf = file.split("/").pop();
-        var data = ascii(JSON.stringify({file_version: "0.6.0.0",
-            asset_info: {id: encodeURI(inside ? slashes(relative[0]) : "/" + leaf), type: "preset_pose",
-                         contributor: {author: "", email: "", website: ""}, revision: "1.0",
-                         modified: new Date().toISOString().slice(0, 19) + "Z"},
-            scene: {animations: pose.list}}));
-        // written beside the old preset and read back before it takes its place: a full disk leaves the old one
-        var draft = file + ".tmp";
+    // `data` as the file `file`, whole or not at all: written beside it and read back first (a full disk), then the old
+    // file moves aside until the new one is in its place, and back when that fails. Returns the old file's new name when it
+    // could not be removed, else null.
+    function replaceFile(file, data) {
+        var folder = new DzDir(existingFolderOf(file));
+        var old = exists(file);
+        var kept = old ? "; the old file is still there" : "";
+        var what = JSON.stringify(clip(file, 500));
+        function leaf(path) { return path.split("/").pop(); }
+        var draft = freeName(file, ".tmp");
         var out = new DzFile(draft);
         if (!out.open(DzFile.WriteOnly)) {
-            fail("failed", "cannot write " + JSON.stringify(clip(file, 500)));
+            fail("failed", "cannot write beside " + what + kept);
         }
         out.write(data);
         out.close();
         if (readBack(draft) !== data) {
             removeFile(draft);
-            fail("failed", "Daz Studio did not write the whole pose to " + JSON.stringify(clip(file, 500)) +
-                 (existing.length ? "; the old file is still there" : ""));
+            fail("failed", "Daz Studio did not write the whole pose to " + what + kept);
         }
-        if (existing.length) {
-            removeFile(file);
+        var aside = old ? freeName(file, ".old") : null;
+        if (old && !folder.rename(leaf(file), leaf(aside))) {
+            removeFile(draft);
+            fail("failed", what + " is open in another program" + kept);
         }
-        if (!new DzDir(existingFolderOf(file)).rename(leaf + ".tmp", leaf)) {
-            fail("failed", "cannot rename " + JSON.stringify(clip(draft, 500)) + ", which has the pose, to " + leaf);
+        if (!folder.rename(leaf(draft), leaf(file))) {
+            removeFile(draft);
+            if (old && !folder.rename(leaf(aside), leaf(file))) {
+                kept = "; the old file is now " + leaf(aside);
+            }
+            fail("failed", "cannot rename the new file to " + what + kept);
         }
-        var result = record({file: file, size: new DzFileInfo(file).size(), figure: pathOf(figure),
+        if (old) {
+            removeFile(aside);
+        }
+        return old && exists(aside) ? aside : null;
+    }
+
+    tools.save_pose = function (args) {
+        var figure = poseFigure(args.figure);
+        var place = poseFile(args.file);
+        var file = place.file;
+        var existing = exists(file) ? [file] : [];
+        if (existing.length && !new DzFileInfo(file).isWritable()) {
+            fail("failed", JSON.stringify(clip(file, 500)) + " is read-only: nothing was written");
+        }
+        var who = {figure: pathOf(figure), figure_label: clip(figure.getLabel()), figure_id: figure.elementID};
+        var preview = {tool: "save_pose", file: file, figure: who.figure, figure_label: who.figure_label,
+                       figure_id: who.figure_id, without_expression: args.expression === false,
+                       will_overwrite: existing.map(fileRow)};
+        var gated = confirmGate(args, existing.length > 0, {file: file, was: statOf(file), figure: who,
+                                                            scene: Scene.getFilename()}, preview);
+        if (gated) {
+            return gated;
+        }
+        if (place.make && !new DzDir(place.make).mkpath(place.make)) {
+            fail("failed", "cannot make the folder " + place.make);
+        }
+        var pose = poseChannels(figure, args.expression !== false);
+        var relative = App.getContentMgr().getRelativePaths(file, false);
+        var inside = !!relative && relative.length > 0;
+        var left = replaceFile(file, ascii(JSON.stringify({file_version: "0.6.0.0",
+            asset_info: {id: encodeURI(inside ? slashes(relative[0]) : "/" + file.split("/").pop()).replace(/#/g, "%23"),
+                         type: "preset_pose",
+                         contributor: {author: "", email: "", website: ""}, revision: "1.0",
+                         modified: new Date().toISOString().slice(0, 19) + "Z"},
+            scene: {animations: pose.list}})));
+        var result = record({file: file, size: new DzFileInfo(file).size(), figure: who.figure,
+                             figure_label: who.figure_label, figure_id: who.figure_id,
                              frame: toFrames(Scene.getTime(), Scene.getTimeStep()), channels: pose.list.length,
                              pose_controls: pose.controls, overwritten: existing.length > 0});
+        if (args.expression === false) {
+            result.expression_channels_left_out = pose.left;
+        }
+        var notes = [];
         if (!inside) {
-            result.note = "outside Daz Studio's content directories: load_content cannot load it";
+            notes.push("outside Daz Studio's content directories: load_content cannot load it");
+        }
+        if (existing.length && sceneFiles(file).slice(1).concat(file.replace(/\.duf$/i, "") + ".png").some(exists)) {
+            notes.push("its preview picture was there before and still shows the old pose");
+        }
+        if (left) {
+            notes.push("the old file could not be removed: it is " + left);
+        }
+        if (notes.length) {
+            result.note = notes.join("; ");
         }
         return [text(result)];
     };

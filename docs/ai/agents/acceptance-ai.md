@@ -160,7 +160,7 @@ running, untouched": a Blender of another session that runs when the check start
 
 ## Root plan item 104, set_parent and save_pose
 
-- About: rules D20 and D21): places, angles, frames and what a second Genesis 9 gets; also T3 of root plan item 108 (heavy: one isolated Daz, under a minute
+- About: rules D20 and D21): places, angles, frames and what a second Genesis 9 gets; also T3 of root plan item 108, and root plan item 121 (locked channels, PowerPose, without the expression, two Genesis 8 Female; heavy: one isolated Daz, about a minute
 - Run: `cargo xtask daz-run transfer --script tests\daz\hand_and_pose.dsa --instance HandPose --timeout 900` (runs the repository's `dbmcp_tools.dsa`, no plugin needed)
 
 ## Root plan item 104, the same two tools from the server through the plugin

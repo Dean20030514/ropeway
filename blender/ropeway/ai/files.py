@@ -262,7 +262,7 @@ def planned_files(op_name, select_option, path, ext, options):
 
 
 def lost_shape_keys(objects, ext, op_name, options):
-    """B16: a note on the meshes whose shape keys the file will not hold, or None: the exporters drop them without a word.
+    """B16: the meshes whose shape keys the file will not hold and a note on them, or None: the exporters drop them silently.
     Measured on 5.2 and 5.3: FBX when it applies any modifier (an Armature modifier becomes a skin instead), glTF when
     the modifiers it applies change the mesh's vertices, .obj always, USD never."""
     props = operator(op_name).get_rna_type().properties
@@ -299,7 +299,7 @@ def lost_shape_keys(objects, ext, op_name, options):
     if not lost:
         return None
     names = ", ".join(lost[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
-    return f"the file does not hold the shape keys of {names}: " + (
+    return lost, f"the file does not hold the shape keys of {names}: " + (
         f"applying modifiers drops them ({how} false keeps them and leaves the modifiers out)" if how else
         "an .obj has none")
 
@@ -327,9 +327,9 @@ def export_file(call):
         preview = {"tool": "export_file", "file": clip(path, tools.MAX_PATH), "objects": names[:MAX_LISTED],
                    "object_count": len(names), "will_overwrite": [file_row(f) for f in existing[:20]],
                    "overwrite_count": len(existing)}
-        lost_note = lost_shape_keys(objects, ext, op_name, options)
-        if lost_note:
-            preview["note"] = lost_note
+        lost, lost_note = lost_shape_keys(objects, ext, op_name, options) or ([], None)
+        if lost:
+            preview.update(note=lost_note, shape_keys_lost=[clip(n) for n in lost[:MAX_LISTED]])  # the form lists them
         now = {"files": {f: stat_of(f) for f in files}, "objects": [object_id(o) for o in objects],
                "options": a.get("options", {}), "file": path}
         gated = confirm_gate(call, bool(existing), now, preview)

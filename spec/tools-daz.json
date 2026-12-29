@@ -646,7 +646,7 @@
     {
       "name": "set_parent",
       "title": "Parent a Daz node",
-      "description": "Hang a Daz Studio node on a bone or another node, which it then follows, or take it off (no parent). It keeps its place in the scene unless position or rotation is given. In a hand: the bone r_hand or l_hand; Genesis 9 also has r_hand_anchor and l_hand_anchor in the palms.",
+      "description": "Hang a Daz Studio node on a bone or another node, which it then follows, or take it off (no parent). It keeps its place in the scene unless position or rotation is given. In a hand: r_hand_anchor or l_hand_anchor in the palm (Genesis 9), rHand or lHand (Genesis 8, 3).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -766,13 +766,12 @@
             "type": "integer",
             "minimum": 64,
             "maximum": 4096,
-            "description": "With height."
+            "description": "One alone keeps the proportions."
           },
           "height": {
             "type": "integer",
             "minimum": 64,
-            "maximum": 4096,
-            "description": "With width."
+            "maximum": 4096
           },
           "max_seconds": {
             "type": "integer",
@@ -1101,7 +1100,7 @@
     {
       "name": "save_pose",
       "title": "Save a Daz pose",
-      "description": "Save a Daz Studio figure's pose, expression included, as a .duf pose preset that load_content sets on any figure of its generation. It holds the current frame, not the figure's place, shape or props. A name alone as file goes to Presets/Poses in the first content directory. figure: default the selected one.",
+      "description": "Save a Daz Studio figure's pose as a .duf preset that load_content sets on any figure of its generation. It holds the current frame, not the figure's place, shape or props. A name alone goes to Presets/Poses in the first content directory. figure: default the selected one.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1114,6 +1113,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "expression": {
+            "type": "boolean",
+            "default": true
           },
           "confirm": {
             "type": "string",

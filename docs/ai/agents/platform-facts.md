@@ -595,6 +595,14 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   current time: a cup taken off a hand that moves landed 14 cm away at frame 7. Set the world transform again
   (`setWSTransform` with the values read before) and leave one key at time 0. A node with keys of its own gets keys that
   keep its path. Both return 0 when done; a node onto itself or below itself returns 96 and changes nothing.
+- **Straight from one parent to another `addNodeChild(node, true)` does not keep the place**: the node keeps its channels
+  and lands 104 cm away, with error 0 (run 20261229-142735-Probe121c). Take it off the old parent first
+  (`removeNodeChild(node, true)`): then it stays within 0.0001 cm. The same with a locked X Translate (51 cm off) and
+  with limits that are on (24 cm): Daz says nothing, compare `getWSTransform()` before and after.
+- **Genesis 9's PowerPose turns 17 hidden dials**, `powerpose_ctrl_*` in the group `/Hidden/PowerPose`, type
+  `Modifier/Pose`; the `facs_bs_*` they drive keep 0 as their own value. A saved pose needs these dials.
+- `DzFileInfo.isWritable()` tells a read-only file, not one that another program holds: that one shows only when
+  `DzFile.remove()` and `rename()` return false (run 20261229-141627-Probe121).
 - A child's own Translate is measured along the axes of the figure at rest, whatever the bone's own axes are: a node's
   centre lands on `parent.getOrigin() + offset - node.getOrigin()` turned with the bone (0.00003 cm).
 - Genesis 9 has bones for things held, `l_hand_anchor` and `r_hand_anchor`, in the palms: at rest 54.13, 93.1, 2.82 cm.

@@ -316,8 +316,12 @@ fn saved(app_name: &str, p: &Row) -> Option<Vec<String>> {
 fn saved_pose(app_name: &str, p: &Row) -> Option<Vec<String>> {
     let files = rows(p, "will_overwrite")?;
     let (line, list) = overwritten(&files, files.len())?;
-    let mut out = vec![format!("把 {app_name} 里 {} 的姿势存成预设，覆盖 {} 个文件，不能撤销。",
-                               name(last(p.get("figure")?.as_str()?)), files.len()), line];
+    // two figures can have the same label: the number tells them apart, and the AI's text has it too
+    let mut out = vec![format!("把 {app_name} 里 {}（编号 {}）的姿势存成预设，覆盖 {} 个文件，不能撤销。",
+                               name(text(p, "figure_label")?), number(p, "figure_id")?, files.len()), line];
+    if is(p, "without_expression") {
+        out.push("新文件不带表情。".into());
+    }
     out.extend(list);
     Some(out)
 }
@@ -333,7 +337,16 @@ fn exported(app_name: &str, p: &Row) -> Option<Vec<String>> {
     let names: Vec<String> = names.iter().map(|n| name(last_node(app_name, n))).collect();
     let (line, list) = overwritten(&files, total)?;
     let mut out = vec![format!("从 {app_name} 导出 {count} 个物体，覆盖 {total} 个文件，不能撤销。"), line];
-    out.push(format!("导出的是：{}。", some(&names, count, BESIDE, "个")));
+    let mut beside = vec![format!("导出的是：{}", some(&names, count, BESIDE, "个"))];
+    match texts(p, "shape_keys_lost") {
+        Some(lost) => {
+            let quoted: Vec<String> = lost.iter().map(|n| name(n)).collect();
+            beside.push(format!("新文件里没有这些网格的形态键：{}", some(&quoted, quoted.len(), BESIDE, "个")));
+        }
+        None if p.contains_key("note") => return None, // something else the user would not be told
+        None => {}
+    }
+    out.push(sentence(beside, ""));
     out.extend(list);
     Some(out)
 }
@@ -413,7 +426,7 @@ mod tests {
             ("daz", nodes(vec![node("Lamp", "Lamp", "light")], 1)),
             ("daz", json!({"tool": "save_scene", "file": "D:/a/s.duf", "will_overwrite": [file("D:/a/s.duf"),
                 file("D:/a/s.duf.png")], "open_file": false, "unsaved_changes": true})),
-            ("daz", json!({"tool": "save_pose", "file": "D:/a/p.duf", "figure": "Genesis9",
+            ("daz", json!({"tool": "save_pose", "file": "D:/a/p.duf", "figure": "Genesis9", "figure_label": "Anna", "figure_id": 57,
                 "will_overwrite": [file("D:/a/p.duf")]})),
             ("daz", json!({"tool": "export_file", "file": "D:/a/s.obj", "nodes": ["Genesis9/Shirt"], "node_count": 1,
                 "will_overwrite": [file("D:/a/s.obj")]})),
@@ -446,7 +459,7 @@ mod tests {
             "保存 DAZ Studio 的场景，覆盖 2 个文件，不能撤销。\n覆盖：“s.duf”、“s.duf.png”，在 “D:/a” 里。\n\
              DAZ Studio 现在打开的不是它：它原来的内容会换成现在打开的场景。\n\
              1. “s.duf”：现在 12.3 MB，2026-12-24 18:02:11 改过。\n2. “s.duf.png”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
-            "把 DAZ Studio 里 “Genesis9” 的姿势存成预设，覆盖 1 个文件，不能撤销。\n覆盖：“p.duf”，在 “D:/a” 里。\n\
+            "把 DAZ Studio 里 “Anna”（编号 57）的姿势存成预设，覆盖 1 个文件，不能撤销。\n覆盖：“p.duf”，在 “D:/a” 里。\n\
              1. “p.duf”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
             "从 DAZ Studio 导出 1 个物体，覆盖 1 个文件，不能撤销。\n覆盖：“s.obj”，在 “D:/a” 里。\n导出的是：“Shirt”。\n\
              1. “s.obj”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
@@ -525,6 +538,21 @@ mod tests {
         let said = message_with("Blender", json!({"changes": [{}, {}, {}]}), json!({"tool": "set_modifiers", "object": "Cube",
             "mesh": "Cube", "vertices": 8, "faces": 6, "will_apply": [apply(false)]}));
         assert!(said.contains("另外还加、改、删或移动修改器 2 处；不是第一个修改器、结果可能和现在看到的不同：“Solidify”。"), "{said}");
+    }
+
+    #[test]
+    fn what_the_new_file_lacks_is_said() {
+        // rule S24: the user agrees to a file with less in it only when the form says so
+        let pose = json!({"tool": "save_pose", "file": "D:/a/p.duf", "figure": "Genesis9", "figure_label": "Anna", "figure_id": 57,
+            "without_expression": true, "will_overwrite": [file("D:/a/p.duf")]});
+        assert_eq!(message("DAZ Studio", pose).lines().nth(2), Some("新文件不带表情。"));
+        let mut export = json!({"tool": "export_file", "objects": ["Body"], "object_count": 1, "note": "n",
+            "shape_keys_lost": ["Body", "Hair", "Top", "Shoes"], "will_overwrite": [file("D:/a/s.fbx")], "overwrite_count": 1});
+        assert_eq!(message("Blender", export.clone()).lines().nth(2),
+                   Some("导出的是：“Body”；新文件里没有这些网格的形态键：“Body”、“Hair”、“Top” 等 4 个。"));
+        // a note it has no words for: no form, so the preview goes to the model whole
+        export.as_object_mut().unwrap().shift_remove("shape_keys_lost");
+        assert!(form("Blender", &json!({}), export.as_object().unwrap()).is_none());
     }
 
     #[test]

@@ -8,15 +8,18 @@
 // that moves in a group standing elsewhere (root plan item 108). `cargo xtask accept daz 104` has the server's side.
 //   hand       a prop on r_hand where it is, then at a place and angle: where the bone's own matrix puts it (HOLD_TOL), also
 //              after the arm bends; from one hand to the other; taken off where it is; each one undo step
+//   pinned     a prop whose channel is locked or limited, which Daz would let jump: refused, and nothing changed
 //   animated   the same with a figure whose arm has keys: what the prop does at each frame
 //   pose       one figure's pose, expression and pose controls saved and loaded on the other: every bone turned alike and
 //              every pose control the same (POSE_TOL), nothing of the pose that was there left; its place and shape stay
 //   over       a preset saved over: a preview first, then the new one
+//   faceless   the pose without the expression: the other keeps its own, all else is alike
+//   genesis8   both ways again with two Genesis 8 Female, whose controls have other names and groups
 // Everything is written into the run folder. Run: cargo xtask daz-run transfer --script tests\daz\hand_and_pose.dsa
 //      --instance HandPose --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
-    const LIBRARY = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9";
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People", LIBRARY = PEOPLE + "/Genesis 9";
     const HOLD_TOL = 1e-3; // cm
     const POSE_TOL = 1e-4; // degrees, cm and the controls' own values
     const h = require(dir + "/harness.js");
@@ -67,12 +70,14 @@
         }
         return all;
     }
-    function posed(fig) { // name -> own value of every pose control, the hidden group left out
+    function posed(fig) { // name -> own value and group of every pose control, of the hidden ones only PowerPose's dials
         const at = {};
         const obj = fig.getObject();
         function see(name, c) {
-            const p = c && typeof c.getRawValue === "function" ? c.getPresentation() : null;
-            if (p && String(p.type) === "Modifier/Pose" && /^\/Pose Controls/.test(String(c.getPath()))) { at[name] = c.getRawValue(); }
+            const p = c && typeof c.getRawValue === "function" ? c.getPresentation() : null, group = c ? String(c.getPath()) : "";
+            if (p && String(p.type) === "Modifier/Pose" && /^\/(Pose Controls|Hidden\/PowerPose)/.test(group)) {
+                at[name] = { value: c.getRawValue(), group: group };
+            }
         }
         for (let i = 0; i < obj.getNumModifiers(); i++) {
             const m = obj.getModifier(i);
@@ -81,15 +86,32 @@
         fig.getPropertyList().forEach(function (c) { see(String(c.getName()), c); });
         return at;
     }
+    function ofFace(name, group) { // a control of the expression, by its group on the two generations tested here
+        return /^\/(Pose Controls\/Head|Hidden\/PowerPose)/.test(group) || (group.indexOf("/Pose Controls/Neck") === 0 && /^facs_/.test(name));
+    }
+    function inFace(bone) { // a bone below the head
+        for (let n = bone.getNodeParent(); n; n = n.getNodeParent()) {
+            if (String(n.getName()) === "head") { return true; }
+        }
+        return false;
+    }
+    function expression(fig) { // the own values of all of it
+        const at = posed(fig), own = {};
+        Object.keys(at).forEach(function (n) { if (ofFace(n, at[n].group)) { own[n] = at[n].value; } });
+        fig.getAllBones().filter(inFace).forEach(function (x) {
+            turns(x).concat(moves(x)).forEach(function (c) { own[x.getName() + "." + c.getName()] = c.getRawValue(); });
+        });
+        return own;
+    }
     function control(fig, name) { // most are modifiers' of its mesh, some properties of the figure itself
         const m = fig.getObject().findModifier(name);
         return m ? m.getValueControl() : fig.findProperty(name);
     }
     function dial(fig, name, value) { control(fig, name).setValue(value); }
-    function apart(a, b) { // the worst difference of two figures: the bones as shown and the pose controls' own values
+    function apart(a, b, faceless) { // the worst difference of two figures: the bones as shown, the pose controls' own values
         const worst = { shown: [0, ""], control: [0, ""], bones: 0, controls: 0 };
         function see(k, d, what) { if (!(Math.abs(d) <= worst[k][0])) { worst[k] = [Math.abs(d), what]; } }
-        a.getAllBones().forEach(function (x) {
+        a.getAllBones().filter(function (x) { return !faceless || !inFace(x); }).forEach(function (x) {
             const y = b.findBone(String(x.getName())), other = turns(y).concat(moves(y));
             worst.bones++;
             turns(x).concat(moves(x)).forEach(function (c, i) {
@@ -98,10 +120,21 @@
             });
         });
         const at = posed(a), bt = posed(b);
-        Object.keys(at).forEach(function (n) { worst.controls++; see("control", at[n] - bt[n], n); });
+        Object.keys(at).filter(function (n) { return !faceless || !ofFace(n, at[n].group); }).forEach(function (n) {
+            worst.controls++;
+            see("control", at[n].value - bt[n].value, n);
+        });
         return worst;
     }
     function alike(d) { return d.shown[0] <= POSE_TOL && d.control[0] <= POSE_TOL; }
+
+    function loadPose(file, fig) {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(file, true);
+        processEvents();
+    }
 
     let first = null, second = null;
     step("load", function () {
@@ -166,6 +199,14 @@
         check("from one hand to the other", parentName(sword) === "l_hand" && String(r.parent_before).slice(-6) === "r_hand" &&
             info.other.off <= HOLD_TOL);
         const held = v3(sword.getWSPos()), stood = rows(sword);
+        function kept() { // where it was, turned as it was
+            return Math.max.apply(null, rows(sword).map(function (x, i) { return Math.max(far(x, stood[i]), Math.abs(x[3] - stood[i][3])); }));
+        }
+        use("set_parent", { node: "Sword", parent: path(first, "r_hand") });
+        info.back = kept();
+        check("back to the first hand in place", parentName(sword) === "r_hand" && info.back <= HOLD_TOL);
+        undo();
+        check("one undo gives it back to the other", parentName(sword) === "l_hand" && kept() <= HOLD_TOL);
         r = use("set_parent", { node: "Sword" });
         info.off = { result: r, off: far(v3(sword.getWSPos()), held), turned: Math.max.apply(null, rows(sword).map(function (x, i) {
             return far(x, stood[i]); })) };
@@ -175,6 +216,25 @@
         const refused = run("set_parent", { node: "#" + first.elementID, parent: path(first, "r_hand") });
         check("a figure does not go onto its own hand", !refused.ok && refused.error.code === "invalid_arguments");
         info.refused = refused.error;
+        return info;
+    });
+
+    step("pinned", function () {
+        const at = [70, 40, 20], info = {};
+        [["Nailed", function (c) { c.lock(true); }, "XTranslate is locked"],
+            ["Short", function (c) { c.setMinMax(60, 80); c.setIsClamped(true); }, "XTranslate is at its limit"]].forEach(function (p) {
+            use("create_node", { kind: "null", label: p[0], position: at });
+            const n = Scene.findNodeByLabel(p[0]);
+            p[1](n.getXPosControl());
+            processEvents();
+            const before = rows(n), steps = UndoStack.getNumUndoItems();
+            const r = run("set_parent", { node: p[0], parent: path(first, "r_hand") });
+            processEvents();
+            info[p[0]] = r;
+            check(p[0] + ": refused with the channel, nothing changed", !r.ok && r.error.message.indexOf(p[2]) > 0 &&
+                parentName(n) === null && UndoStack.getNumUndoItems() === steps &&
+                rows(n).every(function (x, i) { return far(x, before[i]) <= 1e-5 && Math.abs(x[3] - before[i][3]) <= HOLD_TOL; }));
+        });
         return info;
     });
 
@@ -239,6 +299,8 @@
         first.findBone("hip").getYPosControl().setValue(-5);
         first.getYRotControl().setValue(20);
         // the other one has a pose of its own: nothing of it may stay
+        dial(first, "powerpose_ctrl_CornerUp-Down", 0.6); // the expression as PowerPose leaves it
+        dial(second, "powerpose_ctrl_LipsClose", 0.5);
         dial(second, "facs_ctrl_EyeBlink", 1);
         second.findBone("head").getYRotControl().setValue(15);
         dial(second, "body_bs_ProportionHeight", 0.5);
@@ -257,12 +319,8 @@
         preset.scene.animations.forEach(function (a) { seen[a.url] = (seen[a.url] || 0) + 1; });
         info.urls_twice = Object.keys(seen).filter(function (u) { return seen[u] > 1; }).slice(0, 5);
         check("each channel is in the preset once", !info.urls_twice.length);
-        Scene.selectAllNodes(false);
-        second.select(true);
-        Scene.setPrimarySelection(second);
         const t = Date.now();
-        App.getContentMgr().openFile(file, true);
-        processEvents();
+        loadPose(file, second);
         info.load_ms = Date.now() - t;
         info.after = apart(first, second);
         info.place = v3(second.getWSPos());
@@ -297,6 +355,30 @@
         check("the current frame is saved, as a still pose", seven.keys.length === 1 && seven.keys[0][0] === 0 && seven.keys[0][1] === 20);
         Scene.setTime(0);
         return info;
+    });
+
+    function faceless(a, b, name) { // the pose of `a` without its expression, on `b`, which has one of its own
+        const info = {}, own = expression(b), preset = dir + "/" + name + ".duf";
+        info.before = apart(a, b, true);
+        info.saved = use("save_pose", { file: preset, figure: "#" + a.elementID, expression: false });
+        loadPose(preset, b);
+        info.after = apart(a, b, true);
+        const now = expression(b), changed = Object.keys(own).filter(function (n) { return Math.abs(now[n] - own[n]) > POSE_TOL; });
+        info.face = { of: Object.keys(own).length, changed: changed.slice(0, 10) };
+        info.differ = Object.keys(own).filter(function (n) { return Math.abs(expression(a)[n] - own[n]) > POSE_TOL; }).slice(0, 5);
+        check(name + ": the pose came, the expression stayed", !alike(info.before) && alike(info.after) && !changed.length &&
+            info.differ.length > 0 && info.face.of > 100);
+        check(name + ": the result says what is left out", info.saved.expression_channels_left_out > 100);
+        return info;
+    }
+    step("faceless", function () {
+        const at = posed(first);
+        dial(first, "facs_bs_JawOpen", 0.9);
+        dial(first, "powerpose_ctrl_CornerUp-Down", -0.4);
+        first.findBone("l_eye").getYRotControl().setValue(10);
+        dial(first, Object.keys(at).filter(function (n) { return /^\/Pose Controls\/Neck/.test(at[n].group) && !/^facs_/.test(n); })[0], 0.5);
+        processEvents();
+        return faceless(first, second, "faceless-g9");
     });
 
     step("moved_group", function () { // T3: Blender's own movement of a figure that hangs in a group standing elsewhere
@@ -335,6 +417,32 @@
         processEvents();
         info.moved = load();
         check("in a group that stands elsewhere: said", info.moved.ok && told(info.moved) === 1);
+        return info;
+    });
+
+    step("genesis8", function () {
+        Scene.clear();
+        [false, true].forEach(function (merge) {
+            Scene.selectAllNodes(false);
+            App.getContentMgr().openFile(PEOPLE + "/Genesis 8 Female/Genesis 8 Basic Female.duf", merge);
+            processEvents();
+        });
+        const a = figures()[0], b = figures()[1], info = {}, at = posed(a);
+        const names = Object.keys(at), some = names.filter(function (n, i) { return i % 20 === 0; });
+        some.forEach(function (n) { dial(a, n, 0.2); });
+        a.findBone("lShldrBend").getZRotControl().setValue(15);
+        a.findBone("lowerJaw").getXRotControl().setValue(5);
+        b.findBone("head").getYRotControl().setValue(12);
+        dial(b, "eCTRLMouthSmile", 0.7);
+        processEvents();
+        info.controls = names.length;
+        info.dialled = some;
+        info.faceless = faceless(a, b, "faceless-g8");
+        info.before = apart(a, b);
+        info.saved = use("save_pose", { file: dir + "/g8.duf", figure: "#" + a.elementID });
+        loadPose(dir + "/g8.duf", b);
+        info.after = apart(a, b);
+        check("Genesis 8: the whole pose came, expression and all", !alike(info.before) && alike(info.after) && info.after.controls > 100);
         return info;
     });
 

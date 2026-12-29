@@ -2607,6 +2607,9 @@ fn hand_scene() -> Value {
          "children": [{"name": "Tassel", "id": 41, "object": {}}]},
         {"name": "Ball", "id": 50, "object": {}, "keyed": {"XTranslate": [[0, 0], [4800, 30]]}},
         {"name": "Pinned", "id": 60, "object": {}, "locked": ["YRotate"]},
+        {"name": "Nailed", "id": 61, "object": {}, "locked": ["XTranslate", "YRotate"], "slips": [51, 0, 0]},
+        {"name": "Short", "id": 62, "object": {}, "limits": {"XTranslate": [-10, 10]}},
+        {"name": "Grown", "id": 63, "object": {}, "slips": [0, 0.005, 0]},
         {"name": "Stone", "id": 70, "object": {}, "stuck": true},
     ])
 }
@@ -2622,8 +2625,8 @@ fn test_set_parent() {
     let got = t.ok("set_parent", json!({"node": "Sword", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene()));
     same!(got.k("parentCalls"), [["add", "r_hand", "Sword", true]]);
     let r = parse(got.k("out").k("content").i(0).k("text"));
-    same!(json!([r.k("node"), r.k("parent"), r.get("parent_before"), r.k("undo")]),
-          ["Genesis9/hip/r_hand/Sword", "Genesis9/hip/r_hand", null, "Ropeway set_parent"]);
+    same!(json!([r.k("node"), r.k("parent"), r.k("parent_id"), r.get("parent_before"), r.k("undo")]),
+          ["Genesis9/hip/r_hand/Sword", "Genesis9/hip/r_hand", 12, null, "Ropeway set_parent"]);
     same!(json!([row(&got, 40).k("pos"), got.k("undo")]), [[100, 0, 0], ["hold", "Ropeway set_parent"]]);
     same!(json!([r.k("position"), r.k("rotation")]), [[50, -70, -3], [0, 0, 0]]); // where it is, told the same way
 
@@ -2643,12 +2646,17 @@ fn test_set_parent() {
     same!(json!([row(&got, 31).k("path"), row(&got, 31).k("pos"), row(&got, 31).k("rot")]),
           ["Sword/Knife", [55, 90, 3], [0, 90, 0]]);
     same!(parse(got.k("out").k("content").i(0).k("text")).k("parent_before"), "Genesis9/hip/r_hand");
+    // from one parent to another: taken off the first, since Daz Studio does not keep its place on the way over
+    same!(got.k("parentCalls"), [["remove", "r_hand", "Knife", true], ["add", "Sword", "Knife", true]]);
+    let got = t.ok("set_parent", json!({"node": "Knife", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene())); // the same one
+    same!(got.k("parentCalls"), [["add", "r_hand", "Knife", true]]);
 
     // without parent it is taken off; an animated node goes over as it is
     let got = t.ok("set_parent", json!({"node": "Knife"}), kw().nodes(hand_scene()));
     same!(json!([got.k("parentCalls"), row(&got, 31).k("path")]), [[["remove", "r_hand", "Knife", true]], "Knife"]);
     let r = parse(got.k("out").k("content").i(0).k("text"));
-    same!(json!([r.get("parent"), r.k("parent_before"), r.get("position")]), [null, "Genesis9/hip/r_hand", null]);
+    same!(json!([r.get("parent"), r.k("parent_before"), r.k("parent_before_id"), r.get("position")]),
+          [null, "Genesis9/hip/r_hand", 12, null]);
     t.ok("set_parent", json!({"node": "Ball", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene()));
 
     // refused before anything changes
@@ -2673,11 +2681,21 @@ fn test_set_parent() {
     let got = t.run_tool("set_parent", json!({"node": "Sword", "parent": "Stone"}), kw().nodes(hand_scene()));
     same!(json!([got.k("out").k("error").k("code"), got.k("undo")]), ["failed", ["hold", "cancel"]]);
     is_in!("did not change the parent of Sword (error 1)", got.k("out").k("error").k("message"));
+    // it does, but the node does not stay or get where it should: cancelled too, with the channels that are why
+    for (args, words) in [
+            (json!({"node": "Nailed", "parent": "Genesis9/r_hand"}), "belongs: XTranslate is locked, YRotate is locked; nothing"),
+            (json!({"node": "Short", "parent": "Genesis9/r_hand", "position": [0, 0, 0]}), "belongs: XTranslate is at its limit")] {
+        let got = t.run_tool("set_parent", args.clone(), kw().nodes(hand_scene()));
+        same_msg!(args; json!([got.k("out").k("error").k("code"), got.k("undo")]), ["failed", ["hold", "cancel"]]);
+        is_in!(words, got.k("out").k("error").k("message"), args);
+    }
+    t.ok("set_parent", json!({"node": "Grown", "parent": "Genesis9/r_hand"}), kw().nodes(hand_scene())); // a rounding
 }
 
 /// A figure with a bent arm, pose controls and things that are not its pose, wearing a shirt; nothing selected.
 fn posed_scene() -> Value {
     let arm = bone("l_upperarm", vec![], json!({"id": 12, "rot": [0, 0, -45.5]}));
+    let head = bone("head", vec![bone("lowerjaw", vec![], json!({"id": 14, "rot": [12, 0, 0]}))], json!({"id": 13}));
     let control = |name: &str, path: &str, value: f64, more: Value| {
         dial(name, name, path, json!(value), dict(&json!({"type": "Modifier/Pose"}), more))
     };
@@ -2692,10 +2710,14 @@ fn posed_scene() -> Value {
          "object": {"modifiers": [
              control("body_ctrl_Hunch", "/Pose Controls/Torso", 0.5, json!({"raw": 0.2})),
              control("facs_JawOpen", "/Pose Controls/Head", 0.0, json!({"hidden": true})),
+             control("body_ctrl_HeadTurn", "/Pose Controls/Neck", 0.1, NO),
+             control("powerpose_ctrl_BrowUp-Down", "/Hidden/PowerPose", 0.3, NO),
+             control("facs_cs_NeckTense", "/Pose Controls/Neck", 0.4, NO),
+             control("smile", "/Actor/Head/Expressions/Happy", 0.6, NO),
              control("facs_cbs", "/Hidden/FACS", 0.7, NO),
              dial("body_bs_Tall", "Tall", "/Actor/Body", json!(1), json!({"type": "Modifier/Shape"})),
              dial("plain", "Plain", "/General", json!(1), NO)]},
-         "children": [bone("hip", vec![arm], json!({"id": 11, "pos": [0, -5, 0]})),
+         "children": [bone("hip", vec![arm, head], json!({"id": 11, "pos": [0, -5, 0]})),
                       {"name": "Shirt", "id": 20, "cls": "DzFigure", "follow": "Genesis9", "object": {},
                        "children": [bone("hip", vec![], json!({"id": 21}))]}]},
         {"name": "Sword", "id": 40, "object": {}},
@@ -2716,23 +2738,38 @@ fn test_save_pose() {
     let base = json!({"nodes": posed_scene(), "content": {"dirs": [lib], "loads": {}}});
     let r = t.text("save_pose", json!({"file": "Leaning on", "figure": "Genesis9"}), kw().with(&base));
     let file = format!("{lib}/Presets/Poses/Leaning on.duf");
-    same!(json!([r.k("file"), r.k("figure"), r.k("channels"), r.k("pose_controls"), r.get("overwritten"), r.get("note")]),
-          [file, "Genesis9", 16, 4, false, null]);
+    same!(json!([r.k("file"), r.k("figure"), r.k("figure_label"), r.k("figure_id"), r.k("channels"), r.k("pose_controls"),
+                 r.get("overwritten"), r.get("note"), r.get("expression_channels_left_out")]),
+          [file, "Genesis9", "Genesis 9", 10, 32, 8, false, null, null]);
     let preset = parse(&json!(fs::read_to_string(&file).expect("the preset")));
     same!(json!([preset.k("asset_info").k("id"), preset.k("asset_info").k("type")]),
           ["/Presets/Poses/Leaning%20on.duf", "preset_pose"]);
     let mut want: Vec<Value> = Vec::new();
     for (bone, channel, values) in [("hip", "translation", [0.0, -5.0, 0.0]), ("hip", "rotation", [0.0; 3]),
-                                    ("l_upperarm", "translation", [0.0; 3]), ("l_upperarm", "rotation", [0.0, 0.0, -45.5])] {
+                                    ("l_upperarm", "translation", [0.0; 3]), ("l_upperarm", "rotation", [0.0, 0.0, -45.5]),
+                                    ("head", "translation", [0.0; 3]), ("head", "rotation", [0.0; 3]),
+                                    ("lowerjaw", "translation", [0.0; 3]), ("lowerjaw", "rotation", [12.0, 0.0, 0.0])] {
         for (axis, value) in ["x", "y", "z"].iter().zip(values) {
             want.push(json!({"url": format!("name://@selection/{bone}:?{channel}/{axis}/value"), "keys": [[0, value]]}));
         }
     }
-    for (name, value) in [("Bend%20Far", 1.0), ("Bend%20Both", 0.25), ("body_ctrl_Hunch", 0.2), ("facs_JawOpen", 0.0)] {
+    for (name, value) in [("Bend%20Far", 1.0), ("Bend%20Both", 0.25), ("body_ctrl_Hunch", 0.2), ("facs_JawOpen", 0.0),
+                          ("body_ctrl_HeadTurn", 0.1), ("powerpose_ctrl_BrowUp-Down", 0.3), ("facs_cs_NeckTense", 0.4),
+                          ("smile", 0.6)] {
         want.push(json!({"url": format!("name://@selection#{name}:?value/value"), "keys": [[0, value]]}));
     }
     same!(preset.k("scene").k("animations"), want);
     same!(listdir(&format!("{lib}/Presets/Poses")), ["Leaning on.duf"]); // no draft left
+
+    // without the expression: what is below the head, the face's controls (Genesis 9 has some in the neck's group) and
+    // expressions stay out, the turn of the head and the neck stay in; the result counts what is left out
+    let r = t.text("save_pose", json!({"file": format!("{out}/calm #1.duf"), "expression": false}), kw().with(&base));
+    same!(json!([r.k("channels"), r.k("pose_controls"), r.k("expression_channels_left_out")]), [22, 4, 10]);
+    let calm = parse(&json!(fs::read_to_string(format!("{out}/calm #1.duf")).expect("the preset")));
+    let urls: Vec<String> = arr(calm.k("scene").k("animations")).iter().map(|a| a.k("url").as_str().unwrap().to_string()).collect();
+    assert!(urls.iter().any(|u| u.contains("/head:?rotation")) && urls.iter().any(|u| u.contains("#body_ctrl_HeadTurn")), "{urls:?}");
+    assert!(!urls.iter().any(|u| ["lowerjaw", "facs_", "smile", "powerpose"].iter().any(|w| u.contains(w))), "{urls:?}");
+    same!(calm.k("asset_info").k("id"), "/calm%20%231.duf"); // a # would start a part of the file
 
     // the figure: the selected one, a bone or something it wears standing for it, or the only one there is
     let pick = |name: &str| {
@@ -2741,43 +2778,86 @@ fn test_save_pose() {
             "Sword" => nodes[1]["selected"] = json!(true),
             "Shirt" => nodes[0]["children"][1]["selected"] = json!(true),
             "hip" => nodes[0]["children"][0]["selected"] = json!(true),
-            _ => {}
+            _ => {} // nothing selected
         }
         kw().with(&dict(&base, json!({"nodes": nodes})))
     };
-    for name in ["Shirt", "hip", ""] {
+    for name in ["Shirt", "hip", "", "Sword"] { // a prop is no figure: the only one there is
         same_msg!(name; t.text("save_pose", json!({"file": format!("{out}/{name}1.duf")}), pick(name)).k("figure"), "Genesis9");
     }
     // outside the content directories: saved, and said
     let r = t.text("save_pose", json!({"file": format!("{out}/far.duf")}), kw().with(&base));
     is_in!("load_content cannot load it", r.k("note"));
 
+    // a name alone goes to the first content directory that is there; its folder is made only when it is written
+    let mut away = base.clone();
+    away["content"]["dirs"] = json!([format!("{tmp}/unplugged"), out]);
+    let r = t.text("save_pose", json!({"file": "far"}), kw().with(&away));
+    same!(json!([r.k("file"), PathBuf::from(format!("{tmp}/unplugged")).exists()]), [format!("{out}/Presets/Poses/far.duf"), false]);
+
     // over a file: a preview first (S16), and the old one stays until the new one is whole
     fs::write(&file, "old").unwrap();
     let preview = t.text("save_pose", json!({"file": "Leaning on.duf"}), kw().with(&base));
     same!(json!([preview.k("tool"), preview.k("needs_confirmation"), pluck(preview.k("will_overwrite"), "file")]),
           ["save_pose", true, [file]]);
+    same!(json!([preview.k("figure"), preview.k("figure_label"), preview.k("figure_id")]), ["Genesis9", "Genesis 9", 10]);
     let sure = json!({"file": "Leaning on.duf", "_confirmed": preview.k("fingerprint")});
+    // another scene with a figure of that number, or another figure of that name: not what was agreed to
+    let mut other = posed_scene();
+    other[0]["id"] = json!(11);
+    for scene in [json!({"scene": {"nodes": posed_scene(), "file": "D:/other.duf"}}), json!({"nodes": other})] {
+        let e = t.error("save_pose", sure.clone(), kw().with(&dict(&base, scene)));
+        is_in!("changed since the preview", e.k("message"));
+    }
+    // one that another program holds, or that cannot be put in its place: the old one stays, and nothing beside it
+    for (key, value, words) in [("held", json!([file]), "is open in another program; the old file is still there"),
+                                ("noRename", json!(["Leaning on.duf.tmp"]), "cannot rename the new file")] {
+        let e = t.error("save_pose", sure.clone(), kw().with(&base).x(key, value));
+        is_in!(words, e.k("message"));
+        same!(json!([fs::read_to_string(&file).unwrap(), listdir(&format!("{lib}/Presets/Poses"))]), ["old", ["Leaning on.duf"]]);
+    }
     let e = t.error("save_pose", sure.clone(), kw().with(&base).x("diskFull", json!(true)));
     same!(e.k("code"), "failed");
     is_in!("the old file is still there", e.k("message"));
     same!(json!([fs::read_to_string(&file).unwrap(), listdir(&format!("{lib}/Presets/Poses"))]), ["old", ["Leaning on.duf"]]);
+    // drafts and set-aside files of anybody else's stay; the picture beside it is the user's too, and is told
+    for name in ["Leaning on.duf.tmp", "Leaning on.duf.old", "Leaning on.duf.png"] {
+        fs::write(format!("{lib}/Presets/Poses/{name}"), "mine").unwrap();
+    }
     let r = t.text("save_pose", sure.clone(), kw().with(&base));
-    same!(json!([r.k("overwritten"), r.k("channels")]), [true, 16]);
+    same!(json!([r.k("overwritten"), r.k("channels")]), [true, 32]);
+    is_in!("still shows the old pose", r.k("note"));
+    same!(listdir(&format!("{lib}/Presets/Poses")), ["Leaning on.duf", "Leaning on.duf.old", "Leaning on.duf.png", "Leaning on.duf.tmp"]);
+    for name in ["Leaning on.duf.tmp", "Leaning on.duf.old", "Leaning on.duf.png"] {
+        same!(fs::read_to_string(format!("{lib}/Presets/Poses/{name}")).unwrap(), "mine");
+    }
     assert!(fs::read_to_string(&file).unwrap().len() > 1000);
     let e = t.error("save_pose", sure, kw().with(&base));
     is_in!("changed since the preview", e.k("message"));
+    // a read-only one is refused before anybody is asked
+    let marked = |on: bool| {
+        let mut p = fs::metadata(&file).unwrap().permissions();
+        p.set_readonly(on);
+        fs::set_permissions(&file, p).unwrap();
+    };
+    marked(true);
+    let e = t.error("save_pose", json!({"file": "Leaning on.duf"}), kw().with(&base));
+    marked(false);
+    is_in!("is read-only: nothing was written", e.k("message"));
 
     // refused, nothing written
-    let two = {
+    let two = |selected: bool| {
         let mut nodes = posed_scene();
-        nodes.as_array_mut().unwrap().push(json!({"name": "Genesis9 2", "id": 80, "cls": "DzFigure", "object": {}}));
-        nodes
+        nodes[1]["selected"] = json!(selected);
+        nodes.as_array_mut().unwrap().push(json!({"name": "Genesis9", "id": 80, "cls": "DzFigure", "object": {}}));
+        kw().with(&dict(&base, json!({"nodes": nodes})))
     };
+    let both = "2 figures and none selected: give figure, one of Genesis9 (#10), Genesis9 (#80)";
     for (args, words, case) in [
-            (json!({"file": "x"}), "Sword is not a figure", pick("Sword")),
-            (json!({"file": "x"}), "2 figures and none selected: give figure, one of Genesis9, Genesis9 2",
-             kw().with(&dict(&base, json!({"nodes": two})))),
+            (json!({"file": "x", "figure": "Sword"}), "Sword is not a figure", kw().with(&base)),
+            (json!({"file": "x"}), both, two(false)),
+            (json!({"file": "x"}), both, two(true)),
+            (json!({"file": " .duf"}), "is not a file name", kw().with(&base)),
             (json!({"file": "x"}), "no figure in the scene", kw().with(&dict(&base, json!({"nodes": []})))),
             (json!({"file": "a?b"}), "is not a file name", kw().with(&base)),
             (json!({"file": format!("{out}/x.txt")}), "file must end in .duf", kw().with(&base)),
@@ -2789,7 +2869,7 @@ fn test_save_pose() {
         is_in!(words, e.k("message"), args);
     }
     let left: BTreeSet<String> = listdir(&out).into_iter().collect();
-    same!(left, ["1.duf", "Shirt1.duf", "far.duf", "hip1.duf"]);
+    same!(left, ["1.duf", "Presets", "Shirt1.duf", "Sword1.duf", "calm #1.duf", "far.duf", "hip1.duf"]);
 }
 
 impl Dsa {

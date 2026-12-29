@@ -9,6 +9,9 @@
 ### 合成一个产品
 
 - Ferry 和 DazBlenderMCP 合成 **Ropeway**：一个发布包 `Ropeway-<版本>.zip`、一个安装程序。解压后双击 `ropeway.exe`，在菜单里选安装、只装互传、检查或卸载，取代原来的两个发布包和里面的五个 `.cmd`；也可以用命令行（`ropeway install|uninstall|status`，原来的 `diagnose` 并进了 `status`）。
+- AI 存姿势（`save_pose`）：预览、确认表单和结果写明是哪个人物（标签和编号），重名时报错里列出编号；选中的是道具、相机时用场景里唯一的人物；用 PowerPose 摆的表情以前会丢，现在一起存；`expression` 为 false 时不带表情，结果写出略过了几个通道。覆盖时旧文件先挪到一边，放好新的再删，放不好就挪回来；只读的、被别的程序打开的说清楚，不留临时文件。
+- AI 挂道具（`set_parent`）：道具从一只手直接换到另一只手、又没给位置时，DAZ 会让它跳到别处（实测偏 1 米），现在留在原地。道具的位移、旋转锁着或者有上下限时，DAZ 会让它跳开几十厘米也不报错，现在撤销并说出是哪几个通道。说明里写对 Genesis 9、8、3 各自的手部骨骼名。
+- 确认表单：Blender 覆盖导出时写明新文件会少哪些网格的形态键；客户端自己抢先提交的不再说成“用户没有打勾”。
 - 不认旧版：安装程序不再查找和删除 Ferry 0.4.0 及更早、DazBlenderMCP 0.2.0 及更早留下的东西，旧的环境变量名也不认了（两个旧产品都没有公开发布过）。`--skip` 的名字是 `server`、`clients`、`scripts`、`plugin`、`blender`。
 - DAZ 插件合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：`File > Send To` 下的菜单项和自动载入不变，AI 工具的开关从 Connect > DazBlenderMCP 换到 Connect > Ropeway（装过旧版本的 DAZ 可能还显示旧名，开关照样能用）。旧插件不能和它同时装着。
 - Blender 扩展合成一个 `ropeway`（界面上叫 Ropeway），取代 `dbb_bridge` 和 `dazblender_mcp`，侧栏从 Daz 和 MCP 两个标签变成一个 Ropeway 标签。要留意：

@@ -13,7 +13,7 @@
 //          render: {renderer, maxTime, options: {...}, fail, ticks, stopAt, stopFile, killedNoFile}}
 //   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object,
 //            origin, locked (names of its own channels), keyed (the same: {name: [[ticks, value]]}), stuck (it takes no
-//            child)}
+//            child), limits ({name: [min, max]} of its own channels), slips ([x, y, z] it moves by when it gets a parent)}
 //   object: {vertices, materials (a count), modifiers: [{name, props}], surfaces: [{name, label, cls, shader, props}]}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
 //            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated),
@@ -313,7 +313,11 @@ function makeNode(s, parent) {
     const children = [];
     const pos = (s.pos || [0, 0, 0]).slice();
     const rot = (s.rot || [0, 0, 0]).slice();
-    const own = (n, value) => channel(n, value, {locked: (s.locked || []).includes(n), keys: (s.keyed || {})[n]});
+    const own = (n, value) => {
+        const limits = (s.limits || {})[n];
+        return channel(n, value, Object.assign({locked: (s.locked || []).includes(n), keys: (s.keyed || {})[n]},
+                                               limits ? {min: limits[0], max: limits[1], clamped: true} : {}));
+    };
     const tx = ["XTranslate", "YTranslate", "ZTranslate"].map((n, i) => own(n, pos[i]));
     const rx = ["XRotate", "YRotate", "ZRotate"].map((n, i) => own(n, rot[i]));
     const props = (s.props || (cls === "DzEnvironmentNode" ? environmentProps(s) : [])).map(makeProp);
@@ -352,9 +356,10 @@ function makeNode(s, parent) {
         setName: (n) => { state.name = n; }, setLabel: (l) => { state.label = l; },
         getNodeParent: () => state.parent,
         getOrigin: () => vec(s.origin || [0, 0, 0]),
-        // measured in DS 6.26 (root plan item 104): 0 when done, 96 for a node on itself or below; a child of another
-        // node moves straight over. In place (the second argument): its world place stays, which this stand-in has nodes
-        // without turns for: a node's place is its translation and its parents'
+        // measured in DS 6.26 (root plan item 104): 0 when done, 96 for a node on itself or below. In place (the second
+        // argument): its world place stays, which this stand-in has nodes without turns for: a node's place is its
+        // translation and its parents'. A child of another node comes straight over, but keeps its channels, not its place
+        // (item 121: 104 cm off)
         addNodeChild: (child, inPlace) => {
             parentCalls.push(["add", node.getName(), child.getName(), inPlace]);
             if (child === node || descendants(child).includes(node)) {
@@ -363,7 +368,11 @@ function makeNode(s, parent) {
             if (s.stuck) {
                 return 1;
             }
+            const slips = child.getNodeParent() && child.getNodeParent() !== node ? [104, 0, 0] : child._spec.slips || [];
             hang(child, node);
+            slips.forEach((x, i) => {
+                [child.getXPosControl(), child.getYPosControl(), child.getZPosControl()][i]._state.raw += x;
+            });
             return 0;
         },
         removeNodeChild: (child, inPlace) => {
@@ -388,6 +397,9 @@ function makeNode(s, parent) {
         setWSPos: (v) => { tx[0]._state.raw = v.x; tx[1]._state.raw = v.y; tx[2]._state.raw = v.z; },
         getWSRot: () => ({_rot: [rx[0]._state.raw, rx[1]._state.raw, rx[2]._state.raw]}),
         getWSScale: () => null,
+        // only that turns differ: its own three on the diagonal
+        getWSTransform: () => ({m11: rx[0]._state.raw, m12: 0, m13: 0, m21: 0, m22: rx[1]._state.raw, m23: 0, m31: 0, m32: 0,
+                                m33: rx[2]._state.raw}),
         setWSTransform: (v, q) => {  // keys the current time, as setValue(value) does
             parentCalls.push(["place", node.getName()]);
             [v.x, v.y, v.z].forEach((x, i) => { tx[i].setValue(x); });
@@ -573,6 +585,19 @@ class Size {
     }
 }
 
+// a file another program has open (the case's `held`: paths), and one with the read-only mark
+function isHeld(file) {
+    return (spec.held || []).some((h) => path.resolve(h) === path.resolve(file));
+}
+function writable(file) {
+    try {
+        fs.accessSync(file, fs.constants.W_OK);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 class DzFile {
     constructor(file) {
         this.path = file;
@@ -597,7 +622,7 @@ class DzFile {
     }
     close() {}
     remove() {
-        if (!fs.existsSync(this.path)) {
+        if (!fs.existsSync(this.path) || isHeld(this.path) || !writable(this.path)) {
             return false;
         }
         fs.unlinkSync(this.path);
@@ -620,6 +645,9 @@ class DzFileInfo {
     size() {
         return fs.existsSync(this.file) ? fs.statSync(this.file).size : 0;
     }
+    isWritable() {
+        return writable(this.file);
+    }
     lastModified() {  // a Date, as QFileInfo's QDateTime arrives in DAZ Script
         return new Date(fs.existsSync(this.file) ? fs.statSync(this.file).mtimeMs : 0);
     }
@@ -633,7 +661,8 @@ class DzDir {
         return fs.existsSync(this.dir) && fs.statSync(this.dir).isDirectory();
     }
     rename(from, to) {  // QDir::rename: names in this folder; an existing file is not replaced
-        if (fs.existsSync(path.join(this.dir, to))) {
+        if (fs.existsSync(path.join(this.dir, to)) || isHeld(path.join(this.dir, from)) ||
+            (spec.noRename || []).includes(from)) {
             return false;
         }
         fs.renameSync(path.join(this.dir, from), path.join(this.dir, to));

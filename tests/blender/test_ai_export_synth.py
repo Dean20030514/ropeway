@@ -82,6 +82,14 @@ def main():
     checks["says_what_is_lost"] = all(said == lost for said, lost in said_and_lost.values())
     checks["some_of_each"] = {False, True} == {lost for _said, lost in said_and_lost.values()}
 
+    # over a file that is there: the preview names them, for the form that asks the user
+    cube, arm = scene(None, True)
+    path = os.path.join(tmp, "over.obj")
+    export(file=path, objects=[cube.name, arm.name])
+    preview = export(file=path, objects=[cube.name, arm.name], replace=True)
+    checks["preview_names_them"] = preview.get("needs_confirmation") is True and preview["shape_keys_lost"] == [cube.name] \
+        and cube.name in preview["note"]
+
     plain, _arm = scene(None, True)
     plain.shape_key_clear()
     out = export(file=os.path.join(tmp, "plain.obj"), objects=[plain.name])

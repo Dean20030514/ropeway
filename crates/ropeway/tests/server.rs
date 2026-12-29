@@ -1384,8 +1384,10 @@ fn forms() {
     let blank = [json!({"run": false}), json!({}), json!({"run": "true"}), Value::Null];
     for (i, content) in blank.into_iter().enumerate() {
         let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), &format!("u{i}"), None));
+        h.server.set_clock_offset(1.6);
         let r = deletes(&mut h, "Lamp", &form, answers(&state, json!({"action": "accept", "content": content})), &format!("v{i}"), None);
         no("没有勾选", &r);
+        h.server.set_clock_offset(0.0);
     }
     // seen and declined, seen and closed: not run, and no token to go on with
     for (i, (action, words)) in [("decline", "拒绝"), ("cancel", "关掉")].into_iter().enumerate() {
@@ -1401,7 +1403,8 @@ fn forms() {
     assert_eq!(done().len(), 1);
 
     // answered faster than anyone reads: nobody saw it, so the preview and the token, which then works once
-    for (i, answer) in [json!({"action": "decline"}), json!({"action": "cancel"}), json!({})].into_iter().enumerate() {
+    let unseen = [json!({"action": "decline"}), json!({"action": "cancel"}), json!({}), json!({"action": "accept", "content": {"run": false}})];
+    for (i, answer) in unseen.into_iter().enumerate() {
         let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), &format!("n{i}"), None));
         let before = calls();
         let r = deletes(&mut h, "Lamp", &form, answers(&state, answer), &format!("o{i}"), None);
@@ -1414,7 +1417,7 @@ fn forms() {
         assert_eq!(parsed(&text_of(&r)), json!({"deleted": ["Lamp"]}));
         assert!(is_error(&h.tool("delete_nodes", confirm, format!("q{i}"))));
     }
-    assert_eq!(done().len(), 4);
+    assert_eq!(done().len(), 5);
 
     // a form holds for 30 minutes
     let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "x1", None));

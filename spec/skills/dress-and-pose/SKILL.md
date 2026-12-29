@@ -31,8 +31,10 @@ No figure yet: `search_content` with `kind` `character`, then `load_content`.
    sets them. For one joint set the bone's rotation in degrees, such as `Genesis9/l_upperarm`.
 3. Expression: `find_properties` with "smile", "eyes closed" and so on. Values of 0.3 to 0.7 mostly look more natural
    than 1.
-
-4. Keep it: `save_pose` with a name saves the pose, expression included, as a preset in the user's library.
+4. Keep it: `save_pose` with a name saves the pose as a preset in the user's library, without the face when `expression`
+   is false. It holds no props: to keep the figure's pose with what it holds, the user saves a Wearable(s) Preset in Daz
+   Studio (File > Save As), which `load_content` puts on with `target`; or give `set_parent` the `position` and
+   `rotation` it answered again.
 
 ## 4. Something in the hand
 

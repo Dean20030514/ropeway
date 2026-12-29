@@ -130,6 +130,13 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   node (`addDataItem`) comes back from the saved scene, one on a modifier does not. So the loader notes the morphs it
   puts into another group than `/Morphs/DazBlenderBridge` on the node (`RopewaySculpts`). Reading `assetUri` of the 255
   morphs of a Genesis 9 takes 4 ms, their `getPath()` 2 ms.
+- Such a note goes along when the figure is copied (root plan item 125, run 20261229 `BxProbe125`): with
+  `DzDuplicateNodeAction`, `DzDuplicateNodeHierarchyAction` and when the same scene file is merged again, each copy
+  with an object of its own. Nothing on the node says which one is the copy: `getName()` and `assetUri` are the same,
+  `elementID` differs but is given anew each time the scene is opened. A copy's label gets a number ("Genesis 9 (2)",
+  "Anna (2)"), and opening the scene can change those numbers ("(3)" came back as "(2)", the only "(2)" as none). So
+  a note holds an id and the label, and counts among those with one id only on the figure with that label
+  (`dbb_sent.js`): after such a renumbering nobody's counts, and the dialog's choice is used as before.
 - What is hidden (root plan item 97, runs 20261225 `BxHidden`, `BxProbeGE`): `isVisible()`, `isVisibleInViewport()` and
   `isVisibleInRender()` of a node include its hidden groups. A hidden figure hides neither its bones nor its followers,
   a hidden bone hides no other bone. `DzFacetShape.setFacetsForNodeVisibility(node, mesh, isRender)` marks a hidden

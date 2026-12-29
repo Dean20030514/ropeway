@@ -711,3 +711,9 @@ the content folders they name are still in `work`.
 - Run: generated data: `cargo xtask blender-run --version all tests/blender/test_sidebar_synth.py` (what the panels draw, warnings apart from notes, the import dialog's start, what Send to Daz refuses; the stand-in for a panel's layout is `tests/blender/_layout.py`), `tests/test_language.py`, `node tests/daz_transfer.js`
   ("a note leaves Send to Blender quiet, a warning does not"); in an isolated Daz Studio `send_dialog.dsa` (item 80's section).
 - By eye, after a change of a panel: a Blender with a window, a throwaway profile and mailbox, the interface in Chinese, `bpy.ops.screen.screenshot_area` of the 3D view with the sidebar on the Ropeway tab. 5.2 wraps text with our `language.wrap`, 5.3 with its own multi-line label, so look at both.
+
+## Plan item 125, the same figure sent again
+
+- Run: generated data: `cargo xtask blender-run --version all tests/blender/test_figure_again_synth.py` (the two buttons, when there are none, clothing at the rest pose), `node tests/daz_transfer.js` ("last sent");
+  live, Genesis 9 read only, two minutes: `daz-run transfer --script tests\daz\last_sent.dsa --instance LastSent --timeout 1200`; the dialog: `send_dialog.dsa` (item 80's section)
+- Exit: 0 all (15 checks live): a figure sent with one group of pose controls left out is recognized by Blender's marks (`update_of`) only when the later packages leave it out too, which they do from the note, also after the scene was saved and opened again; a copy has no note

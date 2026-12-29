@@ -8,7 +8,9 @@
 // - dialog.saved(dbb, settings, poseOnly): the options the one-click items send with, null before the first OK
 // - dialog.build(dbb, settings, startPoseOnly): { dlg, widgets, accept() }: show dlg.exec(); accept() keeps the
 //   settings and gives the options (tests set `widgets` and call accept() without showing anything)
-// - dialog.openProgress(): Daz's progress window with its Cancel button: { at(text, part), cancelled(), close() };
+// - dialog.along(dbb, options): what a one-click send takes along that was ticked in the dialog some time ago, "" when
+//   nothing of that kind: "with the animation, every camera"
+// - dialog.openProgress(along): Daz's progress window with its Cancel button: { at(text, part), cancelled(), close() };
 //   at() gives false once Cancel was pressed (dbb_export.js exportPackage's `progress`)
 // dbb: the module dbb_export.js; settings: the DzAppSettings they are kept in.
 "use strict";
@@ -93,8 +95,24 @@ function saved(dbb, settings, poseOnly) {
         animation: animation, simulation: animation && settings.getBoolValue("simulation", true), simulate: false,
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
-        poseOnly: poseOnly, slidersOnly: false, updateFigure: false, updateMaterials: false,
-        samePicture: false, replaceLook: false, send: settings.getBoolValue("send", true) };
+        poseOnly: poseOnly, slidersOnly: false, asSent: poseOnly, updateFigure: false, updateMaterials: false,
+        samePicture: false, replaceLook: false, send: true }; // whatever the dialog was told: it is what the item is for
+}
+
+function along(dbb, options) {
+    const list = [];
+    if (options.animation) { list.push("the animation"); }
+    if (!options.poseOnly) {
+        if (options.allCameras && dbb.sceneCameras().length) { list.push("every camera"); }
+        if (options.allLights && dbb.sceneLights().length) { list.push("every light"); }
+        if (options.hd) { list.push("HD detail"); }
+        if (options.activeMorphs) {
+            list.push("every morph in use as a shape key");
+        } else if (options.morphs.length) {
+            list.push("the shape keys " + options.morphs.join(", "));
+        }
+    }
+    return list.length ? "with " + list.join(", ") : "";
 }
 
 function build(dbb, settings, startPoseOnly) {
@@ -143,12 +161,18 @@ function build(dbb, settings, startPoseOnly) {
     // what the choice does, and what to mind: one line that changes with it (root plan item 109)
     const whatText = new DzLabel(whatBox);
     whatGrid.addWidget(whatText, 5, 0, 1, 5);
+    // root plan item 125: what the figure was last sent with, null when that is not known; the lists below then show it for
+    // an update, and the user's own choice for a whole send
+    const had = dbb.lastSent(null);
     const WHAT = {
         "": "Its shape, materials and pose, and what is fitted to it.",
-        pose: "Keep the morphs and controls below as they were when the figure was sent.",
-        sliders: "Tick only the groups the figure does not have yet; they must have been at 0 when it was sent.",
-        shape: "What was done to it in Blender stays, a material edited there too. Keep the morphs and controls below as "
-            + "they were when the figure was sent.",
+        pose: had ? "The morphs and controls below are those it was last sent with."
+            : "Keep the morphs and controls below as they were when the figure was sent.",
+        sliders: had ? "Tick the groups to add (it has the grey ones); they must have been at 0 when it was sent."
+            : "Tick only the groups the figure does not have yet; they must have been at 0 when it was sent.",
+        shape: "What was done to it in Blender stays, a material edited there too. " + (had
+            ? "The morphs and controls below are those it was last sent with."
+            : "Keep the morphs and controls below as they were when the figure was sent."),
     };
     whatGrid.setColSpacing(0, 24); // the three are part of the line above them
     whatGrid.setColStretch(4, 1);
@@ -233,18 +257,16 @@ function build(dbb, settings, startPoseOnly) {
                 + (g.bytes / 1048576).toFixed(1) + " MB, " + g.helpers + " helper bones";
         }, function (key) { return !!on[key]; });
 
-    const sendBox = checkBox(dlg, "Import in Blender right away when Blender is listening",
-        settings.getBoolValue("send", true));
-    dlg.addWidget(sendBox);
-
     // ---- Advanced: hidden until asked for, or while something in it is not as it is at first
     const hd = settings.getBoolValue("hd", false);
     const activeMorphs = settings.getBoolValue("activeMorphs", false);
     const morphNames = String(settings.getStringValue("morphs", ""));
     const allCameras = settings.getBoolValue("allCameras", false);
     const allLights = settings.getBoolValue("allLights", false);
+    const sends = settings.getBoolValue("send", true);
     const advanced = checkBox(dlg, "Advanced options (HD detail, cameras, lights, morphs, folder)",
-        settings.getBoolValue("advanced", false) || hd || allCameras || allLights || activeMorphs || !!parseList(morphNames).length);
+        settings.getBoolValue("advanced", false) || hd || allCameras || allLights || activeMorphs || !sends
+            || !!parseList(morphNames).length);
     dlg.addWidget(advanced);
     const more = new DzGroupBox(dlg);
     more.title = "Advanced";
@@ -283,6 +305,8 @@ function build(dbb, settings, startPoseOnly) {
         const picked = FileDialog.doDirectoryDialog("Package folder", "", folderEdit.text, dlg);
         if (picked) { folderEdit.text = picked; }
     });
+    // the one-click items import right away whatever this says
+    const sendBox = put(checkBox(more, "Import in Blender right away when Blender is listening", sends));
     more.visible = advanced.checked;
     dlg.addWidget(more);
     connect(advanced, "toggled(bool)", function (shown) {
@@ -295,6 +319,30 @@ function build(dbb, settings, startPoseOnly) {
     // one of the two at least: taking the tick off the last one ticks the other
     connect(updateShape, "toggled(bool)", function (on) { if (!on) { updateMaterials.checked = true; } });
     connect(updateMaterials, "toggled(bool)", function (on) { if (!on) { updateShape.checked = true; } });
+    const groupBoxes = poseGroups.concat(shapeGroups);
+    function chosenNow() {
+        return { ticks: groupBoxes.map(function (g) { return g.box.checked; }), active: activeBox.checked,
+            morphs: String(morphEdit.text) };
+    }
+    function choose(c) {
+        groupBoxes.forEach(function (g, i) { g.box.checked = c.ticks[i]; });
+        activeBox.checked = c.active;
+        morphEdit.text = c.morphs;
+    }
+    function hasGroup(g) { return !!had && had.sliders.indexOf(g.key) >= 0; }
+    const lastTime = had ? { ticks: groupBoxes.map(hasGroup), active: had.activeMorphs, morphs: had.morphs.join(", ") } : null;
+    let lists = ""; // whose choice they show: "" the user's own, "last" the figure's last send, "more" the groups to add
+    let own = null; // the user's own, while they show another
+    function showLists(kind) {
+        const now = !had || kind === "" ? "" : (kind === "sliders" ? "more" : "last");
+        if (now !== lists) {
+            if (lists === "") { own = chosenNow(); }
+            choose(now === "" ? own : (now === "last" ? lastTime
+                : { ticks: groupBoxes.map(function () { return false; }), active: own.active, morphs: own.morphs }));
+            lists = now;
+        }
+        poseGroups.forEach(function (g) { g.box.enabled = !(now === "more" && hasGroup(g)); });
+    }
     let folderKind = kindNow();
     let dforceChosen = false; // until the user picks one, the list goes with the animation
     let choosing = false;
@@ -302,6 +350,7 @@ function build(dbb, settings, startPoseOnly) {
         const kind = kindNow();
         const whole = kind === "";
         whatText.text = WHAT[kind];
+        showLists(kind);
         if (!dforceChosen) {
             choosing = true;
             dforceList.currentItem = animBox.checked && remembersKeep ? KEEP : FOLLOW;
@@ -339,8 +388,9 @@ function build(dbb, settings, startPoseOnly) {
         const typed = String(folderEdit.text).replace(/\\/g, "/").replace(/^\s+|[\s\/]+$/g, "");
         const folder = isFullPath(typed) ? typed : suggested(kind); // emptied, or a name alone: no place to write to
         settings.setStringValue("folderParent", new DzFileInfo(folder).path());
-        settings.setBoolValue("activeMorphs", activeBox.checked);
-        settings.setStringValue("morphs", morphEdit.text);
+        const mine = lists === "" ? chosenNow() : own;
+        settings.setBoolValue("activeMorphs", mine.active);
+        settings.setStringValue("morphs", mine.morphs);
         settings.setBoolValue("send", sendBox.checked);
         settings.setBoolValue("hd", hdBox.checked);
         settings.setBoolValue("allCameras", camBox.checked);
@@ -348,7 +398,7 @@ function build(dbb, settings, startPoseOnly) {
         settings.setBoolValue("poseOnly", kind === "pose");
         settings.setBoolValue("advanced", advanced.checked);
         // a top-up's groups join those the figure has: later pose sends measure the figure with them all at 0
-        poseGroups.forEach(function (g) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !g.box.checked; });
+        poseGroups.forEach(function (g, i) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !mine.ticks[i]; });
         saveKeys(settings, "slidersOff", off);
         if (!slidersOnly) {
             settings.setBoolValue("animation", animBox.checked);
@@ -356,13 +406,16 @@ function build(dbb, settings, startPoseOnly) {
                 settings.setBoolValue("simulation", drape === KEEP);
             }
             // groups the figures do not have now stay remembered for those that have them
-            shapeGroups.forEach(function (g) { on[g.key] = g.box.checked; });
+            shapeGroups.forEach(function (g, i) { on[g.key] = mine.ticks[poseGroups.length + i]; });
             saveKeys(settings, "shapesOn", on);
         }
         function ticked(boxes) {
             return boxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; });
         }
-        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
+        // an update goes with what each figure was last sent with, unless the user changed the lists that show it
+        const asSent = (kind === "pose" || kind === "shape")
+            && (lists === "" || JSON.stringify(chosenNow()) === JSON.stringify(lastTime));
+        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, asSent: asSent,
             hd: hdBox.checked && whole, sliders: ticked(poseGroups).concat(slidersOnly ? [] : ticked(shapeGroups)),
             animation: animBox.checked && (whole || kind === "pose"), simulation: drape === KEEP && whole,
             simulate: drape === RUN && whole,
@@ -379,12 +432,13 @@ function build(dbb, settings, startPoseOnly) {
         look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }
 
-function openProgress() {
+function openProgress(also) {
+    const more = also ? " (" + also + ")" : "";
     let shown = "";
-    startProgress("Reading the scene", 100, true, true);
+    startProgress("Reading the scene" + more, 100, true, true);
     return {
         at: function (text, part) {
-            if (text !== shown) { setProgressInfo(text); }
+            if (text !== shown) { setProgressInfo(text + more); }
             shown = text;
             updateProgress(Math.round(part * 100));
             processEvents();
@@ -399,5 +453,6 @@ module.exports = {
     hasSaved: hasSaved,
     saved: saved,
     build: build,
+    along: along,
     openProgress: openProgress,
 };

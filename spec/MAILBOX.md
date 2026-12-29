@@ -134,7 +134,11 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   Studio: `morphs`, `pose`); receivers ignore options they do not know. `update_figure` and `update_materials` (false
   when left out; the dialog's "New shape or materials", with "Its shape" and "Its materials") give the figures already in the
   scene the shape and the materials of a whole package instead of importing it (`FORMAT.md` "Shape updates", "Material
-  updates"). Without `set_camera` and `set_world` Blender makes the package's camera, render size,
+  updates"). A figure sent whole that is in the scene already comes in as another one, and the sidebar then asks its
+  user what to do (root plan item 125, `blender/ropeway/again.py`): Update the Old One runs the same request once more
+  with both options for that figure and, once that has worked, deletes the one that came in; Keep Both, and doing
+  nothing, leaves both. It asks only while the new one is as it came in and was the last import, where one figure can
+  be meant, and where the new one wears nothing the old one lacks. Without `set_camera` and `set_world` Blender makes the package's camera, render size,
   world and exposure the scene's only while the scene has nothing from Daz Studio (no object with `dbb_id`,
   `dbb_camera` or `dbb_light`): the first package sets them, later ones leave them to the user (user decision
   2026-12-24). Send to Blender gives both as true when its user ticked that. `replace_scene` (false when left out; root

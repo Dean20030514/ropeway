@@ -673,7 +673,15 @@ MESSAGES = {
     "{} was in this scene already ({}): {} is another one. To change the one that was there instead, choose \"Pose and "
     "animation\" or \"New shape or materials\" in Daz Studio's Send to Blender":
         "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。想改原来那个，下次在 DAZ Studio 的 Send to Blender 里选“姿势和动画”"
-        "或“新的体型或材质”",
+        "或“新的体形或材质”",
+    "{} was in this scene already ({}): {} is another one. Update the Old One in Blender's sidebar gives the one that was "
+    "there this shape and these materials instead":
+        "{0} 原来就在这个场景里（{1}），这次又多了一个：{2}。点侧栏里的“更新原来那个”，就改成让原来那个换上这次的体形和材质",
+    "{} came in beside {}": "{1} 旁边又来了一个 {0}",
+    "{}, which came in beside it, is deleted": "新来的 {0} 已删除",
+    "{} was changed since it came in, so nothing was done: both figures stay": "{0} 导入以后被改动过，所以什么都没做，两个人物都留着",
+    "If it fits the figure at rest already, click Send at Rest Pose in the sidebar's Ropeway tab":
+        "如果服装在静止姿势下已经合身，点侧栏“Ropeway”页的“切到静止姿势发送”",
     "a film, an image sequence or a UDIM set": "是影片、图像序列或 UDIM 贴图组",
     "not readable ({})": "读不出来（{0}）",
     "missing ({})": "找不到文件（{0}）",

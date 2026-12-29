@@ -19,7 +19,7 @@ import time
 
 import bpy
 
-from . import exporter, importer, picture, resend, rollback
+from . import again, exporter, importer, picture, resend, rollback
 from .ai import tools
 from .dbb_format import mailbox
 from .language import some
@@ -31,7 +31,7 @@ UNSENT_S = 24 * 3600.0
 
 UNDO_NAME = "Import from Daz Studio"
 
-_state = {"last": "", "warnings": [], "notes": [], "unsure": None, "failed": False}
+_state = {"last": "", "warnings": [], "notes": [], "unsure": None, "asks": None, "at_rest": None, "failed": False}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # what send_to_daz waits for: request id -> {"root", "manifest", "started", "claimed": when it was seen claimed, "kept":
@@ -83,22 +83,39 @@ def unsure():
     return _state["unsure"]
 
 
+def asks():
+    """The again.Question that came with last_message() while it can still be asked, else None."""
+    question = _state["asks"]
+    return question if question is not None and question.open() else None
+
+
+def keep_both():
+    """The user has answered asks(): what is in the scene stays."""
+    _state.update(asks=None, unsure=None)
+
+
+def at_rest():
+    """What the clothing dialog was to export when last_message() refused it for the figure's pose (daz.py), else None."""
+    return _state["at_rest"]
+
+
 def last_sent():
     """What the last send_to_daz sent and got: {"request", "state", "text", "reply"} ({} before the first)."""
     return dict(_sent)
 
 
-def show_message(text, warnings=(), notes=(), unsure=None, failed=False):
-    """The message, its warnings, its notes and unsure() the sidebar shows from now on; the texts go to the system
-    console too. `failed`: it says that something could not be done."""
-    _state.update(last=text, warnings=list(warnings), notes=list(notes), unsure=unsure, failed=failed)
+def show_message(text, warnings=(), notes=(), unsure=None, asks=None, at_rest=None, failed=False):
+    """The message, its warnings, its notes, unsure(), asks() and at_rest() the sidebar shows from now on; the texts go
+    to the system console too. `failed`: it says that something could not be done."""
+    _state.update(last=text, warnings=list(warnings), notes=list(notes), unsure=unsure, asks=asks, at_rest=at_rest,
+                  failed=failed)
     for line in (text, *warnings, *notes):
         print(f"Ropeway: {line}")
 
 
 def dismiss():
     """The user has read it: no message until the next. Daz Studio's answer to what was sent is one."""
-    _state.update(last="", warnings=[], notes=[], unsure=None, failed=False)
+    _state.update(last="", warnings=[], notes=[], unsure=None, asks=None, at_rest=None, failed=False)
     if _sent:
         _sent["state"] = None
 
@@ -139,21 +156,31 @@ def default_look(context):
 def import_request(request, lose_sculpts=False):
     """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's look:
     default_look; what else becomes of the scene: picture.after_import. `lose_sculpts`: importer.import_package's.
+    `request` of an again.Question ("again"): the figures it is about are updated, and the ones that came in deleted.
     Returns what the reply says: (ok, message, warnings); the notes stay in Blender (last_notes)."""
-    warnings, notes, unsure_of = [], [], None
+    warnings, notes, unsure_of, question = [], [], None, request.get("again")
+    if question is not None and (not question.open() or question.changed()):
+        message = f"{question.new} was changed since it came in, so nothing was done: both figures stay"
+        show_message(message, failed=True)
+        return False, message, []
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
         with bpy.context.temp_override(**tools.override()):
             first = not importer.has_daz_content(bpy.context.scene)
             look = {k: bool(opts.get(k, v)) for k, v in default_look(bpy.context).items()}
+            snapshot = rollback.Snapshot(bpy.context)
             result = rollback.import_package(
-                rollback.Snapshot(bpy.context), folder, bpy.context,
+                snapshot, folder, bpy.context,
                 apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
                 animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)),
                 **look, update_figure=bool(opts.get("update_figure", False)),
-                update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts)
+                update_materials=bool(opts.get("update_materials", False)), lose_sculpts=lose_sculpts,
+                onto=question.onto() if question is not None else None)
             done, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
+            if question is not None:
+                done.append(f"{some(question.remove(bpy.context))}, which came in beside it, is deleted")
+            question = again.ask(bpy.context, snapshot, folder, result)
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -177,7 +204,7 @@ def import_request(request, lose_sculpts=False):
             tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    show_message(message, warnings, notes, unsure_of, failed=not ok)
+    show_message(message, warnings, notes, unsure_of, question, failed=not ok)
     return ok, message, warnings
 
 

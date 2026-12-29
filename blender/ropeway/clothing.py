@@ -50,6 +50,14 @@ class ClothingError(Exception):
     pass
 
 
+class NotAtRest(ClothingError):
+    """The figure is posed; `armature`: its armature, which can be shown at rest for the export (daz.py)."""
+
+    def __init__(self, armature, why):
+        super().__init__(why)
+        self.armature = armature
+
+
 # ------------------------------------------------------------------ the figure
 
 def figure_of(obj):
@@ -134,8 +142,8 @@ def check_rest(context, arm, mesh):
     context.view_layer.update()
     offset, bone = pose_offset(arm, mesh)
     if offset > POSE_TOLERANCE_CM:
-        raise ClothingError(
-            f"{arm.name} is posed ({bone} moves the figure up to {offset:.2f} cm); Daz fits clothing to the figure's "
+        raise NotAtRest(
+            arm, f"{arm.name} is posed ({bone} moves the figure up to {offset:.2f} cm); Daz fits clothing to the figure's "
             "rest pose. Set Pose Position to Rest Position (Armature properties) or clear the pose, fit the clothing "
             "there and export again")
 

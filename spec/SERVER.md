@@ -900,7 +900,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   with the importer's message, and no undo step is added. `update_figure` and `update_materials` (default false; root
   plan items 83 and 100) give the figures of a whole package that are already in the scene its shape and its materials,
   as Update Figures in the import dialog does, instead of importing them again; without them a package of a figure that
-  is here comes in as another one. An update that would lose what the user sculpted is refused like any other: no
+  is here comes in as another one, and a warning says how to change the first (the sidebar's question about the two,
+  `MAILBOX.md` M18, is for what its user sends or opens). An update that would lose what the user sculpted is refused like any other: no
   argument goes on without it, and the sidebar then offers the user Update Anyway (`link.note_unsure`). A package of updates (D11 `update`) poses or adds sliders to
   the figures already in the scene, which the importer finds and checks before changing anything; when it fails after
   that, the message says the figures it updates may be partly changed instead of that nothing was changed. One undo step

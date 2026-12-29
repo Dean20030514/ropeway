@@ -1,0 +1,185 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 125: what a figure was last sent with is noted on it (dbb_sent.js), stays with the saved scene, and is
+// what an update goes with, whatever is ticked now. Genesis 9 (read only), the real dialog (never shown: Daz runs with
+// -noPrompt) and the real mailbox module; the script answers its own requests as Blender would.
+// - A whole send that Blender imported is noted, one that nobody took is not known any more.
+// - A copy of the figure (Edit > Duplicate) has no note of its own, before and after the scene is saved and opened again.
+// - With other groups ticked since then, "Pose and animation" and "New shape or materials" show and send the groups of the
+//   last send, and Send Pose to Blender does without the dialog: the rest shape Blender looks the figure up by is the one
+//   of the whole send. Without the note it is another one.
+// Self-checking: result.json's ok is the verdict, failed lists the checks that failed.
+// Run: cargo xtask daz-run transfer --script tests\daz\last_sent.dsa --instance LastSent --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const util = require(job.dazScripts + "/dbb_util.js");
+    const sent = require(job.dazScripts + "/dbb_sent.js");
+    const dialog = require(job.dazScripts + "/dbb_dialog.js");
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+    const step = h.stepper(out, "info");
+    const c = out.checks;
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+    settings.setStringValue("folderParent", dir + "/exports");
+    const IMPORTED = { state: "replied", reply: { ok: true, content: [], warnings: [] } };
+    const scene = dir + "/last_sent.duf";
+    const MINE = "/Pose Controls/Head/Expressions"; // its controls change the rest shape while they are no sliders
+    let figure = null, groups = null, whole = null;
+
+    function settle() {
+        for (let i = 0; i < 5; i++) { processEvents(); }
+    }
+    function same(a, b) {
+        return JSON.stringify(a) === JSON.stringify(b);
+    }
+    function roots() {
+        const list = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && !(n.getFollowTarget && n.getFollowTarget())) { list.push(n); }
+        }
+        return list;
+    }
+    function notes() {
+        return roots().map(function (n) { return [String(n.getLabel()), sent.of(n)]; });
+    }
+    function choose(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+        settle();
+    }
+    function manifest(folder) {
+        return JSON.parse(util.readText(folder + "/manifest.json"));
+    }
+    function restOf(folder) { // what Blender looks the figure up by
+        const all = manifest(folder).objects.map(function (o) { return JSON.parse(util.readText(folder + "/" + o.file)); });
+        const of = all.filter(function (o) { return !!o.update_of; })[0].update_of;
+        return JSON.stringify([of.samples, of.centers]);
+    }
+    function send(options) { // exported as Send to Blender does, with the options its dialog gave
+        const o = {};
+        Object.keys(options).forEach(function (k) { o[k] = options[k]; });
+        o.contentDirs = ["C:/none"];
+        const r = dbb.exportPackage(o);
+        if (!r.ok) { throw new Error(r.warnings.join("; ")); }
+        return r;
+    }
+
+    step("scene", function () {
+        App.getContentMgr().openFile(G9, false);
+        settle();
+        figure = Scene.findNode("Genesis9");
+        choose(figure);
+        groups = dbb.sliderGroups(null).map(function (g) { return g.key; });
+        return groups;
+    });
+    step("whole", function () { // one group ticked alone
+        const w = dialog.build(dbb, settings, undefined);
+        w.widgets.poseGroups.forEach(function (g) { g.box.checked = g.key === MINE; });
+        settle();
+        const options = w.accept();
+        whole = send(options);
+        c.nothing_noted_by_an_export = sent.of(figure) === null && dbb.lastSent(null) === null;
+        const saved = Scene.needsSave();
+        whole.link = { state: "not_listening" };
+        sent.remember(whole, options);
+        c.nobody_took_it = sent.of(figure) === null && !figure.findDataItem("RopewaySent");
+        whole.link = IMPORTED;
+        sent.remember(whole, options);
+        c.noted = same(sent.of(figure), { sliders: [MINE], morphs: [], activeMorphs: false });
+        return { figures: whole.figures, needsSave: [saved, Scene.needsSave()], folder: options.folder };
+    });
+    step("figure_pose", function () { // a control of the group on, so that the groups matter to the rest shape
+        const props = [];
+        (function walk(owner) {
+            for (let i = 0; i < owner.getNumProperties(); i++) {
+                const p = owner.getProperty(i);
+                if (p.inherits("DzNumericProperty") && String(p.getPath()).indexOf(MINE) === 0 && !p.isHidden()) { props.push(p); }
+            }
+        })(figure);
+        const object = figure.getObject();
+        for (let i = 0; i < object.getNumModifiers(); i++) {
+            const m = object.getModifier(i);
+            if (m.inherits("DzMorph")) {
+                const p = m.getValueControl();
+                if (String(p.getPath()).indexOf(MINE) === 0 && !p.isHidden()) { props.push(p); }
+            }
+        }
+        const moved = [];
+        props.slice(0, 4).forEach(function (p) {
+            p.setValue(p.getMax() * 0.5);
+            moved.push(String(p.getName()));
+        });
+        settle();
+        return moved;
+    });
+    function update(kind) { // the dialog with that choice, accepted untouched
+        const w = dialog.build(dbb, settings, undefined);
+        w.widgets[kind].checked = true;
+        settle();
+        const shown = w.widgets.poseGroups.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; });
+        const options = w.accept();
+        const r = send(options);
+        return { shown: shown, asSent: options.asSent, rest: options.poseOnly ? restOf(options.folder) : null,
+            sliders: r.figures[0].sliders };
+    }
+    function checkUpdates(when) {
+        // another choice in the meantime, as for another figure: everything but the group it was sent with
+        const w = dialog.build(dbb, settings, undefined);
+        w.widgets.poseGroups.forEach(function (g) { g.box.checked = g.key !== MINE; });
+        settle();
+        w.accept();
+        const right = send({ folder: dir + "/exports/right", poseOnly: true, sliders: [MINE] });
+        const wrong = send({ folder: dir + "/exports/wrong", poseOnly: true, sliders: groups.filter(function (k) { return k !== MINE; }) });
+        const quick = dialog.saved(dbb, settings, true);
+        const one = send(quick);
+        const pose = update("pose");
+        const shape = update("shape");
+        c[when + "_matters"] = restOf(right.folder) !== restOf(wrong.folder); // else the test shows nothing
+        c[when + "_quick_pose"] = quick.asSent && restOf(one.folder) === restOf(right.folder);
+        c[when + "_pose"] = pose.asSent && pose.rest === restOf(right.folder) && same(pose.shown, [MINE]);
+        c[when + "_shape"] = shape.asSent && same(shape.shown, [MINE]) && same(shape.sliders, [MINE]);
+        const back = dialog.build(dbb, settings, undefined);
+        settle();
+        c[when + "_own_choice_kept"] = same(back.widgets.poseGroups.map(function (g) { return g.box.checked; }),
+            groups.map(function (k) { return k !== MINE; }));
+        return { pose: pose.shown, shape: shape.shown };
+    }
+    step("updates", function () { return checkUpdates("before"); });
+    step("copy", function () {
+        choose(figure);
+        MainWindow.getActionMgr().findAction("DzDuplicateNodeHierarchyAction").trigger();
+        settle();
+        const got = notes();
+        c.copy_has_none = got.length === 2 && !!got[0][1] && got[1][1] === null
+            && !!roots()[1].findDataItem("RopewaySent"); // it came along with the copy
+        Scene.removeNode(roots()[1]);
+        settle();
+        return got;
+    });
+    step("saved_and_opened", function () {
+        const error = String(Scene.saveScene(scene));
+        Scene.clear();
+        settle();
+        App.getContentMgr().openFile(scene, false);
+        settle();
+        const got = notes();
+        c.note_is_in_the_scene_file = got.length === 1 && same(got[0][1],
+            { sliders: [MINE], morphs: [], activeMorphs: false });
+        choose(roots()[0]);
+        return { save: error, notes: got };
+    });
+    step("updates_after", function () { return checkUpdates("after"); });
+    step("clear", function () { Scene.clear(); });
+
+    out.failed = Object.keys(c).filter(function (k) { return !c[k]; });
+    out.ok = h.noErrors(out) && Object.keys(c).length === 15 && !out.failed.length;
+    h.finish(util, dir, out);
+})();

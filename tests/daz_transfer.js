@@ -133,8 +133,10 @@ function morph(name, lift, options) {
         getPath: () => o.group, getMin: () => 0, getMax: () => 1, isClamped: () => true, isLocked: () => o.locked,
         lock: (on) => { o.locked = on; }, getValue: () => o.value, getRawValue: () => o.value,
         setValue: (v) => { if (!o.locked) { o.value = v; } }, getNumKeys: () => 0, getNumControllers: () => 0, elementID: ++nextId });
-    return kind("DzMorph", { o: o, elementID: ++nextId, getName: () => name, assetUri: o.uri, getValueControl: () => control,
+    const m = kind("DzMorph", { o: o, elementID: ++nextId, getName: () => name, assetUri: o.uri, getValueControl: () => control,
         getDeltas: () => ({ getNumDeltas: () => 1, getDeltaIndex: () => 0, getDeltaVec: () => ({ x: 0, y: lift, z: 0 }) }) });
+    control.getOwner = () => m;
+    return m;
 }
 
 // A quad in the scene. o: { cls, type (its dForce modifier's, none without), frozen, drape (cm it falls once simulated),
@@ -304,6 +306,7 @@ const dbb = require(SCRIPTS + "/dbb_export.js");
 const link = require(SCRIPTS + "/dbb_link.js");
 const dbbIn = require(SCRIPTS + "/dbb_import.js");
 const dialog = require(SCRIPTS + "/dbb_dialog.js");
+const lastSends = require(SCRIPTS + "/dbb_sent.js");
 
 const send = (nodes, options) => dbb.exportPackage(Object.assign({ folder: folder("package"), nodes: nodes }, options));
 const objectOf = (r, i) => JSON.parse(fs.readFileSync(r.folder + "/objects/" + r.objects[i || 0].id + ".json", "utf8"));
@@ -321,6 +324,18 @@ const box = () => { assert.equal(scene.shown.length, 1); return scene.shown[0].s
 const STAYS = "The dForce simulation stays in the scene; Clear Simulation Data removes it";
 
 // ---------------------------------------------------------------- cases
+
+// what sendPackage() gives when Blender answered that it has imported the package
+const IMPORTED = { state: "replied", reply: { ok: true, content: [{ type: "text", text: "Blender imported it" }] }, otherVersions: [] };
+
+// a figure with a pose control in each of two groups, a shape control and two morphs that are on
+const POSES = "/Pose Controls/Head/Mouth", ARMS = "/Pose Controls/Arms", FACE = "/Actor/Head/Face";
+function person(label) {
+    return node(label, { cls: "DzFigure", modifiers: [morph("Smile", 1, { value: 0.5, group: POSES }), morph("Raise", 2, { group: ARMS }),
+        morph("Chin", 3, { value: 1, group: FACE }), morph("Fat", 5, { value: 1 }), morph("Tall", 7, { value: 0.5 })] });
+}
+// the height of the rest shape Blender would look the figure up by
+const restOf = (r) => objectOf(r).update_of.samples[0][2];
 
 // a mailbox with requests of Blender's; send(name) adds one with a package of its own and gives its paths
 function mailbox() {
@@ -774,7 +789,7 @@ const cases = {
     },
     "a second whole package of one name leaves the files of the first"() {
         const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [],
-            dforceItems: () => [] };
+            dforceItems: () => [], lastSent: () => null };
         const settings = new DzAppSettings("test" + (++made));
         settings.setStringValue("folderParent", folder("exports"));
         const texture = (name) => { fs.writeFileSync(DAZ_TEMP + "/" + name, name); return DAZ_TEMP + "/" + name; };
@@ -794,6 +809,84 @@ const cases = {
         fs.writeFileSync(pose + "/manifest.json", "{}");
         assert.equal(dialog.saved(groups, settings, true).folder, pose);
         assert.match(dialog.saved(groups, settings, false).folder, /\/Shirt \(3\)$/);
+    },
+    "an update goes with what the figure was last sent with"() {
+        const figure = person("Genesis 9");
+        const whole = send([figure], { morphs: ["Fat (label)"], sliders: [POSES, FACE, "/Pose Controls/None"] });
+        assert.deepEqual(whole.figures, [{ key: String(figure.elementID), label: "Genesis 9", sliders: [FACE, POSES], morphs: ["Fat"],
+            activeMorphs: false }]);
+        const rest = (options) => restOf(send([figure], Object.assign({ poseOnly: true }, options)));
+        const right = rest({ morphs: ["Fat"], sliders: [POSES, FACE] });
+        assert.equal(right, 106.5); // Chin and Tall are part of the shape
+        assert.equal(rest({ asSent: true }), 112); // nothing noted: as the options say, everything baked in
+        assert.equal(lastSends.of(figure), null);
+        assert.equal(dbb.lastSent([figure]), null);
+
+        const noted = (link, options, r) => {
+            lastSends.remember(Object.assign({}, r || whole, { link: link }), options || {});
+            return lastSends.of(figure);
+        };
+        for (const link of [undefined, { state: "cancelled" }, { state: "error" }, { state: "replied", reply: { ok: false } },
+            { state: "not_listening" }]) {
+            assert.equal(noted(link), null, JSON.stringify(link)); // Blender did not say that it has it
+        }
+        assert.equal(figure.o.items.length, 0);
+        assert.deepEqual(noted(IMPORTED), { sliders: [FACE, POSES], morphs: ["Fat"], activeMorphs: false });
+        assert.deepEqual(dbb.lastSent([figure]), { sliders: [FACE, POSES], morphs: ["Fat"], activeMorphs: false });
+        assert.equal(rest({ asSent: true, activeMorphs: true, morphs: ["Tall"], sliders: [ARMS] }), right);
+        assert.equal(rest({ activeMorphs: true, sliders: [POSES, FACE] }), 103); // a script that does not ask for it
+        // a whole package for the figure in Blender takes them too
+        const again = send([figure], { asSent: true });
+        assert.deepEqual([again.figures, objectOf(again).morphs.filter((m) => m.kind === "shape").map((m) => m.name)],
+            [whole.figures, ["Fat"]]);
+        // the pose alone and the materials alone leave the rest shape in Blender as it was
+        const other = send([figure], { sliders: [ARMS] });
+        assert.deepEqual(noted(IMPORTED, { poseOnly: true }, other).sliders, [FACE, POSES]);
+        assert.deepEqual(noted(IMPORTED, { updateMaterials: true }, other).sliders, [FACE, POSES]);
+        // more pose controls join those it has
+        const more = send([figure], { slidersOnly: true, sliders: [ARMS] });
+        assert.deepEqual(noted(IMPORTED, { slidersOnly: true }, more), { sliders: [FACE, POSES, ARMS], morphs: ["Fat"],
+            activeMorphs: false });
+        assert.deepEqual(noted(IMPORTED, { updateFigure: true, updateMaterials: true }, other), { sliders: [ARMS], morphs: [],
+            activeMorphs: false });
+        // refused there: Blender has the one of before; taken without an answer: nobody knows
+        assert.deepEqual(noted({ state: "replied", reply: { ok: false } }).sliders, [ARMS]);
+        assert.equal(noted({ state: "withdrawn" }), null);
+        assert.equal(noted(IMPORTED, { slidersOnly: true }, more), null); // more than what?
+        // every morph in use was asked for: one dialed in since then is no part of the rest shape either
+        const every = noted(IMPORTED, {}, send([figure], { activeMorphs: true, morphs: ["Raise"], sliders: [POSES, FACE] }));
+        assert.deepEqual([every.morphs, every.activeMorphs], [["Raise"], true]);
+        figure.getObject().getModifier(1).o.value = 0.25; // Raise
+        assert.equal(rest({ asSent: true }), 103);
+    },
+    "a copy of a figure does not have its note, and one that cannot be read is said"() {
+        const first = person("Genesis 9");
+        const has = { sliders: [POSES], morphs: ["Fat"], activeMorphs: false };
+        lastSends.remember(Object.assign(send([first], has), { link: IMPORTED }), {});
+        const copy = person("Genesis 9 (2)");
+        copy.o.items = first.o.items.map((item) => { // as Edit > Duplicate and a merged scene do
+            const own = new DzSimpleElementData(item.name, true);
+            for (const k of ["version", "id", "label", "sliders", "morphs", "active"]) {
+                own.getSettings().setStringValue(k, item.getSettings().getStringValue(k, ""));
+            }
+            return own;
+        });
+        assert.deepEqual([lastSends.of(first), lastSends.of(copy), dbb.lastSent([first, copy])], [has, null, null]);
+        first.getLabel = () => "Anna"; // renamed: nothing tells which of the two it is
+        assert.deepEqual([lastSends.of(first), lastSends.of(copy)], [null, null]);
+        scene.nodes = [first];
+        assert.deepEqual(lastSends.of(first), has); // the only one: renamed or not
+        scene.nodes = [first, copy];
+        lastSends.remember(Object.assign(send([copy], { sliders: [ARMS] }), { link: IMPORTED }), {});
+        assert.deepEqual([lastSends.of(first), lastSends.of(copy)], [has, { sliders: [ARMS], morphs: [], activeMorphs: false }]);
+        assert.deepEqual(dbb.lastSent([first, copy]), { sliders: [POSES, ARMS], morphs: ["Fat"], activeMorphs: false });
+
+        first.findDataItem("RopewaySent").getSettings().setStringValue("version", "2");
+        assert.deepEqual([lastSends.of(first), dbb.lastSent([first])], [{ unreadable: true }, null]);
+        const told = (options) => send([first], options).warnings.filter((w) => /noted by another version/.test(w));
+        assert.equal(told({ poseOnly: true, asSent: true }).length, 1);
+        assert.match(told({ poseOnly: true, asSent: true })[0], /^Anna: /);
+        assert.deepEqual(told({ poseOnly: true }), []);
     },
     "a selected bone stands for its figure"() {
         const manifest = folder("bones") + ".json";
@@ -1001,10 +1094,94 @@ const cases = {
     },
 
     // ---- the dialog
+    "for an update the lists show what the figure was last sent with"() {
+        const figure = person("Genesis 9");
+        scene.selected = [figure];
+        const settings = new DzAppSettings("test" + (++made));
+        settings.setStringValue("folderParent", "D:/Out");
+        settings.setStringValue("slidersOff", POSES);
+        settings.setStringValue("morphs", "Tall");
+        const kept = () => ["slidersOff", "shapesOn", "morphs"].map((k) => settings.getStringValue(k, ""))
+            .concat(settings.getBoolValue("activeMorphs", false));
+        const lists = (w) => [w.poseGroups.concat(w.shapeGroups).filter((g) => g.box.checked).map((g) => g.key), w.morphs.text,
+            w.poseGroups.map((g) => g.box.enabled)];
+        const pick = (d, k) => {
+            ["whole", "pose", "sliders", "shape"].forEach((n) => { d.widgets[n].checked = n === k; });
+            d.follow();
+            return lists(d.widgets);
+        };
+        const mine = [[ARMS], "Tall", [true, true]];
+        // not known: the user's own choice, as before, and each figure's note if it has one after all
+        const before = dialog.build(dbb, settings);
+        assert.deepEqual(["whole", "pose", "shape"].map((k) => pick(before, k)), [mine, mine, mine]);
+        assert.deepEqual([before.accept().asSent, pick(before, "whole"), before.accept().asSent], [true, mine, false]);
+
+        lastSends.remember(Object.assign(send([figure], { sliders: [POSES, FACE], morphs: ["Fat"] }), { link: IMPORTED }), {});
+        const d = dialog.build(dbb, settings);
+        const last = [[POSES, FACE], "Fat", [true, true]];
+        assert.deepEqual(pick(d, "whole"), mine);
+        assert.deepEqual(pick(d, "pose"), last);
+        assert.match(d.widgets.whatText.text, /last sent with/);
+        const pose = d.accept();
+        assert.deepEqual([pose.asSent, pose.sliders, pose.morphs, pose.activeMorphs], [true, [POSES, FACE], ["Fat"], false]);
+        assert.deepEqual(kept(), [POSES, "", "Tall", false]); // the choice for the next whole send stays
+        assert.deepEqual(pick(d, "shape"), last);
+        assert.equal(d.accept().asSent, true);
+        d.widgets.shapeGroups[0].box.checked = false; // the user knows better
+        const changed = d.accept();
+        assert.deepEqual([changed.asSent, changed.sliders, kept()], [false, [POSES], [POSES, "", "Tall", false]]);
+        // more pose controls: what it has is grey, nothing is ticked at first
+        const more = pick(d, "sliders");
+        assert.deepEqual([more[0], d.widgets.poseGroups.map((g) => [g.key, g.box.enabled])], [[], [[ARMS, true], [POSES, false]]]);
+        d.widgets.poseGroups[0].box.checked = true;
+        assert.deepEqual([d.accept().sliders, d.accept().asSent], [[ARMS], false]);
+        assert.deepEqual(pick(d, "whole"), mine);
+        d.widgets.poseGroups[1].box.checked = true;
+        d.accept();
+        assert.deepEqual(kept(), ["", "", "Tall", false]);
+        assert.equal(dialog.saved(dbb, settings, true).asSent, true); // the one-click pose
+        assert.equal(dialog.saved(dbb, settings, false).asSent, false);
+    },
+    "a one-click send always sends, and says what goes along unseen"() {
+        scene.selected = [node("Shirt")];
+        const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [{}], sceneLights: () => [],
+            dforceItems: () => [], lastSent: () => null };
+        const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+        const d = dialog.build(groups, settings);
+        d.widgets.folder.text = folder("exports") + "/Shirt";
+        assert.deepEqual([d.widgets.advanced.checked, d.widgets.send.checked, d.accept().send], [false, true, true]);
+        d.widgets.send.checked = false;
+        assert.equal(d.accept().send, false);
+        assert.equal(dialog.build(groups, settings).widgets.advanced.checked, true); // under Advanced, open while it is off
+        assert.equal(dialog.saved(groups, settings, false).send, true);
+        const along = (options) => dialog.along(groups, Object.assign({ morphs: [] }, options));
+        assert.equal(along({}), "");
+        assert.equal(along({ animation: true, allCameras: true, allLights: true, hd: true, morphs: ["Fat", "Tall"] }),
+            "with the animation, every camera, HD detail, the shape keys Fat, Tall"); // no light in the scene
+        assert.equal(along({ activeMorphs: true, morphs: ["Fat"] }), "with every morph in use as a shape key");
+        assert.equal(along({ animation: true, hd: true, poseOnly: true }), "with the animation");
+
+        settings.setBoolValue("animation", true);
+        const [sends, root, prompts] = [link.sendPackage, link.root, App.showPrompts];
+        link.root = () => "";
+        link.sendPackage = () => IMPORTED;
+        App.showPrompts = () => true;
+        const shown = [];
+        Object.assign(globalThis, { startProgress: (t) => { shown.push(t); }, setProgressInfo: (t) => { shown.push(t); },
+            updateProgress: () => {}, progressIsCancelled: () => false, finishProgress: () => {} });
+        try {
+            run("Send to Blender.dsa", [{ quick: true, contentDirs: [] }]);
+        } finally {
+            [link.sendPackage, link.root, App.showPrompts] = [sends, root, prompts];
+        }
+        assert.ok(shown.length > 3 && shown.every((t) => t.endsWith(" (with the animation)")), shown.join("\n"));
+        assert.deepEqual(scene.shown, []);
+        assert.match(scene.status.join("\n"), /^Send to Blender \(with the animation\): Blender imported it\. Exported in /);
+    },
     "one tick for the same picture in Blender"() {
         scene.selected = [node("Shirt")];
         const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [{}], sceneLights: () => [{}],
-            dforceItems: () => [] };
+            dforceItems: () => [], lastSent: () => null };
         const settings = new DzAppSettings("test" + (++made));
         settings.setStringValue("folderParent", "D:/Out");
         const look = (w) => ["cameras", "lights", "look"].map((k) => w[k].enabled);
@@ -1055,7 +1232,7 @@ const cases = {
     "an emptied or relative package folder: the suggested one"() {
         scene.selected = [node("Shirt")];
         const groups = { sliderGroups: () => [], shapeGroups: () => [], sceneCameras: () => [], sceneLights: () => [{}],
-            dforceItems: () => [{}] };
+            dforceItems: () => [{}], lastSent: () => null };
         for (const name of Object.keys(groups)) { assert.equal(typeof dbb[name], "function", name); }
         const open = (parent) => {
             const settings = new DzAppSettings("test" + (++made));

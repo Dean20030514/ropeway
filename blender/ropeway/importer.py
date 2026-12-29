@@ -1722,7 +1722,7 @@ def what_imported(result):
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
                    set_camera=True, set_world=True, match_colors=True, collision=True, update_figure=False,
-                   update_materials=False, lose_sculpts=False):
+                   update_materials=False, lose_sculpts=False, onto=None):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
@@ -1743,7 +1743,12 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     `update_figure`: the figures of a whole package give their shape to those already in the scene instead of coming in
     (resend.update_figures; the options above do not matter then); `lose_sculpts`: also when what was sculpted on their
     Basis cannot be told from Daz's shape. `update_materials`: their materials, those edited in Blender left out (plan
-    item 100), with `update_figure` or alone."""
+    item 100), with `update_figure` or alone. `onto`: which figures those are, {record id: (figure mesh, armature)} (root
+    plan item 125; else the package's names, labels and what is selected say it).
+
+    The result's "again" lists the figures that were in the scene already and came in once more (again.py asks about
+    them): the "record" id, the new "armature", the names of the mesh and armature "meant" by the same figure there (None:
+    it cannot be told), the "warning" for the user, and what it says where the sidebar can "ask"."""
     t0 = time.monotonic()
     report = Report(folder)
     pkg = package.read_package(folder, buffers=True)  # the arrays as read, for foreach_set (plan item 29.2)
@@ -1759,7 +1764,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             return update.apply_updates(context, pkg, report, animation, set_timeline)
         if update_figure or update_materials:  # root plan items 83 and 100
             from . import resend  # it imports this module
-            return resend.update_figures(context, pkg, report, lose_sculpts, update_figure, update_materials)
+            return resend.update_figures(context, pkg, report, lose_sculpts, update_figure, update_materials, onto)
     except Exception as e:
         e.changed = report.changing  # for rollback.py: figures of the scene may be partly changed
         raise
@@ -1824,12 +1829,21 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     roots = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is r]
     # plan item 99: a figure sent whole again comes in beside the one of before
     twice = {r["id"]: named_figures(context, r["label"], r["name"], r["source"]["asset_url"])[0] for r in roots}
+    again = []
     for rec in roots:
         rigs[rec["id"]] = rig = build_armature(context, rec, collection)
-        if twice[rec["id"]]:
-            report.warn(f"{rec['label']} was in this scene already ({some([r.name for _m, r in twice[rec['id']]])}): "
-                        f"{rig.name} is another one. To change the one that was there instead, choose \"Pose and "
-                        f"animation\" or \"New shape or materials\" in Daz Studio's Send to Blender")
+        there = twice[rec["id"]]
+        if there:
+            meant = there if len(there) == 1 else [f for f in there if f[0].get("dbb_label") == rec["label"]]
+            said = f"{rec['label']} was in this scene already ({some([r.name for _m, r in there])}): {rig.name} is " \
+                   "another one."
+            again.append({
+                "record": rec["id"], "armature": rig.name, "meant": [o.name for o in meant[0]] if len(meant) == 1 else None,
+                "warning": f"{said} To change the one that was there instead, choose \"Pose and animation\" or \"New shape "
+                           "or materials\" in Daz Studio's Send to Blender",
+                "ask": f"{said} Update the Old One in Blender's sidebar gives the one that was there this shape and these "
+                       "materials instead"})
+            report.warn(again[-1]["warning"])
     followers = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is not r]
     extra_bones = defaultdict(dict)  # root id -> bone name -> follower record
     for rec in followers:
@@ -2063,4 +2077,5 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     result = report.as_dict()
     result["collection"] = collection.name
     result["armatures"] = {k: v.name for k, v in new_rigs.items()}
+    result["again"] = again
     return result

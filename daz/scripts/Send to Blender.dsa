@@ -12,8 +12,8 @@
 // While it exports and waits for Blender a progress window can be cancelled: before the files are written nothing is left
 // behind, while they are the package is finished but not sent (root plan item 80). The dialog is dbb_dialog.js.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, simulate, poseOnly, allCameras, allLights, samePicture, updateFigure, updateMaterials, replaceLook,
-// send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
+// animation, simulation, simulate, poseOnly, asSent, allCameras, allLights, samePicture, updateFigure, updateMaterials,
+// replaceLook, send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
 // control and shape groups to keep adjustable (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out);
 // animation: export the play range frame by frame; simulation: the shape of every simulated object at every frame, or
 // now (dForce results); simulate (root plan item 84): run dForce for that first; replaceLook: Blender takes this scene's
@@ -24,7 +24,9 @@
 // with updateMaterials (plan item 100), or by that alone, the materials nobody edited there;
 // poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (spec/FORMAT.md "Pose updates"); slidersOnly (plan
-// item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); allCameras
+// item 14.3): the groups in sliders added to figures already in Blender (spec/FORMAT.md "Slider updates"); asSent (root
+// plan item 125): an update goes with the sliders and morphs each figure was last sent with, which this script notes on
+// the figure once Blender has imported it (dbb_sent.js); allCameras
 // (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
 // every point, spot and distant light, likewise; contentDirs
 // (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
@@ -32,7 +34,8 @@
 // { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
 // and, with poseOnly: true, its "Send Pose to Blender" (plan item 14.2): the settings the dialog saved last time, no
 // dialog (the dialog only when none were saved yet), and it sends as the dialog would; a pose goes to the folder's
-// " Pose" sibling, so the whole package stays as it was.
+// " Pose" sibling, so the whole package stays as it was. What goes along that cannot be seen (the animation, every
+// camera) is in the progress window and the status line.
 // The report dialog is left out when the export and Blender's import went through without a warning
 // (dbb_link.js quietSend()); the outcome then goes to the status line and the log, notes to the log.
 (function () {
@@ -40,6 +43,7 @@
     const dbb = require(here + "/dbb_export.js");
     const link = require(here + "/dbb_link.js");
     const dialog = require(here + "/dbb_dialog.js");
+    const sent = require(here + "/dbb_sent.js");
     const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
     const TITLE = "Send to Blender";
 
@@ -193,18 +197,20 @@
         opts.contentDirs = arg.contentDirs; // tests: their own folders instead of Daz's content directories
     }
     let result;
-    const progress = !preset && App.showPrompts() ? dialog.openProgress() : null; // not for another script or -noPrompt
+    const along = asks ? "" : dialog.along(dbb, opts);
+    const progress = !preset && App.showPrompts() ? dialog.openProgress(along) : null; // not for another script or -noPrompt
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
             animation: !!opts.animation, simulation: !!opts.simulation, simulate: !!opts.simulate,
-            poseOnly: !!opts.poseOnly, slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras,
+            poseOnly: !!opts.poseOnly, slidersOnly: !!opts.slidersOnly, asSent: !!opts.asSent, allCameras: !!opts.allCameras,
             allLights: !!opts.allLights, view: !!opts.samePicture,
             contentDirs: opts.contentDirs || null, progress: progress ? progress.at : null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts, progress);
+            sent.remember(result, opts);
         }
     } catch (e) {
         result = { ok: false, folder: opts.folder, objects: [], warnings: ["export failed: " + e], timings: {} };
@@ -222,7 +228,7 @@
     }
     if (link.quietSend(result)) {
         result.notes.forEach(function (n) { print(TITLE + ": " + n); }); // for the log
-        App.statusLine(TITLE + ": " + link.replyText(result.link.reply) + ". Exported in "
+        App.statusLine(TITLE + (along ? " (" + along + ")" : "") + ": " + link.replyText(result.link.reply) + ". Exported in "
             + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
             + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : ""), true);
         return;

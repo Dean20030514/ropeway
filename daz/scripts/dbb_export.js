@@ -9,10 +9,12 @@
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
 //                       simulation: false, simulate: false, poseOnly: false, slidersOnly: false, allCameras: false,
-//                       allLights: false, view: false })
+//                       allLights: false, view: false, asSent: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
 // animation: { fps, frames, objects, caches } or null, simulation: { ran, seconds, objects: [label] } or null, cameras:
-// [{ id, label, animated }], lights: [{ id, label }] }.
+// [{ id, label, animated }], lights: [{ id, label }], figures: [{ key, label, sliders, morphs, activeMorphs }] }: the
+// figures that are not fitted to another, each with its elementID, the slider groups it went with and the morphs asked for
+// that it has (dbb_sent.js).
 // animation: the play range
 // frame by frame (spec/FORMAT.md "Animation"); simulation: the shape Daz shows of every object a simulation moves, at
 // every frame or, without animation, as it is now ("Vertex caches"); simulate (root plan item 84): run dForce for it
@@ -33,6 +35,8 @@
 // `sliders` names (only the new ones) to figures sent without them: controls as a whole send with only those groups
 // has them, the expression morphs, no geometry, materials, skin weights or animation; update "sliders". The figure is
 // recognised by its rest shape with every pose control that could be a slider at 0.
+// asSent (root plan item 125), for a pose update or a whole package that updates the figure in Blender: a figure that has
+// a note of what it was last sent with goes with those slider groups and morphs, whatever `sliders` and `morphs` say.
 // Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored, and
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
@@ -46,6 +50,7 @@ const FORMAT_VERSION = "0.12";
 
 const util = require("./dbb_util.js");
 const dforce = require("./dbb_simulate.js");
+const sent = require("./dbb_sent.js");
 const asciiJson = util.asciiJson;
 const writeText = util.writeText;
 const readText = util.readText;
@@ -921,6 +926,13 @@ function sliderGroupOf(path) {
         return parts.slice(0, parts[2] === "Head" && parts.length > 3 ? 4 : 3).join("/");
     }
     return parts[1] === "Actor" ? parts.slice(0, Math.min(parts.length, 4)).join("/") : null;
+}
+
+function keySet(names) {
+    // { name: true }
+    const set = {};
+    (names || []).forEach(function (n) { set[String(n)] = true; });
+    return set;
 }
 
 function isShapeKey(key) {
@@ -1872,7 +1884,8 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     // pose update): the rest shape alone, the morphs a whole export would carry at 0 as there, and no records. zero
     // (a slider update): the pose controls set to 0 for the measuring instead of the sliders (every one that could be
     // a slider). A sculpt of Blender's that is on is always switched, asked for or not, and f.sculpts gets every one of
-    // them with its value (spec/FORMAT.md "Sculpts").
+    // them with its value (spec/FORMAT.md "Sculpts"). family.asked: the names of the morphs asked for by name that are
+    // there.
     sliders = sliders || {};
     zero = zero || sliders;
     const isPoseDriven = makePoseDrivenTest();
@@ -1907,13 +1920,13 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
             if (sculpt) {
                 sculpts.push({ family: fi, name: name, ctl: ctl });
             }
-            const wanted = wantedNames[name] || wantedNames[String(ctl.getLabel())]
-                || ((opts.activeMorphs || sculpt) && rawValue(ctl) !== 0);
+            const asked = !!(wantedNames[name] || wantedNames[String(ctl.getLabel())]);
+            const wanted = asked || ((opts.activeMorphs || sculpt) && rawValue(ctl) !== 0);
             if (!wanted || seenNames[name]) {
                 return;
             }
             if (isPoseDriven(ctl) || isSliderDriven(ctl)) {
-                if ((wantedNames[name] || wantedNames[String(ctl.getLabel())]) && !exportedIn(fi, m)) {
+                if (asked && !exportedIn(fi, m)) {
                     warnings.push(f.entry.node.getLabel() + ": morph " + name + " is driven by the pose or a slider "
                         + "but does not change with them here (or has no deltas); not exported");
                 }
@@ -1921,10 +1934,11 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
             }
             seenNames[name] = true;
             // raw value: a control that other properties also drive keeps their part in the rest shape
-            toggles.push({ name: name, family: fi, index: mi, ctl: ctl, saved: rawValue(ctl),
+            toggles.push({ name: name, family: fi, index: mi, ctl: ctl, saved: rawValue(ctl), asked: asked,
                 locked: sculpt && !!ctl.isLocked && ctl.isLocked() });
         });
     });
+    family.asked = toggles.filter(function (t) { return t.asked; }).map(function (t) { return t.name; });
     const valueOf = {};
     toggles.forEach(function (t) { valueOf[t.name] = t.saved; });
     family.forEach(function (f, fi) {
@@ -3688,6 +3702,20 @@ function poseRoots(nodes, warnings, what) {
     return out;
 }
 
+function lastSent(nodes) {
+    // what the figures an update of these nodes goes to (none given: the selection) were last sent with, taken together:
+    // { sliders, morphs, activeMorphs }; null when that is not known of every one of them
+    const figures = poseRoots(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), [], "");
+    const notes = figures.map(sent.of);
+    if (!notes.length || notes.some(function (n) { return !n || n.unreadable; })) {
+        return null;
+    }
+    function all(what) {
+        return Object.keys(keySet([].concat.apply([], notes.map(function (n) { return n[what]; }))));
+    }
+    return { sliders: all("sliders"), morphs: all("morphs"), activeMorphs: notes.some(function (n) { return n.activeMorphs; }) };
+}
+
 // opts.progress(text, part), when given, is told each stage and how much is done (0 to 1); false from it before the
 // package's files are touched ends the export: { ok: false, cancelled: true, simulation }, the scene and the folder as
 // they were, but for a dForce simulation made for it (`simulation`, as in a finished export; else null), which stays.
@@ -3953,13 +3981,24 @@ function exportPackageNow(opts, made) {
 
     // sliders: every root figure's visible pose controls in the groups opts.sliders names, and its shape controls in
     // the shape groups it names (spec/FORMAT.md "Sliders"; none without opts.sliders)
-    const sliderKeys = {};
-    (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
+    const sliderKeys = keySet(opts.sliders);
     if (slidersOnly && Object.keys(sliderKeys).some(isShapeKey)) {
         return refused("sliders only: shape groups cannot be added to a figure already in Blender; send the whole figure "
             + "with them ticked");
     }
+    // what each figure was last sent with (asSent), by its key
+    const lastOf = {};
+    entries.forEach(function (e) {
+        const last = opts.asSent && !slidersOnly && e.type === "figure" && !e.conform ? sent.of(e.node) : null;
+        if (last && last.unreadable) {
+            warnings.push(e.node.getLabel() + ": what it was last sent with was noted by another version of Ropeway and "
+                + "cannot be read: it goes with the morphs and controls chosen in Send to Blender");
+        } else if (last) {
+            lastOf[nodeKey(e.node)] = last;
+        }
+    });
     const slidersOf = {};
+    const groupsOf = {}; // the groups they are in: { key: true }
     const candidatesOf = {}; // a slider update measures the rest shape with every one of them at 0
     const none = [];
     entries.forEach(function (e) {
@@ -3968,10 +4007,14 @@ function exportPackageNow(opts, made) {
         }
         const chosen = {};
         const all = {};
+        const last = lastOf[nodeKey(e.node)];
+        const keys = last ? keySet(last.sliders) : sliderKeys;
+        const groups = groupsOf[nodeKey(e.node)] = {};
         sliderCandidates(e.node).forEach(function (c) {
             all[c.id] = { prop: c.prop, label: c.label, group: c.group, shape: c.shape };
-            if (sliderKeys[c.key]) {
+            if (keys[c.key]) {
                 chosen[c.id] = all[c.id];
+                groups[c.key] = true;
             }
         });
         slidersOf[nodeKey(e.node)] = chosen;
@@ -4042,7 +4085,8 @@ function exportPackageNow(opts, made) {
     t = Date.now();
     stage("Preparing the fitted items' morphs", 0.22);
     if (!poseOnly) { // no morphs to project: a pose update carries none
-        const primed = primeAutoFollow(entries, morphOpts, correctiveNames, ownOf);
+        const wanted = (morphOpts.morphs || []).concat.apply([], Object.keys(lastOf).map(function (k) { return lastOf[k].morphs; }));
+        const primed = primeAutoFollow(entries, { morphs: wanted.concat(morphOpts.morphs || []) }, correctiveNames, ownOf);
         timings.primed = primed.primed; // counts, not times: the morphs primed and those primed one at a time
         timings.primed_alone = primed.alone;
     }
@@ -4088,7 +4132,7 @@ function exportPackageNow(opts, made) {
     families.forEach(function (fam, i) {
         const rootKey = rootKeyOf(fam[0].entry);
         stage("Measuring the morphs of " + fam[0].entry.node.getLabel(), 0.4 + 0.1 * i / families.length);
-        processFamilyMorphs(fam, morphOpts, warnings, slidersOf[rootKey] || {}, poseOnly,
+        processFamilyMorphs(fam, lastOf[rootKey] || morphOpts, warnings, slidersOf[rootKey] || {}, poseOnly,
             slidersOnly ? candidatesOf[rootKey] : null);
     });
     timings.morphs = Date.now() - t;
@@ -4339,6 +4383,12 @@ function exportPackageNow(opts, made) {
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
         groups: groupRecords.map(function (r) { return { id: r.id, label: r.label }; }),
+        figures: families.filter(function (fam) { return !fam[0].entry.reference && !!groupsOf[nodeKey(fam[0].entry.node)]; })
+            .map(function (fam) {
+                const key = nodeKey(fam[0].entry.node);
+                return { key: key, label: String(fam[0].entry.node.getLabel()), sliders: Object.keys(groupsOf[key]).sort(),
+                    morphs: fam.asked, activeMorphs: !!(lastOf[key] || opts).activeMorphs };
+            }),
         instances: drawn.instances.filter(function (n) { return !!n.record; }).map(function (n) {
             return { id: n.id, label: n.record.label, of: String(n.target.getLabel()),
                 count: n.record.items ? n.record.items.length : 1 };
@@ -4356,6 +4406,7 @@ module.exports = {
     sliderGroups: sliderGroups,
     dforceItems: dforceItems,
     shapeGroups: shapeGroups,
+    lastSent: lastSent,
     sceneCameras: sceneCameras,
     cameraRecord: cameraRecord, // dbb_import.js reads back the cameras it loads
     sceneLights: sceneLights,

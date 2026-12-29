@@ -30,6 +30,8 @@ SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytraci
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 VARIABLE = ("id", "data_path", "bone_target", "transform_type", "transform_space", "rotation_mode")  # of its target
 
+imports = 0  # how many changed something since Blender started, whatever asked for them (again.py)
+
 
 class Failed(Exception):
     """An import that failed. `why`: the importer's error; `outcome`: what became of the scene; `clean`: Blender is as
@@ -43,9 +45,11 @@ class Failed(Exception):
 def import_package(snapshot, folder, context, **options):
     """importer.import_package; when it fails everything is put back as `snapshot`, taken just before, has it, and
     Failed is raised."""
+    global imports
     try:
         report = importer.import_package(folder, context, **options)
         if isinstance(report, dict):
+            imports += 1
             return report
         error = TypeError(f"the importer returned {type(report).__name__}")
     except Exception as e:  # taken back below
@@ -55,6 +59,7 @@ def import_package(snapshot, folder, context, **options):
     partly = getattr(error, "changed", False)
     problems = snapshot.restore(rigs=not partly)
     why = str(error) if isinstance(error, importer.ImportError_) else f"{type(error).__name__}: {error}"
+    imports += bool(problems or partly)
     if problems:
         raise Failed(why, f"could not put back: {'; '.join(problems)}", False) from error
     if partly:
@@ -63,7 +68,7 @@ def import_package(snapshot, folder, context, **options):
     raise Failed(why, "nothing was changed", True) from error
 
 
-def _id_collections():
+def id_collections():
     for prop in bpy.data.bl_rna.properties:
         if prop.type == "COLLECTION" and prop.identifier not in SKIP_DATA:
             yield getattr(bpy.data, prop.identifier)
@@ -142,7 +147,7 @@ class Snapshot:
 
     def __init__(self, context):
         self.context = context
-        self.ids = {block.session_uid for blocks in _id_collections() for block in blocks}
+        self.ids = {block.session_uid for blocks in id_collections() for block in blocks}
         self.rigs = [_Rig(o) for o in bpy.data.objects if o.type == "ARMATURE" and o.library is None and "dbb_id" in o]
         scene = context.scene
         self.settings = []
@@ -162,7 +167,7 @@ class Snapshot:
 
     def new_ids(self):
         made = {}  # by uid: some data-blocks are listed by more than one bpy.data collection (measured)
-        for blocks in _id_collections():
+        for blocks in id_collections():
             for block in blocks:
                 if block.session_uid not in self.ids:
                     made.setdefault(block.session_uid, block)

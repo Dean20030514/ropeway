@@ -560,7 +560,7 @@ def second_figure(tmp, checks, info):
     info["second_figure"] = again
     rigs = [o.name for o in bpy.data.objects if o.type == "ARMATURE"]
     checks["a_second_one_is_said"] = ok and len(told) == 1 and len(rigs) == 2 and all(r in told[0] for r in rigs) \
-        and "Pose and animation" in told[0] and "New shape or materials" in told[0]
+        and "Update the Old One" in told[0]  # test_figure_again_synth.py: the buttons, and where there are none
     # clothing sent alone, which joins the figure, makes no second one
     alone = os.path.join(tmp, "alone")
     package.write_package(alone, *synth.person_shirt_alone_package())

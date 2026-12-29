@@ -214,9 +214,12 @@ def _new_formulas(kept, rec, target):
             "skeleton": rec["skeleton"], "pose": kept["pose"]}
 
 
-def _find(context, rec, refuse):
-    """(mesh object, armature) of the figure in the scene the record `rec` is of; else `refuse` is called with why."""
+def _find(context, rec, refuse, onto=None):
+    """(mesh object, armature) of the figure in the scene the record `rec` is of; else `refuse` is called with why.
+    `onto`: importer.import_package's."""
     label = rec["label"]
+    if onto is not None:
+        return onto[rec["id"]]  # again.py: nothing linked
     named, why = importer.named_figures(context, label, rec["name"], rec["source"]["asset_url"])
     if not named:
         refuse(f"{why}, so there is nothing to update: send the whole figure")
@@ -237,11 +240,11 @@ def _refuse(rec):
     return refuse
 
 
-def _plan(context, rec, family, report, packages, lose_sculpts):
+def _plan(context, rec, family, report, packages, lose_sculpts, onto):
     """What updating the shape of the figure of the record `rec` changes, worked out without changing anything
     (importer.ImportError_ when it cannot be updated)."""
     label, refuse = rec["label"], _refuse(rec)
-    mesh_obj, rig = _find(context, rec, refuse)
+    mesh_obj, rig = _find(context, rec, refuse, onto)
     if sum(o.data in (rig.data, mesh_obj.data) for o in bpy.data.objects) != 2:
         refuse(f"another object uses the same data as {mesh_obj.name} or {rig.name}: make it single-user first")
     if not rig.visible_get() or rig.hide_select:
@@ -793,10 +796,10 @@ def _object_of(rec, rig, mesh_obj, made, pool):
     return found[0] if len(found) == 1 else None
 
 
-def _materials(context, rec, objects, report, packages):
+def _materials(context, rec, objects, report, packages, onto):
     """(looks.Update of the figure of the record `rec` and all that belongs to it, nothing changed yet; labels of what
     is not in this scene; the figure's mesh; its armature)."""
-    mesh_obj, rig = _find(context, rec, _refuse(rec))
+    mesh_obj, rig = _find(context, rec, _refuse(rec), onto)
     changes, missing, made = looks.Update(report.folder, report), [], {}
     pool = [o for o in bpy.data.objects if o == mesh_obj or o.get("dbb_strand_surface") or o.get("dbb_shell_target")
             or rig in _above(o)]
@@ -870,11 +873,11 @@ def _said(p, done, report):
     importer.warn_drapes(p["rig"], label, report)
 
 
-def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materials=False):
+def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materials=False, onto=None):
     """Give the figures of the package `pkg` and what they wear the shape and the materials they have there, or one of
     the two (see the module). Raises importer.ImportError_ before changing anything when one cannot be updated. Returns
     the import report's dict, its "update" "shape", "materials" or "shape and materials", each figure's entry with
-    "updated"."""
+    "updated". `onto`: importer.import_package's; what else is in the package came in with the figure then."""
     t0 = time.monotonic()
     importer._object_mode(context)  # a mesh in edit mode shows the vertices from before it
     objects = dict(pkg.objects)
@@ -883,9 +886,9 @@ def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materia
     if not roots:
         raise importer.ImportError_("the package has no figure to update: clothing goes with its figure")
     packages = _Packages()
-    plans = [_plan(context, r, importer.figure_family(r, ordered, objects), report, packages, lose_sculpts)
-             for r in roots] if shape else []
-    dressed = [_materials(context, r, objects, report, packages) for r in roots] if materials else []
+    plans = [_plan(context, r, importer.figure_family(r, ordered, objects), report, packages, lose_sculpts,
+                   onto) for r in roots] if shape else []
+    dressed = [_materials(context, r, objects, report, packages, onto) for r in roots] if materials else []
     if len({p["rig"] for p in plans} or {rig for *_x, rig in dressed}) != len(roots):
         raise importer.ImportError_(f"the package has {len(roots)} figures {roots[0]['label']} and this scene only one "
                                     "to update: send one at a time")
@@ -922,7 +925,7 @@ def update_figures(context, pkg, report, lose_sculpts=False, shape=True, materia
     rest = [r["label"] for r in pkg.object_list() if r not in ordered and r["id"] not in looked]
     rest += [x["label"] for key in ("cameras", "lights", "instances") for x in pkg.manifest.get(key) or []]
     kind = " and ".join(["shape"] * shape + ["materials"] * materials)
-    if rest:
+    if rest and onto is None:
         if not materials:
             report.note(f"only the shape is updated; left out: {some(rest)}")
         elif not shape:

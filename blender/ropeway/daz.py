@@ -27,12 +27,13 @@ File > Export > Daz Figure for Unity or Unreal: an FBX file, what drives its cor
 import json
 import os
 import time
+import types
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
+from . import again, arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
     rigify_rig, rollback, sculpts, sent, shapes
 from .ai import tools
 from .dbb_format import dson, ifacialmocap, retarget
@@ -40,6 +41,16 @@ from .language import draw_text, some, ui
 
 # Simplified Chinese for the names, descriptions and fixed texts below (language.py: the other messages)
 TRANSLATIONS = {
+    "Update the Old One": "更新原来那个",
+    ("Give the figure that was there before the shape and materials it has in Daz Studio now, and delete the one that "
+     "came in. What was done to the old one in Blender stays, its pose and animation too"):
+        "让原来那个人物换成现在 DAZ Studio 里的体形和材质，并删掉新来的那个。原来那个在 Blender 里做过的改动、姿势和动画都保留",
+    "Keep Both": "两个都留",
+    "Leave both figures in the scene as they are": "两个人物都留在场景里，什么都不改",
+    "Send at Rest Pose": "切到静止姿势发送",
+    ("Send the clothing with the figure shown at its rest pose, and show it as before afterwards. No pose is cleared. "
+     "The clothing has to fit the figure there"):
+        "发送时让人物显示为静止姿势，发完换回原来的显示，不清除姿势。服装要在静止姿势下合身",
     "From Daz Studio (Ropeway package)": "从 DAZ Studio 导入（Ropeway 交换包）",
     "Import Daz Exchange Package": "导入 DAZ 交换包",
     "Import from Daz Studio": "从 DAZ Studio 导入",  # one-click import's undo step (link.py)
@@ -641,8 +652,9 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
         folder = path if os.path.isdir(path) else os.path.dirname(path)
         first = not importer.has_daz_content(context.scene)
         self.start_from(link.default_look(context))
+        snapshot = rollback.Snapshot(context)
         try:
-            result = rollback.import_package(rollback.Snapshot(context), folder, context,
+            result = rollback.import_package(snapshot, folder, context,
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
                                              animation=self.animation, set_timeline=self.set_timeline,
                                              set_camera=self.set_camera, set_world=self.set_world,
@@ -667,8 +679,9 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
                                        f"{seconds:.1f} s"}.get(
             result.get("update"), f"Imported {what} in {seconds:.1f} s")
         done = "; ".join([done, *more])
+        asks = again.ask(context, snapshot, folder, result)
         warnings, notes = importer.two_kinds(result)
-        link.show_message(done, warnings, notes)
+        link.show_message(done, warnings, notes, asks=asks)
         _say_import(self, True, done, warnings, notes)
         return {"FINISHED"}
 
@@ -710,6 +723,33 @@ class DBB_OT_update_anyway(bpy.types.Operator):
 
     def execute(self, context):
         return _import_request(self, link.unsure(), lose_sculpts=True)
+
+
+class DBB_OT_update_old(bpy.types.Operator):
+    """Give the figure that was there before the shape and materials it has in Daz Studio now, and delete the one that came in. What was done to the old one in Blender stays, its pose and animation too"""
+
+    bl_idname = "import_scene.dbb_update_old"
+    bl_label = "Update the Old One"
+    bl_options = {"REGISTER"}  # link.import_request adds the undo step
+
+    @classmethod
+    def poll(cls, context):
+        return link.asks() is not None
+
+    def execute(self, context):
+        return _import_request(self, link.asks().request())
+
+
+class DBB_OT_keep_both(bpy.types.Operator):
+    """Leave both figures in the scene as they are"""
+
+    bl_idname = "wm.dbb_keep_both"
+    bl_label = "Keep Both"
+    bl_options = {"INTERNAL"}
+
+    def execute(self, context):
+        link.keep_both()
+        return {"FINISHED"}
 
 
 class DBB_KeyToSend(bpy.types.PropertyGroup):
@@ -931,6 +971,42 @@ def _is_own_mesh(obj):
     return obj is not None and props.can_go(obj)
 
 
+# what an export of clothing takes from the dialog, and Send at Rest Pose from the export that was refused
+CLOTHING = ("figure", "content_dir", "package_dir", "projection", "save_asset", "smoothing", "smoothing_type",
+            "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups", "content_type", "send")
+
+
+def _export_clothing(op, context, obj, chosen):
+    """Export the mesh `obj` as clothing as `chosen` (it has CLOTHING) says, and send it. Returns what the operator `op`
+    returns."""
+    content_dir = bpy.path.abspath(chosen.content_dir).rstrip("\\/")
+    package_dir = bpy.path.abspath(chosen.package_dir).rstrip("\\/")
+    link.give_way(os.path.join(package_dir, "manifest.json"))
+    before = sent.marks(bpy.data.objects)
+    smoothing = None
+    if chosen.smoothing:
+        smoothing = {"type": chosen.smoothing_type, "iterations": chosen.smoothing_iterations, "collide": chosen.collide,
+                     "collision_iterations": chosen.collision_iterations if chosen.collide else 0}
+    try:
+        result = clothing.export_clothing(
+            context, obj, bpy.data.objects.get(chosen.figure), content_dir, package_dir,
+            projection=chosen.projection, save_asset=chosen.save_asset, smoothing=smoothing,
+            face_groups="blender" if chosen.keep_face_groups else "figure", content_type=chosen.content_type)
+    except clothing.NotAtRest as e:  # root plan item 125
+        why = f"{e}. If it fits the figure at rest already, click Send at Rest Pose in the sidebar's Ropeway tab"
+        link.show_message(why, failed=True, at_rest={
+            "mesh": obj.name, "armature": e.armature.name, "offered": getattr(op, "_offered", None),
+            **{name: getattr(chosen, name) for name in CLOTHING}})
+        _say(op, "ERROR", why)
+        return {"CANCELLED"}
+    except Exception as e:  # every refusal is a message, not a traceback
+        _say(op, "ERROR", str(e))
+        return {"CANCELLED"}
+    op.keep_dir(context, content_dir)
+    _report_sent(op, result, chosen.send, content_dir, before)
+    return {"FINISHED"}
+
+
 class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     """Send the mesh to Daz Studio as clothing, fitted to a figure there, or the selected meshes as props"""
 
@@ -1039,36 +1115,50 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         self.draw_advanced(layout, "dbb_clothing_advanced", self.save_prop)
 
     def execute(self, context):
+        if self.kind != "prop":
+            return _export_clothing(self, context, context.active_object, self)
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
         link.give_way(os.path.join(package_dir, "manifest.json"))
         before = sent.marks(bpy.data.objects)
-        if self.kind == "prop":
-            try:
-                result = props.export_props(context, _chosen(context), content_dir, package_dir,
-                                            save_asset=self.save_prop)
-            except Exception as e:  # every refusal is a message, not a traceback
-                _say(self, "ERROR", str(e))
-                return {"CANCELLED"}
-            if self.save_prop:
-                self.keep_dir(context, content_dir)
-            _report_sent(self, result, self.send, content_dir if self.save_prop else None, before)
-            return {"FINISHED"}
-        smoothing = None
-        if self.smoothing:
-            smoothing = {"type": self.smoothing_type, "iterations": self.smoothing_iterations, "collide": self.collide,
-                         "collision_iterations": self.collision_iterations if self.collide else 0}
         try:
-            result = clothing.export_clothing(
-                context, context.active_object, bpy.data.objects.get(self.figure), content_dir, package_dir,
-                projection=self.projection, save_asset=self.save_asset, smoothing=smoothing,
-                face_groups="blender" if self.keep_face_groups else "figure", content_type=self.content_type)
+            result = props.export_props(context, _chosen(context), content_dir, package_dir, save_asset=self.save_prop)
         except Exception as e:  # every refusal is a message, not a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir, before)
+        if self.save_prop:
+            self.keep_dir(context, content_dir)
+        _report_sent(self, result, self.send, content_dir if self.save_prop else None, before)
         return {"FINISHED"}
+
+
+class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
+    """Send the clothing with the figure shown at its rest pose, and show it as before afterwards. No pose is cleared. The clothing has to fit the figure there"""
+
+    bl_idname = "export_scene.dbb_clothing_at_rest"
+    bl_label = "Send at Rest Pose"
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context):
+        chosen = link.at_rest()
+        return chosen is not None and all(chosen[key] in bpy.data.objects for key in ("mesh", "armature", "figure"))
+
+    def execute(self, context):
+        chosen = link.at_rest()
+        self._offered = chosen["offered"]
+        shown = bpy.data.objects[chosen["armature"]].data
+        was = shown.pose_position
+        shown.pose_position = "REST"
+        try:
+            context.view_layer.update()
+            done = _export_clothing(self, context, bpy.data.objects[chosen["mesh"]], types.SimpleNamespace(**chosen))
+        finally:
+            shown.pose_position = was
+            context.view_layer.update()
+        if "FINISHED" in done and link.at_rest() is chosen:  # written, not sent: the refusal is no news any more
+            link.dismiss()
+        return done
 
 
 def props_package_dir():
@@ -1289,8 +1379,18 @@ def _draw_said(layout, context):
     for line in lines:
         draw_text(col, context, *line, beside=24)
     row.operator(DBB_OT_dismiss.bl_idname, text="", icon="X", emboss=False)
+    asks = link.asks()
+    if asks is not None:  # root plan item 125
+        draw_text(layout, context, asks.text, "QUESTION")
+    answers = layout.row(align=True)
     if link.unsure() is not None:  # root plan item 83
-        layout.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
+        answers.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
+    elif asks is not None:
+        answers.operator(DBB_OT_update_old.bl_idname, icon="FILE_REFRESH")
+    if asks is not None:
+        answers.operator(DBB_OT_keep_both.bl_idname)
+    if DBB_OT_clothing_at_rest.poll(context):
+        layout.operator(DBB_OT_clothing_at_rest.bl_idname, icon="ARMATURE_DATA")
     warnings, notes = link.last_warnings(), link.last_notes()
     said = [(w, "ERROR") for w in warnings] + [(n, "INFO") for n in notes]
     if not said:
@@ -1989,7 +2089,8 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
-           DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+           DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_update_old, DBB_OT_keep_both,
+           DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_clothing_at_rest,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_dismiss, DBB_OT_use_cycles,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,

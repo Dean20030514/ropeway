@@ -14,7 +14,7 @@ import bpy
 from . import pyrun, tools
 
 CHECKS = ("unused_data", "no_material", "missing_files", "absolute_paths", "unapplied_scale", "duplicate_names",
-          "non_manifold")  # = catalog.CHECKS (tests/test_blender_ext.py)
+          "non_manifold")  # = spec/tools-blender.json (tests/test_blender_ext.py)
 UNUSED_KINDS = ("meshes", "materials", "images", "textures", "node_groups", "actions", "cameras", "lights", "curves",
                 "worlds", "armatures", "fonts", "grease_pencils", "grease_pencils_v3", "volumes", "pointclouds",
                 "hair_curves")  # those missing from a Blender version are skipped

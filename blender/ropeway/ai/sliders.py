@@ -120,6 +120,17 @@ def near(rig, name):
     return [known[n] for n in dict.fromkeys(out)][:NEAR]
 
 
+def _listed(sliders):
+    return ", ".join(f"{importer.prop_path(n)} ({tools.clip(label, 60)})" for n, label, _g in sliders)
+
+
+def hint(owner, path):
+    """For a refused `path` that names no property of `owner`: the sliders it could mean, as a path names them, or ""."""
+    rig = rig_of(owner)
+    like = _listed(near(rig, path)) if rig is not None else ""
+    return f"; a slider's path has its name in brackets and quotes: {like}" if like else ""
+
+
 def resolve(where, owner, path):
     """The Slider that `path` names on `owner` (["name"]); None when the path is not a custom property of it."""
     name = calls.own_property(path)
@@ -132,7 +143,7 @@ def resolve(where, owner, path):
                                               else "the scene has none (give object)"))
     found = next((x for x in of_rig(rig) if x[0] == name), None)
     if found is None:
-        like = ", ".join(f"{importer.prop_path(n)} ({tools.clip(label, 60)})" for n, label, _g in near(rig, name))
+        like = _listed(near(rig, name))
         raise tools.invalid(f"{where}: {rig.name!r} has no slider {name!r}"
                             + (f"; similar: {like}" if like else "")
                             + "; get_object_details with sliders finds them")

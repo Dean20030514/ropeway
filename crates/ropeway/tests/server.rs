@@ -13,6 +13,7 @@ use dazblender_mailbox::mailbox;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -518,6 +519,46 @@ fn restart_and_version_notes() {
 }
 
 #[test]
+fn a_search_that_stopped_early_says_how_to_go_on() {
+    // rule S15: 400 files are opened for their kind at most; a search that stops there asks for more words, not fewer
+    let lib = common::TempDir::new("dbmcp-many-");
+    let dir = lib.path().join("Props");
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..405 {
+        let kind = if i == 404 { "preset_camera" } else { "scene_subset" };
+        std::fs::write(dir.join(format!("sit {i:03}.duf")), json!({"asset_info": {"type": kind}}).to_string()).unwrap();
+    }
+    let mut h = Harness::new();
+    let info = json!({"content_directories": [lib.path()]}).to_string();
+    h.app(with_tools(4242, vec![("get_app_info", handler(move |_| text(info.clone())))]));
+    let mut search = |arguments: Value, id: i64| parsed(&blocks(&h.tool("search_content", arguments, id))[0]);
+    let r = search(json!({"query": "sit", "kind": "camera"}), 1);
+    let note = r["note"].as_str().unwrap();
+    assert!(note.contains("名字符合的有 405 个文件，只看了前 400 个的种类") && note.contains("多给几个词"), "{r}");
+    assert!(search(json!({"query": "sit 404", "kind": "camera"}), 2).get("note").is_none());
+    assert!(search(json!({"query": "sit"}), 3).get("note").is_none()); // as many as asked for: nothing to say
+    assert!(search(json!({"query": "zebra"}), 4)["note"].as_str().unwrap().contains("少用几个词"));
+}
+
+#[test]
+fn a_form_nobody_answers_keeps_the_version_note() {
+    // rule S21: the note on another plugin version counts as told only with a result that carries it, not with a form (S24)
+    let (delete, _) = deleter();
+    let mut h = Harness::new();
+    let tools = vec![("delete_nodes", delete), ("get_app_info", handler(|_| text("{}")))];
+    h.app(AppOpts { pid: 7373, plugin_version: Some("0.1.9"), tools: Some(tools), ..Default::default() });
+    let form = json!({"form": {}});
+    let no = json!({"action": "decline"});
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "v1", None));
+    asked(&deletes(&mut h, "Lamp", &form, json!({}), "v2", None)); // never answered
+    let told = blocks(&h.tool("get_app_info", json!({}), 3));
+    assert!(told.len() == 2 && told[1].contains("插件是 0.1.9"), "{told:?}");
+    assert_eq!(blocks(&h.tool("get_app_info", json!({}), 4)).len(), 1); // once
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, no), "v3", None);
+    assert!(!r.to_string().contains("0.1.9"), "{r}");
+}
+
+#[test]
 fn connection_leases() {
     // rule S19: server/discover declares Codex's connection lease; each lease (a Codex chat sharing this server
     // process) keeps its own use_instance choice, jobs and confirmation tokens; a call without a lease keeps the
@@ -919,7 +960,13 @@ fn a_call_that_becomes_a_job_leaves_a_newer_call_with_its_id_alone() {
     // rules S12 and S17: the id was used again while the first call still ran; answering the first with a job must not
     // make the newer one impossible to cancel
     let mut h = Harness::with(10.0, "daz", None); // the newer call waits for the first one's end to be claimed
-    h.app(with_tools(4242, vec![("nap", nap())]));
+    let started = Arc::new(AtomicUsize::new(0));
+    let (count, sleep) = (started.clone(), nap());
+    let nap = handler(move |call| {
+        count.fetch_add(1, Ordering::SeqCst);
+        sleep(call)
+    });
+    h.app(with_tools(4242, vec![("nap", nap)]));
     h.server.set_detach_s(1.0);
     h.server.set_progress_every_s(0.05);
     let id = json!(1);
@@ -927,6 +974,8 @@ fn a_call_that_becomes_a_job_leaves_a_newer_call_with_its_id_alone() {
         "params": {"name": "nap", "arguments": {"seconds": 3.0}, "_meta": {"progressToken": "p"}}}));
     // its first progress: it has read when to become a job, so the longer time is for the newer call alone
     assert!(wait_for(WAIT, || h.server.out().iter().any(|m| m["method"] == "notifications/progress")));
+    // and the app runs it: on a busy machine the newer request could be there first
+    assert!(wait_for(WAIT, || started.load(Ordering::SeqCst) == 1));
     h.server.set_detach_s(30.0);
     h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
         "params": {"name": "nap", "arguments": {"seconds": 0.1}}}));

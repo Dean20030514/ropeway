@@ -20,8 +20,8 @@ from . import ToolError, edit, modifiers, tools
 
 vec, clip, invalid = tools.vec, tools.clip, tools.invalid
 
-OPS = ("add", "remove", "set_input", "set_property", "link", "unlink")  # = catalog.SHADER_OPS
-MAX_OPS = 64  # = catalog.MAX_SHADER_OPS
+OPS = ("add", "remove", "set_input", "set_property", "link", "unlink")  # = spec/tools-blender.json
+MAX_OPS = 64  # = spec/tools-blender.json
 KEYS = {"add": ("node", "type"), "remove": ("node",), "set_input": ("node", "socket", "value"),
         "set_property": ("node", "property", "value"), "link": ("from", "to"), "unlink": ("from", "to")}
 REQUIRED = {"add": ("node", "type"), "remove": ("node",), "set_input": ("node", "socket", "value"),

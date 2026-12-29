@@ -17,10 +17,10 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import clothing, collide, exporter, uber
+from . import clothing, collide, exporter, sent, uber
 from .dbb_format import axes, dson, package, schema
 
-SENT = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
+SENT = sent.PROP
 
 
 class PropError(Exception):
@@ -34,7 +34,7 @@ def sent_before(objects):
 
 def can_go(obj):
     """Whether `obj` is a mesh made in Blender."""
-    return obj.type == "MESH" and not obj.get("dbb_id") and not obj.get("dbb_geometry_url")
+    return obj.type == "MESH" and not exporter.from_daz(obj)
 
 
 def _place(ev):

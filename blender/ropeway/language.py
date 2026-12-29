@@ -422,6 +422,9 @@ MESSAGES = {
     "only the shape is updated; left out: {}": "这次只更新身材，没有导入：{0}",
     "only the materials are updated; left out: {}": "这次只更新材质，没有导入：{0}",
     "only the shape and the materials are updated; left out: {}": "这次只更新身材和材质，没有导入：{0}",
+    "the package's animation is not applied: an update keeps the pose and animation in Blender (Pose and animation only in "
+    "Daz Studio's send dialog brings them)":
+        "包里的动画没有套用：更新时 Blender 里的姿势和动画保持不变（要带过来，在 DAZ Studio 的发送窗口选“只发送姿势和动画”）",
     "not in this scene, so not updated: {}": "这个场景里没有，所以没更新：{0}",
     "{}: materials you edited in Blender stay as they are, not as in Daz Studio now: {}":
         "{0}：你在 Blender 里改过的材质留着，没有换成 DAZ Studio 现在的：{1}",
@@ -863,6 +866,9 @@ MESSAGES = {
         "{0}：{1} 没有 {2} 投影模板；权重取自人物本身",
     "{}: {} is parented to {}; the clothing was placed for the figure at the origin":
         "{0}：{1} 的父级是 {2}；服装是按人物在原点时摆放的",
+    "{}: {} is in {}, which Blender does not have: its own movement is off by where that stands (send both to Blender, "
+    "then it fits)":
+        "{0}：{1} 在 {2} 里，Blender 里没有它：人物自己的移动会偏，差的就是它所在的位置（把两样都送到 Blender 就对得上了）",
     "the Transfer Utility did not fit {} to {}": "Transfer Utility 没能把 {0} 穿到 {1} 身上",
     "{}: up to {#} cm from where it was modelled; the Transfer Utility carries the figure's morphs that are on through its "
     "projection, which is not exact":

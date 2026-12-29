@@ -8,8 +8,7 @@ conventions and the shared decisions are there. Paths are from the repository ro
 
 - Before using a class or method, confirm it exists in DS6: the SDK's DAZ Script reference, `C:\Users\Public\Documents\My
   DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest\docs\DAZScript\class_*.html` (read only; never copy the SDK into the
-  repository), and `docs/ai/agents/platform-facts.md`. DS6 has broken calls: `new DzVec3(x,y,z)`, `include()`,
-  `DzScript.result()`.
+  repository), and `docs/ai/agents/platform-facts.md`. DS6 has broken calls: `include()`, `DzScript.result()`.
 - `daz/scripts` is CommonJS loaded with `require()`. Before a Daz run, `node --check` on a `.js` copy catches syntax
   errors.
 - Keep `.dsa` files ASCII: `DzFile` writes Latin-1, so non-ASCII goes out as `\uXXXX` escapes built with

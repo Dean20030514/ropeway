@@ -502,6 +502,13 @@ function hasKeysIn(prop, start, end) {
     return false;
 }
 
+// Whether what hangs on `node` is where its own channels put it in the world.
+function unmoved(node) {
+    return dbb.restWorldMatrix(node).every(function (row, i) {
+        return row.every(function (v, j) { return Math.abs(v - (i === j ? 1 : 0)) < 1e-4; });
+    });
+}
+
 function applyAnimatedPose(fig, asset, timeline, range, warnings) {
     // Every frame of the range as applyPose sets one pose: the preset's own values, then each channel that does not
     // show what Blender showed (`asset.shown`, else the preset's value) gets the own value at which it does. A
@@ -518,6 +525,11 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             keyed: false, setAt: -1, raws: [], off: null };
     });
     const targets = found.targets;
+    const holder = asset.in_world && fig.getNodeParent();
+    if (holder && !unmoved(holder)) {
+        warnings.push(asset.name + ": " + fig.getLabel() + " is in " + holder.getLabel() + ", which Blender does not have: "
+            + "its own movement is off by where that stands (send both to Blender, then it fits)");
+    }
     const n = range.frames;
     const unlocked = {};
     function unlocking(t, fn) {

@@ -153,7 +153,9 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   Daz presence lists `import_package` it waits up to 10 s for the claim and then for the reply; otherwise, or when
   nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which offers the
   newest pending request without asking for a file and loads the one it offered: nothing when that is gone, or its
-  manifest was written again, by the time the user answers. Daz Studio's presence comes from its plugin; DAZ Script
+  manifest was written again, by the time the user answers. When Daz Studio replies that it could not load the package,
+  what the export noted on the objects as being in Daz Studio (shape values, sculpts, props sent) goes back to what it
+  was, so that the next send has it again (root plan item 108). Daz Studio's presence comes from its plugin; DAZ Script
   cannot listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
 - **M20 Sent, not taken.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
   request to `unsent/blender.json` instead (an ordinary `import_package` Request, options included), so that Blender's

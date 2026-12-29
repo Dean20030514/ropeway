@@ -676,6 +676,25 @@ const cases = {
         assert.deepEqual([...new Set(looked)], [1]);
         assert.equal(why(node("Prop")), "Skin: several figures match Genesis 9: select the one to use");
     },
+    "an animated figure in a group that Blender does not have"() {
+        const dir = folder("world");
+        fs.mkdirSync(dir);
+        const pose = folder("pose") + ".duf";
+        fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
+        const load = (x, more) => {
+            const figure = node("Genesis 9", { cls: "DzFigure" });
+            node("Row", { cls: "DzGroupNode", x: x, children: [figure] });
+            scene.selected = [figure];
+            fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange",
+                format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", cameras: [],
+                timeline: { fps: 30, start_frame: 0, frame_count: 2, current_frame: 0 }, assets: [Object.assign({
+                    type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }, more)] }));
+            const r = dbbIn.loadPackage({ manifest: dir + "/manifest.json" });
+            assert.deepEqual([r.failures, r.poses.length], [[], 1]);
+            return r.warnings.filter((w) => /is in Row, which Blender does not have/.test(w)).length;
+        };
+        assert.deepEqual([load(50, { in_world: true }), load(0, { in_world: true }), load(50, {})], [1, 0, 0]);
+    },
     "a failed load warns about nothing that was put back"() {
         const dir = folder("failed");
         fs.mkdirSync(dir);

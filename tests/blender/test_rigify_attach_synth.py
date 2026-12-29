@@ -19,11 +19,12 @@ import tempfile
 
 import addon_utils
 import bpy
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
-from _checks import evaluated_vertices, max_error, pose_matrices, random_rigify_pose, set_pose_matrices  # noqa: E402
+from _checks import evaluated_vertices, max_error, pose_matrices, random_rigify_pose, set_pose_matrices, to_daz  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 # Blender keeps positions in single precision metres: at the shirt's height (1.4 m) one step of a float32 is 1.2e-5 cm,
@@ -118,6 +119,41 @@ def main():
         info["foreign_rigify_warnings"] = r["warnings"]
         checks["foreign_rigify_not_attached"] = "attached_to" not in r["objects"]["PersonShirt"] and any(
             "imported on its own" in w and f"Rigify rig {rig.name}" in w for w in r["warnings"])
+
+        # root plan item 108: a figure another one holds goes on following its hand, on a rig that is rebuilt too
+        for rebuilt in (False, True):
+            importer = fresh()
+            hand = bpy.data.objects.new("Holder", bpy.data.armatures.new("Holder"))
+            bpy.context.scene.collection.objects.link(hand)
+            bpy.context.view_layer.objects.active = hand
+            bpy.ops.object.mode_set(mode="EDIT")
+            bone = hand.data.edit_bones.new("hand")
+            bone.head, bone.tail = (0.2, 0, 1), (0.4, 0, 1.1)
+            bpy.ops.object.mode_set(mode="OBJECT")
+            r = importer.import_package(figure, bpy.context)
+            arm = bpy.data.objects[r["armatures"]["StickPerson"]]
+            body = bpy.data.objects[r["objects"]["StickPerson"]["object"]]
+            world = Matrix.Translation((0.5, 0.1, 0.2)) @ Matrix.Rotation(0.4, 4, "Z")
+            arm.parent, arm.parent_type, arm.parent_bone = hand, "BONE", "hand"
+            bpy.context.view_layer.update()
+            arm.matrix_world = world
+            bpy.context.view_layer.update()
+            held = evaluated_vertices(body)
+            rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
+            rig = bpy.data.objects[rigify_rig.add_rigify(bpy.context, arm)["rig"]]
+            if rebuilt:
+                rig = bpy.data.objects[rigify_rig.rebuild(bpy.context, arm)["rig"]]
+            bpy.context.view_layer.update()
+            there = max_error(evaluated_vertices(body), held)
+            pb = hand.pose.bones["hand"]
+            pb.rotation_mode = "XYZ"
+            pb.location, pb.rotation_euler = (0.1, 0.2, 0.3), (0.5, 0.2, 0.9)
+            bpy.context.view_layer.update()
+            move = hand.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() @ hand.matrix_world.inverted()
+            want = [to_daz(move @ (Vector((x, -z, y)) / 100)) for x, y, z in held]
+            name = "held_rebuilt" if rebuilt else "held"
+            info[name] = [there, max_error(evaluated_vertices(body), want), max_error(held, want)]
+            checks[name + "_follows_the_hand"] = info[name][0] < 1e-3 and info[name][1] < 1e-3 and info[name][2] > 1.0
 
         # negative control: the shirt on its own (matching removed) does not follow the controls
         importer = fresh()

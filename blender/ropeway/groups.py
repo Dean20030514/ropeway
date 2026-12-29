@@ -47,10 +47,24 @@ def _on_its_own(rec):
     return not (rec.get("parent") or rec.get("conform_target") or (rec.get("strands") or {}).get("surface"))
 
 
+def _with_something_on_them(manifest, objects, others):
+    """The Groups some member hangs on, or that an instance draws. All that is in the others hangs on an object, as in a
+    group a figure holds in its hand."""
+    recs, instances = manifest.get("groups") or [], manifest.get("instances") or []
+    drawn, loose = {r["target"] for r in instances}, {r["id"] for r in instances if not r["parent"]}
+    kept = {r["id"] for r in recs if r["id"] in drawn or any(
+        m in loose or (others[m].parent is None if m in others else m in objects and _on_its_own(objects[m]))
+        for m in r["members"])}
+    while more := {r["id"] for r in recs if r["id"] not in kept and kept.intersection(r["members"])}:
+        kept |= more
+    return [r for r in recs if r["id"] in kept]
+
+
 def add_groups(context, manifest, objects, collection, holder_of, others, report):
-    """An empty for each Group with its members on it. `holder_of(object id)`: the Blender object a package object is held
-    by; `others`: camera and light id -> their objects. Returns group id -> empty."""
-    recs = manifest.get("groups") or []
+    """An empty for each Group with its members on it; none for a group nothing would hang on. `holder_of(object id)`:
+    the Blender object a package object is held by; `others`: camera and light id -> their objects. Returns group id ->
+    empty."""
+    recs = _with_something_on_them(manifest, objects, others)
     empties, worlds = {}, {}
     for rec in recs:
         obj = empties[rec["id"]] = _empty(rec["label"], collection)
@@ -123,9 +137,17 @@ def _leave_out(context, colls):
     visit(context.view_layer.layer_collection)
 
 
-def add_instances(context, manifest, objects, made, rigs, empties, grafts, collection, holder_of, report):
-    """What the package's Instances draw, once everything else is in place. Returns, for hidden.py, [(Instance record, its
-    objects)], [(Object record, a copy of it)] and the set of the objects that collection instances show."""
+def holders(context, manifest, holder_of):
+    """Instance id -> the world matrix of what holds it, while that stands as in Daz Studio: at rest, or at the frame the
+    scene is at once the animation is keyed, it may stand elsewhere, and the instance must hang there as it did in Daz."""
+    context.view_layer.update()
+    return {r["id"]: cameras.holder_matrix(r, holder_of) for r in manifest.get("instances") or [] if r["parent"]}
+
+
+def add_instances(context, manifest, objects, made, rigs, empties, grafts, collection, holder_of, held, report):
+    """What the package's Instances draw, once everything else is in place; `held`: `holders`. Returns, for hidden.py,
+    [(Instance record, its objects)], [(Object record, a copy of it)] and the set of the objects that collection
+    instances show."""
     recs = manifest.get("instances") or []
     if not recs:
         return [], [], set()
@@ -229,7 +251,7 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
         parent = above = None
         if rec["parent"] and not bone:
             parent = holder_of(rec["parent"])
-            above = parent.matrix_world.copy()
+            above = held[rec["id"]]
         elif group is not None and not rec["parent"]:
             parent, above = empties[group], worlds[group]
         items = rec.get("items")
@@ -243,7 +265,7 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
             for item in items:
                 its += show(key, item, label, its[0], world)
         if bone:
-            cameras.place(its[0], rec, holder_of, report, its[0].matrix_basis.copy())
+            cameras.place(its[0], rec, holder_of, report, its[0].matrix_basis.copy(), held[rec["id"]])
         rows.append((rec, its))
         report.instances[rec["id"]] = {"object": its[0].name, "of": label, "count": 1 if items is None else len(items),
                                        "collection": colls[key].name if key in colls else None}

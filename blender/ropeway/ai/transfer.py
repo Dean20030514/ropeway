@@ -493,7 +493,7 @@ def export_to_daz(call):
 
 MOTION_UNDO = "Ropeway apply_motion"
 MOTION_FILES = (".bvh", ".fbx")
-MAX_BONES = 200  # = the catalog's bones maxItems
+MAX_BONES = 200  # = the maxItems of bones in spec/tools-blender.json
 
 
 def motion_file(path):

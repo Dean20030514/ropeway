@@ -250,7 +250,7 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     (spec/FORMAT.md "Clothing")."""
     if obj is None or obj.type != "MESH":
         raise ClothingError("select the mesh to send to Daz as clothing")
-    if obj.get("dbb_id") or obj.get("dbb_geometry_url"):
+    if exporter.from_daz(obj):
         raise ClothingError(f"{obj.name} came from Daz; send changes to it as morphs (File > Export > Daz Morph and "
                             "Pose)")
     if figure is None:

@@ -405,8 +405,8 @@ class BlenderExtensionTest(unittest.TestCase):
                 own(None, ["Crate", name])
         for given, words in ((dict(alone, object="Genesis 9"), "object do not apply to cameras alone"),
                              (dict(alone, replace=True, pose_name="P"), "replace, pose_name do not apply to cameras"),
-                             (dict(alone, map_size=1024), "map_size do not apply to cameras alone"),
-                             (dict(alone, projection="figure"), "projection do not apply to cameras alone"),
+                             (dict(alone, map_size=4096), "map_size do not apply to cameras alone"),
+                             (dict(alone, projection="dress_loose"), "projection do not apply to cameras alone"),
                              (dict(alone, frame_start=1), "frame_start and frame_end apply only with animation"),
                              ({"cameras": ["Cam"]}, "give folder (a new folder for the package): cameras alone"),
                              ({"cameras": ["Cam"], "figure": "Genesis 9", "content_dir": "C:/L"},
@@ -417,7 +417,7 @@ class BlenderExtensionTest(unittest.TestCase):
                              (dict(crate, figure="Genesis 9", pose=True, cameras=["Cam"]),
                               "figure, cameras, pose do not apply to props"),
                              (dict(crate, object="Crate"), "object do not apply to props"),
-                             (dict(crate, save_clothing=True), "save_clothing do not apply to props"),
+                             (dict(crate, save_clothing=False), "save_clothing do not apply to props"),
                              ({"props": ["Crate"]}, "give folder (a new folder for the package): props"),
                              (dict(crate, save_props=True), "give content_dir to save the props in"),
                              (dict(alone, save_props=True), "save_props apply only to props")):
@@ -505,6 +505,27 @@ class BlenderExtensionTest(unittest.TestCase):
                              ({"frame_start": 1}, "apply only with animation: true"), ({}, "nothing to send")):
             with self.assertRaisesRegex(ValueError, words):
                 calls.export_kind(dict(given, content_dir="C:/L"), *lists)
+
+    def test_export_defaults(self):
+        """Rule B14: an option written out at the schema's own default is no option of another kind of export."""
+        props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
+        bridge = constants("transfer.py")
+        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS", "PROP_OPTIONS")]
+        defaults = {k: v["default"] for k, v in props.items() if "default" in v}
+        self.assertGreaterEqual(set(defaults), {"map_size", "projection", "save_clothing", "smoothing", "face_groups",
+                                                "content_type", "save_props", "replace"})
+        asked = {"figure": {"content_dir": "C:/L", "shape_keys": ["Belly"]},
+                 "clothing": {"content_dir": "C:/L", "figure": "Genesis 9"},
+                 "cameras": {"folder": "C:/out", "cameras": ["Cam"]}, "props": {"folder": "C:/out", "props": ["Crate"]}}
+        for kind, given in asked.items():
+            self.assertEqual(calls.export_kind({**defaults, **given}, *lists), kind)
+        other = {"map_size": 4096, "projection": "dress_loose", "save_clothing": False, "smoothing": False,
+                 "face_groups": "blender", "content_type": "Follower/Hair", "pose_name": "P"}
+        for kind, wrong in (("figure", set(bridge["CLOTHING_OPTIONS"])), ("clothing", {"map_size", "pose_name"}),
+                            ("cameras", set(other)), ("props", set(other))):
+            for key in wrong:
+                with self.assertRaisesRegex(ValueError, key):
+                    calls.export_kind({**defaults, **asked[kind], key: other[key]}, *lists)
 
     def test_guide_rows(self):
         """Rules B14 and S23: export_to_daz takes the arguments each row of the round trip guide's table names."""

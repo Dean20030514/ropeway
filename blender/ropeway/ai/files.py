@@ -261,6 +261,49 @@ def planned_files(op_name, select_option, path, ext, options):
     return files
 
 
+def lost_shape_keys(objects, ext, op_name, options):
+    """B16: a note on the meshes whose shape keys the file will not hold, or None: the exporters drop them without a word.
+    Measured on 5.2 and 5.3: FBX when it applies any modifier (an Armature modifier becomes a skin instead), glTF when
+    the modifiers it applies change the mesh's vertices, .obj always, USD never."""
+    props = operator(op_name).get_rna_type().properties
+
+    def on(name):
+        p = props[name]
+        return options.get(name, p.default_flag if p.type == "ENUM" and p.is_enum_flag else p.default)
+
+    def fbx(obj):
+        mods = [m for m in obj.modifiers if (m.show_render or m.show_viewport)
+                and not (m.type == "ARMATURE" and "ARMATURE" in on("object_types"))]
+        if on("use_subsurf"):  # one of these is written as a subdivision instead
+            own = [m for m in mods if m.type == "SUBSURF" and m.subdivision_type == "CATMULL_CLARK"]
+            mods = [m for m in mods if m not in own[:1]]
+        return bool(mods)
+
+    def gltf(obj):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(depsgraph)
+        try:
+            return ev.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph).shape_keys is None
+        finally:
+            ev.to_mesh_clear()
+
+    drops, how = None, None
+    if ext == ".obj":
+        drops = lambda _obj: True  # noqa: E731
+    elif ext == ".fbx" and on("use_mesh_modifiers"):
+        drops, how = fbx, "use_mesh_modifiers"
+    elif op_name == "export_scene.gltf" and on("export_apply"):
+        drops, how = gltf, "export_apply"
+    lost = [o.name for o in objects if drops and o.type == "MESH" and o.data.shape_keys
+            and len(o.data.shape_keys.key_blocks) > 1 and drops(o)]
+    if not lost:
+        return None
+    names = ", ".join(lost[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+    return f"the file does not hold the shape keys of {names}: " + (
+        f"applying modifiers drops them ({how} false keeps them and leaves the modifiers out)" if how else
+        "an .obj has none")
+
+
 def export_file(call):
     a = call.arguments
     path, ext = new_path(a["file"], tuple(EXPORTERS))
@@ -284,6 +327,9 @@ def export_file(call):
         preview = {"tool": "export_file", "file": clip(path, tools.MAX_PATH), "objects": names[:MAX_LISTED],
                    "object_count": len(names), "will_overwrite": [file_row(f) for f in existing[:20]],
                    "overwrite_count": len(existing)}
+        lost_note = lost_shape_keys(objects, ext, op_name, options)
+        if lost_note:
+            preview["note"] = lost_note
         now = {"files": {f: stat_of(f) for f in files}, "objects": [object_id(o) for o in objects],
                "options": a.get("options", {}), "file": path}
         gated = confirm_gate(call, bool(existing), now, preview)
@@ -305,6 +351,8 @@ def export_file(call):
            "written_count": len(written), "overwritten": [n for n in written if n in before][:MAX_LISTED],
            "seconds": seconds}
     notes = []
+    if lost_note:
+        notes.append(lost_note)
     if skipped:
         notes.append("hidden children were not exported: " + ", ".join(skipped[:10]))
     kept = sorted(n for n in after if n.startswith("textures" + os.sep) and n not in written and n in before)
@@ -364,9 +412,10 @@ def delete_objects(call):
                     affected.append({"object": obj.name, kind: owner.name, "points_at": names})
     others = sorted({s.name for o in doomed for s in o.users_scene if s != scene})
     rows = [{"name": o.name, "type": o.type, "parent": o.parent.name if o.parent else None} for o in doomed]
+    lists = {"children_kept": [c.name for c in kept_children], "data_left_unused": sorted(unused), "affected": affected}
     preview = {"tool": "delete_objects", "will_delete": rows[:MAX_LISTED], "count": len(rows),
-               "children_kept": [c.name for c in kept_children][:MAX_LISTED],
-               "data_left_unused": sorted(unused)[:MAX_LISTED], "affected": affected[:MAX_LISTED],
+               **{key: items[:MAX_LISTED] for key, items in lists.items()},
+               **{f"{key}_total": len(items) for key, items in lists.items() if len(items) > MAX_LISTED},
                "scene_camera": scene.camera is not None and scene.camera.as_pointer() in gone,
                "also_in_scenes": others, "note": UNDO_NOTE}
     now = {"file": bpy.data.filepath, "scene": scene.name, "doomed": [object_id(o) for o in doomed],

@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """set_keyframes (spec/SERVER.md rule B19) and the animation get_object_details reports (B3), run by listen.py on
-Blender's main thread inside the context override of B2; bridge.apply_motion (B22) keeps and puts back key points with
+Blender's main thread inside the context override of B2; transfer.apply_motion (B22) keeps and puts back key points with
 points_of and put_points.
 
 Keys go in with keyframe_insert on the property's own struct, which makes the action, its slot and the F-curve when
@@ -19,8 +19,8 @@ from . import ToolError, edit, sliders, tools
 from ..rigify_rig import channelbag
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
-INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum
-MAX_KEYS = 1000  # = catalog.MAX_KEYS: keys in one call
+INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the enum in spec/tools-blender.json
+MAX_KEYS = 1000  # keys in one call, = spec/tools-blender.json
 MAX_FRAME = 1048574  # Blender's last frame
 MODES = ("OBJECT", "POSE")  # Edit and Sculpt Mode keep their data apart, with undo steps of their own (B6)
 FRAME_TOLERANCE = 1e-3
@@ -87,11 +87,11 @@ def resolve(where, owner, path):
     if slider:  # B23
         keyable(slider.rig)
         return slider.rig, slider.path, None, slider, 0
-    head, name, index = edit.split_path(path)
+    head, name, index = edit.split_path(owner, path)
     struct = edit.struct_at(where, owner, head)
     prop = struct.bl_rna.properties.get(name)
     if prop is None or name == "rna_type":
-        raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}")
+        raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}{sliders.hint(struct, path)}")
     if not prop.is_animatable:
         raise invalid(f"{where}: {name!r} cannot be animated")
     keyable(struct.id_data)

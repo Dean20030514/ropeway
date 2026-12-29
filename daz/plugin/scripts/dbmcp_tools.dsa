@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// The tools for AI assistants in Daz Studio (plan item 2; spec/SERVER.md "DAZ Studio tools"). dsp_Ropeway.dll runs
+// The tools for AI assistants in Daz Studio (mcp 2; spec/SERVER.md "DAZ Studio tools"). dsp_Ropeway.dll runs
 // this script on the main thread for each request it claimed, one at a time, with getArguments()[0] as the job:
 //   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, rawScripts}
 // It writes {"ok": true, "content": [...]} or {"ok": false, "error": {"code", "message"}} to job.outFile as ASCII
@@ -2601,6 +2601,9 @@
         var preview = {tool: "delete_nodes", will_delete: rows.slice(0, MAX_LISTED), count: rows.length,
                        bones: doomed.length - rows.length, affected: affected.slice(0, MAX_LISTED),
                        viewport_camera: !!camera && !!gone[camera.elementID], note: DELETE_NOTE};
+        if (affected.length > MAX_LISTED) {
+            preview.affected_total = affected.length;
+        }
         var ids = doomed.map(function (n) { return n.elementID; });
         var now = {file: slashes(Scene.getFilename() || ""), affected: affected,
                    doomed: doomed.map(function (n) { return [n.elementID, n.getName()]; })};

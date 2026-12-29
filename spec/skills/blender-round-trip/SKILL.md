@@ -21,7 +21,9 @@ tools belong to the Blender server; without that server, ask the user to connect
     morphs in use; `animation` sends the play range. `hd` is large: only when the user wants the HD shape.
 - Again: `export` with `update` `"pose"` changes the figure that is in Blender already, instead of adding a second one.
 - The figure changed its shape or its materials in Daz Studio: send it whole again with `import` `{"update_figure": true}`
-  or `{"update_materials": true}`; both are refused rather than lose what the user sculpted.
+  or `{"update_materials": true}`; both are refused rather than lose what the user sculpted. For the shape give `export`
+  the same `sliders` and morphs as the first time, else it is refused too. The pose and animation in Blender stay: send
+  those with `update` `"pose"`.
 - An answer `running` with a job is normal: call `wait_for_job` until it gives the result.
 - Read the result's warnings and tell the user those that matter.
 

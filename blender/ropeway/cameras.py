@@ -69,10 +69,20 @@ def build_cameras(context, manifest, collection, parent_of, report):
     return out
 
 
-def place(obj, rec, parent_of, report, world=None):
+def holder_matrix(rec, parent_of):
+    """The world matrix of what the record `rec` hangs on, as last evaluated or set: of the end of its bone, which is what
+    Blender hangs a child on, or of the object."""
+    target, bone = parent_of(rec["parent"]), rec.get("parent_bone")
+    if bone and target.type == "ARMATURE" and bone in target.data.bones:
+        pb = target.pose.bones[bone]
+        return target.matrix_world @ pb.matrix @ Matrix.Translation((0.0, pb.bone.length, 0.0))
+    return target.matrix_world.copy()
+
+
+def place(obj, rec, parent_of, report, world=None, holder=None):
     """Parent the camera, light or object `obj` as its record `rec` says (to the object `parent_of` gives for the
     parent's id; to its bone when that is an armature that has it, warned otherwise), then put it at the record's world
-    matrix, or at `world` (Blender's). Posed bones and the parent's place are as last evaluated or set."""
+    matrix, or at `world` (Blender's), while what it hangs on is at `holder` (without it, at its holder_matrix)."""
     target = parent_of(rec["parent"]) if rec.get("parent") else None
     bone = rec.get("parent_bone")
     if target is not None:
@@ -84,15 +94,15 @@ def place(obj, rec, parent_of, report, world=None):
             report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
     if world is None:
         world = Matrix(C.blender_matrix(rec["world_matrix"]))
-    obj.matrix_world = world
-    if target is not None:
-        holder = target.matrix_world
-        if obj.parent_type == "BONE":
-            pb = target.pose.bones[obj.parent_bone]
-            holder = holder @ pb.matrix @ Matrix.Translation((0.0, pb.bone.length, 0.0))
-        local = holder.inverted_safe() @ world
-        if skewed(local):
-            obj.matrix_parent_inverse, obj.matrix_basis = local, Matrix.Identity(4)
+    if holder is None:
+        obj.matrix_world = world  # it stands there at once, for what is hung on it next
+    if target is None:
+        return
+    local = (holder or holder_matrix(rec, parent_of)).inverted_safe() @ world
+    if skewed(local):
+        obj.matrix_parent_inverse, obj.matrix_basis = local, Matrix.Identity(4)
+    elif holder is not None:
+        obj.matrix_basis = local
 
 
 def skewed(m):

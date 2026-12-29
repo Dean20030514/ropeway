@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The tools AI assistants call through the MCP server (spec/SERVER.md rules B3 to B22; tools.py lists them), whose
+"""The tools AI assistants call through the MCP server (spec/SERVER.md rules B3 to B23; tools.py lists them), whose
 definitions are spec/tools-blender.json.
 
 Here: what the tools answer with, `ToolError`, `text()` and `image()`. This file and pyrun.py (running the user's

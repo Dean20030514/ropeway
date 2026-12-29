@@ -26,8 +26,8 @@ from . import ToolError, edit, files, tools
 
 num, clip, invalid = tools.num, tools.clip, tools.invalid
 
-OPS = ("add", "set", "remove", "move", "apply")  # = catalog.MODIFIER_OPS
-MAX_CHANGES = 32  # = catalog.MAX_MODIFIER_CHANGES
+OPS = ("add", "set", "remove", "move", "apply")  # = spec/tools-blender.json
+MAX_CHANGES = 32  # = spec/tools-blender.json
 KEYS = {"add": ("type", "modifier", "settings", "index"), "set": ("modifier", "settings"), "remove": ("modifier",),
         "move": ("modifier", "index"), "apply": ("modifier",)}
 REQUIRED = {"add": ("type",), "set": ("modifier", "settings"), "remove": ("modifier",),

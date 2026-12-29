@@ -933,6 +933,14 @@ def main():
     checks["negative_scales_not_changed"] = negative("scales_not_changed", resend, "_rescale",
                                                      lambda real: lambda rig, old, new: {})["scales"] > RED
 
+    # an update leaves the package's animation out, and says so
+    fresh_file()
+    still, animated = (write(synth.cube_figure_package(sliders=True, animated=on)) for on in (False, True))
+    importer.import_package(still, bpy.context)
+    told = [importer.import_package(p, bpy.context, update_figure=True)["warnings"] for p in (still, animated)]
+    info["update_animated"] = told
+    checks["animation_left_out_is_said"] = [sum("animation is not applied" in w for w in ws) for ws in told] == [0, 1]
+
     _ext.finish(args, checks, info, *([args["out"]] if "out" in args else []))
 
 

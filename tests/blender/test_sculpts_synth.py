@@ -294,7 +294,7 @@ def main():
         "Sculpt 2" not in mesh.data.shape_keys.key_blocks
     link = importlib.import_module(_ext.MODULE + ".link")
     asked = []
-    link.send_to_daz = lambda root, manifest: asked.append(manifest) or ("waiting", "")
+    link.send_to_daz = lambda root, manifest, **_: asked.append(manifest) or ("waiting", "")
     bpy.ops.export_scene.dbb_send_to_daz("EXEC_DEFAULT")
     checks["one_click"] = lifts(mesh, "Sculpt 2") == LIFT and max_error(cm(mesh), looks) < TOL_CM and len(asked) == 1
     with open(asked[0], encoding="utf-8") as f:

@@ -31,7 +31,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntPropert
 from bpy_extras.io_utils import ImportHelper
 
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, props, rigify_rig, \
-    rollback, sculpts, shapes
+    rollback, sculpts, sent, shapes
 from .ai import tools
 from .dbb_format import dson, ifacialmocap, retarget
 from .language import draw_text, some, ui
@@ -679,6 +679,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        before = sent.marks(bpy.data.objects)
         if self.basis and not self.basis_name.strip():
             _say(self, "ERROR", "Give the sculpt on the Basis a name")
             return {"CANCELLED"}
@@ -699,7 +700,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         if result["basis_moved"]:
             tools.push_undo("Sculpt to Shape Key")
         self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir)
+        _report_sent(self, result, self.send, content_dir, before)
         return {"FINISHED"}
 
 
@@ -716,9 +717,10 @@ WRITTEN = {"morph": "morph {}", "pose": "pose {}", "displacement": "displacement
            "shape": "shape {}", "prop": "prop {}", "camera": "camera {}"}
 
 
-def _report_sent(op, result, send, content_dir):
+def _report_sent(op, result, send, content_dir, before):
     """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
-    answer). `content_dir` None: nothing went into a content directory (cameras, or props that are not saved)."""
+    answer). `content_dir` None: nothing went into a content directory (cameras, or props that are not saved).
+    `before`: the marks (sent.marks) before the export, which come back when Daz cannot load it."""
     names = ", ".join([WRITTEN[a["type"]].format(a["target_label"] if a["type"] == "prop" else a["name"])
                        for a in result["assets"]]
                       + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])])
@@ -730,7 +732,9 @@ def _report_sent(op, result, send, content_dir):
         _say(op, "INFO", f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}", warnings)
         return
     try:
-        state, text = link.send_to_daz(link.mailbox_root(), manifest)
+        noted = sent.marks(bpy.data.objects)
+        state, text = link.send_to_daz(link.mailbox_root(), manifest,
+                                       on_failed=lambda: sent.take_back(bpy.data.objects, before, noted))
     except OSError as e:
         _say(op, "WARNING", f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
                             f"{manifest}", warnings)
@@ -747,7 +751,7 @@ def _chosen(context):
 
 
 def _is_own_mesh(obj):
-    return obj is not None and obj.type == "MESH" and not obj.get("dbb_id")
+    return obj is not None and props.can_go(obj)
 
 
 class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
@@ -864,6 +868,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        before = sent.marks(bpy.data.objects)
         if self.kind == "prop":
             try:
                 result = props.export_props(context, _chosen(context), content_dir, package_dir,
@@ -873,7 +878,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
                 return {"CANCELLED"}
             if self.save_prop:
                 self.keep_dir(context, content_dir)
-            _report_sent(self, result, self.send, content_dir if self.save_prop else None)
+            _report_sent(self, result, self.send, content_dir if self.save_prop else None, before)
             return {"FINISHED"}
         smoothing = None
         if self.smoothing:
@@ -888,7 +893,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir)
+        _report_sent(self, result, self.send, content_dir, before)
         return {"FINISHED"}
 
 
@@ -952,6 +957,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
 
     def execute(self, context):
         package_dir = bpy.path.abspath(self.package_dir or cameras_package_dir()).rstrip("\\/")
+        before = sent.marks(bpy.data.objects)
         try:
             result = exporter.export_cameras(
                 context, _selected_cameras(context), package_dir, animation=self.animation,
@@ -960,7 +966,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
         except Exception as e:  # every refusal is a message, not a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        _report_sent(self, result, self.send, None)
+        _report_sent(self, result, self.send, None, before)
         return {"FINISHED"}
 
 
@@ -1055,9 +1061,9 @@ class DBB_PT_link(bpy.types.Panel):
         if target is not None:  # where Send to Daz saves (plan item 12.2)
             draw_text(layout, context, f"Saves into {target}" if target else
                       "No Daz content directory yet: Send to Daz asks", "FILE_FOLDER")
-        sent = link.sent_status()
-        if sent:  # the last send to Daz: waiting, then Daz's answer
-            draw_text(layout, context, *sent)
+        last = link.sent_status()
+        if last:  # the last send to Daz: waiting, then Daz's answer
+            draw_text(layout, context, *last)
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
         waiting = link.unsent(root) if prefs else None
         if waiting:  # rule M20
@@ -1074,7 +1080,7 @@ class DBB_PT_link(bpy.types.Panel):
             on = bool(importer.limits_state(rig))
             layout.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
                             icon="CON_ROTLIMIT", depress=on)
-        if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
+        if link.last_message() and not (last and link.last_message().endswith(last[0])):
             draw_text(layout, context, link.last_message())
         if link.unsure() is not None:  # root plan item 83
             layout.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")

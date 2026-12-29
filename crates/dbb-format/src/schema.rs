@@ -379,6 +379,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         nv("face_groups", "string", &FACE_GROUPS),
         no("content_type", "string"),
         no("shown", "map<array<number>>"),
+        no("in_world", "boolean"),
     ]),
     ("Smoothing", &[yv("type", "string", &SMOOTHING_TYPES), y("iterations", "integer"), y("collide", "boolean"),
         y("collision_iterations", "integer"), no("collision_item", "string|null")]),
@@ -1770,8 +1771,12 @@ fn prop_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     }
 }
 
-/// Rule 28: only a pose asset has `shown`; its keys are channel URLs, each with one value or one per frame.
+/// Rule 28: only a pose asset has `shown`, and only an animated one `in_world`; the keys of `shown` are channel URLs, each
+/// with one value or one per frame.
 fn shown_rule(asset: &Value, path: &str, timeline: Option<&Value>, errors: &mut Vec<String>) {
+    if asset.get_some("in_world").is_some() && (s(asset, "type") != "pose" || timeline.is_none()) {
+        errors.push(format!("{path}: in_world is only for animated poses"));
+    }
     let Some(shown) = asset.get_some("shown") else { return };
     if s(asset, "type") != "pose" {
         errors.push(format!("{path}: shown is only for pose assets"));

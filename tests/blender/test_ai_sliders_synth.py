@@ -145,6 +145,11 @@ def main():
         no["group"] = refusal(lambda: put(rig, '["face"]', 0.5))
         no["own"] = refusal(lambda: put(rig, '["dbb_id"]', 0.5))
         no["hidden"] = refusal(lambda: put(rig, f'["{importer.arkit.own_property("CubeFigure:Smile")}"]', 0.5))
+        no["bare"] = refusal(lambda: put(mesh, "smile", 0.5))  # as a property of the object
+        no["words"] = refusal(lambda: put(rig, "Cube Smile", 0.5))
+        no["bare key"] = refusal(lambda: tool("anim", "set_keyframes", keys=[
+            {"object": rig.name, "path": "jawOpen", "frames": [1], "values": [0.5]}]))
+        no["bare elsewhere"] = refusal(lambda: put(other, "smile", 0.5))
         no["other"] = refusal(lambda: put(other, SMILE, 0.5))
         no["scene"] = refusal(lambda: tool("edit", "set_properties", changes=[{"path": SMILE, "value": 0.5}]))
         no["second"] = refusal(lambda: tool("edit", "set_properties", changes=[
@@ -154,6 +159,8 @@ def main():
             {"object": rig.name, "path": SMILE, "value": 0.1},
             {"object": rig.name, "path": "rotation_mode", "value": "SIDEWAYS"}]))
         checks["nothing_changed"] = not [k for k, v in no.items() if v.startswith(("CHANGED", "TAKEN"))]
+        checks["written_without_brackets"] = all(f"brackets and quotes: {path} (" in no[k] for k, path in (
+            ("bare", SMILE), ("words", SMILE), ("bare key", '["jawOpen"]'))) and "slider" not in no["bare elsewhere"]
         checks["refused"] = f"similar: {SMILE}" in no["group"] and "goes from 0 to 1 in Daz Studio, no further" in no["arkit"] and no["text"].endswith(
             "takes a number") and no["yes"].endswith("takes a number") and f"similar: {SMILE}" in no["wrong"] and \
             f"similar: {HAPPY}" in no["label"] and "has no slider 'dbb_id'" in no["own"] and "has no slider" in no[

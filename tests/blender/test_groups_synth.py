@@ -185,6 +185,22 @@ def main():
     info["drawn"] = drawn
     checks["copies_in_place"] = all(ok and e < TOL_CM for ok, e in drawn.values())
     copies = [o for o in bpy.data.objects if "dbb_instance_of" in o]
+    props, clothing = (importlib.import_module(f"{_ext.MODULE}.{m}") for m in ("props", "clothing"))
+    daz = importlib.import_module(_ext.MODULE + ".daz")
+    transfer = importlib.import_module(_ext.MODULE + ".ai.transfer")
+    copy_ = obj(r, "OfA")  # a copy came from Daz as what it is a copy of did: it never goes back as made in Blender
+
+    def refused(call):
+        try:
+            call()
+        except Exception as e:
+            return str(e)
+        return None
+    info["a_copy_sent"] = [props.can_go(copy_), daz._is_own_mesh(copy_),
+                           refused(lambda: clothing.plan_clothing(bpy.context, copy_, None, tmp, tmp)),
+                           refused(lambda: transfer.prop_objects(bpy.context.scene, [copy_.name]))]
+    checks["a_copy_is_not_made_in_blender"] = info["a_copy_sent"][:2] == [False, False] and \
+        all(m and "came from Daz" in m for m in info["a_copy_sent"][2:])
     checks["linked_and_unmarked"] = obj(r, "OfA").data == obj(r, "A").data and len(copies) == 2 + 7 + 7 + 1 + 1 + 1 + 1 + 201 and \
         all(k == "dbb_instance_of" for o in copies for k in o.keys() if k.startswith("dbb_"))
     view, render = looks()
@@ -237,6 +253,14 @@ def main():
     info["on_the_bone"] = off(on_bone, moved(fi["OnBone"], points))
     checks["an_instance_on_a_bone"] = info["on_the_bone"] < TOL_CM and on_bone.parent_bone == "upper"
     twin = obj(r, "Twin")
+
+    def hung(report, rids):  # how they hang on what holds them, whatever the figure does now
+        return {rid: (o.parent.name, o.parent_type, o.parent_bone, o.matrix_parent_inverse @ o.matrix_basis)
+                for rid, o in ((rid, obj(report, rid)) for rid in rids)}
+
+    def apart(a, b):
+        return max(9.0 if a[k][:3] != b[k][:3] else max(abs(x - y) for p, q in zip(a[k][3], b[k][3]) for x, y in zip(p, q))
+                   for k in a)
     want = axes.point_to_blender([fi["Twin"][i][3] for i in range(3)])
     checks["the_empty_is_where_the_instance_is"] = (twin.matrix_world.translation - Vector(want)).length < 1e-5
     view, render = looks()
@@ -291,6 +315,46 @@ def main():
     info["pose_update_unseen"] = [u["warnings"], max_error(before, shown_by(obj(r, "Twin"))[body])]
     checks["posed_while_not_selected"] = not u["warnings"] and info["pose_update_unseen"][1] > 1.0
 
+    # what an instance hangs on may not stand as it did in Daz Studio: at rest (Apply Daz Pose off), or at another frame
+    # (Use Daz Frame Rate off). It hangs there as it did in Daz all the same.
+    for name, make, options in (("at_rest", lambda: synth.cube_posed_package(9, shirt=True), {"apply_daz_pose": False}),
+                                ("another_frame_rate", lambda: synth.cube_figure_package(sliders=True, animated=True, shirt=True),
+                                 {"set_timeline": False})):
+        objs = copy.deepcopy(make())
+        held = prop(objs, "Held", at(20, 10, 0, 40, 2))
+        held["parent"], held["parent_bone"] = "CubeFigure", "upper"
+        prop(objs, "Loose", at(50, 0, 0))
+        instance(objs, "OnBone", at(30, 20, 0, 40, 2), "Loose", parent="CubeFigure", parent_bone="upper")
+        instance(objs, "OnHeld", at(35, 20, 0, 10, 2), "Loose", parent="Held")
+        instance(objs, "FigureOnBone", at(0, 60, 0, 10, 2), "CubeShirt", parent="CubeFigure", parent_bone="upper")
+        rids = ("OnBone", "OnHeld", "FigureOnBone")
+        want = hung(fresh(objs, subdivision=False)[1], rids)
+        folder = write(objs)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        importer = _ext.install()
+        bpy.context.scene.render.fps = 10
+        bpy.context.scene.frame_set(4)
+        got = hung(importer.import_package(folder, bpy.context, subdivision=False, **options), rids)
+        info["hung_" + name] = apart(want, got)
+        checks["they_hang_as_in_daz_" + name] = info["hung_" + name] < 1e-5
+
+    # a group in the hand: what is in it hangs on the bone, so it would be an empty with nothing on it
+    objs = copy.deepcopy(synth.cube_figure_package())
+    for rid in ("Sword", "Shield", "Cup"):
+        prop(objs, rid, at(20, 10, 0))["parent"] = "CubeFigure"
+    prop(objs, "Rock", at(50, 0, 0))
+    instance(objs, "Rock2", at(60, 0, 0), "Rock")
+    group(objs, "InHand", at(20, 10, 0), ["Sword"])
+    group(objs, "AroundIt", at(20, 10, 0), ["InHand", "Shield"])
+    group(objs, "Shown", at(20, 10, 0), ["Cup"])  # an instance shows it
+    instance(objs, "Shown2", at(90, 10, 0), "Shown")
+    group(objs, "Loose", at(), ["Rock2"])
+    group(objs, "Outer", at(), ["Loose"])
+    r = fresh(objs)[1]
+    info["groups_made"] = sorted(r["groups"]), sorted(o.name for o in bpy.data.objects if o.type == "EMPTY")
+    checks["no_empty_for_a_group_in_the_hand"] = info["groups_made"][0] == ["Loose", "Outer", "Shown"] and \
+        not {"InHand", "AroundIt"} & set(info["groups_made"][1]) and obj(r, "Sword").parent is not None
+
     # geograft, shell and strands go along; the geograft's own object, drawn as part of the body, does not show
     objs = copy.deepcopy(synth.cube_figure_package(graft=True, shell=True, hair=True))
     instance(objs, "Twin", at(100, 0, 0), "CubeFigure")
@@ -330,7 +394,6 @@ def main():
         max(abs(want[i][j] - got[i][j]) for i in range(3) for j in range(4)) < TOL_CM
 
     # ---- the AI tool's result: one row for each (rule B13)
-    transfer = importlib.import_module(_ext.MODULE + ".ai.transfer")
     objs = (copy.deepcopy(manifest), {})
     objs[0].update(objects=[], cameras=[], lights=[])
     prop(objs, "Chair", at())

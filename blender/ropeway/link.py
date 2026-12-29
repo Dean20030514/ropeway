@@ -178,13 +178,13 @@ def forget_unsent(root, manifest):
 WAITING_TEXT = "Waiting for Daz Studio to load it"
 
 
-def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S):
+def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, on_failed=None):
     """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user, at once: "pending" (no Daz
     listens: the request stays for the plugin or for Load from Blender) or "waiting".
 
     poll_sent() (a timer in an interactive Blender) settles a waiting one, and last_sent(), sent_status() and
     last_message() then say how: "loaded" / "failed" (Daz replied), "pending" (none claimed it in time), "no_reply"
-    (claimed, no reply yet).
+    (claimed, no reply yet). `on_failed()` is called when Daz replied that it could not load it.
     """
     _stop_polling()
     _sent.clear()
@@ -194,7 +194,8 @@ def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S)
     if not mailbox.listeners(root, "daz"):
         return _settle("pending", "Daz Studio is not listening: in Daz Studio run Load from Blender, "
                                   "it loads this package without asking for a file")
-    _wait.update(root=root, id=request["id"], started=time.monotonic(), claimed=None, claim_wait_s=claim_wait_s)
+    _wait.update(root=root, id=request["id"], started=time.monotonic(), claimed=None, claim_wait_s=claim_wait_s,
+                 on_failed=on_failed)
     _sent.update(state="waiting", text=WAITING_TEXT)
     if not bpy.app.background:
         bpy.app.timers.register(_poll_tick, first_interval=POLL_S)
@@ -212,6 +213,8 @@ def poll_sent():
         text, warnings = mailbox.reply_text(reply), reply["warnings"]
         if warnings:
             text = f"{text} ({len(warnings)} warnings: {'; '.join(warnings[:3])})"
+        if not reply["ok"] and _wait["on_failed"]:
+            _wait["on_failed"]()
         return _settle("loaded" if reply["ok"] else "failed", text, reply)
     now = time.monotonic()
     if _wait["claimed"] is None and mailbox.is_claimed(root, "daz", rid):

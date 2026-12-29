@@ -239,12 +239,22 @@ def main():
         checks["fps24"] = m24["timeline"]["fps"] == 24.0 and times_ok
         scene.render.fps = 30
 
+        # rule 28: its place is the world's, unless what it hangs on came from Daz (dbb_import.js warns with it)
+        checks["in_the_world"] = m["assets"][0].get("in_world") is True
+        holder = bpy.data.objects.new("Row", None)
+        scene.collection.objects.link(holder)
+        arm.parent = holder
+        checks["on_my_own_empty_too"] = export("OnMine", animation=True)[1]["assets"][0].get("in_world") is True
+        holder["dbb_id"] = "Row"
+        checks["not_on_what_came_from_daz"] = "in_world" not in export("OnDaz", animation=True)[1]["assets"][0]
+        arm.parent = None
+
         # a figure imported without Object.node: its movement stays out, with a warning
         del arm["dbb_node"]
         r_old, m_old = export("NoNode", animation=True)
         old, _s, _t = preset_frames(r_old["assets"][0]["path"], m_old["timeline"])
         checks["no_node_warned"] = any("rotation order" in w for w in r_old["warnings"]) and \
-            not any(k.startswith(FIGURE) for k in old[0])
+            not any(k.startswith(FIGURE) for k in old[0]) and "in_world" not in m_old["assets"][0]
 
     _ext.finish(args, checks, info)
 

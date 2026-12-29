@@ -30,6 +30,8 @@ REST = "dbb_rest"  # on a mesh: float32 x, y, z of every vertex (Blender metres)
 HD_REST = "dbb_rest_hd"
 SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones": {name: [x, y, z]}}, 1 left out
 KEYS = "dbb_sent_keys"  # on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio}]
+DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
+PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
 SUMS = 32  # how many numbers `sums` gives
 
 
@@ -94,6 +96,33 @@ def put_sculpt(obj, name, key, value):
     """Note that Daz Studio has the shape key `key` of `obj` as the morph `name`, at `value`."""
     notes = {**sculpts(obj), name: {"key": key, "value": float(value)}}
     obj[KEYS] = [{"name": n, **v} for n, v in notes.items()]
+
+
+def marks(objects):
+    """What the marks of the last export say on each of `objects`: {name: {mark: its value, None without it}}."""
+    out = {}
+    for obj in objects:
+        keys = [{"name": n, **v} for n, v in sculpts(obj).items()] or None
+        found = {KEYS: keys, DAZ_SHAPE: obj.get(DAZ_SHAPE), PROP: obj.get(PROP)}
+        if any(v is not None for v in found.values()):
+            out[obj.name] = found
+    return out
+
+
+def take_back(objects, before, noted):
+    """Daz Studio could not load a package: the marks its export made (`marks` before and after it) go back, so the next
+    one sends the same again. One changed since then stays."""
+    now = marks(objects)
+    none = {KEYS: None, DAZ_SHAPE: None, PROP: None}
+    for obj in objects:
+        old, new, is_now = (m.get(obj.name, none) for m in (before, noted, now))
+        for key in none:
+            if old[key] == new[key] or is_now[key] != new[key] or obj.library is not None:
+                continue
+            if old[key] is None:
+                del obj[key]
+            else:
+                obj[key] = old[key]
 
 
 def put_scales(rig, figure, bones):

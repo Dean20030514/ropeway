@@ -44,7 +44,7 @@ pub fn split_path(path: &str) -> Result<PropertyPath<'_>> {
     let letter = |c: char| c.is_ascii_alphabetic() || c == '_';
     if !name.starts_with(letter) || !name.chars().all(|c| letter(c) || c.is_ascii_digit()) {
         let path = Value::str(path).repr();
-        return Err(Error::Value(format!("{path} does not end in a property name (custom properties [\"...\"] cannot be set here)")));
+        return Err(Error::Value(format!("{path} does not end in a property name")));
     }
     Ok(PropertyPath { head, name, index })
 }
@@ -107,12 +107,25 @@ fn unique(names: Vec<&str>) -> Vec<&str> {
     out
 }
 
+/// Whether the option `key` has the default the tool's schema names: that says nothing of what the call sends, though
+/// models write defaults out (test_export_defaults of tests/test_blender_ext.py holds these to the schema)
+fn at_default(key: &str, value: &Value) -> bool {
+    match key {
+        "map_size" => value.as_int() == Some(2048),
+        "projection" | "face_groups" => value.as_str() == Some("figure"),
+        "content_type" => value.as_str() == Some("Follower/Wardrobe"),
+        "save_clothing" | "smoothing" => matches!(value, Value::Bool(true)),
+        _ => matches!(value, Value::Bool(false)),
+    }
+}
+
 /// What a call of export_to_daz sends (B14): "clothing" (`figure` given), "figure" (a figure's changes) or "cameras"
 /// (`cameras` without a figure's changes: a package of cameras only, plan item mcp 34), or "props" (`props` given, root
-/// plan item 101). Options of another kind, and options that do not go together, are refused.
+/// plan item 101). Options of another kind, unless at their defaults, and options that do not go together, are refused.
 pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'static str> {
     let given = |key: &str| arguments.get(key).is_some();
     let on = |key: &str| arguments.get(key).is_some_and(Value::truthy);
+    let set = |key: &str| arguments.get(key).is_some_and(|v| !at_default(key, v));
     let refuse = |message: String| Err(Error::Value(message));
     let changes = on("shape_keys") || on("pose") || on("bake_detail");
     let frames = given("frame_start") || given("frame_end");
@@ -122,8 +135,7 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
         let wrong: Vec<&str> = ["object", "figure", "cameras"]
             .into_iter()
             .chain(others)
-            .filter(|k| !["folder", "content_dir"].contains(k))
-            .filter(|k| !matches!(arguments.get(k), None | Some(Value::Bool(false))))
+            .filter(|k| !["folder", "content_dir"].contains(k) && set(k))
             .collect();
         if !wrong.is_empty() {
             return refuse(format!("{} do not apply to props: send them in a call of their own", unique(wrong).join(", ")));
@@ -152,8 +164,7 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
         let wrong: Vec<&str> = ["object", "replace"]
             .into_iter()
             .chain(options.figure.iter().chain(options.clothing).map(String::as_str))
-            .filter(|k| !options.cameras.iter().any(|c| c == k))
-            .filter(|k| !matches!(arguments.get(k), None | Some(Value::Bool(false))))
+            .filter(|k| !options.cameras.iter().any(|c| c == k) && set(k))
             .collect();
         if !wrong.is_empty() {
             return refuse(format!(
@@ -181,7 +192,7 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
         true => (options.figure, "do not apply to clothing (figure is given)"),
         false => (options.clothing, "apply only to clothing: give figure too"),
     };
-    let wrong: Vec<&str> = other.iter().map(String::as_str).filter(|k| given(k)).collect();
+    let wrong: Vec<&str> = other.iter().map(String::as_str).filter(|k| set(k)).collect();
     if !wrong.is_empty() {
         return refuse(format!("{} {reason}", wrong.join(", ")));
     }
@@ -243,6 +254,6 @@ mod tests {
             assert_eq!(own_property(path).as_deref(), name, "{path}");
         }
         let Err(Error::Value(message)) = split_path("[\"it's\"]") else { panic!("taken") };
-        assert_eq!(message, "'[\"it\\'s\"]' does not end in a property name (custom properties [\"...\"] cannot be set here)");
+        assert_eq!(message, "'[\"it\\'s\"]' does not end in a property name");
     }
 }

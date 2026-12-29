@@ -27,7 +27,7 @@ MESHES = {"cube": "Cube", "uv_sphere": "Sphere", "ico_sphere": "Icosphere", "cyl
           "plane": "Plane", "monkey": "Suzanne"}
 LIGHTS = {"point_light": ("POINT", "Point", 10.0), "sun_light": ("SUN", "Sun", 1.0),
           "spot_light": ("SPOT", "Spot", 10.0), "area_light": ("AREA", "Area", 10.0)}  # the Add menu's powers
-KINDS = tuple(MESHES) + ("empty", "camera") + tuple(LIGHTS)  # = catalog.BLENDER_KINDS (tests/test_blender_ext.py)
+KINDS = tuple(MESHES) + ("empty", "camera") + tuple(LIGHTS)  # = spec/tools-blender.json
 RENAME_KINDS = {"object": "objects", "mesh": "meshes", "curve": "curves", "armature": "armatures",
                 "camera": "cameras", "light": "lights", "material": "materials", "collection": "collections",
                 "image": "images", "node_group": "node_groups", "action": "actions", "world": "worlds"}
@@ -227,12 +227,12 @@ def create_object(call):
 
 # ---------------------------------------------------------------- set_properties (B8)
 
-def split_path(path):
+def split_path(owner, path):
     """'modifiers["A.B"].levels' -> ('modifiers["A.B"]', 'levels', None); 'location[2]' -> ('', 'location', 2)."""
     try:
         return calls.split_path(path)
     except ValueError as e:
-        raise invalid(str(e)) from None
+        raise invalid(f"{e}{sliders.hint(owner, path)}") from None
 
 
 def struct_at(where, owner, head):
@@ -311,14 +311,14 @@ class Change:
             p = p.parent
 
     def _check_rna(self):
-        head, name, index = split_path(self.path)
+        head, name, index = split_path(self.owner, self.path)
         struct = struct_at(self.where, self.owner, head)
         prop = struct.bl_rna.properties.get(name)
         if prop is None or name == "rna_type":
             near = [p.identifier for p in struct.bl_rna.properties
                     if name.casefold() in p.identifier.casefold() and p.identifier != "rna_type"][:10]
             raise self.fail(f"{type(struct).__name__} has no property {name!r}"
-                            + (f"; similar: {', '.join(near)}" if near else ""))
+                            + (f"; similar: {', '.join(near)}" if near else "") + sliders.hint(struct, self.path))
         if prop.type not in SETTABLE:
             hint = " (names: use rename_items)" if name == "name" else ""
             raise self.fail(f"{name!r} is a {prop.type.lower()} property: only booleans, numbers, enums and their "

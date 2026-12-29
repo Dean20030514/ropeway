@@ -448,6 +448,15 @@ def stretch_off(rig):
     return sorted(switches)
 
 
+def _place(rig, daz_rig, meta):
+    """Rigify keeps a new rig object's own transform (identity) and builds the bones in the metarig's object space: the
+    rig goes where the metarig, and so the figure, is (a figure away from the origin, or moved by its animation), and
+    hangs on what the figure hangs on (the hand of another figure, a group), unless the user hung it on something."""
+    if rig.parent is None and daz_rig.parent is not None:
+        rig.parent, rig.parent_type, rig.parent_bone = daz_rig.parent, daz_rig.parent_type, daz_rig.parent_bone
+    rig.matrix_world = meta.matrix_world.copy()
+
+
 def add_rigify(context, daz_rig):
     """Metarig, generated rig and constraints for an imported Genesis 9 armature (Rigify enabled first when off).
     The Daz bones' limits are turned off (plan item 17.3): Rigify's controls have none, and a Daz bone held at its limit
@@ -462,9 +471,7 @@ def add_rigify(context, daz_rig):
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
     meta = build_metarig(context, daz_rig, collection)
     rig = generate(context, meta)
-    # Rigify keeps a new rig object's own transform (identity) and builds the bones in the metarig's object space:
-    # put the rig where the metarig, and so the figure, is (a figure away from the origin, or moved by its animation)
-    rig.matrix_world = meta.matrix_world.copy()
+    _place(rig, daz_rig, meta)
     switches = stretch_off(rig)
     twisted = finger_twist(rig)
     rig["dbb_rigify_version"] = RIG_VERSION
@@ -647,7 +654,7 @@ def rebuild(context, daz_rig):
     if widgets is not None:
         meta.data.rigify_widgets_collection = widgets
     generate(context, meta)
-    rig.matrix_world = meta.matrix_world.copy()  # as add_rigify: Rigify builds the bones in the metarig's space
+    _place(rig, daz_rig, meta)
     stretch_off(rig)
     finger_twist(rig)
     rig["dbb_rigify_version"] = RIG_VERSION

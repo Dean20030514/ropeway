@@ -1573,6 +1573,7 @@ One node of Daz Studio that draws another one again, or a node that does so many
 | `face_groups` | string | no | `figure`, `blender` | Clothing only: the figure's regions (default) or the prop's own face groups (see "Clothing"). |
 | `content_type` | string | no | | Clothing only: the fitted item's content type, `Follower/Wardrobe` or under it (see "Clothing"). |
 | `shown` | map<array<number>> | no | | Poses only: preset URL of a channel -> what Daz should show, where that differs from the preset's own value (formulas add to it): one value, or one per frame of the `timeline` (see "DSON assets written by Blender to Daz"). |
+| `in_world` | boolean | no | | Animated poses only: true when the preset moves the figure node itself and Blender has nothing from Daz that holds the figure, so that these channels are its place in the world. When the figure hangs on something that is moved in Daz Studio (a group that was not sent), the loader warns that they are off by that. |
 
 ### Smoothing
 
@@ -1671,7 +1672,7 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
     `Mesh.faces`. The numbers read are then checked as the tables and rules say (finite, weights from 0 to 1, indices
     in range).
-28. Shown values: only a `pose` asset has `shown`; each key is a preset URL of a bone's or the figure node's channel
+28. Shown values: only a `pose` asset has `shown`, and only one in a package with a `timeline` has `in_world`; each key is a preset URL of a bone's or the figure node's channel
     (`name://@selection[/<bone>]:?<channel>/<axis>/value`, `<channel>` `rotation`, `translation` or `scale`, or
     `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
 29. Rotation limits: a Bone's `rotation_limits` keys are `x`, `y` or `z`, each value two numbers `[min, max]` with

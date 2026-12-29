@@ -198,11 +198,18 @@ fn deleted_nodes(app_name: &str, p: &Row) -> Option<Vec<String>> {
             beside.push(format!("{words}：{}", some(&names, names.len(), BESIDE, "个")));
         }
     }
+    beside.extend(unlisted(p, "affected", affected.len()));
     let (line, list) = listed(all, count);
     let mut out = vec![format!("删除 {app_name} 场景里的 {count} 个物体，撤销一次可以恢复。"), line];
     out.push(sentence(beside, "不影响别的物体。"));
     out.extend(list);
     Some(out)
+}
+
+/// What a preview says is touched too, but had no room to list: `<key>_total` is there when that is more than `shown`.
+fn unlisted(p: &Row, key: &str, shown: usize) -> Option<String> {
+    let total = number(p, &format!("{key}_total")).filter(|t| *t > shown)?;
+    Some(format!("还有 {} 处牵连没有列出", total - shown))
 }
 
 /// B18
@@ -227,13 +234,15 @@ fn deleted_objects(app_name: &str, p: &Row) -> Option<Vec<String>> {
     let mut beside = Vec::new();
     let kept = quoted(&texts(p, "children_kept")?);
     if !kept.is_empty() {
-        beside.push(format!("子物体留下，不再有父级：{}", some(&kept, kept.len(), BESIDE, "个")));
+        let total = number(p, "children_kept_total").unwrap_or(kept.len());
+        beside.push(format!("子物体留下，不再有父级：{}", some(&kept, total, BESIDE, "个")));
     }
     if is(p, "scene_camera") {
         beside.push("场景的相机也在里面".into());
     }
     let mut users: Vec<String> = Vec::new();
-    for r in rows(p, "affected")? {
+    let affected = rows(p, "affected")?;
+    for r in &affected {
         let n = name(text(r, "object")?);
         if !users.contains(&n) {
             users.push(n);
@@ -242,6 +251,7 @@ fn deleted_objects(app_name: &str, p: &Row) -> Option<Vec<String>> {
     if !users.is_empty() {
         beside.push(format!("留下、但有修改器或约束指着它们的：{}", some(&users, users.len(), BESIDE, "个")));
     }
+    beside.extend(unlisted(p, "affected", affected.len()));
     let others = quoted(&texts(p, "also_in_scenes")?);
     if !others.is_empty() {
         beside.push(format!("它们也在别的场景里：{}", some(&others, others.len(), BESIDE, "个")));
@@ -473,6 +483,20 @@ mod tests {
         assert!(said.contains("删除：“a”、“c”、“d”、“e”、“f” 等 6 个。\n\
             子物体留下，不再有父级：“k1”、“k2”、“k3” 等 4 个；场景的相机也在里面；留下、但有修改器或约束指着它们的：“Door”；\
             它们也在别的场景里：“Scene.001”。\n1. “a”（空物体，在“Rig”下面）。"), "{said}");
+        // more than the app lists: the counts are the whole ones
+        let kept: Vec<String> = (0..50).map(|i| format!("k{i}")).collect();
+        let affected: Vec<Value> = (0..50).map(|i| json!({"object": format!("Door{i}"), "points_at": ["a"]})).collect();
+        let mut p = json!({"tool": "delete_objects", "count": 1, "will_delete": [object("a", Value::Null)], "children_kept": kept,
+            "children_kept_total": 80, "affected": affected, "affected_total": 63, "scene_camera": false, "also_in_scenes": []});
+        let said = message("Blender", p.clone());
+        assert!(said.contains("“k2” 等 80 个；") && said.contains("“Door2” 等 50 个；还有 13 处牵连没有列出。"), "{said}");
+        p["affected_total"] = json!(50);
+        assert!(!message("Blender", p).contains("没有列出"));
+        let affected: Vec<Value> = (0..50).map(|i| json!({"node": format!("Sock{i}"), "fitted_to": "A"})).collect();
+        let mut p = nodes(vec![node("A", "A", "figure")], 1);
+        p["affected"] = json!(affected);
+        p["affected_total"] = json!(51);
+        assert!(message("DAZ Studio", p).contains("“Sock2” 等 50 个；还有 1 处牵连没有列出。"));
         // a file elsewhere keeps its folder; the app lists 20 files at most and counts them all
         let mut files: Vec<Value> = (0..19).map(|i| file(&format!("D:/a/t{i}.png"))).collect();
         files.push(file("D:/a/textures/u.png"));

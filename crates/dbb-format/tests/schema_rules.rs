@@ -647,6 +647,15 @@ fn rule_28_shown() {
     set(&mut m, "timeline", j(r#"{"fps": 24.0, "start_frame": 1, "frame_count": 3, "current_frame": 1}"#));
     dict(&mut m, "assets/1/shown").insert(TWIST, j("[-15.0, -14.0, -13.0]")); // one per frame, or one for all
     assert_manifest_valid(&m, "one per frame");
+    let mut world = m.clone();
+    set(&mut world, "assets/1/in_world", Value::Bool(true));
+    assert_manifest_valid(&world, "the figure's place in the world");
+    set(&mut world, "timeline", Value::Null);
+    dict(&mut world, "assets/1/shown").insert(TWIST, j("[-15.0]"));
+    reported(&manifest_errors(&world), "in_world is only for animated poses");
+    set(&mut m, "assets/0/in_world", Value::Bool(true));
+    reported(&manifest_errors(&m), "assets[0]: in_world is only for animated poses");
+    remove(&mut m, "assets/0/in_world");
     let cases = [
         case(|m| dict(m, "assets/1/shown").insert(TWIST, j("[-15.0, -14.0]")), "expected 1 or 3 values, got 2"),
         case(|m| dict(m, "assets/1/shown").insert(TWIST, j("[]")), "expected 1 or 3 values, got 0"),

@@ -1315,7 +1315,7 @@ def changed_shapes(rig):
 
 
 # on a Daz armature: JSON, shape slider id -> value in Daz, when Daz's shape is not the rest shape (set_daz_shape)
-DAZ_SHAPE = "dbb_daz_shape"
+DAZ_SHAPE = sent.DAZ_SHAPE
 
 
 def daz_shape(rig):
@@ -1937,7 +1937,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     t = time.monotonic()
     # what hangs from a bone is put where Daz has it while its figure stands in the Daz pose; when that pose is not
     # wanted, it goes with the bones as they are put back at rest
-    posed = apply_daz_pose or any(r.get("parent_bone") for r in ordered + camera_recs + light_recs)
+    posed = apply_daz_pose or any(r.get("parent_bone") for r in ordered + camera_recs + light_recs
+                                    + (pkg.manifest.get("instances") or []))
     values = {}  # figure id -> control values in the package's pose (sliders at their values)
     for rec in roots + followers:
         if rec["id"] in attached:  # its armature keeps its own pose (pose_attached_bones)
@@ -2004,6 +2005,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     from . import groups  # it imports cameras.py, which imports this module
     empties = groups.add_groups(context, pkg.manifest, objects, collection, holder_of,
                                 {**cams, **{rid: objs[0] for rid, objs in made_lights.items()}}, report)
+    instances_hang = groups.holders(context, pkg.manifest, holder_of)
     if posed and not apply_daz_pose:
         for rig in new_rigs.values():
             for pb in rig.pose.bones:
@@ -2028,7 +2030,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         collide.add_all(ordered, objects, made, attached, grafts, report)
     t = time.monotonic()
     drawn = groups.add_instances(context, pkg.manifest, {r["id"]: r for r in ordered}, made, new_rigs, empties, grafts,
-                                 collection, holder_of, report)
+                                 collection, holder_of, instances_hang, report)
     report.timings["instances"] = round(time.monotonic() - t, 3)
     hidden.things(context, ordered, made, new_rigs, light_recs, made_lights, *drawn, report)
     if attached and not collection.objects and not collection.children:

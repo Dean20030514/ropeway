@@ -63,6 +63,11 @@ def safe_folder(text):
 
 # ------------------------------------------------------------------ mesh checks
 
+def from_daz(obj):
+    """Whether `obj` came from Daz Studio: as an object of a package or as the copy an instance of one draws."""
+    return any(obj.get(k) for k in ("dbb_id", "dbb_geometry_url", "dbb_instance_of"))
+
+
 def mesh_faces(me):
     n = len(me.polygons)
     starts = [0] * n
@@ -434,13 +439,18 @@ def frame_range(scene, frame_start=None, frame_end=None):
     return first, last
 
 
+def held_from_daz(arm):
+    """Whether what the armature object hangs on came from Daz."""
+    return arm.parent is not None and bool(arm.parent.get("dbb_id"))
+
+
 def figure_matrix(context, arm):
     """The armature object's transform relative to its parent object, or to the bone of it that holds it, when that
     came from Daz (else to the world), in Daz space: what the figure node's own channels hold (spec/FORMAT.md
     "Animation")."""
     dg = context.evaluated_depsgraph_get()
     m = arm.evaluated_get(dg).matrix_world
-    if arm.parent is not None and arm.parent.get("dbb_id"):
+    if held_from_daz(arm):
         holder = arm.parent.evaluated_get(dg)
         above = holder.matrix_world
         bone = holder.pose.bones.get(arm.parent_bone) if arm.parent_type == "BONE" else None
@@ -734,6 +744,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None,
                        "shown": dson.shown_values(shown, frames)})
+        if "figure" in frames[0] and not held_from_daz(arm):
+            assets[-1]["in_world"] = True
     if bake_detail:
         check_mesh(mesh, True)  # the maps use Daz's UVs: the mesh must still be Daz's
         more, maps, result = displacement_maps(context, mesh, arm, content_dir, label, map_size, author)

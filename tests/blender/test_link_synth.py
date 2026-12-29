@@ -198,6 +198,38 @@ def main():
             and link.last_message() == "Send to Daz: " + answer_text and not link._poll_tick()
         daz.stop()
 
+        # plan item 108: what a send notes on the objects (what Daz has now) goes back when Daz could not load it
+        notes = importlib.import_module(_ext.MODULE + ".sent")
+        crate = bpy.data.objects.new("Crate", bpy.data.meshes.new("Crate"))
+        crate.data.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+        bpy.context.scene.collection.objects.link(crate)
+        seen = {}
+        for ok, value in ((True, 0.2), (False, 0.4), (True, 0.6)):
+            daz = mb.Listener(root, "daz", DAZ, importer=lambda _request, ok=ok: (ok, "answer", []), pid=444444)
+            daz.start()
+            before = notes.marks(bpy.data.objects)
+            for obj, send in ((mesh, lambda: bpy.ops.export_scene.dbb_to_daz(
+                    content_dir=content, package_dir=out, shape_key="Lift", export_pose=False, send=True)),
+                              (crate, lambda: bpy.ops.export_scene.dbb_clothing_to_daz(kind="prop", package_dir=out,
+                                                                                       send=True))):
+                bpy.ops.object.select_all(action="DESELECT")
+                obj.select_set(True)
+                bpy.context.view_layer.objects.active = obj
+                points[8].co.z += 0.01
+                mesh.data.shape_keys.key_blocks["Lift"].value = value
+                assert send() == {"FINISHED"}
+                settle(daz.tick)
+            daz.stop()
+            seen.setdefault(ok, []).append((before, notes.marks(bpy.data.objects)))
+        info["marks"] = {str(k): v for k, v in seen.items()}
+        lift = lambda marks: next(k["value"] for k in marks[mesh.name][notes.KEYS] if k["key"] == "Lift")  # noqa: E731
+        (_, first), (again, last) = seen[True]
+        checks["loaded_is_noted"] = first["Crate"][notes.PROP] == "Crate" and lift(last) > lift(first)
+        checks["failed_is_not"] = seen[False][0][0] == seen[False][0][1] == again == first
+        crate.name = "Box"  # changed since: left alone
+        notes.take_back(bpy.data.objects, {}, last)
+        checks["changed_since_stays"] = crate[notes.PROP] == "Crate" and notes.KEYS not in mesh
+
         listen.stop()
         checks["presence_removed"] = mb.listeners(root, "blender") == [] and not listen.is_listening()
     finally:

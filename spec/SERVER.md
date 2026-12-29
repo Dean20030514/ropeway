@@ -113,7 +113,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   opens at most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path`
   relative to its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
   (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
-  `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. `previews`
+  `directory` index only when there are several), and a note in Chinese when nothing matched, or when the 400 files
+  were opened before `max_results` were found (it asks for more words then); S20 applies. `previews`
   (0 to 12, default 0) adds the preview pictures beside the first files of the list, after the text: for each a text
   block with its place in the list, from 1, and its file name, then the PNG as it is, `X.tip.png` (256 pixels) before the
   icon `X.duf.png` or `X.png` (91 pixels). A picture over 400,000 bytes, over 1024 pixels, cut or damaged (every chunk's
@@ -200,7 +201,7 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   may have been opened, the scene reset or the plugin enabled again). Choosing another instance that still listens
   (S11) is not noted. Once per instance (pid and `started`) per server process, a call is also told when the
   instance's `plugin_version` differs from the server's version, with what to do (install both ends from one
-  release, then reopen the program and the client). Each note asks to look at the scene (`get_scene_summary`) before
+  release, then reopen the program and the client); a call answered with a form (S24) does not count, it cannot carry it. Each note asks to look at the scene (`get_scene_summary`) before
   going on. The other app's instance in S18 gets no notes; the server's own tools (`list_instances`, `use_instance`)
   give none and do not count as calls.
 - **S22 Tasks.** The MCP extension `io.modelcontextprotocol/tasks` (modelcontextprotocol/ext-tasks,
@@ -574,7 +575,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   parented to them: bones, parented props, fitted clothing; a named node inside another named one goes with it. Every
   call needs confirmation (S16): the preview lists the nodes that go (id, path, label, kind; up to 50) with their
   number and the number of bones, the nodes that stay but are fitted to them or point at them through a node property
-  (Point At, the environment's sun), whether the viewport's camera goes, and a note that one undo brings them back.
+  (Point At, the environment's sun; up to 50, `affected_total` when there are more), whether the viewport's camera goes,
+  and a note that one undo brings them back.
   The fingerprint holds the scene's file, those dependents, and the ids and names of every node that goes. Confirmed,
   it removes each top node with `Scene.removeNode` inside one undo step named `Ropeway delete_nodes` (measured
   2026-12-07 in DS 6.26: one undo restores a figure with its bones and fitted clothing, the fitting included); a node
@@ -897,7 +899,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
   each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
-  `pose`, are `invalid_arguments`. `cameras` (plan item 34), names of camera objects (each sent once; another object is
+  `pose`, are `invalid_arguments`. An option of another kind is refused unless it
+  has the default its schema names, which models write out. `cameras` (plan item 34), names of camera objects (each sent once; another object is
   `invalid_arguments`), go along with such a call (`plan_export`'s `cameras`, keyed over the same frames with
   `animation`). Without `shape_keys`, `pose` or `bake_detail`, `cameras` makes the third kind: a package of cameras
   only (`plan_cameras`, Ferry plan item 19.3), which takes `folder` (required), `animation`,
@@ -977,6 +980,9 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   export and put back afterwards, failed or not; the scene is otherwise unchanged and no undo step is pushed. The
   result gives the file, format, exporter, objects (up to 50) and their number, every file in the folder and its
   `textures/` that is new or changed afterwards, with sizes, those that existed before, seconds and notes.
+  A note there, and `note` in the preview, names the meshes whose shape keys the file does not hold (the exporters drop
+  them silently): every one's in an `.obj`; in FBX one's with a modifier shown beside the Armature one while
+  `use_mesh_modifiers` is on, as it is by default; in glTF with `export_apply` one's whose modifiers change its vertices.
 - **B17 Saving.** `save_file` saves the `.blend` with `wm.save_as_mainfile` to `file` (an absolute `.blend` path
   without `..` in an existing folder; Save As, so the open file becomes that one, or with `copy` true Save Copy,
   which leaves it as it was) or, without `file`, where it is (a file never saved is then `invalid_arguments`). A file
@@ -991,7 +997,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `include_children`: they lose their parent and keep their place in the world), data the deleted objects alone used
   (Blender drops it when the file is saved), other objects whose modifiers or constraints point at them, whether the
   scene camera goes, other scenes the objects are in, and a note that undoing a deletion can crash Blender 5.2 and
-  5.3 in a reopened file (Blender bug #167406, not fixed in 5.2.6 or 5.3.1), so save first. The fingerprint holds the
+  5.3 in a reopened file (Blender bug #167406, not fixed in 5.2.6 or 5.3.1), so save first. Of a list longer than 50,
+  `<its name>_total` gives the number. The fingerprint holds the
   file, the scene, and the names and `session_uid` of the objects that go and the children that stay. Confirmed, it
   unparents the children that stay, removes the objects with `bpy.data.objects.remove` (children first), and pushes
   one undo step named `Ropeway delete_objects`. The result is the preview with `deleted` and `count`.
@@ -1102,7 +1109,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   when it cannot leave that range and `shape` when it changes the body's shape. An empty text gives the groups as the
   sidebar lists them with the number of sliders in each. `max_items` limits either list, with its total. An object
   without sliders is `invalid_arguments`. A `path` of `set_properties` or `set_keyframes` that is one custom property is
-  such a slider; any other custom property stays refused. `invalid_arguments`, before anything changes: a name the
+  such a slider; any other custom property stays refused. A path that names no property of the object (a slider's label or
+  name without the brackets) is refused with up to 5 sliders it could mean, written as paths. `invalid_arguments`, before anything changes: a name the
   figure does not have (with up to 5 similar ones), a value that is not a number, one outside the range of a `limited`
   slider, a slider a driver sets, and a shape slider locked by the Rigify rig made at that shape (only the user unlocks
   it, in the sidebar). Any other slider takes a value outside its range, as Daz Studio lets it, with a `note` that says

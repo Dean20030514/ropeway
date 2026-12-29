@@ -4221,6 +4221,7 @@ module.exports = {
     sceneLights: sceneLights,
     contentDirs: contentDirs,
     noteSculpt: noteSculpt, // dbb_import.js notes the morphs it loads
+    restWorldMatrix: restWorldMatrix,
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,

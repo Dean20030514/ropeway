@@ -26,7 +26,7 @@ from . import ToolError, image, tools
 invalid = tools.invalid
 
 ENGINES = {"eevee": "BLENDER_EEVEE", "cycles": "CYCLES", "workbench": "BLENDER_WORKBENCH"}
-MAX_SECONDS = 3600  # = catalog.MAX_RENDER_SECONDS; past about 50 s the server answers the call with a job (S17)
+MAX_SECONDS = 3600  # = spec/tools-blender.json; past about 50 s the server answers the call with a job (S17)
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 CHILD_AFTER_S = 50  # = the server's DETACH_S: a longer Cycles render becomes a job, so it goes to a child Blender
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderchild.py")

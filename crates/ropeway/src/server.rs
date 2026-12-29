@@ -176,6 +176,7 @@ struct Call {
     done: Event,
     st: Mutex<CallState>,
     notes: Mutex<Vec<String>>, // rule S21: told after the result, in a text block of their own
+    other_version: Mutex<Option<(String, String)>>, // S21: the instance whose plugin is of another version, and the note on it
     stoppable: bool,           // M17: its tool (`_stop`) stops when asked
     request: Mutex<Option<(String, i64, String)>>, // M17: app, pid and id of its request while that runs
     said: Mutex<(i64, String)>, // M21: how far a task's answer last said the render was, and the step it said it in
@@ -846,6 +847,7 @@ impl Server {
             done: Event::new(),
             st: Mutex::new(CallState::default()),
             notes: Mutex::new(Vec::new()),
+            other_version: Mutex::new(None),
             stoppable: definition.get("_stop") == Some(&json!(true)),
             request: Mutex::new(None),
             said: Mutex::new((-1, String::new())),
@@ -951,17 +953,10 @@ impl Server {
         }
         let plugin = plain(&instance["program"]["plugin_version"]);
         if plugin != VERSION {
-            let key = format!("{pid} {started}");
-            let mut st = lock(&self.state);
-            if !st.told.contains(&key) {
-                st.told.push(key);
-                while st.told.len() > MAX_TOLD {
-                    st.told.remove(0);
-                }
-                notes.push(format!(
-                    "注意：{name}（pid {pid}）里的 Ropeway 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 {name} 和 AI 客户端。"
-                ));
-            }
+            let note = format!(
+                "注意：{name}（pid {pid}）里的 Ropeway 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（双击里面的 ropeway.exe），再重开 {name} 和 AI 客户端。"
+            );
+            *lock(&call.other_version) = Some((format!("{pid} {started}"), note)); // told once a result can carry it
         }
         lock(&call.notes).extend(notes);
     }
@@ -1003,6 +998,16 @@ impl Server {
                 } else {
                     st.forms[i].1.notes = std::mem::take(&mut notes);
                 }
+            }
+            if let Some((key, note)) = lock(&call.other_version).take()
+                && result["content"].is_array() // a form has no room for it, and may never be answered
+                && !st.told.contains(&key)
+            {
+                st.told.push(key);
+                while st.told.len() > MAX_TOLD {
+                    st.told.remove(0);
+                }
+                notes.push(note);
             }
             if !notes.is_empty()
                 && let Some(content) = result["content"].as_array_mut()
@@ -1659,11 +1664,22 @@ impl Server {
         let max_results = arguments.get("max_results").and_then(Value::as_u64).unwrap_or(25) as usize;
         let mut found = self.content_index.search(&directories, query, kind, max_results);
         found.insert("directories".into(), json!(directories));
-        found.shift_remove("opened"); // how many files it read: the model has no use for it (rule S20)
+        // how many files it read: the model has no use for it (rule S20), but when that is why it stopped, it is told
+        let opened = found.shift_remove("opened");
+        let short = found["more"] == json!(true) && found["results"].as_array().is_some_and(|r| r.len() < max_results);
         let count = arguments.get("previews").and_then(Value::as_u64).unwrap_or(0) as usize;
         let count = count.min(found["results"].as_array().map_or(0, Vec::len));
         let pictures = content::previews(&directories, &found, count);
-        if found["results"].as_array().is_some_and(Vec::is_empty) {
+        if short {
+            found.insert(
+                "note".into(),
+                json!(format!(
+                    "名字符合的有 {} 个文件，只看了前 {} 个的种类：多给几个词（人物、产品或系列的名字），范围小了再找。",
+                    found["matched"],
+                    opened.unwrap_or_default()
+                )),
+            );
+        } else if found["results"].as_array().is_some_and(Vec::is_empty) {
             found.insert("note".into(), json!("没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"));
         } else if pictures.len() < count {
             let left = count - pictures.len();

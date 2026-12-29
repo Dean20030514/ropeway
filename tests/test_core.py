@@ -30,7 +30,7 @@ from dbb_format import (animation, arkit, arrays, axes, bake, calls, camera, dri
 
 MODULES = ("axes", "drivers", "formula", "lights", "looks", "png", "retarget", "rotation", "shells", "strands", "subd",
            "schema", "arrays", "hd", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
-           "material", "mailbox", "bake", "calls")
+           "material", "mailbox", "bake", "calls", "engine")
 
 # the exceptions callers catch by name, with their bases
 ERRORS = {("formula", "FormulaError"): ValueError, ("package", "PackageError"): Exception,

@@ -122,7 +122,7 @@ impl F::Folded for Nodes {
 }
 
 /// Bone name -> entry of the skeletons of `chain`, the nearest record's first
-fn skeleton_of(chain: &[Value]) -> Result<HashMap<String, Value>> {
+pub(crate) fn skeleton_of(chain: &[Value]) -> Result<HashMap<String, Value>> {
     let mut out = HashMap::new();
     for r in chain.iter().rev() {
         for b in items(field(r, "skeleton")?)? {

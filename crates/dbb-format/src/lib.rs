@@ -22,6 +22,7 @@ pub mod calls;
 pub mod camera;
 pub mod drivers;
 pub mod dson;
+pub mod engine;
 pub mod facecap;
 pub mod formula;
 pub mod hd;

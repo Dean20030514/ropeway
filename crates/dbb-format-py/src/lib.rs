@@ -26,6 +26,7 @@ mod calls;
 mod camera;
 mod drivers;
 mod dson;
+mod engine;
 mod facecap;
 mod formula;
 mod hd;
@@ -355,6 +356,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mailbox::module(py)?,
         bake::module(py)?,
         calls::module(py)?,
+        engine::module(py)?,
     ];
     // A compiled module is no package: `import dbb_format.axes` finds a submodule only through sys.modules, under the
     // name this module was imported by (dbb_format in the tests, bl_ext.user_default.ropeway.dbb_format in Blender).

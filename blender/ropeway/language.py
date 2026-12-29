@@ -756,6 +756,36 @@ MESSAGES = {
     "{} deforms no mesh": "{0} 没有带动任何网格",
     "{}: its modifiers change the vertex count ({#} -> {#})": "{0}：它的修改器改变了顶点数（{1} -> {2}）",
 
+    # ---- a figure for a game engine (engine.py)
+    "{}: {#} meshes, {#} triangles, {#} materials, {#} shape keys, largest picture {#} x {#} ({#} s)":
+        "{0}：{1} 个网格，{2} 个三角形，{3} 个材质，{4} 个形态键，最大的贴图 {5} x {6}（{7} 秒）",
+    "A game you publish needs the Interactive License of every Daz product in it, sold separately for each":
+        "要发布的游戏里用到的每个 DAZ 产品都需要 Interactive License，按产品另外购买",
+    "The folder {} does not exist": "文件夹 {0} 不存在",
+    "Blender's FBX add-on is off: turn on Import-Export: FBX format in the preferences":
+        "Blender 自带的 FBX 插件没有打开：请在偏好设置里打开 Import-Export: FBX format",
+    "{} has no bones from Daz Studio": "{0} 没有 DAZ Studio 的骨骼",
+    "{} deforms no mesh that is shown": "{0} 没有带动任何显示着的网格",
+    "{}: the shape key name {} is too long for Blender": "{0}：形态键名字 {1} 对 Blender 来说太长",
+    "Blender's FBX export failed: {}": "Blender 的 FBX 导出失败：{0}",
+    "{} cannot be written: {}": "无法写入 {0}：{1}",
+    "a formula of {} cannot be written": "{0} 的公式没有办法写出来",
+    "Hidden, so not in the file: {}": "没有写进文件，因为隐藏着：{0}",
+    "A figure of its own, so not in the file: {}": "没有写进文件，因为是另一个人物：{0}",
+    "Strand hair is not in the file: {}": "发丝没有写进文件：{0}",
+    "Shells are not in the file: {}": "外壳没有写进文件：{0}",
+    "Not a mesh, so not in the file: {}": "没有写进文件，因为不是网格：{0}",
+    "Held by no bone, so not in the file: {}": "没有写进文件，因为没有挂在骨骼上：{0}",
+    "Set to 0 in the file, as they are no part of the body's shape: {}": "文件里按 0 处理，因为不属于身材：{0}",
+    "The animation has the bones they turn, not their shapes: {}": "动画里只有它们转动的骨骼，没有它们的形态：{0}",
+    "They turn bones of the body, so they are no shape keys in the file: {}":
+        "没有导出成形态键，因为会转动身体的骨骼：{0}",
+    "{}: up to {#} bones on a vertex, more than {#}: the {#} heaviest stay, the others had up to {#}%":
+        "{0}：一个顶点最多由 {1} 根骨骼带动，超过 {2} 根：保留权重最大的 {3} 根，去掉的最多占 {4}%",
+    "{}: no bone moves {#} of its vertices": "{0}：有 {1} 个顶点不受任何骨骼带动",
+    ("In Unity, set Skin Weights in the model's Rig tab to Custom with at least {#} bones: Unity keeps {#} otherwise"):
+        "在 Unity 里把模型 Rig 标签页的 Skin Weights 设为 Custom，至少 {0} 根骨骼：否则 Unity 只保留 {1} 根",
+
     # ---- iFacialMocap (live.py)
     "'{}' is not an IP address: type the address iFacialMocap shows on the phone":
         "“{0}”不是 IP 地址：请填 iFacialMocap 在手机上显示的地址",

@@ -14,7 +14,7 @@ The repository is laid out by function:
 | `crates\` | Rust: `ropeway` (`ropeway.exe`: the MCP server, with `installer` built in), `dbb-format` (the exchange format), `dbb-format-py` (the Blender extension's compiled module), `dbb-synth` (test data), `mailbox`, `mailbox-c` (for the Daz plugin), `win`, `sha256` |
 | `daz\` | the Daz Studio end: `plugin` (`dsp_Ropeway.dll`, C++, with the AI tools' DAZ Script built in) and `scripts` (the transfer's DAZ Scripts, installed into `Scripts\Ropeway`) |
 | `blender\ropeway` | the Blender extension; the AI tools are in its `ai\` |
-| `spec\` | specifications: `FORMAT.md` (exchange packages), `MAILBOX.md`, `SERVER.md` (the MCP server and both programs' tools), `tools-<app>.json` (the tool definitions the server embeds) |
+| `spec\` | specifications: `FORMAT.md` (exchange packages), `ENGINE.md` (files for Unity and Unreal), `MAILBOX.md`, `SERVER.md` (the MCP server and both programs' tools), `tools-<app>.json` (the tool definitions the server embeds) |
 | `tests\` | Python, Blender (`blender\`) and Daz (`daz\`) tests, golden files; Rust tests are with their crates |
 | `xtask\` | `cargo xtask`: the development tools and the live acceptances (`src\accept`) |
 
@@ -228,6 +228,7 @@ one at a time (below).
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate, then the items themselves. A draft is not followed until the user confirms it in chat. |
 | `crates/AGENTS.md`, `daz/AGENTS.md`, `blender/AGENTS.md` | Before touching a file in that folder; `daz/AGENTS.md` also before writing any DAZ Script (`tests/daz`). |
 | `spec/FORMAT.md` | Before changing what either program writes or reads in a package, or the DSON assets "Blender to Daz" writes. |
+| `spec/ENGINE.md` | Before changing the export to Unity and Unreal (`blender/ropeway/engine.py`). |
 | `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens. |
 | `spec/SERVER.md` | Before changing the MCP server, its tools, or either program's listening side. |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |

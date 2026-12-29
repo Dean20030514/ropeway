@@ -20,6 +20,7 @@ The Motion panel: its bones the name tables did not match, and Apply Motion.
 The Daz Sliders panel: the figure's Daz sliders, and iFacialMocap live on the ARKit names, recorded as keys on request
 (live.py).
 Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
+File > Export > Daz Figure for Unity or Unreal: an FBX file and what drives its correctives (engine.py).
 """
 
 import json
@@ -28,10 +29,10 @@ import time
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
-from bpy_extras.io_utils import ImportHelper
+from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, props, rigify_rig, \
-    rollback, sculpts, sent, shapes
+from . import arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, props, \
+    rigify_rig, rollback, sculpts, sent, shapes
 from .ai import tools
 from .dbb_format import dson, ifacialmocap, retarget
 from .language import draw_text, some, ui
@@ -307,6 +308,25 @@ TRANSLATIONS = {
     ("Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
      "FBX; the figure stays as it is"):
         "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
+    "Export Daz Figure for Unity or Unreal": "导出 DAZ 人物给 Unity 或 Unreal",
+    "Daz Figure for Unity or Unreal (.fbx)": "给 Unity 或 Unreal 的 DAZ 人物 (.fbx)",
+    "Export for Unity or Unreal...": "导出给 Unity 或 Unreal...",
+    ("The figure as it is now, without its pose, as an FBX file with its shape keys, and beside it a .json file that "
+     "says which bones drive the correctives; the figure stays as it is"):
+        "把人物按现在的身材、不带姿势导出为带形态键的 FBX 文件，旁边另写一个 .json 文件说明修正形态由哪些骨骼带动；"
+        "人物本身不变",
+    "Game Engine": "游戏引擎",
+    "Which program reads the file: its axes and how many bones move a vertex": "由哪个程序读这个文件：决定坐标轴，以及一个顶点最多由几根骨骼带动",
+    "ARKit Shapes": "ARKit 形态",
+    "One shape key per ARKit name, for face capture": "每个 ARKit 名字一个形态键，供面部捕捉使用",
+    "Corrective Shapes": "修正形态",
+    "The shapes that Daz blends in as joints bend; the .json file says how, and the engine needs a script of yours for it":
+        "关节弯曲时 DAZ 自动加上的形态；怎么带动写在 .json 文件里，引擎里要你自己写脚本来带动",
+    "Other Face and Pose Sliders": "其他面部和姿势滑块",
+    "The figure's other sliders as shape keys too, but those that turn bones of the body":
+        "人物的其他滑块也导出成形态键，会转动身体骨骼的除外",
+    "Bake the scene's frame range: the bones, the shape keys and the figure's place":
+        "把场景的帧范围逐帧写进文件：骨骼、形态键和人物的位置",
     "Motion for Daz Figure (.bvh, .fbx)": "DAZ 人物的动作文件 (.bvh, .fbx)",
     "Load Motion for Daz Figure": "为 DAZ 人物载入动作",
     "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's":
@@ -1182,6 +1202,8 @@ class DBB_PT_link(bpy.types.Panel):
         figure = motion.figure_of(context.active_object)
         if figure is not None and rigify_rig.control_rig(figure) is None and not rigify_rig.missing_bones(figure):
             layout.operator(DBB_OT_add_rigify.bl_idname, text="Add Rigify Control Rig", icon="ARMATURE_DATA")
+        if figure is not None:
+            layout.operator(DBB_OT_export_engine.bl_idname, text="Export for Unity or Unreal...", icon="EXPORT")
         rig = importer.limits_rig(context.active_object)
         if rig is not None:  # plan item 17.3
             on = bool(importer.limits_state(rig))
@@ -1369,6 +1391,65 @@ class DBB_OT_bake_arkit(bpy.types.Operator):
             return {"CANCELLED"}
         _say(self, "INFO", f"{r['collection']}: {len(r['objects'])} meshes with {len(r['names'])} ARKit shape keys on "
                            f"{r['armature']} ({r['seconds']:g} s)")
+        return {"FINISHED"}
+
+
+class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
+    """The figure as it is now, without its pose, as an FBX file with its shape keys, and beside it a .json file that says which bones drive the correctives; the figure stays as it is"""  # noqa: E501
+
+    bl_idname = "export_scene.dbb_engine"
+    bl_label = "Export Daz Figure for Unity or Unreal"
+    bl_options = {"PRESET"}
+
+    filename_ext = ".fbx"
+    filter_glob: StringProperty(default="*.fbx", options={"HIDDEN"})
+    target: EnumProperty(
+        name="Game Engine", items=[("UNITY", "Unity", ""), ("UNREAL", "Unreal Engine", "")],
+        description="Which program reads the file: its axes and how many bones move a vertex")
+    arkit: BoolProperty(
+        name="ARKit Shapes", default=True, description="One shape key per ARKit name, for face capture")
+    correctives: BoolProperty(
+        name="Corrective Shapes", default=True,
+        description="The shapes that Daz blends in as joints bend; the .json file says how, and the engine needs a "
+                    "script of yours for it")
+    others: BoolProperty(
+        name="Other Face and Pose Sliders", default=False,
+        description="The figure's other sliders as shape keys too, but those that turn bones of the body")
+    animation: BoolProperty(
+        name="Animation", default=False,
+        description="Bake the scene's frame range: the bones, the shape keys and the figure's place")
+
+    @classmethod
+    def poll(cls, context):
+        return motion.figure_of(context.active_object) is not None and context.mode in {"OBJECT", "POSE"}
+
+    def invoke(self, context, event):
+        if not self.filepath:
+            name = bpy.path.clean_name(motion.figure_of(context.active_object).name)
+            self.filepath = os.path.join(bpy.path.abspath("//"), name + self.filename_ext)
+        return super().invoke(context, event)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "target")
+        col = layout.column()
+        for name in ("arkit", "correctives", "others", "animation"):
+            col.prop(self, name)
+        draw_text(layout, context, "A game you publish needs the Interactive License of every Daz product in it, sold "
+                                   "separately for each", "INFO")
+
+    def execute(self, context):
+        try:
+            r = engine.export(context, motion.figure_of(context.active_object), bpy.path.abspath(self.filepath), self.target,
+                              self.arkit, self.correctives, self.others, self.animation)
+        except (ValueError, OSError) as e:
+            _say(self, "ERROR", str(e))
+            return {"CANCELLED"}
+        width, height = r["largest_texture"]
+        _say(self, "INFO", f"{os.path.basename(r['path'])}: {len(r['meshes'])} meshes, "
+                           f"{sum(m['triangles'] for m in r['meshes'])} triangles, {r['materials']} materials, "
+                           f"{r['shape_keys']} shape keys, largest picture {width} x {height} ({r['seconds']:g} s)",
+             r["warnings"])
         return {"FINISHED"}
 
 
@@ -1751,6 +1832,7 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
     self.layout.operator(DBB_OT_export_clothing.bl_idname, text="Daz Clothing or Prop")
     self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
+    self.layout.operator(DBB_OT_export_engine.bl_idname, text="Daz Figure for Unity or Unreal (.fbx)")
 
 
 CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
@@ -1758,7 +1840,7 @@ CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
-           DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
+           DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_export_engine, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, motion.DBB_MotionBone,
            DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders, DBB_PT_motion)
 

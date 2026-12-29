@@ -61,6 +61,10 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 - 实时接收 iFacialMocap（局域网 UDP），可录成关键帧。
 - 把 ARKit 名字烘成同名的形态键，方便导出 FBX 给别的软件用。
 
+**导出到 Unity、Unreal**
+
+- 把人物写成 FBX：DAZ 的骨骼、现在的身材、焊好的 Geograft、52 个面捕形态和关节修正形态，另附一个说明修正形态怎么带动的 JSON；可带动画。还没有在两个引擎里试过，材质和贴图也不转换（见《安装与使用》4.4 节）。
+
 ## AI 助手的工具
 
 两边都有 `list_instances`（列出开着的 DAZ Studio 或 Blender）和 `use_instance`（同时开着几个时选定一个；只开一个时不用选），以及 `get_app_info`（连接和版本信息；DAZ 还列出内容目录）。

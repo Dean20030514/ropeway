@@ -14,9 +14,9 @@ shaped now (its sliders at their values) at rest. The copies carry no drivers, n
 of the extension's custom properties; the original objects end exactly as they were.
 """
 
-import time
-
+import contextlib
 import json
+import time
 
 import bpy
 import numpy as np
@@ -54,7 +54,9 @@ def animated(ids):
                 continue
             seen.add((i, fc.data_path))
             try:
-                value = i.path_resolve(fc.data_path)
+                owner, name = _slot(i, fc.data_path)
+                own = fc.data_path.endswith('"]') and name in owner.keys()  # a property is in double precision there only
+                value = owner[name] if own else i.path_resolve(fc.data_path)
             except ValueError:
                 continue
             out.append((i, fc.data_path, tuple(value) if hasattr(value, "__len__") and not isinstance(value, str) else value))
@@ -73,95 +75,150 @@ def put_back(saved):
             pass  # read only
 
 
-class AtRest:
-    """The figure at Daz's rest pose with its properties `names` at 0 and only Armature modifiers on the meshes `objs`,
-    all of them shown (Blender does not work out a hidden one); everything put back on exit."""
+def _ids():
+    """Whatever a figure and what it depends on may be made of"""
+    d = bpy.data
+    for collection in (d.objects, d.armatures, d.meshes, d.shape_keys, d.curves, d.lattices, d.materials, d.node_groups):
+        yield from collection
+    yield from (m.node_tree for m in d.materials if m.node_tree is not None)
 
-    def __init__(self, rig, objs, names):
-        self.rig, self.objs, self.names = rig, objs, names
 
-    def __enter__(self):
-        rig = self.rig
-        here = bpy.context.view_layer.objects
-        self.hidden = [(o, o.hide_viewport, o.hide_get()) for o in self.objs
-                       if o.name in here and (o.hide_viewport or o.hide_get())]
-        for o, _off, _eye in self.hidden:
+class Stage:
+    """A scene of `alone` and what Blender works out in it"""
+
+    def __init__(self, scene, graph):
+        self.scene, self.graph = scene, graph
+
+    def update(self):
+        self.scene.view_layers[0].update()
+
+    def shown(self, o):
+        return o.evaluated_get(self.graph)
+
+    def positions(self, objs):
+        """{object name: flat local vertex coordinates, float32: Blender copies such a buffer whole} as the figure is
+        now."""
+        self.update()
+        out = {}
+        for o in objs:
+            ev = self.shown(o)
+            mesh = ev.to_mesh()
+            try:
+                if len(mesh.vertices) != len(o.data.vertices):
+                    raise ValueError(f"{o.name}: its modifiers change the vertex count ({len(o.data.vertices)} -> "
+                                     f"{len(mesh.vertices)})")
+                co = np.empty(3 * len(mesh.vertices), dtype=np.float32)
+                mesh.vertices.foreach_get("co", co)
+            finally:
+                ev.to_mesh_clear()
+            out[o.name] = co
+        return out
+
+
+@contextlib.contextmanager
+def alone(context, rig, objs, on):
+    """A Stage with `rig` and the meshes `objs` only, whatever hides them in the user's scene, which does not leave its
+    frame: posed, with every shape key at its value, and of the modifiers those that `on` says. The switches for that, and
+    what an animation sets, are as they were at the end."""
+    home = context.scene
+    scene = bpy.data.scenes.new("Ropeway frames")
+    modifiers = [(m, m.show_viewport) for o in objs for m in o.modifiers]
+    off, solo = [o for o in (rig, *objs) if o.hide_viewport], [o for o in objs if o.show_only_shape_key]
+    position = rig.data.pose_position
+    saved = animated(_ids())  # now: Blender writes what the actions have at the frame as soon as it makes the scene's graph
+    try:
+        scene.render.fps, scene.render.fps_base = home.render.fps, home.render.fps_base
+        scene.frame_current = home.frame_current
+        for o in (rig, *objs):
+            scene.collection.objects.link(o)
+        for m, was in modifiers:
+            m.show_viewport = was and on(m)
+        for o in off:
             o.hide_viewport = False
-            o.hide_set(False)
-        self.channels = {pb.name: [tuple(getattr(pb, c)) for c in CHANNELS] for pb in rig.pose.bones}  # exactly
-        self.muted = [(c, c.mute) for pb in rig.pose.bones for c in pb.constraints if c.name not in importer.OUR_ORDER]
-        ad = rig.animation_data
-        self.anim = (ad.action, ad.action_slot, ad.use_nla) if ad else None
-        self.keyed = animated([rig])
-        self.values = {n: rig[n] for n in self.names}
-        self.shown = [(m, m.show_viewport) for o in self.objs for m in o.modifiers if m.type != "ARMATURE"]
-        self.pose_position = rig.data.pose_position
-        helpers = rig.data.collections.get(importer.SLIDER_HELPERS)
-        helpers = set(helpers.bones.keys()) if helpers is not None else ()
-        for pb in rig.pose.bones:
-            if pb.name not in helpers:  # one may hold a turn that is always there (Genesis 9's eyes)
-                pb.matrix_basis = Matrix.Identity(4)
-        for c, _ in self.muted:
-            c.mute = True
-        if ad:
-            ad.action = None
-            ad.use_nla = False
-        for n in self.names:
-            rig[n] = 0.0
-        for m, _ in self.shown:
-            m.show_viewport = False
-        rig.data.pose_position = "POSE"  # the names turn bones: a rest-position armature would drop that
+        for o in solo:
+            o.show_only_shape_key = False
+        rig.data.pose_position = "POSE"
+        with context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            graph = bpy.context.evaluated_depsgraph_get()
+        yield Stage(scene, graph)
+    finally:
+        bpy.data.scenes.remove(scene)
+        rig.data.pose_position = position
+        for o in solo:
+            o.show_only_shape_key = True
+        for o in off:
+            o.hide_viewport = True
+        for m, was in modifiers:
+            m.show_viewport = was
         rig.update_tag()
-        return self
-
-    def __exit__(self, *exc):
-        rig = self.rig
-        rig.data.pose_position = self.pose_position
-        for m, shown in self.shown:
-            m.show_viewport = shown
-        if self.anim:
-            action, slot, nla = self.anim
-            ad = rig.animation_data
-            ad.action = action
-            if action is not None and slot is not None:
-                ad.action_slot = slot
-            ad.use_nla = nla
-        for c, mute in self.muted:
-            c.mute = mute
-        bpy.context.view_layer.update()  # sets what the action has at this frame
-        put_back(self.keyed)
-        for n, v in self.values.items():
-            rig[n] = v
-        for pb in rig.pose.bones:
-            for c, v in zip(CHANNELS, self.channels[pb.name]):
-                setattr(pb, c, v)
-        for o, off, eye in self.hidden:
-            o.hide_set(eye)
-            o.hide_viewport = off
-        rig.update_tag()
-        bpy.context.view_layer.update()
-        return False
+        context.view_layer.update()  # may set what the action has at this frame
+        put_back(saved)
 
 
-def positions(context, objs):
-    """{object name: flat local vertex coordinates, float32: Blender copies such a buffer whole} as the figure is
-    evaluated now."""
-    context.view_layer.update()
-    depsgraph = context.evaluated_depsgraph_get()
-    out = {}
-    for o in objs:
-        ev = o.evaluated_get(depsgraph)
-        mesh = ev.to_mesh()
+@contextlib.contextmanager
+def at_rest(context, rig, objs, names, on=lambda m: m.type == "ARMATURE"):
+    """The Stage of `alone` with the figure at Daz's rest pose and its properties `names` at 0, whatever drives them;
+    everything put back at the end."""
+    ad = rig.animation_data
+    tweaked = ad is not None and ad.use_tweak_mode
+    keyed = animated([rig])
+    channels = {pb.name: [tuple(getattr(pb, c)) for c in CHANNELS] for pb in rig.pose.bones}  # exactly
+    values = {n: rig[n] for n in names}
+    paths = {importer.prop_path(n) for n in names}
+    muted = [(c, c.mute) for pb in rig.pose.bones for c in pb.constraints if c.name not in importer.OUR_ORDER]
+    muted += [(d, d.mute) for d in (ad.drivers if ad else ()) if d.data_path in paths]
+    helpers = rig.data.collections.get(importer.SLIDER_HELPERS)
+    helpers = set(helpers.bones.keys()) if helpers is not None else ()
+    with alone(context, rig, objs, on) as stage:
+        if tweaked:  # the action and the NLA switch belong to the strip that is open until it is closed
+            ad.use_tweak_mode = False
+        anim = (ad.action, ad.action_slot, ad.use_nla) if ad else None
         try:
-            if len(mesh.vertices) != len(o.data.vertices):
-                raise ValueError(f"{o.name}: its modifiers change the vertex count ({len(o.data.vertices)} -> "
-                                 f"{len(mesh.vertices)})")
-            co = np.empty(3 * len(mesh.vertices), dtype=np.float32)
-            mesh.vertices.foreach_get("co", co)
+            if ad:
+                ad.action = None
+                ad.use_nla = False
+            for pb in rig.pose.bones:
+                if pb.name not in helpers:  # one may hold a turn that is always there (Genesis 9's eyes)
+                    pb.matrix_basis = Matrix.Identity(4)
+            for x, _ in muted:
+                x.mute = True
+            for n in names:
+                rig[n] = 0.0
+            rig.update_tag()
+            yield stage
         finally:
-            ev.to_mesh_clear()
-        out[o.name] = co
-    return out
+            if anim:
+                action, slot, nla = anim
+                ad.action = action
+                if action is not None and slot is not None:
+                    ad.action_slot = slot
+                ad.use_nla = nla
+                if tweaked:
+                    ad.use_tweak_mode = True
+            for x, was in muted:
+                x.mute = was
+            context.view_layer.update()  # sets what the action has at this frame
+            put_back(keyed)
+            for n, v in values.items():
+                rig[n] = v
+            for pb in rig.pose.bones:
+                for c, v in zip(CHANNELS, channels[pb.name]):
+                    setattr(pb, c, v)
+
+
+@contextlib.contextmanager
+def object_mode(context):
+    """Object Mode, then the mode there was"""
+    o = context.object
+    mode = o.mode if o is not None else "OBJECT"
+    if mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    try:
+        yield
+    finally:
+        if mode != "OBJECT":
+            context.view_layer.objects.active = o
+            bpy.ops.object.mode_set(mode=mode)
 
 
 def _strip(idblock):
@@ -244,25 +301,24 @@ def bake(context, rig):
     objs = members(rig)
     if not objs:
         raise ValueError(f"{rig.name} deforms no mesh")
-    if context.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
-    view_layer = context.view_layer
-    active, selected = view_layer.objects.active, [o for o in view_layer.objects if o.select_get()]
     keys = {}
-    with AtRest(rig, objs, names):
-        base = positions(context, objs)
-        for n in names:
-            rig[n] = 1.0
+    with object_mode(context):
+        view_layer = context.view_layer
+        active, selected = view_layer.objects.active, [o for o in view_layer.objects if o.select_get()]
+        with at_rest(context, rig, objs, names) as stage:
+            base = stage.positions(objs)
+            for n in names:
+                rig[n] = 1.0
+                rig.update_tag()
+                keys[n] = stage.positions(objs)
+                rig[n] = 0.0
             rig.update_tag()
-            keys[n] = positions(context, objs)
-            rig[n] = 0.0
-        rig.update_tag()
-    collection = bpy.data.collections.new(rig.name + SUFFIX)
-    context.scene.collection.children.link(collection)
-    arm = _plain_armature(context, rig, collection)
-    copies = {o.name: _copy(o, arm, base[o.name], keys, names, collection).name for o in objs}
-    for o in view_layer.objects:
-        o.select_set(o in selected)
-    view_layer.objects.active = active
+        collection = bpy.data.collections.new(rig.name + SUFFIX)
+        context.scene.collection.children.link(collection)
+        arm = _plain_armature(context, rig, collection)
+        copies = {o.name: _copy(o, arm, base[o.name], keys, names, collection).name for o in objs}
+        for o in view_layer.objects:
+            o.select_set(o in selected)
+        view_layer.objects.active = active
     return {"collection": collection.name, "armature": arm.name, "objects": copies, "names": list(names),
             "seconds": round(time.monotonic() - t, 2)}

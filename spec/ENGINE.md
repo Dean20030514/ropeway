@@ -1,12 +1,15 @@
 # A figure for a game engine (version 1)
 
 What **File > Export > Daz Figure for Unity or Unreal** writes (`blender/ropeway/engine.py`, `crates/dbb-format/src/engine.rs`,
-root plan items 114 and 115): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
+root plan items 114, 115 and 119): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
 shapes, and with pictures (2K unless told otherwise) `<name>.materials.json` and the folder `Textures`.
 `tests/blender/_engine.py` reads both the way described here, without the extension's code.
 
 **Nothing here was tried in Unity or Unreal.** The files are read back and compared with the figure in Blender; how an
 engine imports them, retargets the skeleton or lights the skin is not known.
+
+The files are written under names that end in `.tmp`, which Unity does not import, and take their places together once all
+are whole: when one of the old ones is held by another program, all the old ones stay.
 
 ## The FBX file
 
@@ -16,16 +19,31 @@ engine imports them, retargets the skeleton or lights the skin is not known.
 - Bones: Daz's, with Daz's names and parents, at rest, with no scale of their own; none of Ropeway's helper bones and no
   `_end` bones. A bone's Y axis runs along it.
 - The figure's shape is the one it has now, its shape sliders included. The pose is left out, and so are the values of the
-  face and pose sliders (named in the report); in an animation, the bones they turn have them.
+  ARKit names and of the face and pose sliders (named in the report); in an animation, the bones they turn have them. A
+  figure mirrored by a negative scale is refused.
 - Meshes: the figure, what it wears, and what one of its bones holds, if shown and rendered. A geograft is welded into its
-  figure's mesh and the faces it hides are gone, as is every hidden face. Not in the file, and named in the report: hidden
-  meshes, figures of their own, shells, strand hair. Subdivision is not applied.
-- Weights: every bone of a vertex for Unity (Genesis 9: up to 10; Unity keeps 4 unless the import settings say otherwise);
-  the 12 heaviest for Unreal, which takes no more. They add up to 1.
+  figure's mesh, wherever it is shown itself, and the faces it hides are gone, as is every face `Daz Hidden Parts` hides
+  while it is on. Faces look outwards, also those of a mirrored mesh; smooth and sharp edges are kept. A mesh called `root`
+  or like a bone has a number after its name, as those are nodes already.
+- What a bone holds has the shape its modifiers give it. What the armature deforms does not, as its shape keys would be lost
+  with that: such modifiers are named in the report. Subdivision is not applied.
+- Not in the file, and named in the report: hidden meshes (those only in a collection that is left out too), figures of
+  their own, shells, strand hair, what the Rigify rig or a bone of the user's own holds. The weights on such a bone go to
+  Daz's bones of the same vertices.
+- Weights: every bone of a vertex for Unity (Genesis 9: up to 10), the 12 heaviest for Unreal, which takes no more. They add
+  up to 1. Both engines keep fewer unless told otherwise; the report says so when it matters (from the manuals of Unity 6
+  and Unreal 5.9, read 2026-12-29):
+  - Unity keeps 4: Skin Weights in the model's Rig tab, Custom with the number of bones, **and** Skin Weights in Project
+    Settings > Quality, Unlimited in every level the game uses (a new URP project has 4 on PC and 2 on phones);
+  - Unreal keeps 8: Unlimited Bone Influences in Project Settings > Engine > Rendering, then a restart and a new import.
 - Skinning in the engines is linear. Daz and Blender here keep the volume, so elbows, shoulders and hips look different,
   and Daz's correctives were made for Daz's way.
-- Shape keys, all at 0: one per ARKit name; one per corrective; the other face and pose sliders if asked for, except those
-  that turn a bone of the body. A mesh has only the shapes that move it by more than 0.001 cm.
+- Shape keys, all at 0: one per ARKit name; one per corrective, but for muted ones; the other face and pose sliders if asked
+  for, except those that turn a bone of the body. A mesh has only the shapes that move it by more than 0.001 cm. When a
+  formula of a mesh cannot be worked out, the mesh is without correctives, and named in the report.
+  - A name has one meaning: Unreal makes one shape of those that have the same name on different meshes, in whatever case. An
+    ARKit name or a slider is the same on all of them, so lashes and clothes follow the face. Correctives that follow
+    something else have a number after the name: for Unreal in the whole file, for Unity in a mesh.
   - An ARKit shape is what the figure shows with that name at 1, at rest: what the jaw, eye and lid bones it turns do to the
     skin is in it as a straight move. Halfway, `jawOpen` is therefore not quite where the turned jaw would be.
   - Shape sliders that scale or shift neighbouring bones differently leave the vertices between those bones off by a little
@@ -42,7 +60,9 @@ each of a few things. Blender's Cycles paints them (`blender/ropeway/engine_text
 - One set of pictures is one material of the file, named after the largest of those it stands for. Materials of a mesh share
   a set when their faces lie on the same UV tile, do not repeat and are of one kind of opacity: the body of Genesis 9 has 5
   sets, not 7 materials. The UVs of the file are moved to the tile 0 to 1. A pattern that repeats across the faces stays a
-  pattern that repeats: its UVs reach over the tile's edge.
+  pattern that repeats: its UVs reach over the tile's edge. A material whose faces lie on several tiles that do not look the
+  same (a picture for each tile, or a pattern that does not fit a tile a whole number of times) has one picture all the
+  same, wrong in part, and is named in the report.
 - Files: `Textures/<fbx name>_<material>_<picture>.png`. Unity looks for a model's pictures in a folder of this name.
 
 | Picture | Unity | Unreal |

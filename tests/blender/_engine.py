@@ -44,7 +44,8 @@ def _local(place, turn, size):
 
 class File:
     """`units`, `axes`; `nodes` {name: {"kind", "parent" (a name), "local" (place, turn in degrees, size)}}; `meshes`
-    {name: {"verts", "faces", "shapes" {name: (indices, moves)}, "skin" [(bone, indices, weights, bind matrix)], ...}};
+    {name: {"verts", "faces", "shapes" {name: (indices, moves)}, "starts" {name: what it is at as the file is opened, 0 to
+    1}, "skin" [(bone, indices, weights, bind matrix)], ...}};
     `curves` {(node or shape id, what, axis): {frame: value}}; `pictures` {material: {property: file}}"""
 
     def __init__(self, path, fps=30.0):
@@ -92,7 +93,8 @@ class File:
 
     @staticmethod
     def _mesh(by_id, below, models, g):
-        out = {"verts": _array(by_id[g], b"Vertices").reshape(-1, 3), "shapes": {}, "channels": {}, "skin": []}
+        out = {"verts": _array(by_id[g], b"Vertices").reshape(-1, 3), "shapes": {}, "starts": {},
+               "channels": {}, "skin": []}
         faces, face = [], []
         for v in _array(by_id[g], b"PolygonVertexIndex"):
             face.append(int(v) if v >= 0 else int(~v))
@@ -108,6 +110,7 @@ class File:
                 if e.props[2] == b"BlendShapeChannel":
                     shape = by_id[below(c, b"Geometry")[0]]
                     out["shapes"][_name(e)] = (_array(shape, b"Indexes").astype(int), _array(shape, b"Vertices").reshape(-1, 3))
+                    out["starts"][_name(e)] = _child(e, b"DeformPercent").props[0] / 100.0
                     out["channels"][_name(e)] = c
                 elif e.props[2] == b"Cluster":
                     out["skin"].append((models[below(c, b"Model")[0]], _array(e, b"Indexes").astype(int),
@@ -134,10 +137,11 @@ class File:
         return out
 
     def skinned(self, mesh, placed, weights=None):
-        """The vertices of `mesh` with its bones at `placed` and its shapes at `weights` ({name: 0 to 1})"""
+        """The vertices of `mesh` with its bones at `placed` and its shapes at `weights` ({name: 0 to 1}; those
+        it lacks: as the file is opened)"""
         m = self.meshes[mesh]
         v = m["verts"].astype(np.float64).copy()
-        for name, w in (weights or {}).items():
+        for name, w in {**m["starts"], **(weights or {})}.items():
             if w and name in m["shapes"]:
                 index, move = m["shapes"][name]
                 v[index] += w * move
@@ -157,7 +161,7 @@ class File:
             parts = [[self.curves.get((n, "Lcl " + k, a), {}).get(f, v) for a, v in zip("XYZ", rest)]
                      for k, rest in zip(("Translation", "Rotation", "Scaling"), d["local"])]
             locals_[n] = _local(*parts)
-        shapes = {n: {s: self.curves.get((("shape", c), "DeformPercent", "t"), {}).get(f, 0.0) / 100.0
+        shapes = {n: {s: self.curves.get((("shape", c), "DeformPercent", "t"), {}).get(f, 100.0 * m["starts"][s]) / 100.0
                       for s, c in m["channels"].items()} for n, m in self.meshes.items()}
         return locals_, shapes
 
@@ -409,13 +413,16 @@ def snapshot(context):
             out["pose", o.name] = {pb.name: (tuple(pb.location), tuple(pb.rotation_euler), tuple(pb.rotation_quaternion),
                                              tuple(pb.scale), pb.rotation_mode) for pb in o.pose.bones}
             out["constraints", o.name] = [(pb.name, c.name, c.mute) for pb in o.pose.bones for c in pb.constraints]
+            out["pose_position", o.name] = o.data.pose_position
+        out["shown_alone", o.name] = o.show_only_shape_key, o.active_shape_key_index
         for x in (o, getattr(o.data, "shape_keys", None)):
             ad = x.animation_data if x is not None else None
             if ad is not None:
                 out["animation", x.name] = (ad.action and ad.action.name, ad.action_slot and ad.action_slot.identifier,
-                                            ad.use_nla, [(d.data_path, d.array_index, d.mute) for d in ad.drivers])
+                                            ad.use_nla, ad.use_tweak_mode, [(d.data_path, d.array_index, d.mute) for d in ad.drivers],
+                                            [(s.name, s.mute, s.active) for t in ad.nla_tracks for s in t.strips])
     for k in bpy.data.shape_keys:
-        out["keys", k.name] = [(b.name, b.value, b.mute) for b in k.key_blocks if k.animation_data is None]
+        out["keys", k.name] = [(b.name, b.value if k.animation_data is None else None, b.mute) for b in k.key_blocks]
     return out
 
 

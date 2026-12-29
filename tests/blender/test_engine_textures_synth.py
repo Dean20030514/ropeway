@@ -226,7 +226,7 @@ def near(got, want):
 def check(engine, rig, shirt, target, folder, checks, info):
     path = os.path.join(folder, f"{target.title()} Figure.fbx")
     before = E.snapshot(bpy.context)
-    r = engine.export(bpy.context, rig, path, target, arkit=False, correctives=False, textures=2048)
+    r = engine.export(bpy.context, rig, path, target, textures=2048)
     differs = E.changed(before, E.snapshot(bpy.context))
     checks[f"{target}: scene unchanged"] = not differs
     info[target] = {k: r[k] for k in ("materials", "largest_texture", "warnings", "painting_seconds")}
@@ -328,7 +328,7 @@ def main():
         for name, fake in (("as laid out", as_laid_out), ("once", once)):
             textures.engine = type("Fake", (), {"tiles": staticmethod(fake)})
             try:
-                r = engine.export(bpy.context, rig, os.path.join(out, "wrong.fbx"), "UNITY", False, False, textures=2048)
+                r = engine.export(bpy.context, rig, os.path.join(out, "wrong.fbx"), "UNITY", textures=2048)
             finally:
                 textures.engine = engine.engine
             sets = {n: m for m in reversed(E.load(r["pictures"])["materials"]) for n in m["of"]}  # the body's last

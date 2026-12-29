@@ -86,8 +86,6 @@ def cube(importer, engine, folder, checks, info):
         E.check_animation(engine, importer, rig, parts, target, folder, checks, info)
 
     # what is asked for only
-    r = engine.export(bpy.context, rig, os.path.join(folder, "plain.fbx"), "UNITY", arkit=False, correctives=False)
-    checks["no shapes when none are asked for"] = r["shape_keys"] == 0 and not E.load(r["correctives"])["shapes"]
     r = engine.export(bpy.context, rig, os.path.join(folder, "others.fbx"), "UNITY", others=True)
     info["others"] = [r["meshes"][0]["shapes"], r["warnings"]]
     checks["sliders that turn the body are left out"] = any("turn bones" in w for w in r["warnings"])
@@ -119,7 +117,7 @@ def cube(importer, engine, folder, checks, info):
     finally:
         engine._write_fbx = real
     checks["a failed export changes nothing"] = not E.changed(before, E.snapshot(bpy.context)) and open(
-        path, "rb").read() == old and not [n for n in os.listdir(folder) if ".part" in n]
+        path, "rb").read() == old and not [n for n in os.listdir(folder) if n.endswith(".tmp")]
     try:
         engine.export(bpy.context, rig, os.path.join(folder, "nowhere", "x.fbx"))
         checks["no folder"] = False

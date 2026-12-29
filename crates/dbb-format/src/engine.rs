@@ -248,6 +248,8 @@ pub struct Tiles {
     pub pictures: Vec<u32>,
     /// whether faces of a material reach over the edge of a tile, so that its picture has to repeat
     pub repeats: Vec<bool>,
+    /// whether a material's faces lie on several tiles, each of which its one picture shows
+    pub several: Vec<bool>,
     /// the faces to paint, one as often as it reaches into a tile, and by how many tiles its UVs of the file move for it
     pub faces: Vec<u32>,
     pub moves: Vec<[i32; 2]>,
@@ -301,6 +303,7 @@ pub fn tiles(uv: &[f32], sizes: &[u32], slots: &[u32], kinds: &[u32]) -> Result<
             Some(t) => t.filter(|&t| t == tile),
         });
     }
+    out.several = only.iter().map(|t| *t == Some(None)).collect();
     let mut covers: Vec<Vec<u64>> = vec![Vec::new(); kinds.len()];
     for (f, (&(from, to, low, high, tile), &m)) in spans.iter().zip(slots).enumerate() {
         let m = m as usize;
@@ -602,6 +605,9 @@ mod tests {
         assert_eq!(t.uv[8..16], square(0.5, 0.0, 0.5));
         assert_eq!(t.uv[32..], square(0.0, 0.5, 0.25));
         assert_eq!((t.faces, t.moves, t.repeats), (vec![0, 1, 2, 3, 4], vec![[0, 0]; 5], vec![false; 5]));
+        assert_eq!(t.several, [false; 5]);
+        // the faces 0 and 4 of one material: on the tiles 3 and 0
+        assert_eq!(tiles(&uv, &[4; 5], &[0, 1, 1, 1, 0], &[0; 2]).unwrap().several, [true, false]);
         assert!(tiles(&uv, &[4; 5], &[0, 1, 2, 3, 5], &[0; 5]).is_err());
         assert!(tiles(&uv, &[4; 4], &[0; 4], &[0]).is_err());
     }

@@ -146,7 +146,7 @@ def main():
             for target in args.get("targets", "UNITY,UNREAL").split(","):
                 before = E.snapshot(bpy.context)
                 files[target] = r = engine.export(bpy.context, rig, os.path.join(out, f"{name}-{target}.fbx"), target,
-                                                  correctives=False, arkit=False, textures=size)
+                                                  textures=size)
                 checks[f"{name} {target}: nothing changed"] = not E.changed(before, E.snapshot(bpy.context))
                 info[f"{name} {target}"] = {k: r[k] for k in ("materials", "largest_texture", "seconds", "painting_seconds",
                                                               "warnings")}

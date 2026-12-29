@@ -13,7 +13,6 @@ the ARKit names and the pose correctives as shape keys. The figure and the scene
 
 import array
 import contextlib
-import json
 import math
 import os
 import time
@@ -22,20 +21,36 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import arkit_bake, capture, engine_textures, exporter, hidden, importer, rigify_rig
-from .dbb_format import engine, sliders
+from . import arkit_bake, capture, collide, engine_textures, exporter, hair, hidden, importer, rig_pair, rigify_rig
+from .dbb_format import engine
+from .dbb_format.formula import FormulaError
+from .dbb_format.pose import rotation_mode
 from .engine_textures import EngineError
 from .language import some
 
 TARGETS = {"UNITY": "Unity", "UNREAL": "Unreal Engine"}
 MAX_BONES = {"UNITY": 0, "UNREAL": 12}  # on one vertex, 0 for all; Unreal takes no more
-UNITY_BONES = 4  # what Unity keeps unless its import settings say more
+UNITY_BONES = 4  # what Unity keeps unless its settings say more
+UNREAL_BONES = 8  # what Unreal keeps unless its settings say more
 CM = 100.0
 MOVED_M = 1e-6  # a shape moves a vertex by more than this (0.0001 cm), or the vertex is left out of the shape
 LEAST_M = 1e-5  # ... and some vertex by more than this (0.001 cm), or the mesh does without the shape
 TURNED = 1e-5  # a slider that changes a bone's matrix by more turns it
 ROOT = "root"  # the armature object: Unreal makes its root bone from it
 Y_UP = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))  # Blender's axes to the file's
+
+
+# Modifiers that need no word: what they do is in the file, or the guide says that it is not
+QUIET_TYPES = {"ARMATURE", "SUBSURF"}
+QUIET = (importer.GRAFT_MODIFIER, hidden.MODIFIER, collide.MODIFIER, hair.ANCHOR_MODIFIER)
+LEFT_OUT = {"hidden": "Hidden, so not in the file: {}",
+            "figure": "A figure of its own, so not in the file: {}",
+            "hair": "Strand hair is not in the file: {}",
+            "shell": "Shells are not in the file: {}",
+            "other": "Not a mesh, so not in the file: {}",
+            "controls": "Held by the Rigify rig, not by a bone of the figure, so not in the file: {}",
+            "own bone": "Held by a bone of your own, which is not in the file, so neither are they: {}",
+            "loose": "Held by no bone, so not in the file: {}"}
 
 
 # ------------------------------------------------------------------ what goes out
@@ -47,19 +62,38 @@ class _Mesh:
     def __init__(self, parts, bone=None):
         self.parts, self.bone = parts, bone
         self.name = parts[0].name
+        self.shown_by = parts[0]  # the object whose modifiers draw it
+
+
+def _is_on(m):
+    return m.show_viewport or m.show_render
+
+
+def _has(o, name):
+    """Whether `o` has the geometry nodes modifier `name` of the importer, switched on"""
+    return any(m.type == "NODES" and m.name.startswith(name) and _is_on(m) for m in o.modifiers)
+
+
+def _reshapes(m):
+    return m.type not in QUIET_TYPES and not m.name.startswith(QUIET)
+
+
+def _reshaping(o):
+    """The modifiers that are on and give `o` a shape its mesh has not"""
+    return [m for m in o.modifiers if _is_on(m) and _reshapes(m)]
 
 
 def _sources(context, rig, bones):
     """(the meshes of the file, warnings about what is not in it)"""
     members = arkit_bake.members(rig)
-    here = context.view_layer.objects
+    here, scene = context.view_layer.objects, set(context.scene.objects)
 
     def shown(o):
         return o.name in here and o.visible_get() and not o.hide_render
 
     def drawn_by(o):  # a geograft is part of its figure's mesh, whatever its own switches say
         seen = []
-        while o.get("dbb_graft_target") in members and o not in seen:
+        while o.get("dbb_graft_target") in members and o not in seen and _has(o["dbb_graft_target"], importer.GRAFT_MODIFIER):
             seen.append(o)
             o = o["dbb_graft_target"]
         return o
@@ -67,48 +101,86 @@ def _sources(context, rig, bones):
     parts, left = {}, {}
     for o in members:
         top = drawn_by(o)
-        if not o.data.polygons or o.name not in here:
+        if not o.data.polygons:
             continue
         if shown(top):
             parts.setdefault(top.name, []).append(o)
-        elif o == top:
+        elif o == top and o in scene:
             left.setdefault("hidden", []).append(o.name)
     meshes = [_Mesh([bpy.data.objects[top]] + [o for o in its if o.name != top]) for top, its in parts.items()]
     others = {o for o in bpy.data.objects if o.get("dbb_strand_surface") in members or o.get("dbb_shell_target") in members}
-    for o in sorted(others | set(rig.children_recursive), key=lambda o: o.name):
-        if o in members or o.type in {"EMPTY", "LIGHT", "CAMERA"} or not shown(o):
+    controls = rig_pair.control_rig(rig)
+    for r in filter(None, (rig, controls)):
+        others.update(r.children_recursive)
+    for o in sorted(others - {rig, controls}, key=lambda o: o.name):
+        if o in members or o not in scene or o.type in {"EMPTY", "LIGHT", "CAMERA"}:
             continue
         chain = [o]
-        while chain[-1].parent not in (None, rig):
+        while chain[-1].parent not in (None, rig, controls):
             chain.append(chain[-1].parent)
-        top = chain[-1]
+        top, solid = chain[-1], o.type == "MESH" and len(o.data.polygons) > 0
         if o.type == "ARMATURE":
+            if not any(map(shown, (o, *o.children_recursive))):
+                continue
             kind = "figure"
         elif any(x.type == "ARMATURE" for x in chain):
             continue  # with that figure
+        elif not shown(o):
+            if not solid or "dbb_shell_target" in o:
+                continue
+            kind = "hidden"
         elif o.type == "CURVES":
             kind = "hair"
         elif "dbb_shell_target" in o:
             kind = "shell"
-        elif o.type != "MESH" or not o.data.polygons:
+        elif not solid:
             kind = "other"
-        elif top.parent_type != "BONE" or top.parent_bone not in bones:
+        elif controls is not None and top.parent == controls:
+            kind = "controls"
+        elif top.parent_type != "BONE" or top.parent_bone not in rig.data.bones:
             kind = "loose"
+        elif top.parent_bone not in bones:
+            left.setdefault("own bone", []).append(f"{o.name} ({top.parent_bone})")
+            continue
         else:
             meshes.append(_Mesh([o], top.parent_bone))
             continue
         left.setdefault(kind, []).append(o.name)
-    return meshes, [_left_out(kind, some(names)) for kind, names in left.items()]
+    taken = {ROOT, *bones} | {m.name for m in meshes}
+    for m in meshes:
+        n = 2
+        while m.name == ROOT or m.name in bones:  # those are nodes of the file already
+            if f"{m.parts[0].name} {n}" not in taken:
+                m.name = f"{m.parts[0].name} {n}"
+                taken.add(m.name)
+            n += 1
+    reshaped = [f"{o.name} ({x.name})" for m in meshes for o in m.parts for x in _reshaping(o)
+                if m.bone is None or not x.show_viewport]
+    warnings = [LEFT_OUT[kind].format(some(names)) for kind, names in left.items()]
+    if reshaped:
+        warnings.append(f"The file has these meshes without what their modifiers do: {some(reshaped)}")
+    return meshes, warnings
 
 
-def _left_out(kind, names):
-    text = {"hidden": f"Hidden, so not in the file: {names}",
-            "figure": f"A figure of its own, so not in the file: {names}",
-            "hair": f"Strand hair is not in the file: {names}",
-            "shell": f"Shells are not in the file: {names}",
-            "other": f"Not a mesh, so not in the file: {names}",
-            "loose": f"Held by no bone, so not in the file: {names}"}
-    return text[kind]
+def _take_shapes(meshes, stage, made):
+    """In the place of what a bone holds that modifiers give another shape, a copy that has it: such a thing has no shape
+    key in the file. `stage`: they are shown there with those modifiers; `made`: gets [(collection, data)] to remove."""
+    stage.update()
+    for m in meshes:
+        o = m.parts[0]
+        if m.bone is None or not any(x.show_viewport for x in _reshaping(o)):
+            continue
+        me = bpy.data.meshes.new_from_object(stage.shown(o), preserve_all_data_layers=True, depsgraph=stage.graph)
+        made.append((bpy.data.meshes, me))
+        for i, slot in enumerate(o.material_slots):
+            if i < len(me.materials):
+                me.materials[i] = slot.material
+        copy = o.copy()
+        made.append((bpy.data.objects, copy))
+        copy.modifiers.clear()
+        copy.data = me
+        stage.scene.collection.objects.link(copy)
+        m.parts = [copy]
 
 
 # ------------------------------------------------------------------ the figure at rest
@@ -122,7 +194,7 @@ def _is_identity(m, eps=1e-7):
 
 
 class _Skeleton:
-    """Daz's bones of `rig`: in the armature (`rest`), and as `AtRest` stands them (`posed`, with the figure's scale)"""
+    """Daz's bones of `rig`: in the armature (`rest`), and as `arkit_bake.at_rest` stands them (`posed`, with the figure's scale)"""
 
     def __init__(self, rig, scale):
         self.scale = scale
@@ -138,10 +210,14 @@ class _Skeleton:
         self.parents = array.array("i", parents)
         self.rest = [b.matrix_local.copy() for b in bones]
         self.lengths = [b.length for b in bones]
-        self.orders = [rig.pose.bones[n].rotation_mode for n in self.names]
+        # Daz's own: the user may have turned a bone to another
+        self.orders = [rotation_mode({"rotation_order": str(b["dbb_rotation_order"])}) for b in bones]
+        helpers = rig.data.collections.get(importer.SLIDER_HELPERS)
+        self.foreign = set(rig.data.bones.keys()) - set(self.at) - set(helpers.bones.keys() if helpers is not None else ())
 
     def stand(self, rig):
-        """Read where the bones stand now, and their joints (moved by shape sliders: importer.add_slider_helpers)"""
+        """Read where the bones stand now, and their joints (moved by shape sliders: importer.add_slider_helpers). `rig`: as
+        it is shown"""
         self.posed = [self.scale @ rig.pose.bones[n].matrix for n in self.names]
         centres = array.array("d")
         for n in self.names:
@@ -152,14 +228,17 @@ class _Skeleton:
         self.still = all(_is_identity(m.to_3x3().to_4x4(), 1e-6) for m in self.skin)  # a shape moves as it is
 
 
-def _measure(context, rig, objs, scale):
+def _to_rig(stage, rig, o, scale):
+    """From the space of the object `o` to the armature's with the figure's scale"""
+    return scale @ stage.shown(rig).matrix_world.inverted() @ stage.shown(o).matrix_world
+
+
+def _measure(stage, rig, objs, scale):
     """{object name: its vertices as the figure is evaluated now, in the armature's space with the figure's scale}"""
-    local = arkit_bake.positions(context, objs)
-    to_rig = scale @ rig.matrix_world.inverted()
     out = {}
-    for o in objs:
-        co, m = local[o.name].reshape(-1, 3), to_rig @ o.matrix_world
-        out[o.name] = co if _is_identity(m) else _moved(co, m)
+    for name, co in stage.positions(objs).items():
+        co, m = co.reshape(-1, 3), _to_rig(stage, rig, bpy.data.objects[name], scale)
+        out[name] = co if _is_identity(m) else _moved(co, m)
     return out
 
 
@@ -182,7 +261,7 @@ def _under(rig, names):
     return out | {c.name for n in out for c in rig.data.bones[n].children_recursive}
 
 
-def _slider_shapes(context, rig, objs, skeleton, base, props, body):
+def _slider_shapes(stage, rig, objs, skeleton, base, props, body):
     """({key: {object name: sparse move}}, keys left out): each of `props` ({key: property}) at 1 alone. `body`: leave out
     those that turn a bone below no head."""
     head = _under(rig, [b.name for b in rig.data.bones if b.name.lower() == "head"]) if body else set()
@@ -191,8 +270,9 @@ def _slider_shapes(context, rig, objs, skeleton, base, props, body):
     for key, prop in props.items():
         rig[prop] = 1.0
         rig.update_tag()
-        now = _measure(context, rig, objs, skeleton.scale)
-        turns = any(max(abs(a - b) for r, q in zip(skeleton.scale @ rig.pose.bones[n].matrix, skeleton.posed[i])
+        now = _measure(stage, rig, objs, skeleton.scale)
+        pose = stage.shown(rig).pose.bones
+        turns = any(max(abs(a - b) for r, q in zip(skeleton.scale @ pose[n].matrix, skeleton.posed[i])
                         for a, b in zip(r, q)) > TURNED for i, n in watched)
         rig[prop] = 0.0
         if turns:
@@ -207,9 +287,10 @@ def _slider_shapes(context, rig, objs, skeleton, base, props, body):
 
 
 def _chains(rig, objs):
-    """({object name: its kept formulas and those of the figures it is fitted to}) of the meshes that have some"""
+    """{object name: its kept formulas and those of the figures it is fitted to} of those of `objs` that have some. A figure
+    that is not among them counts: what it wears follows it all the same."""
     kept = {}
-    for o in objs:
+    for o in arkit_bake.members(rig):
         k = importer.kept_formulas(o)
         if k is not None:
             kept[o.name] = dict(k, id=k.get("id") or o.get("dbb_id"))
@@ -220,30 +301,50 @@ def _chains(rig, objs):
             k["conform_target"] = None
         elif k.get("conform_target") not in by_id:
             k["conform_target"] = root
-    return {name: importer._fitted_chain(k, by_id) for name, k in kept.items()}
+    return {o.name: importer._fitted_chain(kept[o.name], by_id) for o in objs if o.name in kept}
 
 
-def _corrective_shapes(rig, objs, skeleton, held, fixed):
-    """([{"name", "object", "control", "less", "rest", "move"}], the Control records of the file, the bones they read):
-    the keys whose value follows the pose. `held`: {object name: its weights}; `fixed`: slider id -> value."""
-    chains = _chains(rig, objs)
-    if not chains:
-        return [], [], []
-    shapes, controls, bones = engine.driven(list(chains.values()), fixed)
+def _driven(chains, fixed):
+    """(those of `chains` whose formulas can be worked out, engine.driven of them, {name: the error} of the others)"""
+    failed = {}
+    for _ in range(2):
+        if not chains:
+            break
+        try:
+            return chains, engine.driven(list(chains.values()), fixed), failed
+        except FormulaError:
+            for name, chain in chains.items():
+                try:
+                    engine.driven([chain], fixed)
+                except FormulaError as e:
+                    failed[name] = e
+            chains = {n: c for n, c in chains.items() if n not in failed}
+    return {}, ([], [], []), failed
+
+
+def _corrective_shapes(stage, rig, objs, skeleton, held, fixed):
+    """([{"name", "object", "control", "less", "rest", "move"}], the Control records of the file, the bones they read, {name
+    of an object without them: why}): the keys whose value follows the pose. `held`: {object name: its weights}; `fixed`:
+    slider id -> value."""
+    chains, (shapes, controls, bones), failed = _driven(_chains(rig, objs), fixed)
     by_name = {o.name: o for o in objs}
     out = []
     for name, its in zip(chains, shapes):
         o = by_name[name]
         keys = o.data.shape_keys
-        to_rig = skeleton.scale @ rig.matrix_world.inverted() @ o.matrix_world
+        to_rig = _to_rig(stage, rig, o, skeleton.scale)
         for key, control, less in its:
             kb = keys.key_blocks.get(key) if keys is not None else None
-            if control is None or kb is None:
+            if control is None or kb is None or kb.mute:
                 continue
+            rest = stage.shown(keys).key_blocks[key].value
             delta = np.empty((2, 3 * len(kb.points)), dtype=np.float32)
             kb.points.foreach_get("co", delta[0])
             kb.relative_key.points.foreach_get("co", delta[1])
             delta = (delta[0] - delta[1]).reshape(-1, 3)
+            group = o.vertex_groups.get(kb.vertex_group) if kb.vertex_group else None
+            if group is not None:
+                delta *= _group_weights(o, group.index)[:, None]
             if not _is_identity(to_rig):
                 delta = _moved(delta, to_rig, place=False)
             if not skeleton.still and name in held:
@@ -251,11 +352,11 @@ def _corrective_shapes(rig, objs, skeleton, held, fixed):
                                    dtype=np.float32).reshape(-1, 3)
             move = _sparse(delta)
             if move is not None:  # the rest shape has what the key adds at rest
-                out.append({"name": key, "object": name, "control": control, "less": less + kb.value, "rest": kb.value,
+                out.append({"name": key, "object": name, "control": control, "less": less + rest, "rest": rest,
                             "move": move})
     used = _used(controls, {s["control"] for s in out})
     read = {i["bone"] for c in used for i in c["inputs"] if "bone" in i}
-    return out, used, [b for b in bones if b in read]
+    return out, used, [b for b in bones if b in read], failed
 
 
 def _used(controls, roots):
@@ -286,6 +387,25 @@ def _weights(o, skeleton, bone, limit):
     return engine.weights(verts, bones, weights, count, limit)
 
 
+def _group_weights(o, index):
+    out = np.zeros(len(o.data.vertices), dtype=np.float32)
+    for v in o.data.vertices:
+        for g in v.groups:
+            if g.group == index:
+                out[v.index] = g.weight
+    return out
+
+
+def _foreign_weights(objs, foreign):
+    """["mesh (bone)"] of the bones `foreign` that move vertices of the meshes `objs`"""
+    out = []
+    for o in objs:
+        groups = {g.index: g.name for g in o.vertex_groups if g.name in foreign}
+        used = {g.group for v in o.data.vertices for g in v.groups if g.group in groups and g.weight > 0.0} if groups else ()
+        out += [f"{o.name} ({groups[i]})" for i in sorted(used)]
+    return out
+
+
 def _attribute(me, name, dtype, count, missing):
     values = np.full(count, missing, dtype=dtype)
     a = me.attributes.get(name)
@@ -295,24 +415,38 @@ def _attribute(me, name, dtype, count, missing):
 
 
 class _Joined:
-    """The mesh of the file `mesh` stands for: what its parts are made one from (engine.join)"""
+    """The mesh of the file `mesh` stands for: what its parts are made one from (engine.join). `mirrored`: the names of the
+    parts that a negative scale turns inside out"""
 
-    def __init__(self, mesh):
+    def __init__(self, mesh, mirrored):
         parts = self.parts = mesh.parts
+        gone_marks = [importer.GRAFT_HIDDEN] if any("dbb_graft_target" in o for o in parts) else []
+        if _has(mesh.shown_by, hidden.MODIFIER):
+            gone_marks += [hidden.FACES, hidden.RENDER_FACES]
         self.offsets, total = {}, 0
         for o in parts:
             self.offsets[o.name] = total
             total += len(o.data.vertices)
         sizes, corners, same, drop = [], [], [], []
-        self.smooth, slots, self.materials = [], [], []
+        self.smooth, slots, self.materials, order, edges = [], [], [], [], []
         for o in parts:
             me = o.data
             n = len(me.loops)
             c, s = np.empty(n, dtype=np.int32), np.empty(len(me.polygons), dtype=np.int32)
             me.loops.foreach_get("vertex_index", c)
             me.polygons.foreach_get("loop_total", s)
-            corners.append(c + self.offsets[o.name])
+            turned = np.arange(n)
+            if o.name in mirrored:
+                starts = np.cumsum(s) - s
+                turned = np.repeat(2 * starts + s - 1, s) - turned
+            order.append(turned + sum(map(len, order)))
+            corners.append(c[turned] + self.offsets[o.name])
             sizes.append(s)
+            sharp = np.flatnonzero(_attribute(me, "sharp_edge", bool, len(me.edges), False))
+            if len(sharp):
+                pairs = np.empty(2 * len(me.edges), dtype=np.int32)
+                me.edges.foreach_get("vertices", pairs)
+                edges.append(pairs.reshape(-1, 2)[sharp].astype(np.int64) + self.offsets[o.name])
             pair = np.full(len(me.vertices), -1, dtype=np.int32)
             target = o.get("dbb_graft_target")
             if target in parts:
@@ -320,7 +454,7 @@ class _Joined:
                 pair = np.where(own >= 0, own + self.offsets[target.name], -1)
             same.append(pair)
             gone = np.zeros(len(s), dtype=bool)
-            for name in (importer.GRAFT_HIDDEN, hidden.FACES, hidden.RENDER_FACES):
+            for name in gone_marks:
                 gone |= _attribute(me, name, bool, len(s), False)
             drop.append(gone)
             flat, slot = np.empty(len(s), dtype=bool), np.empty(len(s), dtype=np.int32)
@@ -333,12 +467,26 @@ class _Joined:
                         np.concatenate(same).astype(np.int32), np.concatenate(drop).astype(np.uint8))
         self.verts, faces, self.sizes, self.loops, self.corners = (
             np.asarray(j[k], dtype=np.uint32) for k in ("verts", "faces", "sizes", "loops", "corners"))
+        self.loops = np.concatenate(order)[self.loops]
         self.index = np.full(total, -1, dtype=np.int64)  # a vertex of the parts -> the mesh's, -1 for one it has not
         self.index[self.verts] = np.arange(len(self.verts))
+        self.sharp = self._edge_keys(self.index[np.concatenate(edges)]) if edges else np.empty(0, dtype=np.int64)
         self.smooth, self.uv = np.concatenate(self.smooth)[faces], self.uv_map()
         used, self.slots = np.unique(np.concatenate(slots)[faces], return_inverse=True)
         self.materials = [self.materials[i] for i in used]
         self.triangles = int((self.sizes.astype(np.int64) - 2).sum())
+
+    def _edge_keys(self, ends):
+        """A number for each edge between two vertices of the mesh, -1 where it has not both"""
+        low, high = ends.min(axis=1), ends.max(axis=1)
+        return np.where(low < 0, -1, low * len(self.verts) + high)
+
+    def mark_sharp(self, me):
+        """Mark its sharp edges on `me`, a mesh of its corners"""
+        if len(self.sharp):
+            ends = np.empty(2 * len(me.edges), dtype=np.int32)
+            me.edges.foreach_get("vertices", ends)
+            me.edges.foreach_set("use_edge_sharp", np.isin(self._edge_keys(ends.reshape(-1, 2).astype(np.int64)), self.sharp))
 
     def uv_map(self, name=None):
         """Where its corners are in the UV map `name`; in the one that is drawn, for None and where a part has no such map"""
@@ -370,53 +518,26 @@ class _Joined:
         return np.concatenate(index), np.concatenate(moves)
 
 
-def _shape_list(joined, sliders_found, correctives):
-    """[(key, sparse move, its entry in the JSON file or None, value at rest)] of one mesh of the file"""
+def _shape_list(joined, sliders_found, correctives, taken):
+    """[(key, sparse move, its entry in the JSON file or None, value at rest)] of one mesh of the file. `taken`: {name in
+    small letters: what a shape of that name follows}, so far"""
     out = [(key, joined.move(by_object), None, key) for key, by_object in sliders_found.items()]
-    taken = set(sliders_found)
     same = {}  # a corrective of the body and a geograft's of the same name are one shape when they follow the same thing
     for s in correctives:
         if s["object"] in joined.offsets:
             same.setdefault((s["name"], s["control"], round(s["less"], 6)), []).append(s)
-    for (name, control, _less), its in same.items():
-        key, n = name, 2
-        while key in taken:
-            key, n = f"{name} {n}", n + 1
+    for follows, its in same.items():
+        name, control, _less = follows
         move = joined.move({s["object"]: s["move"] for s in its})
         if move is not None:
-            taken.add(key)
+            key, n = name, 2
+            while taken.setdefault(key.lower(), follows) != follows:
+                key, n = f"{name} {n}", n + 1
             out.append((key, move, {"shape": key, "control": control, "less": its[0]["less"]}, its[0]))
     return [s for s in out if s[1] is not None]
 
 
 # ------------------------------------------------------------------ the animation
-
-@contextlib.contextmanager
-def _frames_scene(context, rig, objs):
-    """A scene with `rig` and the meshes `objs` only, their modifiers off, whose frames can be shown without the user's
-    scene leaving its own; what the animation set in them is put back at the end. Gives (scene, dependency graph)."""
-    home = context.scene
-    scene = bpy.data.scenes.new("Ropeway frames")
-    modifiers = [(m, m.show_viewport) for o in objs for m in o.modifiers]
-    saved = []
-    try:
-        scene.render.fps, scene.render.fps_base = home.render.fps, home.render.fps_base
-        for o in (rig, *objs):
-            scene.collection.objects.link(o)
-        for m, _ in modifiers:
-            m.show_viewport = False
-        with context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
-            graph = bpy.context.evaluated_depsgraph_get()
-        saved = arkit_bake.animated({i.original for i in graph.ids})
-        yield scene, graph
-    finally:
-        bpy.data.scenes.remove(scene)
-        for m, on in modifiers:
-            m.show_viewport = on
-        arkit_bake.put_back(saved)
-        rig.update_tag()
-        context.view_layer.update()
-
 
 @contextlib.contextmanager
 def _held_still(rig, values):
@@ -455,18 +576,18 @@ def _sample(context, rig, objs, skeleton, props, fixed, correctives, first, last
     out = {"frames": list(frames), "moves": [], "values": {k: [] for k in props}, "object": [],
            "correctives": {(s["object"], s["name"]): [] for s in correctives}}
     keyed = [o for o in objs if o.data.shape_keys is not None]
-    with _frames_scene(context, rig, keyed) as (scene, graph):
+    with arkit_bake.alone(context, rig, keyed, lambda m: False) as stage:
         if props:
             for f in frames:
-                scene.frame_set(f)
-                now = rig.evaluated_get(graph)
+                stage.scene.frame_set(f)
+                now = stage.shown(rig)
                 for key, prop in props.items():
                     out["values"][key].append(float(now[prop]))
         with _held_still(rig, {**fixed, **dict.fromkeys(props.values(), 0.0)}):
             start = None
             for f in frames:
-                scene.frame_set(f)
-                now = rig.evaluated_get(graph)
+                stage.scene.frame_set(f)
+                now = stage.shown(rig)
                 pose = now.pose.bones
                 moved = engine.moves(skeleton.parents, _flat(skeleton.posed), skeleton.made,
                                      _flat(skeleton.scale @ pose[n].matrix for n in skeleton.names))
@@ -478,7 +599,7 @@ def _sample(context, rig, objs, skeleton, props, fixed, correctives, first, last
                 place.translation *= CM
                 out["object"].append(place)
                 for s in correctives:
-                    keys = bpy.data.objects[s["object"]].data.shape_keys.evaluated_get(graph)
+                    keys = stage.shown(bpy.data.objects[s["object"]].data.shape_keys)
                     out["correctives"][s["object"], s["name"]].append(keys.key_blocks[s["name"]].value - s["rest"])
     return out
 
@@ -623,6 +744,7 @@ def _make_mesh(copies, arm, name, joined, base, shapes, held, skeleton, y_up):
     me.update(calc_edges=True)
     me.uv_layers.new(name="UVMap", do_init=False).uv.foreach_set("vector", joined.uv.ravel())
     me.polygons.foreach_set("use_smooth", joined.smooth)
+    joined.mark_sharp(me)
     copies.scene.collection.objects.link(me_of)
     if shapes:
         me_of.shape_key_add(name="Basis", from_mix=False)
@@ -634,6 +756,7 @@ def _make_mesh(copies, arm, name, joined, base, shapes, held, skeleton, y_up):
             moved[index] += move
             kb.points.foreach_set("co", _file_points(moved, y_up).ravel())
             kb.slider_min, kb.slider_max = -importer.SHAPE_KEY_LIMIT, importer.SHAPE_KEY_LIMIT
+            kb.value = 0.0  # since Blender 5.0 a new key starts at 1.0, and the engine shows the file's value
     groups = {}
     for part, w in held.items():
         index = joined.index[np.asarray(w["verts"], dtype=np.int64) + joined.offsets[part]]
@@ -673,22 +796,40 @@ def companion(path):
     return os.path.splitext(path)[0] + ".correctives.json"
 
 
-def export(context, rig, path, target="UNITY", arkit=True, correctives=True, others=False, animation=False, textures=0):
+def _advice(target, most):
+    """What to set in the engine for `most` bones on a vertex, or None"""
+    if target == "UNITY" and most > UNITY_BONES:
+        return (f"Unity keeps {UNITY_BONES} bones on a vertex unless two settings say more: Skin Weights in the model's Rig tab, "
+                f"Custom with at least {most} bones, and Skin Weights in Project Settings > Quality, Unlimited in every level "
+                "the game uses")
+    if target == "UNREAL" and most > UNREAL_BONES:
+        return (f"Unreal keeps {UNREAL_BONES} bones on a vertex, and this file has up to {most}: turn on Unlimited Bone "
+                "Influences in Project Settings > Engine > Rendering, restart the editor and import the file again")
+    return None
+
+
+def export(context, rig, path, target="UNITY", others=False, animation=False, textures=0):
     """Write the figure of the Daz armature `rig` to the FBX file `path` for `target` (a key of TARGETS), and what drives
-    its correctives beside it. `arkit`: the ARKit names as shape keys; `correctives`: the pose correctives; `others`: the
-    figure's other face and pose sliders; `animation`: the scene's frame range, baked; `textures`: the materials painted as
-    pictures of at most so many pixels across (0: the file has the figure's own pictures). Returns a dict: "path",
-    "correctives" (the JSON file), "pictures" (theirs, None without), "meshes" [{"name", "triangles", "materials", "shapes",
-    "bones"}], "materials", "largest_texture", "shape_keys", "bones", "frames", "warnings", "seconds", "painting_seconds".
-    Raises EngineError; whatever happens, the scene stays as it is, and a file that was there stays until the new one is
-    whole."""
-    t0 = time.monotonic()
+    its correctives beside it. `others`: the figure's other face and pose sliders as shape keys too; `animation`: the
+    scene's frame range, baked; `textures`: the materials painted as pictures of at most so many pixels across (0: the file
+    has the figure's own pictures). Returns a dict: "path", "correctives" (the JSON file), "pictures" (theirs, None
+    without), "meshes" [{"name", "triangles", "materials", "shapes", "bones"}], "materials", "largest_texture",
+    "shape_keys", "bones", "frames", "warnings", "seconds", "painting_seconds". Raises EngineError; whatever happens, the
+    scene stays as it is, and the files that were there stay until all the new ones are whole."""
     if not os.path.isdir(os.path.dirname(path)):
         raise EngineError(f"The folder {os.path.dirname(path)} does not exist")
     if "fbx" not in dir(bpy.ops.export_scene):
         raise EngineError("Blender's FBX add-on is off: turn on Import-Export: FBX format in the preferences")
-    if context.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
+    if rig.matrix_world.determinant() < 0.0:
+        raise EngineError(f"{rig.name} is mirrored by a negative scale, which no engine's skeleton can have: make its scale "
+                          "positive first")
+    with arkit_bake.object_mode(context), contextlib.ExitStack() as after:  # whatever fails, all of it is undone
+        after.callback(context.view_layer.update)
+        return _export(context, rig, path, target, others, animation, textures, after)
+
+
+def _export(context, rig, path, target, others, animation, textures, after):
+    t0 = time.monotonic()
     first, last = exporter.scene_frame_range(context.scene)
     scale = Matrix.Diagonal((*rig.matrix_world.to_scale(), 1.0))
     skeleton = _Skeleton(rig, scale)
@@ -698,31 +839,44 @@ def export(context, rig, path, target="UNITY", arkit=True, correctives=True, oth
     if not meshes:
         raise EngineError(f"{rig.name} deforms no mesh that is shown")
     objs = [o for m in meshes for o in m.parts]
-    limit = MAX_BONES[target]
-    held = {o.name: _weights(o, skeleton, m.bone, limit) for m in meshes for o in m.parts}
+    foreign = _foreign_weights(objs, skeleton.foreign)
+    if foreign:
+        warnings.append(f"Bones of your own are not in the file, so Daz's have their part of these meshes: {some(foreign)}")
 
     names = {n: n for n in importer.arkit_layer(rig)["names"]}
     rows = [s.to_dict() if hasattr(s, "to_dict") else s for s in rig.get("dbb_sliders", [])]
-    face = {}  # the sliders that are no part of the body's shape, by a key name of their own
+    rows = [s for s in rows if s["prop"] in rig.keys()]
+    face, taken = {}, {n.lower() for n in names}  # the sliders that are no part of the body's shape, by a key name of their own
     for s in rows:
         if not s["shape"]:
             key, n = s["label"], 2
-            while key in face or key in names:
+            while key.lower() in taken:
                 key, n = f"{s['label']} {n}", n + 1
+            taken.add(key.lower())
             face[key] = s["prop"]
     fixed = {s["prop"]: float(rig[s["prop"]]) for s in rows if s["shape"]}
     keyed = {fc.data_path for fc in rigify_rig.all_curves(rig)} if animation else ()
-    moved = [key for key, prop in face.items() if abs(float(rig[prop])) > 1e-6 or importer.prop_path(prop) in keyed]
-    turning = []
-    with arkit_bake.AtRest(rig, objs, [*names.values(), *face.values()]):
-        base = _measure(context, rig, objs, scale)
-        skeleton.stand(rig)
-        driven, controls, read = _corrective_shapes(
-            rig, objs, skeleton, held, {s["id"]: fixed[s["prop"]] for s in rows if s["shape"]}) if correctives else ([], [], [])
-        found, _ = _slider_shapes(context, rig, objs, skeleton, base, names if arkit else {}, False)
+    moved = [key for key, prop in {**names, **face}.items()
+             if abs(float(rig[prop])) > 1e-6 or importer.prop_path(prop) in keyed]
+    carried = {m.parts[0] for m in meshes if m.bone is not None}
+    limit, turning, made = MAX_BONES[target], [], []
+    after.callback(lambda: [collection.remove(data) for collection, data in reversed(made)])
+    with arkit_bake.at_rest(context, rig, objs, [*names.values(), *face.values()],
+                            lambda m: m.type == "ARMATURE" or m.id_data in carried and _reshapes(m)) as stage:
+        _take_shapes(meshes, stage, made)
+        objs = [o for m in meshes for o in m.parts]
+        held = {o.name: _weights(o, skeleton, m.bone, limit) for m in meshes for o in m.parts}
+        base = _measure(stage, rig, objs, scale)
+        skeleton.stand(stage.shown(rig))
+        mirrored = {o.name for o in objs if _to_rig(stage, rig, o, scale).determinant() < 0.0}
+        driven, controls, read, failed = _corrective_shapes(
+            stage, rig, objs, skeleton, held, {s["id"]: fixed[s["prop"]] for s in rows if s["shape"]})
+        found, _ = _slider_shapes(stage, rig, objs, skeleton, base, names, False)
         if others:
-            more, turning = _slider_shapes(context, rig, objs, skeleton, base, face, True)
+            more, turning = _slider_shapes(stage, rig, objs, skeleton, base, face, True)
             found.update(more)
+    for name, error in list(failed.items())[:1]:  # mostly the figure's own, which all it wears has too
+        warnings.append(f"Without correctives, as a formula of {name} cannot be worked out ({error}): {some(failed)}")
     if turning:
         warnings.append(f"They turn bones of the body, so they are no shape keys in the file: {some(turning)}")
     props = {key: prop for key, prop in {**face, **names}.items() if key in found}
@@ -733,79 +887,72 @@ def export(context, rig, path, target="UNITY", arkit=True, correctives=True, oth
     elif moved:
         warnings.append(f"Set to 0 in the file, as they are no part of the body's shape: {some(moved)}")
     sampled = _sample(context, rig, objs, skeleton, props, fixed, driven, first, last) if animation else None
-    joined = [_Joined(m) for m in meshes]
-    shapes = [_shape_list(j, found, driven) for j in joined]
+    joined = [_Joined(m, mirrored) for m in meshes]
+    # Unreal makes one shape of those that have one name, on whatever mesh and in whatever case
+    names_taken = [{key.lower(): key for key in found} for _ in joined]
+    if target == "UNREAL":
+        names_taken = names_taken[:1] * len(joined)
+    shapes = [_shape_list(j, found, driven, t) for j, t in zip(joined, names_taken)]
 
     y_up = target == "UNITY"
-    stem = os.path.splitext(os.path.basename(path))[0]
-    part = os.path.join(os.path.dirname(path), f"{stem}.part.fbx")
-    entries, report, materials = [], [], set()
-    copies, painter, painting = _Copies(stem), None, 0.0
-    try:
-        if textures:
-            t = time.monotonic()
-            painter = engine_textures.Painter(copies, target, textures, path)
-            for m, j in zip(meshes, joined):
-                painter.paint(m.name, j, j.points(base))
-            warnings += painter.warnings()
-            painting = time.monotonic() - t
-        with _selection_kept(context):
-            arm = _make_armature(context, copies, skeleton, y_up)
-        for m, j, its in zip(meshes, joined, shapes):
-            held_by = {name: held[name] for name in j.offsets}
-            o = _make_mesh(copies, arm, m.name, j, base, its, held_by, skeleton, y_up)
-            entries += [dict({"mesh": m.name}, **entry) for _k, _m, entry, _s in its if entry is not None]
-            most = max(w["most"] for w in held_by.values())
-            lost = max(w["lost"] for w in held_by.values())
-            bare = sum(w["bare"] for w in held_by.values())
-            if lost > 0:
-                warnings.append(f"{m.name}: up to {most} bones on a vertex, more than {limit}: the {limit} heaviest stay, "
-                                f"the others had up to {100 * lost:.2g}%")
-            if bare:
-                warnings.append(f"{m.name}: no bone moves {bare} of its vertices")
-            report.append({"name": m.name, "triangles": j.triangles, "materials": len(j.materials),
-                           "shapes": [s[0] for s in its], "bones": min(most, limit) if limit else most})
-            materials |= {x for x in j.materials if x is not None}
-            if sampled:
-                for key, _m, entry, source in its:
-                    values = sampled["correctives"][source["object"], source["name"]] if entry else sampled["values"][source]
-                    _key(o.data.shape_keys, f'key_blocks["{bpy.utils.escape_identifier(key)}"].value', sampled["frames"], values, 0.0)
+    entries, report, materials, painting = [], [], set(), 0.0
+    files = engine_textures.Files()
+    after.callback(files.remove)
+    copies = _Copies(os.path.splitext(os.path.basename(path))[0])
+    after.callback(copies.remove)
+    painter = None
+    if textures:
+        t = time.monotonic()
+        painter = engine_textures.Painter(copies, files, target, textures, path)
+        after.callback(painter.remove)
+        for m, j in zip(meshes, joined):
+            painter.paint(m.name, j, j.points(base))
+        warnings += painter.warnings()
+        painting = time.monotonic() - t
+    with _selection_kept(context):
+        arm = _make_armature(context, copies, skeleton, y_up)
+    for m, j, its in zip(meshes, joined, shapes):
+        held_by = {name: held[name] for name in j.offsets}
+        o = _make_mesh(copies, arm, m.name, j, base, its, held_by, skeleton, y_up)
+        entries += [dict({"mesh": m.name}, **entry) for _k, _m, entry, _s in its if entry is not None]
+        most = max(w["most"] for w in held_by.values())
+        lost = max(w["lost"] for w in held_by.values())
+        bare = sum(w["bare"] for w in held_by.values())
+        if lost > 0:
+            warnings.append(f"{m.name}: up to {most} bones on a vertex, more than {limit}: the {limit} heaviest stay, "
+                            f"the others had up to {100 * lost:.2g}%")
+        if bare:
+            warnings.append(f"{m.name}: no bone moves {bare} of its vertices")
+        report.append({"name": m.name, "triangles": j.triangles, "materials": len(j.materials),
+                       "shapes": [s[0] for s in its], "bones": min(most, limit) if limit else most})
+        materials |= {x for x in j.materials if x is not None}
         if sampled:
-            _key_armature(arm, sampled, skeleton.names, arm.rotation_quaternion.to_matrix().to_4x4())
-            copies.scene.render.fps, copies.scene.render.fps_base = context.scene.render.fps, context.scene.render.fps_base
-            copies.scene.frame_start, copies.scene.frame_end = first, last
-            copies.scene.frame_set(first - 1)
-        try:
-            _write_fbx(context, copies.scene, part, animation)
-            os.replace(part, path)
-            if painter is not None:
-                painter.keep()
-        except OSError as e:
-            raise EngineError(f"{path} cannot be written: {e.strerror}") from None
-        finally:
-            if os.path.exists(part):
-                os.remove(part)
-        count, biggest = len(materials), engine_textures.largest(materials - {d for _c, d in copies.data})
-    finally:
-        if painter is not None:
-            painter.remove()
-        copies.remove()
-        context.view_layer.update()
+            for key, _m, entry, source in its:
+                values = sampled["correctives"][source["object"], source["name"]] if entry else sampled["values"][source]
+                _key(o.data.shape_keys, f'key_blocks["{bpy.utils.escape_identifier(key)}"].value', sampled["frames"], values, 0.0)
+    if sampled:
+        _key_armature(arm, sampled, skeleton.names, arm.rotation_quaternion.to_matrix().to_4x4())
+        copies.scene.render.fps, copies.scene.render.fps_base = context.scene.render.fps, context.scene.render.fps_base
+        copies.scene.frame_start, copies.scene.frame_end = first, last
+        copies.scene.frame_set(first - 1)
+    if painter is not None:
+        painter.write_companion()
     orders, at = skeleton.orders, skeleton.at
-    with open(companion(path), "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"format": "ropeway-engine-correctives", "version": 1, "fbx": os.path.basename(path), "engine": target.lower(),
-                   "bones": [{"name": b, "order": orders[at[b]], "start": [round(x, 9) for x in
-                                                                            skeleton.starts[4 * at[b]:4 * at[b] + 4]]}
-                             for b in read],
-                   "controls": _used(controls, {e["control"] for e in entries}), "shapes": entries}, f, indent=1)
-    most = max(r["bones"] for r in report)
-    if target == "UNITY" and most > UNITY_BONES:
-        warnings.append(f"In Unity, set Skin Weights in the model's Rig tab to Custom with at least {most} bones: Unity keeps "
-                        f"{UNITY_BONES} otherwise")
+    files.write_json(companion(path), {
+        "format": "ropeway-engine-correctives", "version": 1, "fbx": os.path.basename(path), "engine": target.lower(),
+        "bones": [{"name": b, "order": orders[at[b]], "start": [round(x, 9) for x in
+                                                                 skeleton.starts[4 * at[b]:4 * at[b] + 4]]} for b in read],
+        "controls": _used(controls, {e["control"] for e in entries}), "shapes": entries})
+    _write_fbx(context, copies.scene, files.part(path), animation)
+    files.keep()
+    biggest = engine_textures.largest(materials - {d for _c, d in copies.data})
+    advice = _advice(target, max(r["bones"] for r in report))
+    if advice:
+        warnings.append(advice)
     if painter is not None:
         biggest = max(biggest, painter.largest, key=lambda s: s[0] * s[1])
     return {"path": path, "correctives": companion(path), "pictures": painter.companion() if painter is not None else None,
-            "meshes": report, "materials": count, "largest_texture": biggest,
+            "meshes": report, "materials": len(materials), "largest_texture": biggest,
             "shape_keys": len({k for r in report for k in r["shapes"]}), "bones": len(skeleton.names),
             "frames": last - first + 1 if animation else 0, "warnings": warnings,
             "seconds": round(time.monotonic() - t0, 1), "painting_seconds": round(painting, 1)}

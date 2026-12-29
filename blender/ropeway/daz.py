@@ -325,11 +325,6 @@ TRANSLATIONS = {
         "也可以沿用材质原来的贴图",
     "Which program reads the file: its axes, how many bones move a vertex and what its pictures hold":
         "由哪个程序读这个文件：决定坐标轴、一个顶点最多由几根骨骼带动，以及贴图各通道放什么",
-    "ARKit Shapes": "ARKit 形态",
-    "One shape key per ARKit name, for face capture": "每个 ARKit 名字一个形态键，供面部捕捉使用",
-    "Corrective Shapes": "修正形态",
-    "The shapes that Daz blends in as joints bend; the .json file says how, and the engine needs a script of yours for it":
-        "关节弯曲时 DAZ 自动加上的形态；怎么带动写在 .json 文件里，引擎里要你自己写脚本来带动",
     "Other Face and Pose Sliders": "其他面部和姿势滑块",
     "The figure's other sliders as shape keys too, but those that turn bones of the body":
         "人物的其他滑块也导出成形态键，会转动身体骨骼的除外",
@@ -1430,12 +1425,6 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
         name="Pictures", items=[("2048", "2K", ""), ("4096", "4K", ""), ("0", "As in Blender", "")],
         description="The materials painted as base colour, normal and mask pictures of up to this size, in a Textures folder "
                     "beside the file, one set for each UV tile: about half a minute at 2K; or the pictures the materials have")
-    arkit: BoolProperty(
-        name="ARKit Shapes", default=True, description="One shape key per ARKit name, for face capture")
-    correctives: BoolProperty(
-        name="Corrective Shapes", default=True,
-        description="The shapes that Daz blends in as joints bend; the .json file says how, and the engine needs a "
-                    "script of yours for it")
     others: BoolProperty(
         name="Other Face and Pose Sliders", default=False,
         description="The figure's other sliders as shape keys too, but those that turn bones of the body")
@@ -1458,7 +1447,7 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
         layout.prop(self, "target")
         layout.prop(self, "textures")
         col = layout.column()
-        for name in ("arkit", "correctives", "others", "animation"):
+        for name in ("others", "animation"):
             col.prop(self, name)
         draw_text(layout, context, "A game you publish needs the Interactive License of every Daz product in it, sold "
                                    "separately for each", "INFO")
@@ -1466,7 +1455,7 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
     def execute(self, context):
         try:
             r = engine.export(context, motion.figure_of(context.active_object), bpy.path.abspath(self.filepath), self.target,
-                              self.arkit, self.correctives, self.others, self.animation, int(self.textures))
+                              self.others, self.animation, int(self.textures))
         except (ValueError, OSError) as e:
             _say(self, "ERROR", str(e))
             return {"CANCELLED"}

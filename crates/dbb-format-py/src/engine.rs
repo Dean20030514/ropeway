@@ -81,6 +81,7 @@ fn tiles<'py>(
     d.set_item("uv", typed_array(py, "f", &t.uv)?)?;
     d.set_item("pictures", t.pictures)?;
     d.set_item("repeats", t.repeats)?;
+    d.set_item("several", t.several)?;
     d.set_item("faces", typed_array(py, "I", &t.faces)?)?;
     d.set_item("moves", typed_array(py, "i", t.moves.as_flattened())?)?;
     Ok(d)

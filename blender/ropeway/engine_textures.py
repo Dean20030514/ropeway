@@ -52,6 +52,68 @@ class Unpaintable(Exception):
     pass
 
 
+# ------------------------------------------------------------------ the files
+
+def _try(what, *paths):
+    try:
+        what(*paths)
+    except OSError:
+        pass
+
+
+class Files:
+    """The files of an export. Each is written beside its place under a name that ends in .tmp, which Unity does not import;
+    `keep` gives all of them their places, `remove` takes away what is left."""
+
+    def __init__(self):
+        self.parts, self.folders = [], []
+
+    def folder(self, path):
+        """Make the folder `path` if there is none; `remove` takes it away again when nothing is in it"""
+        if not os.path.isdir(path):
+            try:
+                os.makedirs(path)
+            except OSError as e:
+                raise EngineError(f"{path} cannot be written: {e.strerror}") from None
+            self.folders.append(path)
+
+    def part(self, path):
+        """Where to write what goes to `path`"""
+        self.parts.append((f"{path}.tmp", path))
+        return self.parts[-1][0]
+
+    def write_json(self, path, data, **how):
+        try:
+            with open(self.part(path), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(data, f, indent=1, **how)
+        except OSError as e:
+            raise EngineError(f"{path} cannot be written: {e.strerror}") from None
+
+    def keep(self):
+        """All take the places of those that were there, or, when one cannot, none does"""
+        done = []
+        try:
+            for part, path in self.parts:
+                old = f"{path}.old.tmp" if os.path.exists(path) else None
+                if old is not None:
+                    os.replace(path, old)
+                done.append((path, old))
+                os.replace(part, path)
+        except OSError as e:
+            for to, old in reversed(done):
+                _try(os.remove, to) if old is None else _try(os.replace, old, to)
+            raise EngineError(f"{path} cannot be written: {e.strerror}") from None
+        for _path, old in done:
+            if old is not None:
+                _try(os.remove, old)
+
+    def remove(self):
+        for part, _path in self.parts:
+            _try(os.remove, part)
+        for folder in self.folders:
+            _try(os.rmdir, folder)
+
+
 def _link(socket):
     return next((link for link in socket.links if not link.is_muted), None) if socket.is_linked else None
 
@@ -264,11 +326,12 @@ def largest(materials):
 
 
 def _detail(mat, limit):
-    """(how many pixels across a UV tile the finest picture of `mat` has, whether its patterns fit a tile a whole number of
-    times)"""
+    """(how many pixels across a UV tile the finest picture of `mat` has, whether every tile shows the same: its patterns fit
+    one a whole number of times, and no picture has another for each)"""
     finest, whole = 0, True
     for n in _nodes(mat.node_tree):
         if n.bl_idname == "ShaderNodeTexImage" and n.image is not None:
+            whole = whole and n.image.source != "TILED"
             into, times = _link(n.inputs["Vector"]), 1.0
             if into is not None and into.from_node.bl_idname == "ShaderNodeMapping":
                 scale = into.from_node.inputs["Scale"].default_value
@@ -336,25 +399,24 @@ class _Set:
 
 class Painter:
     """Paints the materials of the meshes of a file. `copies` (engine._Copies): holds the new materials and takes them away
-    again. The pictures have names of their own until `keep`; `remove` takes away what it left."""
+    again; `files`: the Files the pictures go to. `remove` takes away what it needed."""
 
-    def __init__(self, copies, target, size, path):
-        self.copies, self.target, self.limit, self.path = copies, target, size, path
+    def __init__(self, copies, files, target, size, path):
+        self.copies, self.files, self.target, self.limit, self.path = copies, files, target, size, path
         self.stem = os.path.splitext(os.path.basename(path))[0]
         self.folder = os.path.join(os.path.dirname(path), FOLDER)
-        self.made_folder = not os.path.isdir(self.folder)
-        self.files, self.records, self.taken, self.data = [], [], set(), []
+        self.records, self.taken, self.data = [], set(), []
         self.largest = (0, 0)
         self.unread, self.unplaced, self.stepped, self.glowing = [], [], [], []
+        files.folder(self.folder)
         self.scene = bpy.data.scenes.new("Ropeway paint")
         try:
             self.scene.render.engine = "CYCLES"
         except TypeError:
-            bpy.data.scenes.remove(self.scene)
+            self.remove()
             raise EngineError("Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences") from None
         self.scene.cycles.device = "CPU"
         self.scene.cycles.use_adaptive_sampling = self.scene.cycles.use_denoising = False
-        os.makedirs(self.folder, exist_ok=True)
 
     def new(self, collection, *args, **kwargs):
         data = collection.new(*args, **kwargs)
@@ -400,7 +462,7 @@ class Painter:
         details = {}
         for m, r in readers.items():
             details[m], whole = _detail(was[m], self.limit)
-            if tiles["repeats"][m] and not whole:
+            if (tiles["repeats"][m] or tiles["several"][m]) and not whole:
                 self.stepped.append(names[m])
             if r.look.glows:
                 self.glowing.append(names[m])
@@ -439,6 +501,7 @@ class Painter:
         for _ in joined.materials:
             me.materials.append(None)
         me.polygons.foreach_set("material_index", joined.slots[faces].astype(np.int32))
+        joined.mark_sharp(me)
         uv = np.asarray(tiles["uv"], dtype=np.float32).reshape(-1, 2)[corners] + np.repeat(moves, sizes, axis=0)
         for layer, at in ((PAINT, uv), (DRAWN, joined.uv[corners]), *((n, joined.uv_map(n)[corners]) for n in uv_names)):
             me.uv_layers.new(name=layer, do_init=False).uv.foreach_set("vector", at.ravel())
@@ -529,14 +592,12 @@ class Painter:
         self.free(since)
 
     def write(self, s, what, image):
-        name = f"{s.name}_{NAMES[self.target][what]}"
-        part, to = (os.path.join(self.folder, f"{name}{end}.png") for end in (".part", ""))
-        self.files.append((part, to))
+        to = os.path.join(self.folder, f"{s.name}_{NAMES[self.target][what]}.png")
         image.file_format = "PNG"
         try:
-            image.save(filepath=part, save_copy=True)
+            image.save(filepath=self.files.part(to), save_copy=True)
         except RuntimeError as e:
-            raise EngineError(f"{part} cannot be written: {str(e).strip()}") from None
+            raise EngineError(f"{to} cannot be written: {str(e).strip()}") from None
         s.files[what] = to
         self.largest = max(self.largest, tuple(image.size), key=lambda size: size[0] * size[1])
 
@@ -588,31 +649,21 @@ class Painter:
     def warnings(self):
         texts = ((self.unread, "Not painted, as they have nodes that cannot be: {}"),
                  (self.unplaced, "Not painted, as their faces have no place in the UV map: {}"),
-                 (self.stepped, "Their patterns do not repeat in whole steps, so the pictures show parts of them wrong: {}"),
+                 (self.stepped, "They do not look the same on every UV tile their faces lie on, which one picture cannot show, so "
+                                "parts of them are wrong: {}"),
                  (self.glowing, "Their glow is not in the pictures: {}"))
         return [text.format(some(names)) for names, text in texts if names]
 
     def companion(self):
         return os.path.splitext(self.path)[0] + ".materials.json"
 
-    def keep(self):
-        """The new pictures take the places of those that were there"""
-        try:
-            for part, to in self.files:
-                os.replace(part, to)
-        except OSError as e:
-            raise EngineError(f"{to} cannot be written: {e.strerror}") from None
-        with open(self.companion(), "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"format": "ropeway-engine-materials", "version": 1, "fbx": os.path.basename(self.path),
-                       "engine": self.target.lower(), "mask": MASK[self.target],
-                       "normal": "green up" if GREEN[self.target] == "POS_Y" else "green down", "materials": self.records},
-                      f, indent=1, ensure_ascii=False)
+    def write_companion(self):
+        self.files.write_json(self.companion(), {
+            "format": "ropeway-engine-materials", "version": 1, "fbx": os.path.basename(self.path),
+            "engine": self.target.lower(), "mask": MASK[self.target],
+            "normal": "green up" if GREEN[self.target] == "POS_Y" else "green down", "materials": self.records},
+            ensure_ascii=False)
 
     def remove(self):
         self.free()
         bpy.data.scenes.remove(self.scene)
-        for part, _to in self.files:
-            if os.path.exists(part):
-                os.remove(part)
-        if self.made_folder and not os.listdir(self.folder):
-            os.rmdir(self.folder)

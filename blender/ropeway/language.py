@@ -780,6 +780,16 @@ MESSAGES = {
     "Shells are not in the file: {}": "外壳没有写进文件：{0}",
     "Not a mesh, so not in the file: {}": "没有写进文件，因为不是网格：{0}",
     "Held by no bone, so not in the file: {}": "没有写进文件，因为没有挂在骨骼上：{0}",
+    "Held by the Rigify rig, not by a bone of the figure, so not in the file: {}":
+        "没有写进文件，因为挂在 Rigify 骨架上，而不是人物的骨骼上：{0}",
+    "Held by a bone of your own, which is not in the file, so neither are they: {}":
+        "没有写进文件，因为挂在你自己加的骨骼上，那根骨骼也不在文件里：{0}",
+    "Bones of your own are not in the file, so Daz's have their part of these meshes: {}":
+        "你自己加的骨骼不在文件里，它们在这些网格上的权重分给了 DAZ 的骨骼：{0}",
+    "The file has these meshes without what their modifiers do: {}": "这些网格写进文件时没有带上修改器的效果：{0}",
+    "Without correctives, as a formula of {} cannot be worked out ({}): {}": "没有带修正形态，因为 {0} 有一条公式算不出来（{1}）：{2}",
+    "{} is mirrored by a negative scale, which no engine's skeleton can have: make its scale positive first":
+        "{0} 的缩放是负数（镜像），引擎的骨架不支持：请先把缩放改成正数",
     "Set to 0 in the file, as they are no part of the body's shape: {}": "文件里按 0 处理，因为不属于身材：{0}",
     "The animation has the bones they turn, not their shapes: {}": "动画里只有它们转动的骨骼，没有它们的形态：{0}",
     "They turn bones of the body, so they are no shape keys in the file: {}":
@@ -787,8 +797,14 @@ MESSAGES = {
     "{}: up to {#} bones on a vertex, more than {#}: the {#} heaviest stay, the others had up to {#}%":
         "{0}：一个顶点最多由 {1} 根骨骼带动，超过 {2} 根：保留权重最大的 {3} 根，去掉的最多占 {4}%",
     "{}: no bone moves {#} of its vertices": "{0}：有 {1} 个顶点不受任何骨骼带动",
-    ("In Unity, set Skin Weights in the model's Rig tab to Custom with at least {#} bones: Unity keeps {#} otherwise"):
-        "在 Unity 里把模型 Rig 标签页的 Skin Weights 设为 Custom，至少 {0} 根骨骼：否则 Unity 只保留 {1} 根",
+    ("Unity keeps {#} bones on a vertex unless two settings say more: Skin Weights in the model's Rig tab, Custom with at "
+     "least {#} bones, and Skin Weights in Project Settings > Quality, Unlimited in every level the game uses"):
+        "Unity 默认一个顶点只留 {0} 根骨骼，要改两处：模型 Rig 标签页的 Skin Weights 选 Custom，至少填 {1} 根；"
+        "Project Settings > Quality 里游戏用到的每一档，Skin Weights 都选 Unlimited",
+    ("Unreal keeps {#} bones on a vertex, and this file has up to {#}: turn on Unlimited Bone Influences in Project "
+     "Settings > Engine > Rendering, restart the editor and import the file again"):
+        "Unreal 默认一个顶点只留 {0} 根骨骼，这个文件最多有 {1} 根：请在 Project Settings > Engine > Rendering 里打开 "
+        "Unlimited Bone Influences，重启编辑器，再重新导入",
 
     # ---- ... its pictures (engine_textures.py)
     "Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences":
@@ -796,8 +812,9 @@ MESSAGES = {
     "Cycles could not paint the pictures: {}": "Cycles 没有烘出贴图：{0}",
     "Not painted, as they have nodes that cannot be: {}": "没有烘贴图，因为里面有烘不了的节点：{0}",
     "Not painted, as their faces have no place in the UV map: {}": "没有烘贴图，因为它们的面没有展 UV：{0}",
-    "Their patterns do not repeat in whole steps, so the pictures show parts of them wrong: {}":
-        "花纹不是整数次重复，贴图里有一部分对不上：{0}",
+    ("They do not look the same on every UV tile their faces lie on, which one picture cannot show, so parts of them are "
+     "wrong: {}"):
+        "它们的面跨了几个 UV 格，每格的样子不同，一张贴图放不下，有一部分对不上：{0}",
     "Their glow is not in the pictures: {}": "贴图里没有它们的自发光：{0}",
 
     # ---- iFacialMocap (live.py)

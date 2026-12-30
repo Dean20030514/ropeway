@@ -50,6 +50,7 @@ mod transfer;
 
 use crate::live::blender::blender_exe;
 use crate::util;
+use std::process::Command;
 
 pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]: the tools AI assistants call
        cargo xtask accept install [--zip <release zip>] [--only fresh,window] [--no-daz] [--keep]
@@ -128,7 +129,8 @@ pub fn main(args: &[String]) -> u8 {
     if let [program, item, rest @ ..] = args
         && let Some(run) = ai(program, item)
     {
-        return run(rest.to_vec());
+        // a daz-check runs inside a Daz run of an acceptance that built it
+        return if program == "daz-check" || server_built() { run(rest.to_vec()) } else { 2 };
     }
     match args.first().map(String::as_str) {
         None | Some("blender" | "daz") => {
@@ -137,6 +139,20 @@ pub fn main(args: &[String]) -> u8 {
         }
         Some(_) => transfer::main(args),
     }
+}
+
+/// ropeway.exe as this tree's sources have it, which these acceptances start: an old one once failed `accept daz 2` for a
+/// message changed since (root plan item 152). Nothing is built when ROPEWAY_EXE names the one to use.
+fn server_built() -> bool {
+    if util::env_nonempty("ROPEWAY_EXE").is_some() {
+        return true;
+    }
+    let build = Command::new(util::cargo()).args(["build", "--quiet", "--package", "ropeway"]).current_dir(util::root()).status();
+    let built = matches!(build, Ok(s) if s.success());
+    if !built {
+        println!("ropeway.exe could not be built, so nothing was started");
+    }
+    built
 }
 
 /// The driver of the AI tools' acceptance `item` in `program` (blender, daz), or its check for a Daz run (daz-check).

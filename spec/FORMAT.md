@@ -1157,7 +1157,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
 | `timeline` | Timeline\|null | no | | The frames of the animation, or of the caches of a still (see "Animation", "Vertex caches"); absent or null without one. |
 | `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
-| `cameras` | array<Camera> | no | | `daz_to_blender` only: cameras (see "Cameras"); absent: none. |
+| `cameras` | array<Camera> | no | | Cameras, in both directions (see "Cameras"); absent: none. |
 | `lights` | array<Light> | no | | `daz_to_blender` only: lights (see "Lights and environment"); absent: none. |
 | `groups` | array<Group> | no | | `daz_to_blender` only: Daz's groups (see "Groups and instances"); absent: none. |
 | `instances` | array<Instance> | no | | `daz_to_blender` only: Daz's instances (see "Groups and instances"); absent: none. |

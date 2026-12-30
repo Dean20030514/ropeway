@@ -13,7 +13,6 @@ the ARKit names and the pose correctives as shape keys. The figure and the scene
 
 import array
 import contextlib
-import math
 import os
 import time
 

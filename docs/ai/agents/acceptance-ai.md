@@ -3,6 +3,9 @@
 Plan items here are mcp's (the AI tools' plan from before the two projects were one) unless a section says root or the number is 55 or more (those are the shared plan's). The safety and isolation rules in the root `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents.
 Exit code 0 = pass; each driver writes its record under `work/`. One section per check: search for `Plan item 5a` and read that section. No line is longer than 500 characters: Claude Code's Grep does not show longer ones.
 
+`cargo xtask accept blender|daz ...` builds `ropeway.exe` first (root plan item 152: an old one once failed item 2 for a
+message changed since), unless `ROPEWAY_EXE` names another one.
+
 While `cargo xtask accept` runs, leave the sources of xtask and of the crates it is built from alone: the drivers run
 `cargo xtask` for the extension, `synth` and `validate`, which then tries to rebuild the `xtask.exe` that is running the acceptance and fails
 with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
@@ -110,7 +113,7 @@ The first is the one to run, the others look at part of it. Tests without either
 ## Plan item 6 acceptance, with item 26's status check
 
 - About: one with Ferry's release acceptance since root plan item 72; heavy: Blender 5.2 and 5.3 in the background, three Daz runs
-- Run: `cargo xtask accept install [--zip <release zip>] [--only fresh,ferry,mcp,both,window] [--no-daz] [--keep]` (after `cargo xtask build-release`; it refuses while any Blender or Daz Studio runs, so ask the sibling sessions to hold their test runs; everything in `work\install-runs\`, compared against the real configs before and after; the Daz part needs the release's DLL installed)
+- Run: `cargo xtask accept install [--zip <release zip>] [--only fresh,window] [--no-daz] [--keep]` (after `cargo xtask build-release`; it refuses while any Blender or Daz Studio runs, so ask the sibling sessions to hold their test runs; everything in `work\install-runs\`, compared against the real configs before and after; the Daz part needs the release's DLL installed)
 
 ## Codex: one server process shared through connection leases, a long call as a task
 

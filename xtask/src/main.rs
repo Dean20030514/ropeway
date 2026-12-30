@@ -40,15 +40,13 @@ mod release;
 mod spec_sync;
 mod synth;
 mod synth_phone;
-#[cfg(windows)]
-mod tool_choice;
 mod util;
 mod validate;
 mod zip;
 
-// The MCP server's own code where a check must agree with it: its tool definitions and argument checks
-// (tool-choice-check). The mailbox crate (mcp plan item 42) reads presences and replies and writes requests (the live
-// checks, and the client checks, which wait for their fake apps).
+// The MCP server's own code where a check must agree with it: its tool definitions (the live acceptances). The mailbox
+// crate (mcp plan item 42) reads presences and replies and writes requests (the live checks, and the client checks, which
+// wait for their fake apps).
 #[cfg(windows)]
 #[allow(dead_code)]
 #[path = "../../crates/ropeway/src/catalog.rs"]
@@ -85,8 +83,6 @@ the AI assistants' tools (Windows):
       Claude Code calls the server through a temporary MCP config (one claude -p: uses Claude quota)
   codex-lease-check
       Codex shares the server through connection leases (one codex exec: uses Codex quota; record in work/)
-  tool-choice-check --label <label> [--model <alias>] [--tools-file <file>] | --rescore <record>
-      does a model pick the right tools from the definitions? (one claude -p; record in work/tool-choice/)
   fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]
       a fake Daz Studio or Blender that answers with fake tools, for tests and manual tries
 
@@ -110,7 +106,6 @@ fn windows_command(name: &str, rest: &[String]) -> Option<u8> {
         "claude-code-check" => claude_check::main(rest),
         "codex-lease-check" => codex_lease::main(rest),
         "lease-proxy" => codex_lease::proxy(rest), // started by Codex in codex-lease-check
-        "tool-choice-check" => tool_choice::main(rest),
         "fakeapp" => fakeapp::main(rest),
         _ => return None,
     })

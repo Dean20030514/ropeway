@@ -17,8 +17,8 @@ The Daz Studio panel: one-click send both ways through the mailbox (link.py, lis
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
 File > Import > Motion for Daz Figure: a Mixamo (FBX, BVH) or other BVH motion keyed on the figure (motion.py).
 The Motion panel: its bones the name tables did not match, and Apply Motion.
-The Daz Sliders panel: the figure's Daz sliders, and iFacialMocap live on the ARKit names, recorded as keys on request
-(live.py).
+The Daz Sliders panel: the figure's Daz sliders.
+The Face Capture panel: a recording's file, and iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
 File > Export > Daz Figure for Unity or Unreal: an FBX file, what drives its correctives (engine.py) and its pictures
 (engine_textures.py).
 """
@@ -1779,7 +1779,7 @@ class DBB_OT_face_live_stop_recording(bpy.types.Operator):
 
 
 def draw_live(box, context):
-    """The iFacialMocap box of the Daz Sliders panel: the phone, start/stop, record, what is happening."""
+    """The iFacialMocap box of the Face Capture panel: the phone, start/stop, record, what is happening."""
     box.label(text="iFacialMocap", icon="OUTLINER_DATA_CAMERA")
     s = live.status()
     if s is None:

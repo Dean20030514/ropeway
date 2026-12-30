@@ -16,7 +16,7 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
 - The black-box tests are `crates/ropeway/tests/*.rs`, with a fake Daz Studio or Blender in `tests/common/`;
   `daz_tools.rs` runs the Daz tool script under Node (`daz/AGENTS.md`).
 - With a real client (uses the user's quota, temporary configuration only): `cargo xtask claude-code-check`,
-  `codex-lease-check`, `tool-choice-check`.
+  `codex-lease-check`.
 - On Windows `isatty()` is true for stdin from NUL: test whether someone can answer with the console mode
   (`win::stdin_is_console()`, `crates/win`), not `isatty()` alone.
 - Tool messages shown to users are Chinese; specifications, tool names and descriptions are English.
@@ -55,9 +55,7 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
   for the session, and the client's own per-call approval still applies.
 - 2026-12-07 (mcp 6): the server is copied to `%USERPROFILE%\.ropeway\server` and registered by its absolute path as
   `daz` and `blender`, replacing same-name registrations (DazScriptServer is abandoned); the Blender Lab connector is
-  left alone. The real install that day removed the `E:/game` Claude Code local `daz`, rewrote the dsh skill
-  `daz-studio` and removed `dsp_DazScriptServer-ds6.26-windows.dll` (backups in `%USERPROFILE%\Documents\DazBlenderMCP
-  备份\20261207\`; its token and registry settings untouched).
+  left alone.
 - 2026-12-10, 2026-12-11 (mcp 27-30): the server and the installer are one Rust program with three outside crates and no
   MCP SDK; the JSON files are the source of the tool definitions ("删掉，改以 JSON 为源").
 - 2026-12-08 (mcp 16), 2026-12-23 (root 73): one license header for every source file: SPDX GPL-3.0-or-later, `Copyright

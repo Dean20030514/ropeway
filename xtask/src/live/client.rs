@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// ropeway.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes.
+/// ropeway.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` and `cargo xtask accept` make.
 pub fn server_exe() -> PathBuf {
     util::env_nonempty("ROPEWAY_EXE")
         .map(PathBuf::from)

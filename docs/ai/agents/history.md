@@ -138,6 +138,7 @@
 - **第 149 项** 道具再发一次，换掉 DAZ 里旧的那个：按包里和节点上的记号认，正好一个才换；DAZ 里的位置、父级、名字和挂着的东西留下，形状和材质用 Blender 的。现在：`spec/FORMAT.md`“Props”。全文 `archive/plan-149.md`
 - **第 150 项** DAZ 对话框里少三个勾：全部相机、全部灯光、用这个场景的光都归「Same picture in Blender」，或选中再送；以前记住的设置不再起作用。现在：`daz/scripts/dbb_dialog.js`。全文 `archive/plan-150.md`
 - **第 151 项** 去掉「烘焙 ARKit 形态键」按钮：别的软件用导出给 Unity 的 FBX，里面有这 52 个；引擎导出的测试把它们读回来逐个比。改了 Ferry 9.3d。现在：`blender/ropeway/measure.py`、《参考》4.3。全文 `archive/plan-151.md`
+- **第 152 项** 说明书和规范里过时的几处改对；`accept` 先编一次服务程序；删掉 `tool-choice-check`。现在：`xtask/src/accept/mod.rs` 的 `server_built`。全文 `archive/plan-152.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`
@@ -159,7 +160,7 @@
   - **mcp 5b** Blender → DAZ：`export_to_daz`、`load_from_blender`（2026-12-06，`c7de86c`）；撤销后形变和衣服留下，用户接受。现在：D12、B14
   - **mcp 5c** 动画 DAZ → Blender（2026-12-07，`27d4af9`）
   - **mcp 5d** 动画 Blender → DAZ（2026-12-07，`0025f72`）
-- **mcp 6** 发布包、安装、四个客户端的登记、第 7 节许可例外（2026-12-07，`18b79f8`、`0081314`）：真实环境第一次装上，换掉了 DazScriptServer。现在：`crates/installer`。全文 `archive/mcp-6.md`
+- **mcp 6** 发布包、安装、四个客户端的登记、第 7 节许可例外（2026-12-07，`18b79f8`、`0081314`）：真实环境第一次装上，换掉了 DazScriptServer：去掉 Claude Code 在 `E:/game` 的本地登记 `daz`，改写 dsh 的技能 `daz-studio`，删掉 `dsp_DazScriptServer-ds6.26-windows.dll`（备份在 `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261207\`；它的令牌和注册表设置没动）。现在：`crates/installer`。全文 `archive/mcp-6.md`
 - **mcp 7** 并入 mcp 2。`archive/mcp-7.md`
 - **mcp 8** 工具说明瘦身（2026-12-07，`6354501`）：DAZ 短 23.6%、Blender 短 21.1%。现在：S9。全文 `archive/mcp-8.md`
 - **mcp 9** 常用工具第二批，覆盖和删除要预览加令牌，全文 `archive/mcp-9.md`：

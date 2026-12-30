@@ -183,7 +183,7 @@ class MessagesTest(unittest.TestCase):
         self.assert_translated(found, 230)
 
     def test_compiled_module(self):
-        kinds = r"Error::(?:Formula|MorphMismatch)\(|formula_err\(|(?:problems|warnings)\.push\(|\"approximate\", Out::Str\("
+        kinds = r"Error::Formula\(|formula_err\(|(?:problems|warnings)\.push\(|\"approximate\", Out::Str\("
         found = []
         for name in sorted(os.listdir(CORE)):
             before = kinds + {"facecap.rs": r"|Error::Value\(", "camera.rs": r"|Error::Value\(",

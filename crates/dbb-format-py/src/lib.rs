@@ -79,7 +79,6 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Hd(m) => HDError::new_err(m),
         Error::Cache(m) => CacheError::new_err(m),
         Error::Dson(m) => DsonError::new_err(m),
-        Error::MorphMismatch(m) => MorphMismatch::new_err(m),
         Error::Package { message, errors } => package::package_error(py, message, errors),
         Error::Struct(m) => module_error(py, "struct", "error", m),
         Error::Zlib(m) => module_error(py, "zlib", "error", m),

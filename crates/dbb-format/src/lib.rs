@@ -66,9 +66,8 @@ pub enum Error {
     Strands(String),
     Hd(String),
     Cache(String),
-    /// dson.DsonError (a ValueError) and its MorphMismatch
+    /// dson.DsonError (a ValueError)
     Dson(String),
-    MorphMismatch(String),
     /// PackageError: the message and every problem found (its text lists the first 50)
     Package { message: String, errors: Vec<String> },
     /// `struct.error` and `zlib.error`, which the old code let through on a damaged file
@@ -129,7 +128,6 @@ impl fmt::Display for Error {
             | Error::Hd(m)
             | Error::Cache(m)
             | Error::Dson(m)
-            | Error::MorphMismatch(m)
             | Error::Struct(m)
             | Error::Zlib(m)
             | Error::Csv(m) => f.write_str(m),

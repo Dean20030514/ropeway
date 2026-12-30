@@ -202,7 +202,6 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
                 sculpts.warn_kept(obj, sculpts.follow(obj, frec), report)
         context.view_layer.update()
         if animated:
-            from . import animation as anim
             action, old = _new_action(rig, f"{rig.name} Daz")
             entry["updated"]["action"], entry["updated"]["previous_action"] = action.name, old
             chains = {r["id"]: importer._fitted_chain(r, objects) for r in family}

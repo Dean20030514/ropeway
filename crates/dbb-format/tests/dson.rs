@@ -146,28 +146,6 @@ fn file_url() {
     assert_eq!(D::file_url(&here).unwrap(), want);
 }
 
-// ------------------------------------------------------------------ DeltaTest
-
-fn points(rows: &[[f64; 3]]) -> Vec<[Num; 3]> {
-    rows.iter().map(|r| f(*r)).collect()
-}
-
-#[test]
-fn sparse_and_threshold() {
-    let base = vec![i([0, 0, 0]), i([1, 1, 1]), i([2, 2, 2])];
-    let edited = vec![i([0, 0, 0]), [Int(1), Float(1.5), Int(1)], [Int(2), Int(2), Float(2.0 + 1e-7)]];
-    let got = D::compute_deltas(&base, &edited, Float(D::DELTA_THRESHOLD)).unwrap();
-    assert_eq!(got.len(), 1);
-    assert_eq!((got[0].0, fs(&got[0].1)), (1, vec![0.0, 0.5, 0.0]));
-}
-
-#[test]
-fn vertex_count_mismatch() {
-    let r = D::compute_deltas(&points(&[[0.0; 3]; 4]), &points(&[[0.0; 3]; 5]), Float(D::DELTA_THRESHOLD));
-    let Err(Error::MorphMismatch(m)) = r else { panic!("not a MorphMismatch: {r:?}") };
-    assert!(m.contains("5 vertices but the original has 4"), "{m}");
-}
-
 fn faces_of(v: &Value) -> Vec<Vec<i64>> {
     v.as_list().unwrap().iter().map(|f| f.as_list().unwrap().iter().map(|x| x.as_int().unwrap()).collect()).collect()
 }
@@ -773,8 +751,8 @@ fn prop_bad_input() {
     dson_error(r);
 }
 
-// Props with children in one file (plan item 101, spec/FORMAT.md "Props"), as loaded in Daz Studio 6.26 by
-// tests/daz/props_g9.dsa
+// Props with children in one file (plan item 101, spec/FORMAT.md "Props"), as loaded in Daz Studio 6.26
+// (docs/ai/agents/archive/plan-101.md)
 
 /// The rows of a rigid transform: turned a quarter about Daz's Y, then moved
 const TURNED: [[f64; 4]; 3] = [[0.0, 0.0, 1.0, 10.0], [0.0, 1.0, 0.0, 20.0], [-1.0, 0.0, 0.0, 30.0]];
@@ -876,18 +854,11 @@ fn replace_all(v: &mut Value, from: &str, to: &str) {
 #[test]
 fn blender_to_daz_flow() {
     let fig = sample("dson", "cube_figure()");
-    let base: Vec<[Num; 3]> = get(&fig, "mesh/vertices").as_list().unwrap().iter().map(|v| std::array::from_fn(|k| get(v, &k.to_string()).num().unwrap())).collect();
-    let mut edited = base.clone();
-    edited[11][2] = edited[11][2] + Float(2.5);
     let dir = tmp("flow");
     let content = text(&dir);
     let url = get(&fig, "source/geometry_url").as_str().unwrap().to_string();
     let (path, asset_id) = D::morph_asset_location(&content, &url, &Value::str("Bulge"), &author(), None).unwrap();
-    let deltas: Vec<Value> = D::compute_deltas(&base, &edited, Float(D::DELTA_THRESHOLD))
-        .unwrap()
-        .into_iter()
-        .map(|(i, d)| Value::List(std::iter::once(Value::Int(i)).chain(d.iter().map(|x| match *x { Int(n) => Value::Int(n), Float(v) => Value::Float(v) })).collect()))
-        .collect();
+    let deltas = [Value::List(vec![Value::Int(11), Value::Float(0.0), Value::Float(0.0), Value::Float(2.5)])];
     let (asset_id, url, name, group) = (Value::str(asset_id), Value::str(url), Value::str("Bulge"), Value::str("/Morphs/Tests"));
     let (lo, hi, author, modified) = (Value::Float(0.0), Value::Float(1.0), author(), Value::Null);
     let m = Morph {

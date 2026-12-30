@@ -155,16 +155,20 @@ fn collected(title: String, command: &mut Command) -> (bool, String) {
     }
 }
 
-/// The Python tests with the interpreter `exe`.
-fn python_tests(label: &str, exe: &Path) -> (bool, String) {
+/// The Python tests in two parts that together run every one: those that wait for processes (test_render_child.py) take as
+/// long as all the others.
+const PYTHON_PARTS: [&str; 2] = ["test_[!r]*.py", "test_r*.py"];
+
+/// The Python tests in the files `pattern` with the interpreter `exe`.
+fn python_tests(label: &str, exe: &Path, pattern: &str) -> (bool, String) {
     let version = python_version(exe);
     let mut tests = Command::new(exe);
     // into a pipe Python 3.13 writes the console's code page: ask for UTF-8 (under -I it reads no variable)
-    tests.args(["-X", "utf8", "-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]);
+    tests.args(["-X", "utf8", "-I", "-m", "unittest", "discover", "-s", "tests", "-p", pattern]);
     if let Ok(xtask) = std::env::current_exe() {
         tests.env("ROPEWAY_XTASK", xtask);
     }
-    collected(format!("{label} ({version}): {}", exe.display()), &mut tests)
+    collected(format!("{label} ({version}), {pattern}: {}", exe.display()), &mut tests)
 }
 
 /// One of the things `check` runs: a label, and what runs it.
@@ -239,11 +243,13 @@ pub fn main(args: &[String]) -> u8 {
         lanes.push((format!("cargo test ({label})"), Box::new(run)));
     }
     for (label, exe) in &interpreters {
-        let run = move || match exe {
-            Some(exe) => python_tests(label, exe),
-            None => (false, format!("== {label}: not found\n")),
-        };
-        lanes.push((label.clone(), Box::new(run)));
+        for pattern in PYTHON_PARTS {
+            let run = move || match exe {
+                Some(exe) => python_tests(label, exe, pattern),
+                None => (false, format!("== {label}: not found\n")),
+            };
+            lanes.push((format!("{label}, {pattern}"), Box::new(run)));
+        }
     }
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
     let failed = run_all(&lanes, processors >= ENOUGH_PROCESSORS);
@@ -322,9 +328,9 @@ mod tests {
     #[test]
     fn a_lane_that_does_not_pass_is_named() {
         let none = util::root().join("no-such-python.exe");
-        assert!(python_tests("x", &none).1.contains("not started"));
+        assert!(python_tests("x", &none, "test_*.py").1.contains("not started"));
         let lanes: Vec<Lane> = vec![
-            ("one".into(), Box::new(|| python_tests("one", &none))),
+            ("one".into(), Box::new(|| python_tests("one", &none, "test_*.py"))),
             ("two".into(), Box::new(|| (true, String::new()))),
             ("three".into(), Box::new(|| (false, "three failed\n".into()))),
         ];

@@ -92,7 +92,7 @@ const BASES = { DzFigure: ["DzSkeleton", "DzNode"], DzBone: ["DzNode"], DzNode: 
     DzFloatProperty: ["DzNumericProperty"], DzBoolProperty: ["DzNumericProperty"],
     DzEnumProperty: ["DzNumericProperty"], DzNumericProperty: [], DzPushNode: ["DzNode"], DzGroupNode: ["DzNode"],
     DzInstanceNode: ["DzNode"], DzPointLight: ["DzLight", "DzCamera", "DzNode"], DzBasicCamera: ["DzCamera", "DzNode"],
-    DzColorProperty: ["DzProperty"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
+    DzColorProperty: ["DzProperty"], DzNodeProperty: ["DzProperty"], DzInstanceGroupNode: ["DzInstanceNode", "DzNode"] };
 const EMPTY = ["DzBone", "DzPointLight", "DzBasicCamera", "DzGroupNode", "DzInstanceNode", "DzInstanceGroupNode"]; // no geometry of their own
 const kind = (cls, members) => Object.assign({ className: () => cls, inherits: (c) => c === cls || BASES[cls].includes(c) },
     members);
@@ -435,6 +435,18 @@ const cases = {
         scene.render = [];
         assert.deepEqual(said([stand, stand.o.children[0]], { animation: true }), []);
         assert.deepEqual(said([stand.o.children[0]], { animation: true }), ["the light Bulb" + goes + "YRotate (label)"]);
+        // what Iray's sun points at: named once when it is a light that goes
+        const lit = node("Spot", { cls: "DzPointLight" });
+        const mark = node("Mark");
+        lit.getYRotControl = mark.getYRotControl = () => moving;
+        let target = lit;
+        scene.render = [{ findProperty: (n) => n === "SS Sun Direction" ? property("DzNodeProperty", n, target) : null,
+            getNumProperties: () => 0, getProperty: () => null }];
+        lit.o.keyed = [moving];
+        assert.deepEqual(said([lit], { animation: true }), ["the light Spot" + goes + "YRotate (label)"]);
+        target = mark;
+        assert.deepEqual(said([lit], { animation: true }), ["the light Spot" + goes + "YRotate (label)",
+            "Iray's environment or tone mapping" + goes + "YRotate (label)"]);
     },
     "cancelled after dForce ran: the answer says that it did"() {
         const shirt = node("Shirt", { type: 1 });
@@ -1221,7 +1233,7 @@ const cases = {
         }
     },
 
-    // root plan item 131, as measured by tests/daz/probe_replace_clothing.dsa
+    // root plan item 131
     "a garment sent again takes the older one's place"() {
         const lib = folder("library");
         fs.mkdirSync(lib);

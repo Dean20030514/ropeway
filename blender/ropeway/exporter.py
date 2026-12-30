@@ -137,8 +137,8 @@ def check_mesh(obj, bake_detail=False):
 LEAST = 1e-5 * axes.DAZ_TO_BLENDER_SCALE  # metres: a vertex that moves less (1e-5 cm) does not move
 
 
-def shape_key_deltas(obj, key_name):
-    """Sparse Daz deltas (cm) of a shape key: what it adds at 1 (sent.key_offsets)."""
+def _moved(obj, key_name):
+    """(what a shape key adds at 1 (sent.key_offsets), the vertices that moves)"""
     keys = obj.data.shape_keys
     if keys is None or key_name not in keys.key_blocks:
         raise ExportError_(f"{obj.name} has no shape key {key_name!r}")
@@ -149,7 +149,17 @@ def shape_key_deltas(obj, key_name):
     if ref is None or ref == kb:
         raise ExportError_(f"{key_name!r} is the reference shape (Basis); pick the shape key you sculpted")
     by = sent.key_offsets(obj, kb).reshape(-1, 3)
-    moved = np.flatnonzero(np.linalg.norm(by, axis=1) > LEAST)
+    return by, np.flatnonzero(np.linalg.norm(by, axis=1) > LEAST)
+
+
+def moves(obj, key_name):
+    """Whether a shape key moves any vertex"""
+    return bool(len(_moved(obj, key_name)[1]))
+
+
+def shape_key_deltas(obj, key_name):
+    """Sparse Daz deltas (cm) of a shape key."""
+    by, moved = _moved(obj, key_name)
     return [[i, *axes.point_to_daz(v)] for i, v in zip(moved.tolist(), by[moved].tolist())]
 
 
@@ -802,7 +812,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
                 report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest). What is changed
     in Edit or Sculpt mode has to be in the mesh (edits_in_mesh).
-    `group`: of the morphs' sliders in Daz Studio; None: the one each was last sent with, else DEFAULT_GROUP. `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
+    `group`: of the morphs' sliders in Daz Studio; None: the one each was last sent with, else DEFAULT_GROUP.
+    `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
     waiting_files). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
     bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a

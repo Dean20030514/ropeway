@@ -526,16 +526,11 @@ class ModulesTest(unittest.TestCase):
 
     def test_dson(self):
         g9 = "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1"
-        self.assertEqual(dson.compute_deltas([(0, 0, 0)], [(0, 1, 0)]), [[0, 0, 1, 0]])
-        self.assertIs(type(dson.compute_deltas([(0, 0, 0)], [(0, 1, 0)])[0]), list)
-        with self.assertRaises(dson.MorphMismatch):
-            dson.compute_deltas([], [(0, 1, 0)])
         # a None given is not the default: the Python module told them apart
         with self.assertRaisesRegex(dson.DsonError, "folder name None"):
             dson.morph_asset_location("C:/c", g9, "Ok", author=None)
-        for call in (lambda: dson.uber_channels(specular=None), lambda: dson.compute_deltas([], [], threshold=None)):
-            with self.assertRaises(TypeError):
-                call()
+        with self.assertRaises(TypeError):
+            dson.uber_channels(specular=None)
         self.assertEqual(dson.uber_channels(base_color=(1, 0, 0, 1))["diffuse"]["value"], [1.0, 0.0, 0.0])
         self.assertIs(type(dson.split_faces([[0, 1, 2]])), tuple)
         with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:

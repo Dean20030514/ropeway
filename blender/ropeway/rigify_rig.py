@@ -58,7 +58,7 @@ CONSTRAINT = rig_pair.RIGIFY
 TWIST = "forearm_twist"  # forearm twist controls, forearm_twist.L/.R
 TWIST_CONSTRAINT = "DBB forearm twist"
 SIDES = (("l_", ".L"), ("r_", ".R"))
-METARIG = "dbb_metarig"  # on the metarig: the name of the Daz armature it was made for (`_clear_deleted`)
+METARIG = "dbb_metarig"  # on the metarig: the name of the Daz armature it was made for (`_in_place_of_deleted`)
 # on a Daz armature: JSON, the F-curves (path, index) that were muted already when a transfer muted the rest (`_asleep`)
 MUTED = "dbb_rigify_muted"
 FINGERS = (("index", "f_index"), ("mid", "f_middle"), ("ring", "f_ring"), ("pinky", "f_pinky"))

@@ -43,6 +43,8 @@ The Rust code: `ropeway.exe` (the MCP server and the installer), the exchange fo
 - One core, built into `ropeway.exe`, the extension's `dbb_format` (`mailbox` in it) and, through the C interface
   `crates/mailbox-c` with a Qt wrapper, the Daz plugin. `daz/scripts/dbb_link.js` has the sending side of package
   requests in its own code, because DAZ Script cannot call it: it follows the same rules.
+- Claims and withdrawals go through the exclusively created `<id>.claim` marker (M7, M9), never a rename or a delete:
+  those were measured not to be exclusive on Windows.
 
 ## Human decisions
 

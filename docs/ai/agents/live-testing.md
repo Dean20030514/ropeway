@@ -9,7 +9,7 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 
 | What | Command | Exit code |
 |---|---|---|
-| Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
+| Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py or folder>... [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
 | Daz, isolated instance | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 
 The commands for each plan item's acceptance, the probes and the tests on generated data are in

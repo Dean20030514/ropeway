@@ -495,6 +495,7 @@ MESSAGES = {
         "这个 Blender 的色彩管理里没有 Standard 视图变换：保持 {0} 不变",
     "not carried over from Daz Studio's tone mapping, so colors differ by it: {}":
         "DAZ Studio 色调映射里的这几项带不过来，颜色会有相应的差别：{0}",
+    "replaced in the scene's Color Management: {}": "场景的色彩管理里这几项换掉了：{0}",
     "sun and sky: Daz's haze ({#}) is not carried over": "太阳和天空：DAZ 的雾霾（{0}）没有带过来",
     "environment map not found: {}": "找不到环境贴图：{0}",
     "Daz renders without its lights in this Environment Mode: {#} lights are hidden for rendering":
@@ -621,9 +622,6 @@ MESSAGES = {
     "{}: what is sculpted on {} above the base level is not sent ({*})": "{0}：{1} 上基础级别以上的雕刻没有发送（{2}）",
     'turn on "Bake sculpted detail"': "要发送请勾选“烘焙雕刻细节”",
     "{} may use only letters, digits and '_'": "{0} 只能用字母、数字和 '_'",
-    "the edited mesh has {#} vertices but the original has {#}; a morph needs the same vertices in the same order (remove "
-    "modifiers that add or remove vertices)":
-        "改过的网格有 {0} 个顶点，原来的有 {1} 个；形变要求顶点和顺序都相同（请去掉增删顶点的修改器）",
     "folder name {} may use only letters, digits, spaces, '_', '-', '.'": "文件夹名 {0} 只能用字母、数字、空格、'_'、'-'、'.'",
     "{} is not inside the content directory {}": "{0} 不在内容目录 {1} 里面",
     "group {} must start with '/'": "分组 {0} 必须以 '/' 开头",
@@ -668,8 +666,8 @@ MESSAGES = {
         "{0} 摆着姿势（{1} 让人物最多移动 {2} 厘米），而 DAZ 是在静止姿势下穿衣服的。请把姿态位置设为“静置位置”（骨架属性）"
         "或清除姿势，在那个姿势下把服装贴合好再导出",
     "select the mesh to send to Daz as clothing": "请选中要作为服装发到 DAZ 的网格",
-    "{} came from Daz; send changes to it as morphs (File > Export > Daz Morph and Pose)":
-        "{0} 是从 DAZ 来的；它的改动请作为形变发送（文件 > 导出 > DAZ 形变和姿势）",
+    "{} came from Daz; send changes to it as morphs (File > Export > To Daz Studio: Shape and Pose)":
+        "{0} 是从 DAZ 来的；它的改动请作为形变发送（文件 > 导出 > 发到 DAZ Studio：形变和姿势）",
     "pick the Daz figure the clothing is for": "请选服装要穿到的 DAZ 人物",
     "there is no weight projection {}": "没有名为 {0} 的权重来源",
     "{} has a vertex at an invalid position": "{0} 有顶点的位置无效",

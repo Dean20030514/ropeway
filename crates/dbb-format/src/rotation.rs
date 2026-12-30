@@ -100,7 +100,7 @@ pub fn channels_from_matrix(r: &[[f64; 3]; 3], order: Order) -> [f64; 3] {
     // asin(s), which multiplies the noise by 1/cos(b); and the last angle comes from full-size elements given the
     // first (Eigen's EulerAngles), not from elements scaled by cos(b) like the first, so it takes up the first one's
     // noise instead of adding its own. Gimbal lock is told by cos(b), not by s: noise takes s past 1 at 89.99 degrees,
-    // and the branch below assumes b is +-90 (an error about cos(b), here at most 1e-6, as Blender's 16 FLT_EPSILON).
+    // and the branch below assumes b is +-90 (an error about cos(b), here at most 1e-6).
     let cy = num::hypot(&[r[k][j], r[k][k]]);
     let b = num::atan2(s, cy);
     let (a, c);

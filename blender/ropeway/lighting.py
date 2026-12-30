@@ -298,14 +298,17 @@ def match_colors(scene, tm, report):
     except TypeError:  # the names are of the color management Blender was started with
         report.warn(f"this Blender's color management has no view transform Standard: it stays {before}")
         return
+    replaced = [name for name, yes in (("Look", view.look != "None"), ("Gamma", view.gamma != 1.0),
+                                       ("White Balance", view.use_white_balance)) if yes]
     view.look, view.gamma, view.use_white_balance = "None", 1.0, False
     curve = L.view_curve(tm)
+    was = _curves(view) if view.use_curve_mapping else None
     view.use_curve_mapping = curve is not None
     if curve is not None:
         # on each channel, not the combined curve: what that gives goes through theirs, which end at 1. It goes on past
         # Daz's white, so that a lower exposure of the user's still shows what is there
         mapping = view.curve_mapping
-        mapping.use_clip, mapping.extend = False, "EXTRAPOLATED"
+        mapping.use_clip, mapping.extend, mapping.tone = False, "EXTRAPOLATED", "STANDARD"
         mapping.black_level, mapping.white_level = (0.0,) * 3, (curve["white_level"],) * 3
         flat = curve["points"]
         points = list(zip(flat[::2], flat[1::2]))
@@ -315,12 +318,23 @@ def match_colors(scene, tm, report):
         mapping.update()
     if before != view.view_transform:
         report.scene["view_transform"] = [before, view.view_transform]
+    if was is not None and was != (_curves(view) if view.use_curve_mapping else None):
+        replaced.append("Curves")
+    if replaced:
+        report.note(f"replaced in the scene's Color Management: {', '.join(replaced)}")
     lost = [name for name, yes in (
         ("Saturation", tm["saturation"] != 1.0), ("Vignetting", tm["vignetting"] > 0.0),
         ("Burn Highlights Per Component", not tm.get("burn_per_component", True) and tm["burn_highlights"] < 1.0),
         ("White Point", any(abs(c - 1.0) > 1e-3 for c in tm.get("white_point") or ()))) if yes]
     if lost:
         report.warn(f"not carried over from Daz Studio's tone mapping, so colors differ by it: {', '.join(lost)}")
+
+
+def _curves(view):
+    """What there is to a view's curves, to tell whether they changed"""
+    m = view.curve_mapping
+    return [m.tone, m.extend, *m.black_level, *m.white_level] + [
+        [(*p.location, p.handle_type) for p in c.points] for c in m.curves]
 
 
 def put_curve(curve, points, handles="VECTOR"):

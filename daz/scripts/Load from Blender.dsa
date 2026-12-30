@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // "Blender to Daz": loads the morphs, the pose, the clothing, the props and the cameras that the Ropeway Blender extension
-// wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
+// wrote (File > Export > To Daz Studio, or Send to Daz) into the current scene.
 // When Blender's Send to Daz left packages in the mailbox (spec/MAILBOX.md), it offers those first, each an undo step of
 // its own; otherwise, or on request, pick a package's manifest.json.
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.

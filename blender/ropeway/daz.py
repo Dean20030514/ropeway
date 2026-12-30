@@ -6,7 +6,7 @@
 operators, menu entries and the panels of 3D View sidebar > Ropeway. An extension of its own until root plan item 71.
 
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
-File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
+File > Export > To Daz Studio: Shape and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
 script "Load from Blender".
 File > Export > Daz Clothing or Prop: a mesh made in Blender as clothing for an imported figure (clothing.py), or the
     selected ones as props (props.py).
@@ -441,7 +441,7 @@ def export_defaults(context, obj, prefs):
     if keys and active and active != keys.reference_key:
         if exporter.safe_name(active.name) in exporter.daz_morph_names(mesh):
             out["left_out"] = f"Shape key {active.name!r} is Daz's own morph: not sent"
-        elif keys.use_relative and not exporter.shape_key_deltas(mesh, active.name):
+        elif keys.use_relative and not exporter.moves(mesh, active.name):
             out["left_out"] = f"Shape key {active.name!r} moves no vertex: not sent"
         else:
             out["shape_key"] = active.name
@@ -1632,6 +1632,7 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
 
     filename_ext = ".fbx"
     filter_glob: StringProperty(default="*.fbx", options={"HIDDEN"})
+    figure: StringProperty(options={"HIDDEN"})  # whose name is in filepath
     target: EnumProperty(
         name="Game Engine", items=[("UNITY", "Unity", ""), ("UNREAL", "Unreal Engine", "")],
         description="Which program reads the file: its axes, how many bones move a vertex and what its pictures hold")
@@ -1651,9 +1652,10 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
         return motion.figure_of(context.active_object) is not None and context.mode in {"OBJECT", "POSE"}
 
     def invoke(self, context, event):
-        if not self.filepath:
-            name = bpy.path.clean_name(motion.figure_of(context.active_object).name)
-            self.filepath = os.path.join(bpy.path.abspath("//"), name + self.filename_ext)
+        name = bpy.path.clean_name(motion.figure_of(context.active_object).name)
+        if not self.filepath or name != self.figure:  # the one before may have been another figure's
+            folder = os.path.dirname(self.filepath) or bpy.path.abspath("//")
+            self.filepath, self.figure = os.path.join(folder, name + self.filename_ext), name
         return super().invoke(context, event)
 
     def draw(self, context):

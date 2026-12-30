@@ -228,8 +228,8 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     if obj is None or obj.type != "MESH":
         raise ClothingError("select the mesh to send to Daz as clothing")
     if exporter.from_daz(obj):
-        raise ClothingError(f"{obj.name} came from Daz; send changes to it as morphs (File > Export > Daz Morph and "
-                            "Pose)")
+        raise ClothingError(f"{obj.name} came from Daz; send changes to it as morphs (File > Export > To Daz "
+                            "Studio: Shape and Pose)")
     if figure is None:
         raise ClothingError("pick the Daz figure the clothing is for")
     if projection not in schema.PROJECTIONS:

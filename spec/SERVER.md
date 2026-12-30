@@ -703,7 +703,8 @@ B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12
 13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22, `cargo xtask accept blender
 102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); what takes effect and what is
 refused in B3, B7, B8, B10, B18, B19 and B21 also by `tests/blender/test_ai_edit_synth.py` and, against stand-ins,
-`tests/test_ai_edit.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
+`tests/test_ai_edit.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B11's child by
+`tests/test_render_child.py`; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 

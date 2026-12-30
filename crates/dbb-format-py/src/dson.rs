@@ -8,7 +8,6 @@
 use crate::value::{to_py, to_value};
 use crate::{buffer, float, items, nums, num, ok, unpack, DsonError, Given, MorphMismatch};
 use dbb_format::dson as D;
-use dbb_format::num::Num;
 use dbb_format::value::Value;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySlice, PyTuple};
@@ -32,11 +31,6 @@ fn int_lists(o: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<i64>>> {
 
 fn int_rows<'py>(py: Python<'py>, xs: &[Vec<i64>]) -> PyResult<Bound<'py, PyList>> {
     PyList::new(py, xs.iter().map(|r| PyList::new(py, r)).collect::<PyResult<Vec<_>>>()?)
-}
-
-/// `(p[0], p[1], p[2])` of each point
-fn points(o: &Bound<'_, PyAny>) -> PyResult<Vec<[Num; 3]>> {
-    items(o)?.iter().map(|p| Ok([num(&p.get_item(0)?)?, num(&p.get_item(1)?)?, num(&p.get_item(2)?)?])).collect()
 }
 
 /// URL-encode a DSON path or fragment the way Daz Studio writes them (`Daz 3D` -> `Daz%203D`).
@@ -92,32 +86,6 @@ fn topology_fingerprint(py: Python<'_>, vertex_count: i64, faces: &Bound<'_, PyA
         at += n;
     }
     ok(py, D::topology_fingerprint(vertex_count, &out))
-}
-
-/// Sparse morph deltas [[index, dx, dy, dz], ...] from two vertex lists in Daz space (cm).
-#[pyfunction]
-#[pyo3(signature = (base, edited, threshold=Given(None)), text_signature = "(base, edited, threshold=1e-05)")]
-fn compute_deltas<'py>(
-    py: Python<'py>,
-    base: &Bound<'py, PyAny>,
-    edited: &Bound<'py, PyAny>,
-    threshold: Given<'py>,
-) -> PyResult<Bound<'py, PyList>> {
-    let threshold = match threshold.0 {
-        Some(t) => num(&t)?,
-        None => Num::Float(D::DELTA_THRESHOLD),
-    };
-    let (base, edited) = (points(base)?, points(edited)?);
-    let deltas = ok(py, D::compute_deltas(&base, &edited, threshold))?;
-    let rows = deltas
-        .iter()
-        .map(|(i, d)| {
-            let mut row = vec![i.into_pyobject(py)?.into_any()];
-            row.extend(d.iter().map(|&x| crate::py_num(py, x)));
-            PyList::new(py, row)
-        })
-        .collect::<PyResult<Vec<_>>>()?;
-    PyList::new(py, rows)
 }
 
 fn author_or_default(author: Given<'_>) -> PyResult<Value> {
@@ -490,7 +458,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(morph_asset_location, &m)?)?;
     m.add_function(wrap_pyfunction!(content_asset_id, &m)?)?;
     m.add_function(wrap_pyfunction!(topology_fingerprint, &m)?)?;
-    m.add_function(wrap_pyfunction!(compute_deltas, &m)?)?;
     m.add_function(wrap_pyfunction!(morph_dsf, &m)?)?;
     m.add_function(wrap_pyfunction!(pose_duf, &m)?)?;
     m.add_function(wrap_pyfunction!(shape_duf, &m)?)?;

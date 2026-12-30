@@ -29,8 +29,6 @@ use std::io::{Read, Write};
 const DSF_FILE_VERSION: &str = "0.6.1.0";
 pub const DUF_FILE_VERSION: &str = "0.6.0.0";
 pub const DEFAULT_AUTHOR: &str = "DazBlenderBridge";
-/// cm; smaller offsets are not written
-pub const DELTA_THRESHOLD: f64 = 1e-5;
 /// degrees, cm or scale units: a series closer than this to its first value is one key
 const CONSTANT_TOLERANCE: f64 = 1e-7;
 pub const POSE_CHANNELS: [(&str, [&str; 3]); 3] =
@@ -314,30 +312,6 @@ pub fn topology_fingerprint(vertex_count: i64, faces: &[Vec<i64>]) -> Result<Str
         }
     }
     Ok(sha1::hexdigest(&flat))
-}
-
-/// A sparse morph delta: [index, dx, dy, dz]
-pub type Delta = (i64, [Num; 3]);
-
-/// Sparse morph deltas [[index, dx, dy, dz], ...] from two vertex lists in Daz space (cm).
-pub fn compute_deltas(base: &[[Num; 3]], edited: &[[Num; 3]], threshold: Num) -> Result<Vec<Delta>> {
-    if base.len() != edited.len() {
-        return Err(Error::MorphMismatch(format!(
-            "the edited mesh has {} vertices but the original has {}; a morph needs the same vertices in the same \
-             order (remove modifiers that add or remove vertices)",
-            edited.len(),
-            base.len()
-        )));
-    }
-    let t2 = threshold * threshold;
-    let mut out = Vec::new();
-    for (i, (a, b)) in base.iter().zip(edited).enumerate() {
-        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > t2 {
-            out.push((i as i64, d));
-        }
-    }
-    Ok(out)
 }
 
 fn asset_info(asset_id: &Value, kind: &str, author: &Value, modified: &Value) -> Value {

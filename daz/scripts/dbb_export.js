@@ -3629,8 +3629,8 @@ function warnStill(entries, lights, exportedId, warnings) {
     const holders = renderHolders();
     holders.forEach(function (h) { changing(h, names); });
     const sun = propValue(renderProp(holders, "SS Sun Direction"), null);
-    if (sun && sun.getNodeParent) {
-        moves(sun, names);
+    if (sun && sun.getNodeParent && !lights.some(function (l) { return nodeKey(l.node) === nodeKey(sun); })) {
+        moves(sun, names); // a light among those above is named already
     }
     warn("Iray's environment or tone mapping", names);
 }

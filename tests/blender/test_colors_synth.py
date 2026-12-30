@@ -165,6 +165,16 @@ def left_alone(tmp, checks, info):
         importer.import_package(folder, bpy.context, **options)
         checks[f"{name}_leaves_the_view"] = look(scene) == before
         checks[f"{name}_exposure"] = (scene.view_settings.exposure != exposure) is (name == "option_off")
+    # what the user had set beside the view transform is named, but not what an import before this one had put there
+    importer, scene = fresh()
+    the_users(scene)
+    v = scene.view_settings
+    v.view_transform, v.look, v.curve_mapping.tone = "Standard", "None", "FILMLIKE"
+    said = [[w for w in importer.import_package(folder, bpy.context)["warnings"] if "Color Management" in w] for _ in range(2)]
+    checks["replaced_ones_named"] = said == [
+        ["replaced in the scene's Color Management: Gamma, White Balance, Curves"], []]
+    checks["curve_tone"] = v.curve_mapping.tone == "STANDARD"
+
     # tone mapping off in Daz Studio
     importer, scene = fresh()
     before = the_users(scene)

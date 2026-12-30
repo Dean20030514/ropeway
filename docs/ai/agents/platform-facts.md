@@ -1662,6 +1662,19 @@ the fastest of three imports into an empty scene:
 - `bpy.ops` operators and Rigify's generate need the armature selectable and in the view layer; a data-block's
   `user_remap` also turns constraints and drivers of a copy that point at itself back to the original.
 
+## Blender: rotation modes, empty curves, muted strips, failing drivers (Blender 5.2.6 and 5.3.1, root plan item 144)
+
+Measured by the step `facts` of `tests/blender/test_ai_rollback_synth.py`, the last two also with a probe of their own:
+
+- Setting `rotation_mode` works the new mode's rotation out from the one in use: an Euler angle of 370 degrees that goes to
+  QUATERNION and back is 10 degrees. To put a rotation back, set the mode first, then all three representations.
+- An F-curve without keys leaves its property alone, although `evaluate()` gives 0.0.
+- A muted NLA strip on a track that plays writes the property's default at each change of frame: neither what was set
+  nor the strip's value stays. A strip that has one item of a quaternion writes all four.
+- A driver whose variable's path does not exist writes 0.0 once; then `driver.is_valid` is False, and a value set beside
+  it stays (4.0 through a change of frame) until the file is loaded again, which tries the driver anew: 0.0.
+- `keyframe_insert` on a locked F-curve returns False and makes no key.
+
 ## Zip files: what checks a CRC (Blender 5.2.6 and 5.3.1, Python 3.15, plan item 25.1)
 
 - `blender --command extension validate <zip>` reads only `blender_manifest.toml` from a zip: a wrong CRC-32 there

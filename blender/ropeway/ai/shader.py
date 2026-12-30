@@ -47,6 +47,8 @@ NODES = (
 NO_PROPERTIES = ("ShaderNodeScript",)  # an OSL script's code (bytecode is a plain string) is not set here
 CLOSURES = ("SHADER", "CLOSURE")
 COLOR = "Color"  # an image texture's output that the image's colour space applies to (Alpha is a plain number)
+NUMBERS = ("VALUE", "INT", "BOOLEAN", "VECTOR", "ROTATION")  # inputs a picture's colours are numbers for
+CHANNELS = ("ShaderNodeNormalMap", "ShaderNodeSeparateColor", "ShaderNodeRGBToBW")  # take a colour as its numbers
 MAX_NODES = 200  # listed
 MAX_LINKS = 500
 NO_VALUE = object()
@@ -245,17 +247,49 @@ def load_images(paths):
 # ---------------------------------------------------------------- images as data or as colour (B21)
 
 def feeds(node):
-    """What the image's colours of `node` go into: {True} values (numbers, vectors, a normal map), {False} colours,
-    both or neither."""
-    return {k.to_node.bl_idname == "ShaderNodeNormalMap" or k.to_socket.type not in ("RGBA", *CLOSURES)
-            for s in node.outputs if s.name == COLOR for k in s.links}
+    """What the image's colours of `node` are used as, found by following their links to the first node that tells:
+    {True} values (a number or vector input, a normal map, a node that takes the channels apart), {False} colours (a
+    shader's), {None} for a use that does not tell (a script, the output of a group seen from inside it), several of
+    them, or none when they reach nothing. A Reroute passes them on, and so does the colour input of any other node
+    (Mix, Invert); a node group is entered, and left into what the group node itself feeds."""
+    found, seen = set(), set()
+    todo = [(s, ()) for s in node.outputs if s.name == COLOR]  # an output, and the group nodes it is inside of
+    while todo:
+        output, groups = todo.pop()
+        key = output.as_pointer(), *(g.as_pointer() for g in groups)
+        if key in seen:
+            continue
+        seen.add(key)
+        for link in output.links:
+            into, target, kind = link.to_socket, link.to_node, link.to_node.bl_idname
+            inner = getattr(target, "node_tree", None)
+            if kind == "NodeReroute":
+                todo += [(s, groups) for s in target.outputs]
+            elif into.type in NUMBERS or kind in CHANNELS:
+                found.add(True)
+            elif into.type == "SHADER":
+                found.add(False)
+            elif into.type != "RGBA" or kind in NO_PROPERTIES:
+                found.add(None)
+            elif inner is not None and target not in groups:
+                todo += [(s, (*groups, target)) for n in inner.nodes if n.bl_idname == "NodeGroupInput"
+                         for s in n.outputs if s.identifier == into.identifier]
+            elif kind == "NodeGroupOutput" and groups:
+                todo += [(s, groups[:-1]) for s in groups[-1].outputs if s.identifier == into.identifier]
+            elif any(s.type == "SHADER" for s in target.outputs):
+                found.add(False)
+            elif target.outputs and inner is None:
+                todo += [(s, groups) for s in target.outputs]
+            else:
+                found.add(None)
+    return found
 
 
 def colour_elsewhere(image, node):
-    """Whether another node of the file reads `image` as colour."""
+    """Whether another node of the file reads `image` as colour, or may."""
     owners = [*bpy.data.materials, *bpy.data.worlds, *bpy.data.lights]
     trees = [o.node_tree for o in owners if o.node_tree is not None] + list(bpy.data.node_groups)
-    return any(n != node and getattr(n, "image", None) == image and False in feeds(n) for t in trees for n in t.nodes)
+    return any(n != node and getattr(n, "image", None) == image and feeds(n) - {True} for t in trees for n in t.nodes)
 
 
 def twin_of(image, data):
@@ -276,6 +310,7 @@ class Patch:
         self.pending = []  # removed nodes, unlinked: removed for good when every op worked
         self.added = 0
         self.fed = {}  # {pointer: (node, whether its image is set)} of the nodes whose image an op set or linked
+        self.notes = []
 
     def run(self, ops):
         out = []
@@ -291,6 +326,12 @@ class Patch:
 
     def node(self, name, where):
         return find_node(self.tree, name, where, self.pending)
+
+    def check_free(self, where, struct, name):
+        """B8: refuses a value of `struct` that a driver or an animation holds, and notes a driver that fails."""
+        note = values.check_free(where, struct, name)
+        if note:
+            self.notes.append(f"{where}: {note}")
 
     def unlink(self, link):
         ends = (link.from_node, link.from_socket.identifier, link.to_node, link.to_socket.identifier)
@@ -344,6 +385,7 @@ class Patch:
                           "not a value")
         if socket.is_linked:
             raise invalid(f"{where}: {key!r} of {node.name!r} is fed by a link (unlink it first)")
+        self.check_free(f"{where} ({key!r} of {node.name!r})", socket, "default_value")
         value = input_value(where, socket, prop, op["value"])
         before, old = socket_value(socket), values.raw(socket, "default_value")
         self.journal.append(lambda s=socket, v=old: setattr(s, "default_value", v))
@@ -358,6 +400,7 @@ class Patch:
         if node.bl_idname in NO_PROPERTIES:
             raise invalid(f"{where}: {node.name!r} is a {node.bl_idname}: its settings are not set here")
         prop = values.settable(where, node, name)
+        self.check_free(f"{where} ({node.name!r})", node, name)
         if prop.type == "POINTER":
             if name != "image" or getattr(prop.fixed_type, "identifier", "") != "Image":
                 raise invalid(f"{where}: {name!r} points at data: only a texture's image (from a file) is set here")
@@ -431,19 +474,26 @@ class Patch:
 
     def read_images(self, made):
         """B21: the images this call set or linked are read as what they feed, values as data and colours as colour;
-        returns what to say about it. The colour space belongs to the image: where another node reads the same image
-        as colour, the data comes from a second image of the file (new ones go into `made`)."""
-        notes = []
+        returns what to say about it. Where nothing tells which they are, the image stays as it is. The colour space
+        belongs to the image: where another node reads the same image as colour, the data comes from a second image of
+        the file (new ones go into `made`)."""
+        notes = self.notes
         for node, is_set in self.fed.values():
             image, use = getattr(node, "image", None), feeds(node)
-            if image is None or node in self.pending or not use:
+            if image is None or node in self.pending:
                 continue
             name, space = image.name, image.colorspace_settings
-            data = use == {True}
-            if len(use) == 2:
-                notes.append(f"{node.name!r} feeds colours and values, and {name!r} is read as "
-                             f"{'data (Non-Color)' if space.is_data else 'colour'} for both: give each an image texture "
-                             "of its own")
+            data, now = use == {True}, "data (Non-Color)" if space.is_data else "colour"
+            if {True, False} <= use:
+                notes.append(f"{node.name!r} feeds colours and values, and {name!r} is read as {now} for both: give "
+                             "each an image texture of its own")
+            elif None in use:
+                notes.append(f"it cannot be told whether {node.name!r} feeds colours or values: {name!r} is still read "
+                             f"as {now}")
+            elif not use:
+                linked = [s.name for s in node.outputs if s.is_linked]
+                if COLOR in linked or not linked:  # not where only Alpha is used, which no colour space changes
+                    notes.append(f"{node.name!r} feeds nothing yet: {name!r} is still read as {now}")
             elif data == space.is_data:
                 continue
             elif not data and not is_set:  # data on purpose, perhaps

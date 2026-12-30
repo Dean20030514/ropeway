@@ -59,6 +59,7 @@ const MAX_JOBS: usize = 50;
 const MAX_TOLD: usize = 100; // S21: instances remembered as told of another plugin version
 const BUSY_POLL_S: f64 = 0.25; // M13: a busy program writes its presence once a second and when that ends
 const NOT_RUN: &str = "没有执行。"; // how a call ends that no app got
+const AGAIN: &str = "之后可以原样再调用一次。"; // what follows it where nothing of the call has run yet
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what crates/ropeway/tests/server.rs sets on the server
 
@@ -1464,32 +1465,43 @@ impl Server {
     }
 
     /// The instance an app tool goes to: the other app's (S18), else this app's, which must still be instance `pid`
-    /// when a confirmed call names one (S16).
+    /// when a confirmed call names one (S16): another one, as after a restart, is a refusal of its own, not a call that
+    /// can be sent later, and so its token is used up.
     fn target(&self, call: &Call, app: &str, pid: Option<i64>, name: &str) -> Result<Value, Fail> {
         if app != self.app {
-            return self.peer(app, pid, name, NOT_RUN, &call.cancel);
+            // S18's second step: the first has run, so that call as it was would run it twice
+            return self.peer(app, pid, name, NOT_RUN, "", &call.cancel);
         }
         let instance = self.instance(&call.lease)?;
         self.notice(call, &instance);
         if let Some(pid) = pid
             && instance["pid"].as_i64() != Some(pid)
         {
-            return Err(unsent(format!(
+            return Err(tool_fail(format!(
                 "预览来自 {}（pid {pid}），现在要用的是 pid {}，没有执行。请重新预览。",
                 self.app_name,
                 plain(&instance["pid"])
             )));
         }
-        self.ready(instance, self.app_name, name, NOT_RUN, &call.cancel)
+        self.ready(instance, app, name, NOT_RUN, AGAIN, &call.cancel)
     }
 
-    /// Rules M13, S11: `instance` of `app_name` once it can take `tool` (not busy, and its plugin has it); else why
-    /// not, and then `end`. A program busy with something that ends by itself is waited for, up to the claim timeout.
-    fn ready(&self, mut instance: Value, app_name: &str, tool: &str, end: &str, cancel: &Event) -> Result<Value, Fail> {
+    /// Rules M13, S11: `instance` of `app` once it can take `tool` (not busy, and its plugin has it); else why not, and
+    /// then `end`, and for a busy one `again`: what to do once it is free. A program busy with something that ends by
+    /// itself is waited for, up to the claim timeout.
+    fn ready(
+        &self,
+        mut instance: Value,
+        app: &str,
+        tool: &str,
+        end: &str,
+        again: &str,
+        cancel: &Event,
+    ) -> Result<Value, Fail> {
+        let app_name = mailbox::app_name(app);
         let pid = instance["pid"].as_i64();
         let who = format!("{app_name}（pid {}）", plain(&instance["pid"]));
         let start = Instant::now();
-        let app = if app_name == self.app_name { self.app.as_str() } else { peer_of(&self.app) };
         let mut waited = String::new();
         while instance["busy"] == json!(true) && passes(&instance) && !cancel.is_set() {
             if start.elapsed().as_secs_f64() >= self.claim_timeout {
@@ -1505,7 +1517,7 @@ impl Server {
         }
         if instance["busy"] == json!(true) {
             let busy = busy_text(&instance, app_name);
-            return Err(unsent(format!("{who} {busy}{waited}请求没有发出，{end}之后可以原样再调用一次。")));
+            return Err(unsent(format!("{who} {busy}{waited}请求没有发出，{end}{again}")));
         }
         if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == tool)) {
             return Err(unsent(format!("{who} 的插件没有工具 {tool}，请更新插件。{end}")));
@@ -1634,8 +1646,16 @@ impl Server {
     // ------------------------------------------------------------ sending between the apps (rule S18)
 
     /// The other app's instance for a step of S18: `pid`, else its only fresh presence; listening, not busy and with
-    /// `tool` (`ready`), else why not, and `end`: what did not happen.
-    fn peer(&self, app: &str, pid: Option<i64>, tool: &str, end: &str, cancel: &Event) -> Result<Value, Fail> {
+    /// `tool` (`ready`, which gets `again`), else why not, and `end`: what did not happen.
+    fn peer(
+        &self,
+        app: &str,
+        pid: Option<i64>,
+        tool: &str,
+        end: &str,
+        again: &str,
+        cancel: &Event,
+    ) -> Result<Value, Fail> {
         let name = mailbox::app_name(app);
         let instance = pick(mailbox::listeners(&self.root, app, true), pid).map_err(|why| {
             unsent(match why {
@@ -1651,7 +1671,7 @@ impl Server {
                 }
             })
         })?;
-        self.ready(instance, name, tool, end, cancel)
+        self.ready(instance, app, tool, end, again, cancel)
     }
 
     /// S18: the first step in this app, then the second in the other app on the package the first made. Each request
@@ -1662,7 +1682,7 @@ impl Server {
         let other_name = mailbox::app_name(other);
         let second_def = catalog::tools(other).into_iter().find(|t| t["name"] == second).unwrap_or_default();
         let peer_pid = arguments.get(pid_key).and_then(Value::as_i64);
-        let peer = self.peer(other, peer_pid, second, "没有导出。", &call.cancel)?; // before anything is exported
+        let peer = self.peer(other, peer_pid, second, "没有导出。", AGAIN, &call.cancel)?; // before anything is exported
         let first_def = self.tool(first).cloned().unwrap_or_default();
         let export_args = arguments.get("export").cloned().unwrap_or_else(|| json!({}));
         let exported = match failed(self.call_app(call, &first_def, &export_args, None, None, None))? {

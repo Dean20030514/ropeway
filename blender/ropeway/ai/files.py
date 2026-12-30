@@ -399,7 +399,7 @@ def delete_objects(call):
     unused = []
     for data in {o.data for o in doomed if o.data is not None}:
         users = sum(1 for o in doomed if o.data == data)
-        if data.users <= users and not data.use_fake_user:  # saving the file keeps what has a fake user
+        if data.users <= users:  # a fake user, with which the saved file keeps the data, counts among them
             unused.append(f"{type(data).__name__} {data.name}")
     affected = []
     for obj in bpy.data.objects:

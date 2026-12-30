@@ -219,16 +219,17 @@ def main():
         bpy.data.images.remove(image)
         return path
 
+    def texture(name, path, *to):
+        """edit_shader's ops for an image texture whose Color goes into `to`."""
+        return [{"op": "add", "node": name, "type": "ShaderNodeTexImage"},
+                {"op": "set_property", "node": name, "property": "image", "value": path},
+                {"op": "link", "from": [name, "Color"], "to": list(to)}]
+
     def data_maps():
         """Rule B21: an image of numbers is Non-Color, one read as colour elsewhere keeps its own."""
         material = bpy.data.materials["Skin"]
 
         rough, normal, both = picture("rough"), picture("normal"), picture("both")
-
-        def texture(name, path, *to):
-            return [{"op": "add", "node": name, "type": "ShaderNodeTexImage"},
-                    {"op": "set_property", "node": name, "property": "image", "value": path},
-                    {"op": "link", "from": [name, "Color"], "to": list(to)}]
         r = tool("shader", "edit_shader", material="Skin", ops=[
             {"op": "add", "node": "N", "type": "ShaderNodeNormalMap"},
             {"op": "link", "from": ["N", "Normal"], "to": ["Principled BSDF", "Normal"]},
@@ -245,6 +246,104 @@ def main():
         checks["an_image_for_each_use"] = base != metal and base.colorspace_settings.name == "sRGB" and \
             metal.colorspace_settings.is_data and bpy.path.abspath(metal.filepath) == bpy.path.abspath(base.filepath)
         checks["with_its_pixels"] = tuple(metal.size) == (4, 4) and metal.has_data
+
+    def packed_maps():
+        """Rule B21: what a picture is follows from where its links lead: roughness and metalness in the channels of one
+        picture are numbers behind a Separate Color, a Reroute, a group or a Mix; a mixed base colour is a colour. Where
+        nothing tells, the picture stays as it is and the reply says so."""
+        def mix(nodes):
+            node = nodes.new("ShaderNodeMix")
+            node.data_type = "RGBA"
+            return node, next(s for s in node.inputs if s.identifier == "A_Color"), next(
+                s for s in node.outputs if s.identifier == "Result_Color")
+
+        def grouped(nodes, inside):
+            """A node of a new group that takes a picture; `inside` links it on, from the group's input to its
+            output."""
+            tree = bpy.data.node_groups.new("Packed", "ShaderNodeTree")
+            for name, side in (("Picture", "INPUT"), ("Result", "OUTPUT")):
+                tree.interface.new_socket(name, in_out=side, socket_type="NodeSocketColor")
+            inside(tree, tree.nodes.new("NodeGroupInput").outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0])
+            node = nodes.new("ShaderNodeGroup")
+            node.node_tree = tree
+            return node
+
+        def separate(nodes, links, bsdf):
+            node = nodes.new("ShaderNodeSeparateColor")
+            links.new(node.outputs["Green"], bsdf.inputs["Roughness"])
+            links.new(node.outputs["Blue"], bsdf.inputs["Metallic"])
+            return node, "Color"
+
+        def reroute(nodes, links, bsdf):
+            node = nodes.new("NodeReroute")
+            links.new(node.outputs[0], bsdf.inputs["Roughness"])
+            return node, node.inputs[0].name
+
+        def mixed(into):
+            def build(nodes, links, bsdf):
+                node, a, result = mix(nodes)
+                if into:
+                    links.new(result, bsdf.inputs[into])
+                return node, a.identifier
+            return build
+
+        def through_a_group(into):
+            """In the group a Mix, outside it `into`: only the way back out of the group tells."""
+            def build(nodes, links, bsdf):
+                def inside(tree, start, end):
+                    _node, a, result = mix(tree.nodes)
+                    tree.links.new(start, a)
+                    tree.links.new(result, end)
+                node = grouped(nodes, inside)
+                links.new(node.outputs[0], bsdf.inputs[into])
+                return node, "Picture"
+            return build
+
+        def within_a_group(nodes, links, bsdf):
+            """Taken apart inside the group."""
+            def inside(tree, start, end):
+                apart, join = tree.nodes.new("ShaderNodeSeparateColor"), tree.nodes.new("ShaderNodeCombineColor")
+                tree.links.new(start, apart.inputs["Color"])
+                tree.links.new(apart.outputs["Green"], join.inputs["Red"])
+                tree.links.new(join.outputs["Color"], end)
+            node = grouped(nodes, inside)
+            links.new(node.outputs[0], bsdf.inputs["Base Color"])
+            return node, "Picture"
+
+        def both_ways(nodes, links, bsdf):
+            node, _key = separate(nodes, links, bsdf)
+            spread = nodes.new("NodeReroute")
+            links.new(spread.outputs[0], node.inputs["Color"])
+            links.new(spread.outputs[0], bsdf.inputs["Base Color"])
+            return spread, spread.inputs[0].name
+
+        def untold(nodes, links, bsdf):
+            return nodes.new("ShaderNodeOutputAOV"), "Color"
+
+        def used(name, build):
+            """What edit_shader makes of a picture linked into what `build` adds to a new material's nodes: whether it
+            is data then, and what it says."""
+            material = bpy.data.materials.new(name)
+            nodes = material.node_tree.nodes
+            node, socket = build(nodes, material.node_tree.links, next(n for n in nodes if n.type == "BSDF_PRINCIPLED"))
+            r = tool("shader", "edit_shader", material=name, ops=texture("Tex", picture(name), node.name, socket))
+            return [nodes["Tex"].image.colorspace_settings.is_data, " ".join(r.get("notes", []))]
+
+        got = {name: used(name, build) for name, build in (
+            ("separate", separate), ("reroute", reroute), ("mix into a number", mixed("Roughness")),
+            ("group into a number", through_a_group("Roughness")), ("within a group", within_a_group),
+            ("mix into a colour", mixed("Base Color")), ("group into a colour", through_a_group("Base Color")),
+            ("both", both_ways), ("untold", untold), ("unused", mixed(None)))}
+        info["packed"] = got
+        numbers = ("separate", "reroute", "mix into a number", "group into a number", "within a group")
+        for name in numbers:
+            checks["numbers_behind_" + name.replace(" ", "_")] = got[name][0] and "'Tex' feeds values" in got[name][1]
+        checks["colours_stay_colour"] = got["mix into a colour"] == got["group into a colour"] == [False, ""]
+        checks["both_are_said"] = not got["both"][0] and "'Tex' feeds colours and values" in got["both"][1]
+        checks["what_nothing_tells_is_said"] = not got["untold"][0] and "cannot be told whether 'Tex' feeds " \
+            "colours or values: 'untold.png' is still read as colour" in got["untold"][1]
+        checks["what_nothing_uses_is_said"] = not got["unused"][0] and \
+            "'Tex' feeds nothing yet: 'unused.png' is still read as colour" in got["unused"][1]
 
     def deleting():
         """Rule B18: a bone that follows what goes; data that a fake user keeps."""
@@ -297,6 +396,10 @@ def main():
         got = json.loads(ai["pyrun"].value_json({"a": np.array([[1.0, 2.0], [3.0, 4.0]]), "n": np.float32(0.5),
                                                  "i": np.int64(3), "yes": np.bool_(True)}))
         checks["numpy_is_data"] = got == {"a": [[1.0, 2.0], [3.0, 4.0]], "n": 0.5, "i": 3, "yes": True}
+        data = ai["pyrun"].to_data
+        long, wide, one = data(np.arange(5000)), data(np.arange(4500).reshape(1500, 3)), data(np.array(5))
+        checks["numpy_is_cut"] = long[998:] == [998, 999, "... 4000 more"] and len(wide) == 1001 and \
+            wide[999:] == [[2997, 2998, 2999], "... 500 more"] and one == 5
 
     def bpy_extras_view(scene, corner):
         from bpy_extras.object_utils import world_to_camera_view
@@ -304,8 +407,8 @@ def main():
         return at.x, at.y
 
     layer.update()
-    for step in (rotations, drivers, animated, found_names, cameras, materials, data_maps, deleting, frames, scripts,
-                 numpy_values):
+    for step in (rotations, drivers, animated, found_names, cameras, materials, data_maps, packed_maps, deleting,
+                 frames, scripts, numpy_values):
         try:
             step()
         except Exception:

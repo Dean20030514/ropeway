@@ -47,7 +47,10 @@ def plain(value, exact=False):
 
 def raw(struct, name):
     """A property's value as it can be set back: arrays and sets copied."""
-    value = getattr(struct, name)
+    return copied(getattr(struct, name))
+
+
+def copied(value):
     if isinstance(value, (set, frozenset)):
         return set(value)
     if value is None or isinstance(value, (bool, int, float, str, bpy.types.ID)):
@@ -171,49 +174,109 @@ def _reads(driver):
 def check_effect(where, struct, name, indexes, mode=None):
     """Refuses a value (for the items `indexes`) that would show nowhere, and names what to change instead: a rotation
     that the object's or bone's rotation mode does not use (`mode`: the one it will have by then), a property a driver
-    sets."""
+    sets. A driver the user muted sets nothing, and neither does one that failed (its group's mute does not count for
+    Blender); of a failed one the note that is returned tells, since loading the file has it tried again."""
     delta, rotation = name.startswith("delta_"), name.removeprefix("delta_")
     mode = mode or getattr(struct, "rotation_mode", None)
     if rotation in ROTATIONS and mode is not None:
-        used = SHOWN_ROTATION.get(mode, "rotation_euler")
+        used = shown_rotation(mode)
         if used != rotation:
             shown = f"delta_{used}" if delta and mode != "AXIS_ANGLE" else used  # an axis and angle has no delta
             raise invalid(f"{where}: {struct.name!r} is in rotation mode {mode}, where {name} shows nowhere: use "
                           f"{shown} ({ROTATIONS[used]})")
     path, ad = path_of(struct, name), getattr(struct.id_data, "animation_data", None)
     if path is None or ad is None:
-        return
+        return None
+    note = None
     for i in indexes:
         found = ad.drivers.find(path, index=i)  # item 0 when no index is given
-        if found is not None and _plays(found):
-            item = f"{name}[{i}]" if length(struct, struct.bl_rna.properties.get(name)) else name
-            driver, reads = found.driver, _reads(found.driver)
-            how = repr(clip(driver.expression)) if driver.type == "SCRIPTED" else driver.type.lower()
-            raise invalid(f"{where}: a driver sets {item} ({how}), so no other value stays"
-                          + (f": change what it reads, {reads}" if reads else ""))
+        if found is None or found.mute:
+            continue
+        item = f"{name}[{i}]" if length(struct, struct.bl_rna.properties.get(name)) else name
+        driver = found.driver
+        if not (found.is_valid and driver.is_valid):
+            note = (f"the driver on {item} fails and sets nothing now, so this value stays, but may change when the "
+                    "file is loaded again")
+            continue
+        reads = _reads(driver)
+        how = repr(clip(driver.expression)) if driver.type == "SCRIPTED" else driver.type.lower()
+        raise invalid(f"{where}: a driver sets {item} ({how}), so no other value stays"
+                      + (f": change what it reads, {reads}" if reads else ""))
+    return note
+
+
+def _strips(ad):
+    """Every NLA strip Blender evaluates: of the solo tracks, else of those not muted, and those in meta strips. Neither
+    the frame nor a strip's own mute matters: where a strip does not play, Blender writes the property's default."""
+    tracks = [t for t in ad.nla_tracks if t.is_solo] or [t for t in ad.nla_tracks if not t.mute]
+    todo = [s for t in tracks for s in t.strips] if ad.use_nla else []
+    while todo:
+        strip = todo.pop(0)
+        todo += strip.strips
+        yield strip
+
+
+def animations(idb):
+    """What Blender evaluates for a data-block at each change of frame, as (words, channelbag): its action and its NLA
+    strips."""
+    ad = getattr(idb, "animation_data", None)
+    if ad is None:
+        return
+    found = [(f"action {ad.action.name!r}" if ad.action else "", channelbag(idb))]
+    found += [(f"NLA strip {s.name!r}", anim_utils.action_get_channelbag_for_slot(s.action, s.action_slot))
+              for s in _strips(ad)]
+    yield from ((words, bag) for words, bag in found if bag is not None)
 
 
 def held_by(struct, name, indexes):
     """The animation that puts its value of the property (of one of the items `indexes`) back at the next change of
-    frame, as words; None without one. One the user muted does not."""
+    frame, as words; None without one. An F-curve the user muted does not."""
     path, ad = path_of(struct, name), getattr(struct.id_data, "animation_data", None)
     if path is None or ad is None:
         return None
-
-    def has(bag):
-        found = [bag.fcurves.find(path, index=i) for i in indexes] if bag is not None else []
-        return any(fc is not None and not fc.is_empty and _plays(fc) for fc in found)
-
-    def playing(strips):
-        for strip in strips:
-            if not strip.mute:
-                yield strip
-                yield from playing(strip.strips)  # of a meta strip
-
-    if has(channelbag(struct.id_data)):
-        return f"action {ad.action.name!r}"
-    tracks = [t for t in ad.nla_tracks if t.is_solo] or [t for t in ad.nla_tracks if not t.mute]
-    for strip in playing(s for t in tracks for s in t.strips) if ad.use_nla else ():
-        if has(anim_utils.action_get_channelbag_for_slot(strip.action, strip.action_slot)):
-            return f"NLA strip {strip.name!r}"
+    if name.endswith("rotation_quaternion") and any(_strips(ad)):
+        indexes = range(4)  # the NLA writes a quaternion whole
+    for words, bag in animations(struct.id_data):
+        found = [bag.fcurves.find(path, index=i) for i in indexes]
+        if any(fc is not None and not fc.is_empty and _plays(fc) for fc in found):
+            return words
     return None
+
+
+def check_free(where, struct, name, indexes=None, path=None, mode=None):
+    """check_effect for a value that is to stay (B8, B10, B20, B21): one an animation would put its own over is refused
+    too. `indexes`: all items when not given; `path`: the call's word for the property. Returns check_effect's note."""
+    if indexes is None:
+        indexes = range(length(struct, struct.bl_rna.properties.get(name)) or 1)
+    note = check_effect(where, struct, name, indexes, mode)
+    held = held_by(struct, name, indexes)
+    if held:
+        raise invalid(f"{where}: {path or name} is animated ({held}): the next change of frame would put the "
+                      "animation's value back, so use set_keyframes (the current frame is "
+                      f"{bpy.context.scene.frame_current})")
+    return note
+
+
+# ---------------------------------------------------------------- put back after a failure (B6)
+
+def shown_rotation(mode):
+    """The one of ROTATIONS that a rotation mode uses."""
+    return SHOWN_ROTATION.get(mode, "rotation_euler")
+
+
+def rotations(struct):
+    """The rotation mode of an object or bone and its three rotations, for put_rotations."""
+    return struct.rotation_mode, {name: list(getattr(struct, name)) for name in ROTATIONS}
+
+
+def put_rotations(struct, kept):
+    """Back to what `rotations` gave. Writing the mode has Blender work out the new mode's rotation from the one in use
+    until then (370 degrees come back as 10), so the mode goes first and the three after it."""
+    struct.rotation_mode = kept[0]
+    for name, value in kept[1].items():
+        setattr(struct, name, value)
+
+
+def turns(struct, name):
+    """Whether setting the property `name` of `struct` can change what `rotations` keeps."""
+    return name in ("rotation_mode", *ROTATIONS) and hasattr(struct, "rotation_quaternion")

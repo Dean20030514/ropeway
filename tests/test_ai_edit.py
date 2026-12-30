@@ -90,6 +90,7 @@ class Curve:
 
     def __init__(self, path, index=0, points=(), driver=None):
         self.data_path, self.array_index, self.driver, self.mute, self.group = path, index, driver, False, None
+        self.is_valid = True
         self.keyframe_points = Points(points)
 
     @property
@@ -109,7 +110,9 @@ class Curve:
 
 def point(frame, value):
     return space(co=(frame, value), interpolation="LINEAR", handle_left=(frame, value), handle_right=(frame, value),
-                 handle_left_type="AUTO", handle_right_type="AUTO", easing="AUTO", type="KEYFRAME")
+                 handle_left_type="AUTO", handle_right_type="AUTO", easing="AUTO", type="KEYFRAME", back=1.70158,
+                 amplitude=0.8, period=4.1, select_control_point=True, select_left_handle=True,
+                 select_right_handle=True)
 
 
 class Points(list):
@@ -128,9 +131,26 @@ class Curves(list):
         return next((c for c in self if c.data_path == path and c.array_index == index), None)
 
 
+class Part:
+    """A slot, layer, strip or channelbag of an action."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+    def as_pointer(self):
+        return id(self)
+
+
+def walk(curves):
+    """An action whose one slot has these curves."""
+    bag = Part(fcurves=Curves(curves))
+    return space(name="Walk", library=None, users=1, bags={"slot": bag}, slots=[Part()],
+                 layers=[Part(strips=[Part(channelbags=[bag])])])
+
+
 def animate(block, *curves, drivers=(), tracks=()):
     """`block` with an action of these curves."""
-    action = space(name="Walk", library=None, users=1, bags={"slot": space(fcurves=Curves(curves))}) if curves else None
+    action = walk(curves) if curves else None
     block.animation_data = space(action=action, action_slot="slot" if curves else None, drivers=Curves(drivers),
                                  use_nla=True, nla_tracks=list(tracks))
 
@@ -173,7 +193,7 @@ class Placed(ext.FakeStruct):
     def place(self, mode):
         self.location, self.rotation_mode = [0.0, 0.0, 0.0], mode
         self.rotation_euler, self.rotation_quaternion = [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]
-        self.rotation_axis_angle = [0.0, 0.0, 1.0, 0.0]
+        self.rotation_axis_angle, self.scale = [0.0, 0.0, 1.0, 0.0], [1.0, 1.0, 1.0]
 
     def keyframe_insert(self, name, index, frame):
         path, value = self.path_from_id(name), getattr(self, name)
@@ -374,7 +394,7 @@ class NoEffectTest(ToolCase):
         # rules B8 and B19: a driver writes its value over any other; it is named with what it reads, for any item of
         # the property (drivers.find looks at item 0 when none is given)
         rig, body = person()[:2]
-        reads = space(type="SCRIPTED", expression="var * 2", variables=[space(targets=[
+        reads = space(type="SCRIPTED", expression="var * 2", is_valid=True, variables=[space(targets=[
             space(id=rig, data_path='["PHMSmile"]', bone_target="")])])
         animate(body, drivers=[Curve("location", 2, driver=reads)])
         world = scene_world(rig, body)
@@ -389,7 +409,8 @@ class NoEffectTest(ToolCase):
 
     def test_an_animated_property(self):
         # rule B8: the next change of frame puts an animation's value back over one that is only set: set_keyframes
-        # changes that. An F-curve of any item counts, one of the action or of an NLA strip that plays
+        # changes that. An F-curve of any item counts, one of the action or of an NLA strip on a track that is not muted
+        # (of a strip that does not play, muted or not reached, Blender writes the property's default)
         rig = person()[0]
         world = scene_world(rig)
         set_hand = {"changes": [{"object": "Genesis 9", "path": HAND + ".location", "value": [1.0, 0.0, 0.0]}]}
@@ -402,7 +423,7 @@ class NoEffectTest(ToolCase):
         self.tool(world, "edit", "set_properties", **set_hand)
         curve.mute = False
         for tracks, held in (([track(strip(curve))], True), ([track(strip(curve), mute=True)], False),
-                             ([track(strip(curve, mute=True))], False), ([track(strip(inner=[strip(curve)]))], True),
+                             ([track(strip(curve, mute=True))], True), ([track(strip(inner=[strip(curve)]))], True),
                              ([track(strip(curve)), track(strip(), solo=True)], False)):
             animate(rig, tracks=tracks)
             if held:
@@ -412,6 +433,39 @@ class NoEffectTest(ToolCase):
         animate(rig, tracks=[track(strip(curve))])
         rig.animation_data.use_nla = False
         self.tool(world, "edit", "set_properties", **set_hand)
+
+    def test_a_driver_that_fails(self):
+        # rules B8 and B19: a driver that failed sets nothing, so the value is taken, and the reply says that loading
+        # the file may change it (Blender tries the driver again then); one that runs counts whatever its group says
+        body = person()[1]
+        reads = space(type="SCRIPTED", expression="var", is_valid=False, variables=[])
+        animate(body, drivers=[Curve("location", 2, driver=reads)])
+        world = scene_world(body)
+        note = "the driver on location[2] fails and sets nothing now, so this value stays, but may change when"
+        self.assertIn(note, self.put(world, "Genesis 9 Mesh", "location", [1.0, 2.0, 3.0])["changes"][0]["note"])
+        self.assertEqual(body.location, [1.0, 2.0, 3.0])
+        self.assertNotIn("note", self.put(world, "Genesis 9 Mesh", "location[0]", 1.5)["changes"][0])
+        out = self.tool(world, "anim", "set_keyframes", keys=[
+            {"object": "Genesis 9 Mesh", "path": "location", "frames": [1], "values": [[4.0, 5.0, 6.0]]}])
+        self.assertIn(note, out["keys"][0]["note"])
+        body.animation_data = None
+        animate(body, drivers=[Curve("location", 2, driver=reads)])
+        curve = body.animation_data.drivers[0]
+        reads.is_valid, curve.group = True, space(mute=True)
+        self.both(world, "Genesis 9 Mesh", "location[2]", 3.0, "a driver sets location[2] ('var')")
+        curve.is_valid = False  # what it drives is not there
+        self.assertIn(note, self.put(world, "Genesis 9 Mesh", "location[2]", 3.0)["changes"][0]["note"])
+
+    def test_the_nla_writes_a_quaternion_whole(self):
+        # rule B8: a strip with a curve of one item holds the other three as well; an action by itself does not
+        rig = person()[0]
+        rig.rotation_mode, world = "QUATERNION", scene_world(rig)
+        curve, change = Curve("rotation_quaternion", 1, [(1, 0.0)]), ("Genesis 9", "rotation_quaternion[3]", 0.5)
+        animate(rig, tracks=[track(strip(curve))])
+        self.refused(world, "edit", "set_properties", "is animated (NLA strip 'Walk strip')", changes=[
+            dict(zip(("object", "path", "value"), change))])
+        animate(rig, curve)
+        self.assertEqual(self.put(world, *change)["changes"][0]["after"], 0.5)
 
     def test_one_change_without_effect_refuses_all(self):
         # rule B6: every change is checked before any is made

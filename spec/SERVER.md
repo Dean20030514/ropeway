@@ -141,7 +141,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   token it does not hold (made up, or already tried: any try uses it up but one that no app got: no program, a busy one,
   M13, or one that did not claim the request, M9; the result says that the token still holds), an expired one, other
   arguments or another
-  instance give an `isError` result. Otherwise the call goes to that instance with the arguments and `_confirmed` (the
+  instance (as after a restart of the program: what was previewed is gone, and the token is used up) give
+  an `isError` result. Otherwise the call goes to that instance with the arguments and `_confirmed` (the
   fingerprint), which models cannot send (S10: the schema has no such argument); the app works out the fingerprint
   again and refuses with `failed` when it differs, so a scene or file that changed after the preview is not touched.
   A call that needs no confirmation (a new file) runs at once, without a token. Tokens live in the server's memory
@@ -178,7 +179,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program. A failed
   first step sends nothing to the other app; a failed second step (the other program may have become busy meanwhile)
   gives an `isError` result with the package's
-  manifest and how to retry the second tool alone. The result is one text block, a JSON object: `export` (the first
+  manifest and how to retry the second tool alone, never that the whole call can be made again, which would export a
+  second time. The result is one text block, a JSON object: `export` (the first
   result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
   both results name the transfer's version (`bridge_version`) and the two differ, also `note`, telling the user to
   install both ends from one release. A call still running after 50 s becomes a job (S17).
@@ -258,7 +260,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   checked again. An answer counts once and within 30 minutes; one the server does not hold, a late one and one for other
   arguments or another lease (S19) are `isError` results. The answers: accepted with `run` true, the call goes to the
   app as a confirmed one and a note after the result says that the user agreed (when no app got it, S16, the result has
-  a token for the same call instead: the client does not send the answer again); accepted without it, declined, or
+  a token for the same call instead: the client does not send the answer again; when another instance is there by then,
+  no token either); accepted without it, declined, or
   cancelled, nothing runs, and the result (`executed` false, `asked` the first three lines, `answer` `not_ticked`,
   `declined` or `closed`, and `next`) has no token. Anything but a ticked box within 1.5 s of the question means
   that the client answered by itself and nobody saw it (measured: 1 to 39 ms, reported up to 1.1 s; people from 1.8 s):
@@ -703,7 +706,8 @@ B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12
 13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22, `cargo xtask accept blender
 102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); what takes effect and what is
 refused in B3, B7, B8, B10, B18, B19 and B21 also by `tests/blender/test_ai_edit_synth.py` and, against stand-ins,
-`tests/test_ai_edit.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B11's child by
+`tests/test_ai_edit.py`; what a failed call puts back (B6) and what drivers and animations hold (B8, B10, B19 to B21) by
+`tests/blender/test_ai_rollback_synth.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B11's child by
 `tests/test_render_child.py`; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
@@ -773,8 +777,9 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   in D5). When on, the code runs in a fresh namespace holding `bpy`, `C` (`bpy.context`) and `D` (`bpy.data`), inside
   the context override of B2, with what it writes to `sys.stdout` collected. The result is the value of its last
   expression (as JSON when it converts, Blender data-blocks as `{type, name}`, vectors, matrices and numpy's arrays as
-  lists, numpy's numbers as numbers, else its text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
-  `Ropeway script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
+  lists, numpy's numbers as numbers, else its text; at most 1,000 items of a list and along each axis of an array, which
+  is cut before its numbers are converted) and what it printed, each cut at 20,000 characters. Afterwards,
+  failed or not, one undo step named `Ropeway script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
   Code that loads a file (`read_homefile`, `read_factory_settings`, `open_mainfile`, `revert_mainfile`) replaces the
   scene without asking, unsaved changes included, and empties the undo history; the persistent timer of B2 keeps
@@ -789,7 +794,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   linked from another file (`invalid_arguments`), find objects as B3 does, and end
   with one undo step named `Ropeway <tool>` (`ed.undo_push`: operators run from Python push none; background
   mode has no undo history). When a change fails part-way the tool takes back what it had done, so a failed call
-  leaves the file as it was and pushes no step. What lies outside the undo step is named in the tool's own rule.
+  leaves the file as it was and pushes no step. Rotations go back as the rotation mode first and then all three
+  representations, as they were before the first change: Blender works out the rotation of a new mode from the one in
+  use, and a matrix holds a single rotation, so more than a turn (370 degrees come back as 10) and what the other two
+  held would be lost. What lies outside the undo step is named in the tool's own rule.
 - **B7 Adding objects.** `create_object` makes the data with the data API (no operator) as the Add menu would: a mesh
   at `size` (default 2, the Add menu's size: a cube's edge, a sphere's diameter) with the UV map `UVMap` (cube; UV
   sphere 32 x 16; ico sphere of 2 subdivisions; cylinder and cone of 32 sides; plane; monkey), an empty (plain axes,
@@ -814,9 +822,13 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `rotation_mode`, as the changes before it leave it, does not use (`QUATERNION` uses `rotation_quaternion`,
   `AXIS_ANGLE` `rotation_axis_angle`, every other `rotation_euler`; their `delta_` forms alike); a property a driver
   sets, on any item written (its expression and what it reads are given); and one that an animation puts back at the
-  next change of frame, held by an F-curve of its action or of an NLA strip that plays (`set_keyframes` changes it).
-  What the user muted holds nothing. Blender itself checks an enum's identifier when it is set (items may depend on the context: `render.engine`
-  lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
+  next change of frame, held by an F-curve of its action or of an NLA strip (`set_keyframes` changes it). A driver or
+  F-curve the user muted holds nothing (a driver's group does not count), nor does a muted NLA track or an NLA
+  that is switched off; a muted strip on a track that plays does, since Blender writes the property's default there,
+  and an NLA strip with one item of a quaternion holds all four. A driver that fails (what it reads is not there, an
+  error in its expression) sets nothing after its first try: the value beside it is set, with a `note` that it may
+  change when the file is loaded again, which has the driver tried again. Blender itself checks an enum's identifier when it
+  is set (items may depend on the context: `render.engine` lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
   transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). All changes are checked
   first, then applied in order; one that Blender refuses takes back those before it. Each change reports `before`,
   `after`, the property's `unit`, `after_degrees` for rotations, `requested`, `clamped`, `min` and `max` when Blender's
@@ -836,13 +848,16 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `roughness`, `alpha` (also as a fourth item of `base_color`) and `emission_strength` (set to 1, with a note, when an
   emission colour comes with a strength of 0). The material's viewport display colour, metallic and roughness follow.
   When there is something to set, a material with a setup of its own (no Principled BSDF there) or an input fed by
-  another node is refused. Each of `objects` gets the material in a new slot when it has none, in its one slot, or in
+  another node is refused, and so is an input that a driver or an animation holds (B8; `notes` name a driver that
+  fails). Each of `objects` gets the material in a new slot when it has none, in its one slot, or in
   `slot`, which several slots need. The result gives each input before and after, each object's slot, previous
   material and `action` (`added`, `replaced`, `already_assigned`), the material's users and the objects sharing data
   with them. The same call again adds no node and no slot. `frame_camera` turns `camera` (default: the scene camera;
   a light or empty with mode `aim` only) so its -Z axis looks at the centre of the world bounding box of `objects`
   (default: the selected ones), and with mode `frame` (default for a camera) moves it with `camera_fit_coords` so that
-  box, grown by `margin`, fills its view at the render's aspect ratio (an orthographic camera gets its scale).
+  box, grown by `margin`, fills its view at the render's aspect ratio (an orthographic camera gets its scale). What it
+  would set and a driver or an animation holds is refused as B8 says: the rotation in use, with mode `frame` also the
+  location and that scale.
   An armature, which has no geometry and gives a figure its name, is measured by the shown geometry among its children as
   evaluated (posed, with modifiers), without any by its posed, shown bones. Anything else without a size (an empty, a
   mesh without vertices) counts as its origin, and mode `frame` refuses objects that together have no size: Blender's
@@ -1088,23 +1103,26 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   (`object`, none: the scene; a `path` with an optional `[i]`). It must be animatable (`is_animatable`: `parent` and
   `hide` are not, `hide_viewport` and `hide_render` are), and its data-block and that one's action editable; one
   property named twice is `invalid_arguments` (two items of an array, `location[0]` and `location[2]`, are two). Keys
-  that would show nowhere are refused as B8 says: a rotation the mode does not use, a property a driver sets; `remove`
-  still takes such keys away. `remove` [first, last] deletes its F-curves' keys in that range of
-  frames, and an F-curve left without keys; then each of `values` (checked as B8 checks a value: a list for a whole
-  array, one value for `[i]`) is set and keyed at its frame of `frames` (lists of the same length, each frame once)
+  that would show nowhere are refused as B8 says: a rotation the mode does not use, a property a driver sets (one that fails is
+  said in a `note`); `remove` still takes such keys away. `remove` [first, last] deletes its F-curves' keys in that range of
+  frames, and, once every item has worked, an F-curve left without keys: keys that replace all of a curve's keys go into
+  that curve, which keeps its group, colour, extrapolation and modifiers; then each of `values` (checked as B8
+  checks a value: a list for a whole array, one value for `[i]`) is set and keyed at its frame of `frames` (lists of the same length, each frame once)
   with `keyframe_insert` on the property's own struct, which makes the data-block's action, slot and F-curve when
   there are none: an object's and its bones' keys go to the object's action, a shape key's to its Key's, a light's
   power to the light's. `interpolation` (`bezier`, `linear`, `constant`) is set on the new keys (default: the
   preference for new keys, Bezier in a factory setup). `timeline` is applied first: `render.fps` (with `fps_base` 1),
-  `frame_start` and `frame_end` in an order that does not make Blender push one to the other, `frame_current`; keys
-  stay on their frames when the rate changes. At most 1,000 keys in one call, frames 0 to 1,048,574. Afterwards
+  `frame_start` and `frame_end` in an order that does not make Blender push one to the other, but `frame_current` last;
+  keys stay on their frames when the rate changes. At most 1,000 keys in one call, frames 0 to 1,048,574. Afterwards
   `frame_set` evaluates the scene at the current frame, when the call changed that frame, removed keys or keyed another
   one: this drops what the user changed and has not keyed on anything animated, which `notes` says. Otherwise the scene
   shows the keys already and the frame is left alone, but Blender evaluates the actions of the data-blocks that got keys
   again: what was changed on those and not keyed goes back too, and `notes` says so. One undo takes it all back, the current frame included
-  (measured in 5.2.5 and 5.3.0). When a step fails, the keys, F-curves, new actions, values and
-  the timeline are put back and no undo step is pushed. The result gives per item `removed`; `keyed` (`frame`;
-  `before` and `after`, the value at that frame from its F-curves, else the property's own; `requested` when Blender's
+  (measured in 5.2.5 and 5.3.0). When a step fails, the keys (with every field Blender
+  keeps of one), F-curves, new actions and what was added to an action there (slot, layer, strip, channelbag, group),
+  values and the timeline are put back and no undo step is pushed; so is what was changed and not keyed on the
+  data-blocks named and the other users of their actions, which taking keys back evaluates. The result gives per item
+  `removed`; `keyed` (`frame`; `before` and `after`, the value at that frame from its F-curves, else the property's own; `requested` when Blender's
   limits changed it; `after_degrees` for rotations); `unit`; its F-curves' `keys` and `frames` [first, last]; and
   `shared` when the action has other users, who change too. With a timeline it gives `timeline.before` and `after`
   (fps, range, frame).
@@ -1119,7 +1137,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   its limits and with more kinds (booleans,
   numbers within the hard limits, enum identifiers or a list of them for a set of flags, strings that are not paths,
   arrays); a pointer to an object takes its name (found as B3
-  says) or null; the name, other pointers and read-only, deprecated or path properties are `invalid_arguments`; the
+  says) or null; the name, other pointers, read-only, deprecated or path properties and a setting that a driver or an
+  animation holds (B8; `notes` name a driver that fails) are `invalid_arguments`; the
   settings of a modifier the call adds are checked once it exists. When a change fails, those before it are taken back
   in reverse (added modifiers removed, settings and positions put back; removed modifiers, which stay in the stack
   switched off until the call ends, switched back on), so the call changes nothing and pushes no undo step; otherwise
@@ -1146,7 +1165,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   patches the node tree: `add` (`node`, the new node's name; `type`, one of the 45 `bl_idname`s in the extension's
   `shader.NODES`: BSDFs, textures, colour, vector and converter nodes, inputs and the Material Output; no groups,
   scripts or IES), `remove` (`node`), `set_input` (`node`, `socket`, `value`, checked as B20 checks a setting, a colour
-  also as B10's colours; a shader input or one fed by a link is `invalid_arguments`), `set_property` (`node`,
+  also as B10's colours; a shader input, one fed by a link or, as with `set_property`, a value that a driver or an
+  animation holds, B8, is `invalid_arguments`), `set_property` (`node`,
   `property`, `value`, checked as B20 checks a setting; `image` takes an absolute path without `..` of an existing
   file, loaded with `check_existing`, or null; a Script node's settings are refused), and `link` and `unlink` (`from`,
   `to`: [node, socket]; a link replaces what fed that input; a shader output into another kind of input, a node
@@ -1158,8 +1178,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `invalid_arguments` naming it and the material is untouched. Only then are the ops made on the material itself;
   removed nodes stay, unlinked, until all of them worked, so a failure there still takes everything back. Then the images
   the call set or linked are read as what they feed (Blender reads a new image as colour, which bends the numbers of a
-  roughness or normal map): where a texture's Color goes into values, vectors or a Normal Map node only, its image
-  becomes data (`colorspace_settings.is_data`). The colour space belongs to the image, so when another node reads that
+  roughness or normal map): the links of a texture's Color are followed, through Reroutes, the colour inputs of other
+  nodes (Mix, Invert) and into and out of node groups, to what tells: a number or vector input and a Normal Map,
+  Separate Color or RGB to BW node take values, a shader's colour input takes colour. Where it goes into values only,
+  its image becomes data (`colorspace_settings.is_data`). Where that cannot be told (a script, a node that ends there)
+  or it goes nowhere yet, the image stays as it is. The colour space belongs to the image, so when another node reads that
   image as colour, or it is linked from a library, the texture gets a second image of the same file, read as data; an
   image that is data already and is set for a colour gets one read as colour the same way. A texture that feeds both, an
   image with unsaved changes, and one that is data and is only linked to a colour are left as they are. Each of these is

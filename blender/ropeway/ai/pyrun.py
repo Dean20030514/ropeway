@@ -75,12 +75,32 @@ def to_data(value, describe=None, depth=0):
         return out
     if hasattr(value, "tolist") and not isinstance(value, type):
         try:
+            if getattr(value, "ndim", 0):
+                return _array(value, describe, depth)
             data = value.tolist()
         except Exception:  # not numpy's after all: its text says what it is
             data = value
         if data is not value:
             return to_data(data, describe, depth + 1)
     return clip(str(value), 200)
+
+
+def _array(value, describe, depth):
+    """numpy's array as nested lists, cut before `tolist()`, which makes a Python object of every number: at most
+    MAX_ITEMS along each axis, as of a list, and no more along the outer ones than MAX_TEXT characters can hold. Each
+    list that was cut ends in how many more there are."""
+    kept, inside = [], 1
+    for n in reversed(value.shape):
+        kept.insert(0, min(n, MAX_ITEMS, MAX_TEXT // inside + 1))
+        inside *= max(1, kept[0])
+
+    def rows(items, axis):
+        if axis == len(kept):
+            return to_data(items, describe, depth + axis)
+        out, more = [rows(x, axis + 1) for x in items], value.shape[axis] - kept[axis]
+        return [*out, f"... {more} more"] if more else out
+    cuts = tuple(map(slice, kept))
+    return rows(value[cuts if len(cuts) > 1 else cuts[0]].tolist(), 0)  # a memoryview has these too, but takes no tuple
 
 
 def value_json(value, describe=None, limit=MAX_TEXT):

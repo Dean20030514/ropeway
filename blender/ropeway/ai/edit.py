@@ -292,6 +292,17 @@ def anim_curve(slider):
     return anim.find_curve(slider.rig, slider.path, 0)
 
 
+def placement(obj):
+    """Where an object is as its own values say it, for put_placement: a matrix brings back other ones (10 degrees for
+    370), and only for the rotation mode in use (B6)."""
+    return list(obj.location), values.rotations(obj), list(obj.scale)
+
+
+def put_placement(obj, kept):
+    obj.location, obj.scale = kept[0], kept[2]
+    values.put_rotations(obj, kept[1])
+
+
 class Change:
     """One checked change of set_properties: reads, applies and takes back its value. `modes`: the rotation modes the
     changes before it set, by the pointer of the object or bone. A value of set_keyframes (`keying`) is one too:
@@ -300,7 +311,7 @@ class Change:
     def __init__(self, where, owner, path, value, slider=None, keying=False, modes=None):
         self.where, self.owner, self.path, self.value = where, owner, path, value
         self.special = path if isinstance(owner, bpy.types.Object) and path in ("parent", "hide") else None
-        self.prop = self.struct = self.name = self.index = None
+        self.prop = self.struct = self.name = self.index = self.note = None
         self.length = 0
         self.slider = None if self.special else slider or sliders.resolve(where, owner, path)
         if self.special:
@@ -354,11 +365,7 @@ class Change:
         """B8: refuses a value that would show nowhere or not stay."""
         pointer = self.struct.as_pointer()
         indexes = [self.index] if self.index is not None else range(self.length or 1)
-        values.check_effect(self.where, self.struct, self.name, indexes, modes.get(pointer))
-        held = values.held_by(self.struct, self.name, indexes)
-        if held:
-            raise self.fail(f"{self.path} is animated ({held}): the next change of frame would put the animation's "
-                            f"value back, so use set_keyframes (the current frame is {bpy.context.scene.frame_current})")
+        self.note = values.check_free(self.where, self.struct, self.name, indexes, self.path, modes.get(pointer))
         if self.name == "rotation_mode":
             modes[pointer] = self.value
 
@@ -366,7 +373,8 @@ class Change:
         if self.special == "hide":
             return self.owner.hide_get()
         if self.special == "parent":  # all that places it: restore() needs no other object's matrix
-            return (self.owner.parent, self.owner.matrix_parent_inverse.copy(), self.owner.matrix_basis.copy())
+            obj = self.owner
+            return (obj.parent, obj.parent_type, obj.parent_bone, obj.matrix_parent_inverse.copy(), placement(obj))
         if self.slider:
             return self.slider.get()
         value = getattr(self.struct, self.name)
@@ -401,9 +409,12 @@ class Change:
         if self.special == "hide":
             self.owner.hide_set(self.old)
         elif self.special == "parent":
-            self.owner.parent = self.old[0]
-            self.owner.matrix_parent_inverse = self.old[1]
-            self.owner.matrix_basis = self.old[2]
+            obj = self.owner
+            obj.parent, kind, bone, inverse, place = self.old
+            if obj.parent is not None:  # Blender forgets how it was parented when the parent goes
+                obj.parent_type, obj.parent_bone = kind, bone
+            obj.matrix_parent_inverse = inverse
+            put_placement(obj, place)
         elif self.slider:
             self.slider.set(self.old)
         else:
@@ -421,6 +432,8 @@ class Change:
             if note:
                 out["note"] = note
             return out
+        if self.note:
+            out["note"] = self.note
         out["unit"] = prop.unit
         turned = after_degrees(prop, out["after"])
         if turned is not None:
@@ -441,6 +454,8 @@ def set_properties(call):
         where = f"changes[{i}]"
         owner = find_object(scene, ch["object"]) if ch.get("object") is not None else scene
         changes.append(Change(where, owner, ch["path"], ch["value"], modes=modes))
+    turned = {ch.struct.as_pointer(): (ch.struct, values.rotations(ch.struct)) for ch in changes
+              if ch.name and values.turns(ch.struct, ch.name)}  # as they are before the first change
     applied, out = [], []
     try:
         for ch in changes:
@@ -454,6 +469,8 @@ def set_properties(call):
     except Exception:
         for ch in reversed(applied):  # nothing changes when one change fails
             ch.restore()
+        for struct, kept in turned.values():
+            values.put_rotations(struct, kept)
         raise
     bpy.context.view_layer.update()
     return done("set_properties", {"changes": out})
@@ -602,13 +619,19 @@ def material_slots(scene, a):
 
 def change_inputs(material, settings, notes, undo):
     """B10: set the Principled BSDF's inputs and the viewport display values; `undo` gets what takes each change
-    back. Returns {argument: {before, after}}."""
+    back. An input that a driver or an animation holds is refused before the first is set (B8). Returns {argument:
+    {before, after}}."""
     changed = {}
     node = principled(material)
     if "emission_color" in settings and "emission_strength" not in settings \
             and node.inputs["Emission Strength"].default_value == 0.0:
         settings["emission_strength"] = 1.0
         notes.append("Emission Strength was 0, so it was set to 1 for the emission colour to show")
+    for key in settings:
+        where = f"material {material.name!r}, {SOCKETS[key]}"
+        note = values.check_free(where, node.inputs[SOCKETS[key]], "default_value")
+        if note:
+            notes.append(f"{where}: {note}")
     for key, value in settings.items():
         socket = node.inputs[SOCKETS[key]]
         before, old = socket_value(socket), socket.default_value
@@ -738,9 +761,15 @@ def frame_camera(call):
     set_scene = a.get("set_scene_camera", cam.type == "CAMERA")
     if set_scene and cam.type != "CAMERA":
         raise invalid("only a camera can be the scene camera")
+    fitted = mode == "frame" and cam.data.type == "ORTHO"
+    if fitted:
+        editable(cam.data, f"camera data {cam.data.name!r}")
+    aimed = [values.shown_rotation(cam.rotation_mode)] + (["location"] if mode == "frame" else [])
+    sets = [(cam, name) for name in aimed] + ([(cam.data, "ortho_scale")] if fitted else [])
+    held = [values.check_free(repr(cam.name), struct, name) for struct, name in sets]
     before = {"location": vec(cam.matrix_world.translation), "rotation_degrees": degrees(cam.matrix_world.to_euler()),
               "scene_camera": scene.camera.name if scene.camera else None}
-    old_world, old_camera = cam.matrix_world.copy(), scene.camera
+    old_place, old_camera = placement(cam), scene.camera
     old_scale = cam.data.ortho_scale if cam.type == "CAMERA" else None
     try:
         aim(cam, mid)
@@ -753,14 +782,13 @@ def frame_camera(call):
             world = cam.matrix_world.copy()
             world.translation = location
             cam.matrix_world = world
-            if cam.data.type == "ORTHO":
-                editable(cam.data, f"camera data {cam.data.name!r}")
+            if fitted:
                 cam.data.ortho_scale = scale
         if set_scene:
             scene.camera = cam
         layer.update()
     except Exception:
-        cam.matrix_world = old_world
+        put_placement(cam, old_place)
         scene.camera = old_camera
         if old_scale is not None:
             cam.data.ortho_scale = old_scale
@@ -781,4 +809,6 @@ def frame_camera(call):
         out["measured"] = measured
     if cam.type == "CAMERA" and cam.data.type == "ORTHO":
         out["ortho_scale"] = num(cam.data.ortho_scale)
+    if any(held):
+        out["notes"] = [note for note in held if note]
     return done("frame_camera", out)

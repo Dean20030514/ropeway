@@ -781,6 +781,35 @@ fn a_program_busy_for_a_moment_is_waited_for() {
     assert!(h.maybe_response(&json!(31), Duration::from_millis(600)).is_none());
     assert_eq!(ran.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn a_send_stopped_half_way_says_what_is_left_to_do() {
+    // rule S11 (with S18): the other program became busy between the two steps: the first has run, so the same call
+    // again would export a second time, and only the second step is to be tried again. Where nothing ran yet, the same
+    // call again is the answer
+    for kind in ["dialog", "progress"] {
+        let mut h = Harness::new();
+        let (busy, reason) = switchable();
+        let (r, root) = (Arc::clone(&reason), h.root.clone());
+        let export = handler(move |_| {
+            *r.lock().unwrap() = Some(json!({"kind": kind}));
+            let busy = || mailbox::listeners(&root, "blender", false).iter().all(|p| p["busy"] == true);
+            assert!(wait_for(Duration::from_secs(3), busy));
+            text(json!({"manifest": "C:/exports/G9-1/manifest.json"}).to_string())
+        });
+        h.app(with_tools(4242, vec![("export_to_blender", export)]));
+        let load = vec![("import_daz_package", handler(|_| text("{}")))];
+        h.app(AppOpts { app: "blender", busy: Some(busy), ..with_tools(5252, load) });
+        let said = text_of(&h.tool("send_to_blender", json!({"export": {}}), 1));
+        for words in ["第二步 import_daz_package 失败", "请求没有发出，没有执行。", "import_daz_package 单独重试"] {
+            assert!(said.contains(words), "{kind}, {words}: {said}");
+        }
+        assert!(!said.contains("原样再调用"), "{kind}: {said}");
+        let said = text_of(&h.tool("send_to_blender", json!({"export": {}}), 2)); // busy before the first step
+        assert!(said.contains("没有导出。之后可以原样再调用一次。") && !said.contains("单独重试"), "{kind}: {said}");
+    }
+}
+
 #[test]
 fn a_program_that_leaves_no_reply() {
     // rule S13 (with M9, M11): the app is done with the request and could not write its reply (its disk is full): said at
@@ -1483,6 +1512,36 @@ fn consent_outlives_a_call_that_never_started() {
     let r = deletes(&mut h, "Chair", &form, answers(&state, yes), "b7", None); // the form itself counts once
     assert!(is_error(&r) && text_of(&r).contains("已经失效"), "{r}");
     assert_eq!(done(), ["Lamp", "Chair"]);
+}
+
+#[test]
+fn consent_ends_with_the_process_it_was_for() {
+    // rules S16 and S24: a program started again is another process with another pid, which the token and the form were
+    // not for: the answer says to preview again, and not beside it that the token still holds
+    let (delete, seen) = deleter();
+    let app = |pid| with_tools(pid, vec![("delete_nodes", delete.clone())]);
+    let mut h = Harness::new();
+    let first = h.app(app(4242));
+    let token = parsed(&text_of(&h.tool("delete_nodes", json!({"nodes": ["Lamp"]}), "a1")))["confirm"].clone();
+    let confirmed = json!({"nodes": ["Lamp"], "confirm": token});
+    h.apps[first].stop();
+    let second = h.app(app(5151));
+    let r = h.tool("delete_nodes", confirmed.clone(), "a2");
+    let said = text_of(&r);
+    assert!(is_error(&r) && said.contains("pid 4242") && said.contains("pid 5151") && said.contains("请重新预览"), "{said}");
+    assert!(!said.contains("还有效") && !said.contains("再调用一次"), "{said}");
+    assert!(text_of(&h.tool("delete_nodes", confirmed, "a3")).contains("无效或已经用过")); // used up by that try
+
+    let form = json!({"form": {}});
+    let yes = json!({"action": "accept", "content": {"run": true}});
+    let state = asked(&deletes(&mut h, "Lamp", &form, json!({}), "b1", None));
+    h.apps[second].stop();
+    h.app(app(6262));
+    let r = deletes(&mut h, "Lamp", &form, answers(&state, yes), "b2", None);
+    let said = text_of(&r);
+    assert!(is_error(&r) && said.contains("pid 6262") && said.contains("请重新预览"), "{said}");
+    assert!(!said.contains("confirm") && !said.contains("再调用一次"), "{said}"); // no token that could never work
+    assert_eq!(seen.lock().unwrap().done, Vec::<String>::new());
 }
 
 /// A confirmable Daz tool as the plugin's delete_nodes answers it (D16), and what it saw.

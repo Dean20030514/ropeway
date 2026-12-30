@@ -965,9 +965,10 @@ fn shader_patch(t: &mut T22) {
                                                                   "to": ["Principled BSDF", "Roughness"]}]}))
         && py_eq(&get(&d, "nodes_total"), &json!(8))
         && py_eq(&get(&d, "links_total"), &json!(5))
-        && !has(&d, "notes");
+        && py_eq(&get(&d, "notes"), &json!(["'Tex' feeds nothing yet: 'tiny.png' is still read as colour"]));
     t.check("the result gives each op: before and after of sets, the image with its file, the links each link replaced, \
-             the link unlink removed; totals; no warning (rule B21)", ok, d.clone());
+             the link unlink removed; totals; the image that nothing uses in the end is the only note (rule B21)", ok,
+        d.clone());
     t.check("one undo takes the patch back: nodes, links, values, and the image is gone (rule B21, with B6)",
         py_eq(&back, &s0) && !contains(at(&back, "images"), &json!("tiny.png")), first(diff(&s0, &back, ""), 8));
 }

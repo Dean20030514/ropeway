@@ -88,6 +88,51 @@ class PyRunTest(unittest.TestCase):
                 raise ValueError("no buffer")
         self.assertEqual(run("a", a=Broken(1))[0], "[1. 2.]")
 
+    def test_a_large_array_is_cut_before_it_is_converted(self):
+        # rule B5: tolist() makes a Python object of every number (a 4K picture's pixels took seconds and gigabytes), so
+        # an array is cut before it, along each axis as a list is, and says how many are left out. numpy is not here: a
+        # stand-in that counts the numbers it converts
+        converted = []
+
+        class Array:
+            """Counts from 0 along its last axis first, as numpy's arange(...).reshape(shape)."""
+
+            def __init__(self, shape, kept=None):
+                self.shape, self.kept, self.ndim = shape, kept or shape, len(shape)
+
+            def __getitem__(self, cuts):
+                return Array(self.shape, tuple(c.stop for c in (cuts if isinstance(cuts, tuple) else (cuts,))))
+
+            def tolist(self):
+                def rows(axis, first):
+                    if axis == self.ndim:
+                        converted[-1] += 1
+                        return first
+                    step = 1
+                    for n in self.shape[axis + 1:]:
+                        step *= n
+                    return [rows(axis + 1, first + i * step) for i in range(self.kept[axis])]
+                converted.append(0)
+                return rows(0, 0)
+
+        out = pyrun.to_data(Array((5000,)))
+        self.assertEqual((out[:2], out[999:], converted), ([0, 1], [999, "... 4000 more"], [1000]))
+        out = pyrun.to_data(Array((1500, 3)))
+        self.assertEqual((out[0], out[999:], converted[1:]), ([0, 1, 2], [[2997, 2998, 2999], "... 500 more"], [3000]))
+        out = pyrun.to_data(Array((2, 1200)))  # the inner axis is the long one
+        self.assertEqual([row[0] for row in out], [0, 1200])
+        self.assertEqual(([row[999:] for row in out], converted[2:]),
+                         ([[999, "... 200 more"], [2199, "... 200 more"]], [2000]))
+        # a picture: 1000 of 1200 pixels of a row, and 6 rows, 24000 numbers, which are more than MAX_TEXT holds
+        out = pyrun.to_data(Array((300, 1200, 4)))
+        self.assertEqual((out[6:], out[5][0], out[0][1000:], converted[3:]),
+                         (["... 294 more"], [24000, 24001, 24002, 24003], ["... 200 more"], [24000]))
+        text = json.loads(pyrun.value_json(Array((300, 1200, 4))))
+        self.assertTrue(text.startswith("[[[0,1,2,3],[4,5,6,7],") and text.endswith("...[cut]"), text[:40])
+        self.assertEqual(pyrun.to_data(Array((3, 0))), [[], [], []])
+        self.assertEqual(pyrun.to_data(Array(())), 0)  # no axis: one number
+        self.assertEqual(pyrun.to_data(memoryview(b"abc")), [97, 98, 99])  # Python's own, with ndim and shape as well
+
     def test_describe_hook(self):
         # rule B5: Blender's types are described by the Blender side's function
         class Obj:

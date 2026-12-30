@@ -1000,7 +1000,8 @@ def blender_unique(name, taken):
 
 
 class FakeModifier(FakeStruct):
-    def __init__(self, name, kind):
+    def __init__(self, obj, name, kind):
+        self.id_data = obj
         self.name, self.type, self.show_viewport, self.show_render = name, kind, True, True
         self.show_expanded, self.execution_time = True, 0.25
         props, values = MODIFIER_PROPS[kind]
@@ -1008,11 +1009,14 @@ class FakeModifier(FakeStruct):
         for key, value in values.items():
             setattr(self, key, copy.copy(value))
 
+    def path_from_id(self, name):
+        return f'modifiers["{self.name}"].{name}'
+
 
 class FakeModifiers(list):
-    def __init__(self, items):
-        super().__init__(items)
-        self.active = items[0] if items else None
+    def __init__(self, obj, items):
+        super().__init__(FakeModifier(obj, n, k) for n, k in items)
+        self.obj, self.active = obj, self[0] if self else None
 
     def get(self, name):
         return next((m for m in self if m.name == name), None)
@@ -1020,7 +1024,7 @@ class FakeModifiers(list):
     def new(self, name, type):
         if type not in MODIFIER_PROPS:
             raise RuntimeError(f"Error: modifier type {type} cannot be added to this object")
-        md = FakeModifier(blender_unique(name, {m.name for m in self}), type)
+        md = FakeModifier(self.obj, blender_unique(name, {m.name for m in self}), type)
         self.append(md)
         self.active = md
         return md
@@ -1056,8 +1060,8 @@ class FakeMesh(FakeID):
 class FakeObject(FakeID):
     def __init__(self, name, kind, data, modifiers=()):
         self.name, self.type, self.data, self.library, self.session_uid = name, kind, data, None, next(UIDS)
-        self.modifiers = FakeModifiers([FakeModifier(n, k) for n, k in modifiers])
-        self.material_slots = []
+        self.modifiers = FakeModifiers(self, modifiers)
+        self.material_slots, self.animation_data = [], None
 
 
 SOCKETS = {"VALUE": ("FLOAT", False), "RGBA": ("FLOAT", True), "VECTOR": ("FLOAT", True), "SHADER": (None, False)}
@@ -1069,6 +1073,12 @@ class FakeSocket(FakeStruct):
         self.default_value, self.enabled = copy.copy(value), True
         prop, array = SOCKETS[kind]
         self.PROPS = Props([Prop("default_value", prop, array=array)] if prop else [])
+        self.id_data = node.tree
+
+    def path_from_id(self, name):
+        side = "inputs" if any(s is self for s in self.node.inputs) else "outputs"
+        at = next(i for i, s in enumerate(getattr(self.node, side)) if s is self)
+        return f"{self.node.path_from_id(side)}[{at}].{name}"
 
     @property
     def links(self):
@@ -1100,6 +1110,18 @@ NODE_KINDS = {  # bl_idname: (default name, inputs, outputs, own properties and 
                             [("Normal", "VECTOR", [0.0, 0.0, 0.0])], {}),
     "ShaderNodeScript": ("Script", [], [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0])],
                          {"bytecode": (Prop("bytecode", "STRING"), "")}),
+    "ShaderNodeSeparateColor": ("Separate Color", [("Color", "RGBA", [0.8, 0.8, 0.8, 1.0])],
+                                [("Red", "VALUE", 0.0), ("Green", "VALUE", 0.0), ("Blue", "VALUE", 0.0)], {}),
+    "ShaderNodeInvert": ("Invert Color", [("Factor", "VALUE", 1.0), ("Color", "RGBA", [0.0, 0.0, 0.0, 1.0])],
+                         [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0])], {}),
+    "ShaderNodeOutputAOV": ("AOV Output", [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0]), ("Value", "VALUE", 0.0)], [], {}),
+    "NodeReroute": ("Reroute", [("Input", "RGBA", [0.0, 0.0, 0.0, 1.0])],
+                    [("Output", "RGBA", [0.0, 0.0, 0.0, 1.0])], {}),
+    # a node group with a colour in and a colour out: the node, and the ends inside it, whose identifiers are the same
+    "ShaderNodeGroup": ("Group", [("Picture", "RGBA", [0.0, 0.0, 0.0, 1.0], "Socket_0")],
+                        [("Result", "RGBA", [0.0, 0.0, 0.0, 1.0], "Socket_1")], {}),
+    "NodeGroupInput": ("Group Input", [], [("Picture", "RGBA", [0.0, 0.0, 0.0, 1.0], "Socket_0")], {}),
+    "NodeGroupOutput": ("Group Output", [("Result", "RGBA", [0.0, 0.0, 0.0, 1.0], "Socket_1")], [], {}),
 }
 NODE_COMMON = [Prop("name", "STRING"), Prop("label", "STRING"), Prop("location", "FLOAT", array=True)]
 
@@ -1107,6 +1129,7 @@ NODE_COMMON = [Prop("name", "STRING"), Prop("label", "STRING"), Prop("location",
 class FakeNode(FakeStruct):
     def __init__(self, tree, idname, name):
         _, inputs, outputs, own = NODE_KINDS[idname]
+        self.id_data = tree
         self.tree, self.bl_idname, self.name, self.label = tree, idname, name, ""
         self.location, self.is_active_output = [0.0, 0.0], True
         self.inputs = Sockets(FakeSocket(self, *spec) for spec in inputs)
@@ -1114,6 +1137,9 @@ class FakeNode(FakeStruct):
         self.PROPS = Props(NODE_COMMON + [prop for prop, _ in own.values()])
         for key, (_, value) in own.items():
             setattr(self, key, value)
+
+    def path_from_id(self, name):
+        return f'nodes["{self.name}"].{name}'
 
 
 class FakeLink:
@@ -1166,7 +1192,7 @@ class FakeTree:
     """A node tree; `log` lists every change made to it."""
 
     def __init__(self):
-        self.log, self.nodes, self.links = [], FakeNodes(self), FakeLinks(self)
+        self.log, self.nodes, self.links, self.animation_data = [], FakeNodes(self), FakeLinks(self), None
 
 
 class FakeMaterial(FakeID):
@@ -1244,8 +1270,8 @@ class World:
     def modifier_copy(self, modifier):
         obj = self.current
         md = obj.modifiers.get(modifier)
-        twin = FakeModifier(blender_unique(md.name, {m.name for m in obj.modifiers}), md.type)
-        twin.__dict__.update({k: copy.copy(v) for k, v in md.__dict__.items() if k != "name"})
+        twin = FakeModifier(obj, blender_unique(md.name, {m.name for m in obj.modifiers}), md.type)
+        twin.__dict__.update({k: copy.copy(v) for k, v in md.__dict__.items() if k not in ("name", "id_data")})
         obj.modifiers.insert(next(i for i, m in enumerate(obj.modifiers) if m is md) + 1, twin)
         obj.modifiers.active = twin
         return {"FINISHED"}
@@ -1700,6 +1726,61 @@ class ShaderToolTest(unittest.TestCase):
         self.assertEqual(self.spaces(world), {"Rough": ("skin.png", "sRGB")})
         self.assertEqual(out["notes"], ["'Rough' feeds values, but 'skin.png' has unsaved changes and is still read as "
                                         "colour: save it and link again"])
+
+    def test_what_a_picture_is_used_as(self):
+        # rule B21: the links are followed to the node that tells, through a Reroute, another node's colour input and a
+        # group, in and out again; where nothing tells or nothing is reached, the image stays as it is and that is said
+        def group(tree, taken_apart):
+            """A group node whose picture goes through an Invert, or into a Separate Color and no further."""
+            node, inner = tree.nodes.new("ShaderNodeGroup"), FakeTree()
+            node.node_tree = inner
+            start, end = inner.nodes.new("NodeGroupInput"), inner.nodes.new("NodeGroupOutput")
+            into = inner.nodes.new("ShaderNodeSeparateColor" if taken_apart else "ShaderNodeInvert")
+            inner.links.new(start.outputs[0], into.inputs.get("Color"))
+            if not taken_apart:
+                inner.links.new(into.outputs[0], end.inputs[0])
+            return node
+
+        def chain(tree, kinds, into):
+            """These nodes one behind the other, the last one into this input of the Principled BSDF; the first one's
+            name and input."""
+            nodes = [group(tree, k == "apart") if k in ("group", "apart") else tree.nodes.new(k) for k in kinds]
+            for a, b in zip(nodes, nodes[1:]):
+                tree.links.new(a.outputs[0], next(s for s in b.inputs if s.type == "RGBA"))
+            if into:
+                tree.links.new(nodes[-1].outputs[0], tree.nodes[0].inputs.get(into))
+            return nodes[0].name, next(s.identifier for s in nodes[0].inputs if s.type == "RGBA")
+
+        path, invert, apart = self.picture(), "ShaderNodeInvert", "ShaderNodeSeparateColor"
+        values, colours = "is read as data (Non-Color): 'Tex' feeds values", None
+        untold = "it cannot be told whether 'Tex' feeds colours or values: 'skin.png' is still read as colour"
+        unused = "'Tex' feeds nothing yet: 'skin.png' is still read as colour"
+        for kinds, into, says in (
+                ([apart], "Roughness", values), ([apart], None, values), (["NodeReroute"], "Roughness", values),
+                (["NodeReroute", invert, invert], "Metallic", values), ([invert], "Base Color", colours),
+                (["apart"], None, values), (["group"], "Roughness", values), (["group"], "Base Color", colours),
+                (["group", "group", apart], "Metallic", values), (["ShaderNodeOutputAOV"], None, untold),
+                ([invert], None, unused), (["group"], None, unused)):
+            world = World()
+            tree = world.material().node_tree
+            out = self.call(world, self.texture("Tex", path, chain(tree, kinds, into)))
+            space = "Non-Color" if says is values else "sRGB"
+            self.assertEqual(self.spaces(world), {"Tex": ("skin.png", space)}, kinds)
+            self.assertEqual(out.get("notes"), None if says is colours else [
+                says if says is not values else "'skin.png' " + values], kinds)
+        # an image texture with nothing linked is unused too, and links that go in a circle end
+        world = World()
+        self.assertEqual(self.call(world, self.texture("Tex", path), material=world.material().name)["notes"], [unused])
+        tree = FakeTree()
+        tex, one, two = (tree.nodes.new(k) for k in ("ShaderNodeTexImage", "NodeReroute", "NodeReroute"))
+        for a, b in ((tex, one), (one, two), (two, one)):
+            tree.links.new(a.outputs[0], b.inputs[0])
+        self.assertEqual(world.shader.feeds(tex), set())
+        # a picture inside a group that is not entered from anywhere: its way out does not tell
+        inner = FakeTree()
+        tex, end = inner.nodes.new("ShaderNodeTexImage"), inner.nodes.new("NodeGroupOutput")
+        inner.links.new(tex.outputs[0], end.inputs[0])
+        self.assertEqual(world.shader.feeds(tex), {None})
 
     def test_images_of_a_failed_call(self):
         # rule B21: a call that fails leaves the images as they were too

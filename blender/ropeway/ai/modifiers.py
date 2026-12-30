@@ -39,10 +39,14 @@ APPLY_NOTE = ("Applying writes each modifier's result into the mesh and removes 
               "whole call back (background Blender has no undo).")
 
 
-def modifier_setting(where, md, name, value, obj, scene):
+def modifier_setting(where, md, name, value, obj, scene, notes=None):
     """B20: a setting of modifier `md` on `obj`: a value as check_value takes it, or for a pointer to an object that
-    object's name (found as B3 says; null clears it). Other pointers are refused."""
+    object's name (found as B3 says; null clears it). Other pointers are refused, and so is a setting that a driver or
+    an animation holds (B8); `notes` gets what there is to say about a driver that fails."""
     prop = values.settable(where, md, name)
+    note = values.check_free(where, md, name)
+    if note and notes is not None:
+        notes.append(f"{where}: {note}")
     if prop.type != "POINTER":
         return values.check_value(where, md, prop, value)
     kind = getattr(prop.fixed_type, "identifier", "")
@@ -135,9 +139,8 @@ def plan(obj, changes, scene):
         else:
             if not isinstance(step.name, str) or step.name not in stack:
                 gone = " (removed or applied earlier in this call)" if step.name in removed | applied else ""
-                near = [n for n in stack if str(step.name).casefold() in n.casefold()][:10]
                 raise invalid(f"{where}: {obj.name!r} has no modifier named {step.name!r}{gone}"
-                              + (f"; its modifiers then: {', '.join(near or stack[:10])}" if stack else ""))
+                              + tools.instead(step.name, stack))
             step.type = kinds[step.name]
             md = existing.get(step.name)  # None: added by this call, whose settings are checked when it exists
             if op == "set" and md is not None:
@@ -284,7 +287,7 @@ class Run:
         settings = {}
         for key, value in step.settings.items():
             where = f"{step.where}.settings.{key}"
-            assign(where, md, key, modifier_setting(where, md, key, value, obj, self.scene))
+            assign(where, md, key, modifier_setting(where, md, key, value, obj, self.scene, self.notes))
             settings[key] = plain(getattr(md, key))
         if step.index is not None:
             self.move_to(step.where, md, step.index)
@@ -298,7 +301,7 @@ class Run:
         out = {}
         for key, value in step.settings.items():
             where = f"{step.where}.settings.{key}"
-            new = modifier_setting(where, md, key, value, self.obj, self.scene)
+            new = modifier_setting(where, md, key, value, self.obj, self.scene, self.notes)
             old = raw(md, key)
             self.journal.append(lambda m=md, k=key, v=old: setattr(m, k, v))
             assign(where, md, key, new)

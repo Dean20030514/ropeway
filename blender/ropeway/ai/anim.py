@@ -9,13 +9,16 @@ points_of and put_points.
 Keys go in with keyframe_insert on the property's own struct, which makes the action, its slot and the F-curve when
 there are none (measured 2026-12-07 in Blender 5.3.0: an object's location, a pose bone's rotation_quaternion and
 rotation_euler, a shape key's value on the Key's own action, slot "KEKey"). Everything is checked before anything
-changes; when a step fails part-way what was done is taken back (keys, curves, a new action, values, the timeline),
-so a failed call leaves the file as it was and pushes no undo step (B6).
+changes; when a step fails part-way what was done is taken back (keys, curves, a new action or what was added to one,
+values, the timeline), so a failed call leaves the file as it was and pushes no undo step (B6). For that a curve whose
+last key goes stays until every step has worked, since one made anew has none of its group, colour, extrapolation and
+modifiers; and the frame is set last, since that evaluates every animation of the scene.
 """
 
 import bpy
 
 from . import ToolError, edit, sliders, tools, values
+from ..dbb_format import calls
 from ..rigify_rig import channelbag
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
@@ -26,7 +29,8 @@ MODES = ("OBJECT", "POSE")  # Edit and Sculpt Mode keep their data apart, with u
 FRAME_TOLERANCE = 1e-3
 # a key point's fields, in the order they are put back (the handle types before the handles they would move)
 POINT_FIELDS = ("co", "handle_left_type", "handle_right_type", "handle_left", "handle_right", "interpolation",
-                "easing", "type")
+                "easing", "back", "amplitude", "period", "type", "select_control_point", "select_left_handle",
+                "select_right_handle")
 VECTORS = ("co", "handle_left", "handle_right")
 
 
@@ -139,8 +143,9 @@ class Item:
             raise invalid(f"{where}: give frames and values, remove, or both")
         self.frames = frame_list(where, frames)
         self.remove = frame_pair(f"{where}.remove", item["remove"]) if item.get("remove") is not None else None
+        self.note = None
         if frames and not self.slider:  # keys that show nowhere can still be removed
-            values.check_effect(where, self.struct, self.name, self.indexes)
+            self.note = values.check_effect(where, self.struct, self.name, self.indexes)
         # each value as set_properties checks it (B8): type, array length, read-only
         self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v, self.slider, keying=True)
                         for i, v in enumerate(asked)]
@@ -150,36 +155,104 @@ class Item:
         return [fc for fc in (find_curve(self.idb, self.fpath, i) for i in self.indexes) if fc is not None]
 
     def value_at(self, frame):
-        """The value the property has at `frame`: its curves where it has them, else what it holds now."""
+        """The value the property has at `frame`: its curves' where they give one, else what it holds now (a curve
+        without keys leaves it alone, but evaluates to 0)."""
         current = self.slider.get() if self.slider else getattr(self.struct, self.name)
         out = []
         for i in self.indexes:
             fc = find_curve(self.idb, self.fpath, i)
-            v = fc.evaluate(frame) if fc is not None else (current[i] if self.length else current)
+            v = fc.evaluate(frame) if fc is not None and not fc.is_empty else current[i] if self.length else current
             out.append(bool(round(v)) if self.prop.type == "BOOLEAN" else num(v) if self.prop.type == "FLOAT"
                        else int(round(v)) if not isinstance(v, str) else v)
         return out if self.index is None and self.length else out[0]
 
 
+def parts(action):
+    """What a key can add to an action besides F-curves: its slots, layers, strips and channelbags, each with the
+    collection that has it, and after the one it is in."""
+    for slot in action.slots:
+        yield action.slots, slot
+    for layer in action.layers:
+        yield action.layers, layer
+        for strip in layer.strips:
+            yield layer.strips, strip
+            for bag in strip.channelbags:
+                yield strip.channelbags, bag
+
+
+def evaluated(items):
+    """The data-blocks whose animation Blender evaluates again after a key of `items`, by pointer: their own, and the
+    other users of an action they share."""
+    out = {item.idb.as_pointer(): item.idb for item in items}
+    for idb in list(out.values()):
+        action = idb.animation_data.action if idb.animation_data else None
+        if action is not None and action.users > 1:
+            for user in bpy.data.user_map(subset=[action])[action]:
+                for block in (user, getattr(user, "node_tree", None)):  # a material's own nodes are not listed
+                    if block is not None:
+                        out.setdefault(block.as_pointer(), block)
+    return out
+
+
+def animated_values(blocks):
+    """What animation sets on data-blocks (as `evaluated` gives them), as it is now: {(pointer, path): value}, an array
+    whole."""
+    out = {}
+    for pointer, idb in blocks.items():
+        for path in {fc.data_path for _words, bag in values.animations(idb) for fc in bag.fcurves}:
+            try:
+                out[pointer, path] = values.copied(idb.path_resolve(path))
+            except (ValueError, IndexError, TypeError):  # the curve of something that is no more
+                continue
+    return out
+
+
+def put_value(idb, path, value):
+    """Set the property an F-curve's path names."""
+    custom = next((m for m in edit.KEY.finditer(path) if m.end() == len(path)), None)
+    head, name = (path[:custom.start()], calls.own_property(custom[0])) if custom else path.rpartition(".")[::2]
+    struct = idb.path_resolve(head) if head else idb
+    if custom:
+        struct[name] = value
+    else:
+        setattr(struct, name, value)
+
+
 class Undo:
     """What set_keyframes changes, kept before it changes it, to take back when a step fails (B6)."""
 
-    def __init__(self, scene):
+    def __init__(self, scene, items):
         render = scene.render
         self.scene = scene
         self.timeline = (render.fps, render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
-        self.ids, self.curves, self.changes = {}, {}, []
+        self.ids, self.curves, self.changes, self.turned = {}, {}, [], {}
+        for item in items:
+            self.keep(item)
+        self.blocks = evaluated(items)  # taking the keys back evaluates them: what was not keyed would be lost
+        self.values = animated_values(self.blocks)
+        for pointer, path in self.values:
+            head, _, name = path.rpartition(".")
+            if name == "rotation_mode":  # putting that back changes the rotations
+                idb = self.blocks[pointer]
+                self.keep_rotations(idb.path_resolve(head) if head else idb, name)
 
     def keep(self, item):
         ptr = item.idb.as_pointer()
         if ptr not in self.ids:
             ad = item.idb.animation_data
-            self.ids[ptr] = (item.idb, ad is not None, ad.action if ad else None)
+            action = ad.action if ad else None
+            self.ids[ptr] = (item.idb, ad is not None, action, ad.action_slot if ad else None,
+                             {part.as_pointer() for _place, part in parts(action)} if action else set())
         for i in item.indexes:
             key = (ptr, item.fpath, i)
             if key not in self.curves:
                 fc = find_curve(item.idb, item.fpath, i)
                 self.curves[key] = None if fc is None else points_of(fc)
+        self.keep_rotations(item.struct, item.name)
+
+    def keep_rotations(self, struct, name):
+        if values.turns(struct, name):
+            self.turned.setdefault(struct.as_pointer(), (struct, values.rotations(struct)))
 
     def restore(self):
         for change in reversed(self.changes):
@@ -193,13 +266,19 @@ class Undo:
                 channelbag(idb).fcurves.remove(fc)
                 continue
             put_points(fc, points)
-        for idb, had_data, action in self.ids.values():
+        for idb, had_data, action, slot, had_parts in self.ids.values():
             ad = idb.animation_data
             if ad is not None and ad.action is not None and ad.action != action:
                 made = ad.action
                 ad.action = action
                 if made.users == 0:
                     bpy.data.actions.remove(made)
+            if action is not None:
+                if ad.action_slot != slot:
+                    ad.action_slot = slot
+                for place, part in reversed(list(parts(action))):
+                    if part.as_pointer() not in had_parts:
+                        place.remove(part)
             if not had_data and idb.animation_data is not None:
                 idb.animation_data_clear()
         render = self.scene.render
@@ -208,6 +287,21 @@ class Undo:
         if self.scene.frame_current != self.timeline[4]:
             self.scene.frame_set(self.timeline[4])
         bpy.context.view_layer.update()
+        self.put_values()
+
+    def put_values(self):
+        """What that evaluation wrote over: the values the user had changed and not keyed."""
+        now, touched = animated_values(self.blocks), {}
+        for (pointer, path), value in self.values.items():
+            if now.get((pointer, path), value) != value:
+                put_value(self.blocks[pointer], path, value)
+                touched[pointer] = self.blocks[pointer]
+        for struct, kept in self.turned.values():
+            if values.rotations(struct) != kept:
+                values.put_rotations(struct, kept)
+                touched[struct.id_data.as_pointer()] = struct.id_data
+        for idb in touched.values():
+            idb.update_tag()  # to be shown; its animation is not evaluated for that
 
 
 def set_range(scene, first, last):
@@ -237,15 +331,15 @@ def plan_timeline(t):
 
 
 def apply_timeline(scene, t):
+    """The frame rate and the range; the frame is set last."""
     if t.get("fps") is not None:
         scene.render.fps, scene.render.fps_base = t["fps"], 1.0
     if t.get("range") is not None:
         set_range(scene, *t["range"])
-    if t.get("frame") not in (None, scene.frame_current):  # setting it to what it is evaluates the frame too
-        scene.frame_current = t["frame"]
 
 
 def remove_keys(item):
+    """The keys in the frames to clear; curves left without any stay for now (drop_emptied)."""
     first, last = item.remove
     removed = 0
     for fc in item.curves():
@@ -254,9 +348,13 @@ def remove_keys(item):
             if first - FRAME_TOLERANCE <= points[i].co[0] <= last + FRAME_TOLERANCE:
                 points.remove(points[i])
                 removed += 1
-        if not len(points):
-            channelbag(item.idb).fcurves.remove(fc)
     return removed
+
+
+def drop_emptied(item):
+    for fc in item.curves():
+        if not len(fc.keyframe_points):
+            channelbag(item.idb).fcurves.remove(fc)
 
 
 def insert_keys(item, interpolation):
@@ -286,21 +384,6 @@ def insert_keys(item, interpolation):
     return rows
 
 
-def animated_values(items):
-    """What the F-curves of the data-blocks of `items` set, as it is now: {(data-block, path, index): value}"""
-    out = {}
-    for idb in {item.idb.as_pointer(): item.idb for item in items}.values():
-        bag = channelbag(idb)
-        for fc in bag.fcurves if bag is not None else ():
-            try:
-                value = idb.path_resolve(fc.data_path)
-                out[idb.as_pointer(), fc.data_path, fc.array_index] = value[fc.array_index] if hasattr(
-                    value, "__len__") else value
-            except (ValueError, IndexError, TypeError):  # the curve of something that is no more
-                continue
-    return out
-
-
 def set_keyframes(call):
     mode = bpy.context.mode
     if mode not in MODES:
@@ -327,10 +410,9 @@ def set_keyframes(call):
     total = sum(len(item.frames) for item in items)
     if total > MAX_KEYS:
         raise invalid(f"{total} keys in one call: at most {MAX_KEYS}")
-    undo = Undo(scene)
-    for item in items:
-        undo.keep(item)
+    undo = Undo(scene, items)
     before = timeline_now(scene)
+    frame = before["frame"] if timeline is None or timeline.get("frame") is None else timeline["frame"]
     out: dict = {"keys": []}
     try:
         if timeline:
@@ -344,6 +426,8 @@ def set_keyframes(call):
                 note = sliders.notes(item.slider, item.values, False)
                 if note:
                     row["note"] = note
+            elif item.note:
+                row["note"] = item.note
             if item.remove:
                 row["removed"] = remove_keys(item)
             if item.frames:
@@ -356,15 +440,17 @@ def set_keyframes(call):
             if action is not None and action.users > 1:
                 row["shared"] = f"action {action.name!r} has {action.users} users: they all change"
             out["keys"].append(row)
-        now = scene.frame_current
-        if now != before["frame"] or any(item.remove or any(f != now for f in item.frames) for item in items):
-            scene.frame_set(now)  # what the scene shows follows the keys
-            out["notes"] = [f"frame {now} was set again to show the keys: what was changed but not keyed on anything "
+        for item in items:  # nothing can fail any more
+            if item.remove:
+                drop_emptied(item)
+        if frame != before["frame"] or any(item.remove or any(f != frame for f in item.frames) for item in items):
+            scene.frame_set(frame)  # what the scene shows follows the keys
+            out["notes"] = [f"frame {frame} was set again to show the keys: what was changed but not keyed on anything "
                             "animated went back to its animation"]
         else:  # the keys are at the frame shown, whose values the properties already have
-            had = animated_values(items)
+            had = animated_values(undo.blocks)
             bpy.context.view_layer.update()  # evaluates the action of each data-block that got a key
-            now = animated_values(items)
+            now = animated_values(undo.blocks)
             if any(now.get(k, v) != v for k, v in had.items()):
                 out["notes"] = ["what was changed but not keyed on an object that got keys went back to its animation"]
     except Exception:

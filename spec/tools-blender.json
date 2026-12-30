@@ -105,7 +105,7 @@
     {
       "name": "get_object_details",
       "title": "Blender object details",
-      "description": "Describe one Blender object. Parent, children, collections, transform, bounds, visibility, modifiers, constraints, materials, custom properties, animation and its data (mesh counts, UV maps, shape keys, vertex groups, bones, lens, light power).",
+      "description": "Describe one Blender object. Parent, children, collections, transform, bounds, visibility, modifiers, constraints, materials, custom properties, animation and its data (mesh counts, UV maps, shape keys, vertex groups, bone names, lens, light power).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -381,7 +381,7 @@
     {
       "name": "set_keyframes",
       "title": "Key Blender properties",
-      "description": "Animate Blender properties. Per keys item (object and path as in set_properties, e.g. pose.bones[\"hand.L\"].rotation_quaternion, data.shape_keys.key_blocks[\"Smile\"].value), remove deletes keys in [first, last], then values are keyed at frames. timeline is set first. Needs Object or Pose Mode.",
+      "description": "Animate Blender properties. Per keys item (object and path as in set_properties, e.g. pose.bones[\"l_forearm\"].rotation_euler, data.shape_keys.key_blocks[\"Smile\"].value), remove deletes keys in [first, last], then values are keyed at frames. timeline is set first. Needs Object or Pose Mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -555,7 +555,7 @@
     {
       "name": "rename_items",
       "title": "Rename Blender data",
-      "description": "Rename Blender objects, their data, materials, collections and other data-blocks. Names in use, linked items and repeats are refused. dry_run only reports. Scripts and drivers using old names are not updated.",
+      "description": "Rename Blender objects, materials, collections and other data-blocks. from is the exact name. Names in use, linked items and repeats are refused. dry_run only reports. Scripts and drivers keep old names.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1561,7 +1561,7 @@
     {
       "name": "wait_for_job",
       "title": "Wait for a job",
-      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then Blender is busy. cancel stops a render_image job of Cycles with max_seconds over 50 (in up to 60 s; its file keeps what was rendered); other jobs run to their end.",
+      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. While it runs, Blender is busy; a result can be taken once, within 30 minutes. cancel stops a render_image job of Cycles with max_seconds over 50 (in up to 60 s; its file keeps what was rendered); other jobs run to their end.",
       "inputSchema": {
         "type": "object",
         "properties": {

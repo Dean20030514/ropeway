@@ -429,8 +429,10 @@ fn the_sizes_are_counted_as_before() {
     // Item 104: set_parent and save_pose, 1,788 more in daz's list, 1,473 of them read
     // Item 121: save_pose's expression and the bones' names in set_parent, 1 fewer in both of daz's after other texts of
     // the two got shorter
+    // Item 137: which bone properties to key, what wait_for_job blocks, which names must be exact, what load_content does
+    // to its target: 1 more in both of daz's and 2 more in both of blender's after the same tools' other words got fewer
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [22591, 18825, 25751, 22032]);
+    assert_eq!(sizes, [22592, 18826, 25753, 22034]);
 }
 
 #[test]

@@ -334,7 +334,7 @@
     {
       "name": "load_content",
       "title": "Load Daz content",
-      "description": "Load one .duf into the open Daz Studio scene, merged. Characters and props are added; clothing and hair are fitted to target; presets (pose, shape, material...) are applied to it. path as search_content gives it, or absolute inside a content directory. Returns the nodes added and removed. If Daz Studio asks the user something (Auto-Fit), the call waits.",
+      "description": "Load one .duf into the Daz Studio scene. Characters (no target) and props are added; clothing and hair are fitted to target; presets (pose, shape, material...) and characters are applied to it. path as search_content gives it, or absolute inside a content directory. Returns the nodes added and removed. If Daz Studio asks the user (Auto-Fit), the call waits.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1261,7 +1261,7 @@
     {
       "name": "wait_for_job",
       "title": "Wait for a job",
-      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then DAZ Studio is busy. cancel stops a render_image job (its file keeps what Iray rendered so far); other jobs run to their end.",
+      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. While it runs, DAZ Studio is busy; a result can be taken once, within 30 minutes. cancel stops a render_image job (its file keeps what Iray rendered); other jobs run to their end.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -1061,12 +1061,14 @@ fn axis_values(c: [Num; 3]) -> Value {
     )
 }
 
-/// `prefix`: before the ids of its materials and UV set, which must be unique in the file. `origin`: the point it turns
-/// about; without one, the bottom centre of its bounds.
-fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)], prefix: &str,
+/// `origin`: the point it turns about; without one, the bottom centre of its bounds. The ids of its materials and UV set
+/// say whose and what they are: ids must be unique in the file, and a material may be called like the prop, like its UV
+/// map or "geometry" (root plan item 133).
+fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)],
               origin: Option<[Num; 3]>) -> Result<PropParts> {
     check_name(name, "prop name")?;
     let name = text_of(name)?;
+    let material_id = |material: &str| format!("{name}-{material}-material");
     let (verts, faces) = (&mesh.vertices, &mesh.faces);
     let n = verts.len() as i64;
     for (i, f) in faces.iter().enumerate() {
@@ -1145,7 +1147,7 @@ fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value,
         if id.is_empty() {
             id = "UVs".into();
         }
-        id.insert_str(0, prefix);
+        id = format!("{name}-{id}-uvs");
         uv_set_ = Some(uv_set(&id, uv_label, verts.len(), coords, face_indices, &polys, &source, faces)?);
         geometry.push(("default_uv_set", s(format!("#{}", quote(&id)))));
         uv_id = Some(id);
@@ -1194,8 +1196,8 @@ fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value,
     let mut instances = Vec::new();
     for (mat_name, channels) in materials {
         let mat_name = text_of(mat_name)?;
-        let Value::Dict(mut inst) = material(&format!("{prefix}{mat_name}-1"), channels, true)? else { unreachable!() };
-        inst.insert("url", s(format!("#{}", quote(&format!("{prefix}{mat_name}")))));
+        let Value::Dict(mut inst) = material(&format!("{}-1", material_id(mat_name)), channels, true)? else { unreachable!() };
+        inst.insert("url", s(format!("#{}", quote(&material_id(mat_name)))));
         inst.insert("geometry", s(format!("#{geom_inst}")));
         inst.insert("groups", Value::List(vec![s(mat_name)]));
         if let Some(id) = &uv_id {
@@ -1212,7 +1214,7 @@ fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value,
     });
     let library = materials
         .iter()
-        .map(|(m, ch)| material(&format!("{prefix}{}", text_of(m)?), ch, false))
+        .map(|(m, ch)| material(&material_id(text_of(m)?), ch, false))
         .collect::<Result<Vec<_>>>()?;
     Ok(PropParts {
         geometry: dict(geometry),
@@ -1266,7 +1268,7 @@ fn props_file(asset_id: &Value, parts: Vec<PropParts>, author: &Value, modified:
 /// face of each Daz polygon).
 pub fn prop_duf(asset_id: &Value, name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value, Value)],
                 author: &Value, modified: &Value) -> Result<(Value, Vec<i64>)> {
-    let mut parts = prop_parts(name, label, mesh, materials, "", None)?;
+    let mut parts = prop_parts(name, label, mesh, materials, None)?;
     let source = std::mem::take(&mut parts.source);
     Ok((props_file(asset_id, vec![parts], author, modified), source))
 }
@@ -1314,7 +1316,7 @@ pub fn props_duf(asset_id: &Value, props: &[Prop], author: &Value, modified: &Va
         if !p.matrix.iter().flatten().all(|v| v.is_finite()) || !is_rotation(&p.matrix) {
             return Err(dson_error(format!("{name}: its place is not a rotation and a translation")));
         }
-        let mut part = prop_parts(&p.name, &p.label, p.mesh, &p.materials, &format!("{name}-"), Some([Float(0.0); 3]))?;
+        let mut part = prop_parts(&p.name, &p.label, p.mesh, &p.materials, Some([Float(0.0); 3]))?;
         if let Some(up) = p.parent {
             part.scene_node.push(("parent", s(format!("#{}-1", text_of(&props[up].name)?))));
         }

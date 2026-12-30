@@ -671,7 +671,7 @@ fn prop_shape() {
     assert!(get(geo, "vertices/count").py_eq(&Value::Int(7)));
     assert!(get(geo, "polylist/values").py_eq(&j("[[0, 0, 0, 1, 2], [0, 0, 0, 2, 3], [0, 0, 0, 3, 4], [0, 1, 1, 5, 6, 2]]")));
     assert!(get(geo, "polygon_material_groups/values").py_eq(&j(r#"["Cloth", "Trim"]"#)));
-    assert_eq!(get(geo, "default_uv_set").as_str(), Some("#Blender%20UVs"));
+    assert_eq!(get(geo, "default_uv_set").as_str(), Some("#Shirt-Blender%20UVs-uvs"));
     assert_eq!(get(&d, "node_library").len(), 1);
     let node = get(&d, "node_library/0");
     assert_eq!((get(node, "type").as_str(), get(node, "presentation/type").as_str()), (Some("node"), Some("Prop")));
@@ -715,8 +715,30 @@ fn prop_materials() {
     let inst = get(&d, "scene/materials/0");
     assert_eq!(
         (get(inst, "id").as_str(), get(inst, "url").as_str(), get(inst, "geometry").as_str()),
-        (Some("Cloth-1"), Some("#Cloth"), Some("#Shirt-geometry-1"))
+        (Some("Shirt-Cloth-material-1"), Some("#Shirt-Cloth-material"), Some("#Shirt-geometry-1"))
     );
+}
+
+// Root plan item 133: a material or a UV map may be called as something else in the file is
+#[test]
+fn ids_are_one_of_a_kind_whatever_things_are_called() {
+    let mut mesh = prop_mesh();
+    mesh.uv.as_mut().unwrap().0 = Value::str("Shirt");
+    for name in ["Shirt", "geometry", "1", "geometry-1", "Shirt-uvs", "Shirt-1"] {
+        let mats: Vec<_> = [name, "Trim"].iter().zip(materials()).map(|(n, (_, ch))| (Value::str(*n), ch)).collect();
+        let d = make_prop(&mesh, &mats).unwrap().0;
+        for scope in [vec!["geometry_library", "node_library", "material_library", "uv_set_library"], vec!["scene/nodes", "scene/materials", "scene/uvs"]] {
+            let mut ids: Vec<String> = scope
+                .iter()
+                .flat_map(|p| get(&d, p).as_list().unwrap().iter().map(|x| get(x, "id").as_str().unwrap().to_string()).collect::<Vec<_>>())
+                .collect();
+            if scope[0] == "scene/nodes" {
+                ids.push(get(&d, "scene/nodes/0/geometries/0/id").as_str().unwrap().to_string());
+            }
+            assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{name}: {ids:?}");
+        }
+        assert!(get(&d, "geometry_library/0/polygon_material_groups/values/0").as_str() == Some(name)); // the surface's name stays
+    }
 }
 
 #[test]
@@ -783,14 +805,19 @@ fn props_tree() {
     assert_eq!(ids("geometry_library"), ["Crate-geometry", "Lid-geometry"]);
     assert_eq!(ids("node_library"), ["Crate", "Lid"]);
     // both have a material "Cloth" and a UV map "Blender UVs": ids are for the whole file
-    assert_eq!(ids("material_library"), ["Crate-Cloth", "Crate-Trim", "Lid-Cloth", "Lid-Trim"]);
-    assert_eq!(ids("uv_set_library"), ["Crate-Blender UVs", "Lid-Blender UVs"]);
-    assert_eq!(get(&d, "geometry_library/1/default_uv_set").as_str(), Some("#Lid-Blender%20UVs"));
+    assert_eq!(ids("material_library"), ["Crate-Cloth-material", "Crate-Trim-material", "Lid-Cloth-material", "Lid-Trim-material"]);
+    assert_eq!(ids("uv_set_library"), ["Crate-Blender UVs-uvs", "Lid-Blender UVs-uvs"]);
+    assert_eq!(get(&d, "geometry_library/1/default_uv_set").as_str(), Some("#Lid-Blender%20UVs-uvs"));
     assert_eq!(get(&d, "uv_set_library/1/label").as_str(), Some("Blender UVs"));
     let lid = get(&d, "scene/materials/2");
     assert_eq!(
         (get(lid, "id").as_str(), get(lid, "url").as_str(), get(lid, "geometry").as_str(), get(lid, "uv_set").as_str()),
-        (Some("Lid-Cloth-1"), Some("#Lid-Cloth"), Some("#Lid-geometry-1"), Some("#Lid-Blender%20UVs"))
+        (
+            Some("Lid-Cloth-material-1"),
+            Some("#Lid-Cloth-material"),
+            Some("#Lid-geometry-1"),
+            Some("#Lid-Blender%20UVs-uvs")
+        )
     );
     assert!(get(lid, "groups").py_eq(&j(r#"["Cloth"]"#))); // the surface keeps the material's name
     assert_eq!(get(&d, "scene/uvs/1/parent").as_str(), Some("#Lid-geometry-1"));

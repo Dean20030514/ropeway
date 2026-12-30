@@ -10,23 +10,31 @@ import os
 import tempfile
 
 import bpy
+import numpy as np
 
 from . import sculpts
-from .dbb_format import dson
+from .dbb_format import dson, png
 
 
-def _linked_image(socket, depth=0):
-    """The image texture node feeding a socket, directly or through a few nodes (Mix, Hue/Saturation...)."""
+def _linked_picture(socket, depth=0):
+    """The output (Color or Alpha) of the image texture node feeding a socket, directly or through a few nodes (Mix,
+    Hue/Saturation...)."""
     if not socket.is_linked or depth > 4:
         return None
-    node = socket.links[0].from_node
-    if node.type == "TEX_IMAGE":
-        return node
-    for inp in node.inputs:
-        found = _linked_image(inp, depth + 1)
+    out = socket.links[0].from_socket
+    if out.node.type == "TEX_IMAGE":
+        return out
+    for inp in out.node.inputs:
+        found = _linked_picture(inp, depth + 1)
         if found is not None:
             return found
     return None
+
+
+def _linked_image(socket):
+    """The image texture node of _linked_picture"""
+    out = _linked_picture(socket)
+    return out.node if out is not None else None
 
 
 def _surface_bsdf(mat):
@@ -60,19 +68,65 @@ class Pictures:
             self._known[key] = self._file(img)
         path, why = self._known[key]
         if why:
-            warnings.append(f"{what}: image {img.name} is {why}; save it as a picture file to send it to Daz")
+            self._cannot(img, why, what, warnings)
             return None
         return path.replace("\\", "/")
 
-    def _file(self, img):
-        """(path, None) or (None, why there is none)."""
+    def _cannot(self, img, why, what, warnings):
+        warnings.append(f"{what}: image {img.name} is {why}; save it as a picture file to send it to Daz")
+
+    def opacity(self, tex, what, warnings):
+        """(value, path) of the alpha in the picture of the image texture node `tex`: a grey picture of it, since Daz
+        reads the colours of the one it is in (root plan item 133), or its value and None when it is the same all over.
+        None when there is no picture (warned)."""
+        img = tex.image
+        if img is None:
+            return None
+        key = img.as_pointer(), "alpha"
+        if key not in self._known:
+            self._known[key] = self._alpha(img)
+        value, path, why = self._known[key]
+        if why:
+            self._cannot(img, why, what, warnings)
+            return None
+        return value, path and path.replace("\\", "/")
+
+    def _alpha(self, img):
+        """(value, path or None, None) or (None, None, why there is none)."""
+        source, why = self._source(img)
+        if why:
+            return None, None, why
+        if img.alpha_mode == "NONE" or img.depth == 24:
+            return 1.0, None, None
+        (width, height), deep = img.size, img.channels
+        if not width or not height:
+            return None, None, f"not readable ({source or img.name})"
+        if deep < 4:
+            return 1.0, None, None
+        px = np.empty(width * height * deep, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        grey = np.rint(np.clip(px[3::deep], 0.0, 1.0) * 65535.0).astype(np.uint16)
+        if grey.min() == grey.max():
+            return float(grey[0]) / 65535.0, None, None
+        data = png.encode_gray16(width, height, grey.reshape(height, width)[::-1].reshape(-1))  # Blender's rows go up
+        return 1.0, self._add(img, "_alpha", data, ".png"), None
+
+    def _source(self, img):
+        """(the file of its own it is in as it is now, None when there is none, None) or (None, why it cannot go)."""
         if img.source not in ("FILE", "GENERATED"):
             return None, "a film, an image sequence or a UDIM set"
+        if img.source != "FILE" or img.is_dirty or img.packed_file is not None:
+            return None, None
+        path = bpy.path.abspath(img.filepath, library=img.library) if img.filepath else ""
+        return (os.path.abspath(path), None) if os.path.isfile(path) else (None, f"missing ({path})")
+
+    def _file(self, img):
+        """(path, None) or (None, why there is none)."""
+        path, why = self._source(img)
+        if path or why:
+            return path, why
         ext = None
         if img.source == "FILE" and not img.is_dirty:
-            if img.packed_file is None:
-                path = bpy.path.abspath(img.filepath, library=img.library) if img.filepath else ""
-                return (os.path.abspath(path), None) if os.path.isfile(path) else (None, f"missing ({path})")
             data = bytes(img.packed_file.data)
             ext = next((e for start, e in KINDS if data.startswith(start)), None)
         if ext is None:
@@ -80,11 +134,14 @@ class Pictures:
                 data, ext = _png(img), ".png"
             except RuntimeError as e:
                 return None, f"not readable ({str(e).strip()})"
-        name = f"{sculpts.safe_name(os.path.splitext(img.name)[0])}_{hashlib.sha256(data).hexdigest()[:8]}{ext}"
+        return self._add(img, "", data, ext), None
+
+    def _add(self, img, what, data, ext):
+        name = f"{sculpts.safe_name(os.path.splitext(img.name)[0])}{what}_{hashlib.sha256(data).hexdigest()[:8]}{ext}"
         path = os.path.join(self.folder, name)
         if not os.path.exists(path) and all(p != path for p, _ in self.files):
             self.files.append((path, data))
-        return path, None
+        return path
 
 
 # how the picture files start that Daz Studio reads; any other packed one is made a PNG
@@ -158,7 +215,8 @@ def left_behind(mat, bsdf):
         nodes = _between(ins[name])
         if nodes is not None:
             textures.append(_linked_image(ins[name]))
-        if ins[name].is_linked and (nodes is None or nodes):
+        alone = ins[name].type == "RGBA" and nodes == [] and _linked_picture(ins[name]).name == "Alpha"
+        if ins[name].is_linked and (nodes is None or nodes or alone):
             out.append(f"what nodes make of {name}")
     if "Specular IOR Level" in ins and ins["Specular IOR Level"].is_linked:
         out.append("what nodes make of Specular IOR Level")
@@ -194,7 +252,11 @@ def uber_from_material(mat, warnings, pictures):
         warnings.append(f"{what}: Daz does not get {', '.join(left)}")
 
     def value_or_image(name):
-        image = pictures.path(_linked_image(ins[name]), f"{what} {name}", warnings)
+        out = _linked_picture(ins[name])
+        if out is not None and out.name == "Alpha" and ins[name].type != "RGBA":
+            found = pictures.opacity(out.node, f"{what} {name}", warnings)
+            return found or (float(ins[name].default_value), None)
+        image = pictures.path(out and out.node, f"{what} {name}", warnings)
         if image:  # Daz multiplies the value with the map: 1 keeps the map as it is
             return (1.0, 1.0, 1.0) if ins[name].type == "RGBA" else 1.0, image
         v = ins[name].default_value

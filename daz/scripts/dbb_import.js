@@ -177,13 +177,35 @@ function ferryMorph(m, data, path) {
     // "/data/.../Morphs/DazBlenderBridge/<name>.dsf", or a file URL ending in it). Otherwise Daz names it "#<name>" (its
     // deltas were replaced in this scene) or "<scene>.duf#<name>" (a scene saved with it): then it is in that file's
     // group. A user's own morph of that name is neither (platform-facts.md "Daz: loading what Blender wrote").
-    const uri = decodeURIComponent(String(m.assetUri || "").split("#")[0]).replace(/\\/g, "/").toLowerCase();
+    const uri = slashed(decodeURIComponent(String(m.assetUri || "").split("#")[0])).toLowerCase();
     if (/\.dsf$/.test(uri)) {
         const id = decodeURIComponent(String(data.asset_info.id)).toLowerCase();
-        return uri === ("/" + String(path).replace(/\\/g, "/")).toLowerCase()
+        return uri === ("/" + slashed(path)).toLowerCase()
             || (uri.length >= id.length && uri.slice(uri.length - id.length) === id);
     }
     return String(m.getValueControl().getPath()) === String(data.modifier_library[0].group);
+}
+
+// The file Daz Studio loads instead of `asset`'s: the same place in a content directory that comes before (root plan item
+// 133, platform-facts.md "Daz: loading what Blender wrote"), or null
+function fileBefore(asset) {
+    const path = slashed(asset.path), dir = slashed(asset.content_dir).replace(/\/+$/, "");
+    const first = App.getContentMgr().getAbsolutePaths(DzContentMgr.NativeDirs, path.slice(dir.length))[0];
+    return first && slashed(first).toLowerCase() !== path.toLowerCase() ? slashed(first) : null;
+}
+
+function slashed(path) {
+    return String(path).replace(/\\/g, "/");
+}
+
+function putDeltas(m, lib) {
+    const d = m.getDeltas();
+    if (d.usesDeferredLoading()) {
+        d.loadDeltas();
+    }
+    d.removeAllDeltas();
+    lib.morph.deltas.values.forEach(function (v) { d.addDelta(v[0], new DzVec3(v[1], v[2], v[3])); });
+    m.getValueControl().setMinMax(lib.channel.min, lib.channel.max);
 }
 
 function loadMorph(fig, asset, packageDir, warnings, replaced) {
@@ -201,6 +223,7 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
     }
     const cm = App.getContentMgr();
     const mapped = !!cm.contentDirectoryIsMapped(asset.content_dir);
+    const before = mapped ? fileBefore(asset) : null;
     let m = obj.findModifier(name);
     const updated = !!m;
     if (m) {
@@ -217,9 +240,7 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
         if (replaced) {
             replaced.push({ morph: m, deltas: d.copyDeltas(), slider: slider, min: slider.getMin(), max: slider.getMax() });
         }
-        d.removeAllDeltas();
-        lib.morph.deltas.values.forEach(function (v) { d.addDelta(v[0], new DzVec3(v[1], v[2], v[3])); });
-        slider.setMinMax(lib.channel.min, lib.channel.max);
+        putDeltas(m, lib);
     } else {
         const url = (mapped ? String(data.asset_info.id) : fileUrl(asset.path)) + "#" + encodeURIComponent(name);
         // one loader per figure: a geograft and its target get morphs of the same name
@@ -242,6 +263,13 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
             warnings.push(name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not load "
                 + "this morph with the figure next time; add it in Edit > Preferences > Content > Content Directory Manager");
         }
+        if (before) {
+            putDeltas(m, lib);
+        }
+    }
+    if (before) {
+        warnings.push(name + ": Daz Studio finds an older file of it first, " + before + ", and will load that one with the "
+            + "figure next time; delete it if you do not need it");
     }
     dbb.noteSculpt(fig, name, String(lib.group));
     // the value is set once every morph of the package is loaded (loadPackage): dialling a figure's morph first would

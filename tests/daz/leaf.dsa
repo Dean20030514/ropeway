@@ -1,0 +1,130 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 133 acceptance, step 2 of 2: a leaf whose shape is only in the alpha of its colour picture
+// (tests/blender/make_leaf.py, per Blender version), rendered with Iray under a uniform dome and compared, place by
+// place, with how much Blender shows. How much Daz shows is the render over that of the same leaf without opacity.
+//   sent       the package as Blender sends it;
+//   colours    negative control and measurement: the colour picture itself at Cutout Opacity (as before item 133), which
+//              Daz reads as grey, not as alpha;
+//   gamma_1, gamma_2.2: the opacity picture with that gamma set, to know what automatic (0) means for 16 bits;
+//   grey_8     an 8-bit grey picture with the same opacities (levels only), gamma automatic, 1 and 2.2.
+// No Daz content is used.
+// Run: cargo xtask blender-run --version all tests/blender/make_leaf.py -- --out work/leaf
+// then: cargo xtask daz-run transfer --script tests\daz\leaf.dsa --instance Leaf --job work\leaf\job.json --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const out = { ok: false, timings: {}, info: { settings: {}, renders: {} }, tags: {}, errors: {} };
+    const step = h.stepper(out);
+    const N = job.pixels, GRID = job.grid;
+    const FAR = 50; // cm from the leaf, which then fills the picture
+    let cam = null;
+
+    function propOf(node, name) { return node.findProperty(name); }
+    function settle() { for (let i = 0; i < 3; i++) { processEvents(); } }
+
+    // the render's linear green by block, top row first
+    function shot(name) {
+        const file = dir + "/" + name + ".png", log = {};
+        iray.render(cam, file, log, [N, N]);
+        out.info.renders[name] = log.seconds;
+        const image = new Image(file), n = N / GRID, rows = [];
+        if (image.width !== N || image.height !== N) { throw new Error(name + " is " + image.width + "x" + image.height); }
+        out.info.alpha = image.hasAlphaChannel();
+        for (let r = 0; r < GRID; r++) {
+            const row = [];
+            for (let c = 0; c < GRID; c++) {
+                let sum = 0;
+                for (let y = r * n; y < (r + 1) * n; y++) {
+                    for (let x = c * n; x < (c + 1) * n; x++) { sum += Math.pow(image.pixelColor(x, y).green / 255, 2.2); }
+                }
+                row.push(sum / (n * n));
+            }
+            rows.push(row);
+        }
+        return rows;
+    }
+    function over(a, b) { return a.map(function (row, r) { return row.map(function (v, c) { return v / b[r][c]; }); }); }
+    function apart(a, b) {
+        let most = 0, sum = 0;
+        a.forEach(function (row, r) {
+            row.forEach(function (v, c) { const d = Math.abs(v - b[r][c]); most = Math.max(most, d); sum += d; });
+        });
+        return { most: most, mean: sum / (GRID * GRID) };
+    }
+    // the middle of each of the five strips below
+    function levels(a) {
+        return job.levels.map(function (_, k) { return Math.round(a[GRID - GRID / 8][Math.floor((k + 0.5) * GRID / 5)] * 1000) / 1000; });
+    }
+
+    step("scene", function () {
+        cam = new DzBasicCamera();
+        cam.setName("Look");
+        Scene.addNode(cam);
+        cam.getXPosControl().setValue(0);
+        cam.getYPosControl().setValue(job.side_cm / 2);
+        cam.getZPosControl().setValue(FAR);
+        // a new camera is turned
+        [cam.getXRotControl(), cam.getYRotControl(), cam.getZRotControl()].forEach(function (c) { c.setValue(0); });
+        propOf(cam, "Frame Width").setValue(36);
+        propOf(cam, "Focal Length").setValue(36 * FAR / job.side_cm);
+        iray.configureIray({ hdr: job.hdr, environment: 1, cm2Factor: 5e-5, maxSamples: 200, maxTimeSec: 60, drawDome: false },
+            out.info.settings);
+    });
+    job.tags.forEach(function (tag) {
+        const r = out.tags[tag] = {};
+        step(tag, function () {
+            const exp = JSON.parse(dbb.readText(job.root + "/" + tag + "/expected.json"));
+            const got = dbbIn.loadPackage({ manifest: exp.manifest });
+            r.load = { ok: got.ok, warnings: got.warnings };
+            settle();
+            const node = Scene.findNodeByLabel("Leaf");
+            const mat = node.getObject().getCurrentShape().getMaterial(0);
+            const cut = propOf(mat, "Cutout Opacity"), map = cut.getMapValue();
+            r.map = map ? { file: String(map.getFilename()), gamma: map.getGamma(), value: cut.getValue() } : null;
+            const images = App.getImageMgr();
+            const file = r.map.file;
+            const sent = shot(tag + "-sent");
+            cut.setMap(null);
+            settle();
+            const solid = shot(tag + "-solid");
+            r.solid = [solid[2][2], solid[GRID / 2][GRID / 2]];
+            r.sent = apart(over(sent, solid), exp.shown);
+            r.levels = { shown: levels(exp.shown), sent: levels(over(sent, solid)) };
+            if (tag !== job.tags[0]) { node.setVisible(false); Scene.removeNode(node); settle(); return; }
+            const trial = function (name, path, gamma) {
+                const t = images.getImage(path);
+                const before = t.getGamma();
+                t.setGamma(gamma);
+                cut.setMap(t);
+                settle();
+                const seen = over(shot(tag + "-" + name), solid);
+                r.levels[name] = levels(seen);
+                r[name] = apart(seen, exp.shown);
+                t.setGamma(before);
+            };
+            trial("colours", exp.colours, 0);
+            trial("gamma_1", file, 1);
+            trial("gamma_2.2", file, 2.2);
+            // the same opacities in 8 bits
+            trial("grey_8", exp.grey_8, 0);
+            trial("grey_8_gamma_1", exp.grey_8, 1);
+            trial("grey_8_gamma_2.2", exp.grey_8, 2.2);
+            Scene.removeNode(node);
+            settle();
+        });
+        r.ok = !!(r.load && r.load.ok && r.sent && r.sent.most < 0.12 && r.sent.mean < 0.02);
+    });
+    // the comparison sees what was wrong before
+    const first = out.tags[job.tags[0]] || {};
+    out.control = !!(first.colours && first.colours.mean > 0.1);
+    out.ok = h.noErrors(out) && job.tags.length > 0 && out.control && job.tags.every(function (t) { return out.tags[t].ok; });
+    h.finish(dbb, dir, out);
+})();

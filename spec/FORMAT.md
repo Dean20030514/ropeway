@@ -1763,6 +1763,8 @@ Morph asset (`.dsf`), written to `<content dir>/data/<figure folder>/Morphs/<aut
   `clamped`, `display_as_percent`, `step_size`), `group`, `morph` (`vertex_count`, `deltas` with `count` and `values`).
 - `scene.modifiers`: one entry with `id` (the morph name plus `-1`; the library id again is a "Duplicate id" that
   makes Daz drop the morph) and `url` (`#` plus the URL-encoded morph name).
+- Another content directory may have a file at the same place that Daz Studio finds first, and loads instead: the Daz loader
+  then puts this file's deltas and range into the morph, and names the other file (root plan item 133).
 
 Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<author>/<name>.duf`:
 
@@ -1802,8 +1804,9 @@ geometry inside. What follows is there once for each prop:
 - `scene`: the node with its geometry instance, the UV set instance, and one material instance per material whose
   `groups` is its name. The nodes of `prop` assets come parents first, with `parent` (`#` and the parent's id) and the
   `current_value` of `translation` (centimetres in the parent's space) and `rotation` (degrees, order XYZ).
-- Ids are unique in the file: the materials and UV sets of `prop` assets are named `<name>-<material>` and `<name>-<uv
-  map>`, those of a clothing asset as in Blender.
+- Ids are unique in the file whatever things are called (root plan item 133: a garment and its material often have one
+  name): `<name>-geometry`, `<name>-<material>-material` and `<name>-<uv map>-uvs`. Surfaces and face groups keep the
+  names they have in Blender.
 
 Names in the content library (root plan item 131): the exporter writes over nothing there that another figure or another
 project saved.
@@ -1901,7 +1904,10 @@ What the Blender exporter writes:
   the linear value was written, too dark in Daz) to `diffuse`,
   Metallic to `Metallic Weight`, Roughness to `Glossy Roughness`, Specular IOR Level to `Glossy Reflectivity` (with
   `Glossy Layered Weight` 1, the inverse of the importer's reading), Alpha to `Cutout Opacity`, a Normal Map node's
-  image and strength to `Normal Map`. An image without a file that shows it as it is (packed into the .blend, generated,
+  image and strength to `Normal Map`. Daz Studio reads the colours of an opacity picture, not its alpha (root plan item
+  133), so where a number comes from an image texture's Alpha output, the alpha goes along as a picture of its own: 16-bit
+  grey, `<image>_alpha_<8 digits>.png` beside the ones below; an alpha that is the same all over goes as the value, and a
+  picture without alpha, or one Blender ignores it in, as 1. An image without a file that shows it as it is (packed into the .blend, generated,
   painted and not saved) goes along as a new file: a packed one as it was packed when Daz Studio reads its kind, any other
   as a PNG of its pixels now, named `<image>_<the first 8 digits of its SHA-256>.<ext>`, in
   `Runtime/Textures/<author>/<clothing>` of the content directory when the clothing is saved as an asset, else in

@@ -119,6 +119,7 @@
 - **第 130 项** 旧版导入的人物用一句话拒绝（`importer.OLDER`），为它留的兼容代码删掉；`accept blender 11-claude` 删掉。全文 `archive/plan-130.md`
 - **第 131 项** 每个包各在自己的文件夹里（`link.free_folder`，规则 M20），`Load from Blender` 一次全部载入；内容库里别人的同名文件不覆盖（`ropeway_owner`，`FORMAT.md` "Names in the content library"）；衣服再发一次换掉旧的。全文 `archive/plan-131.md`
 - **第 132 项** 发回 DAZ 的形变、姿势、相机、凹多边形和 Blender 里看到的一样；形变的滑块范围跟着换；整个人物挪过，只送姿势时也跟着挪。全文 `archive/plan-132.md`
+- **第 133 项** 靠贴图 Alpha 镂空的材质在 DAZ 里也镂空；衣服的材质、UV 图和物体重名不出错；别处有同名旧形变文件时用这次发的。全文 `archive/plan-133.md`
 - **第 135 项** 安装、更新、卸载只动自己的登记；换文件先写好新的再换上；一处失败不挡别处。全文 `archive/plan-135.md`
 - **第 136 项** “检查”先列有问题的，每个带修法；正常的合成一行，没装、没开的合成一行。全文 `archive/plan-136.md`
 - **第 139 项** 给 Unity、Unreal 的文件：贴图不互相覆盖，看不见的面不写，带不进去的都点名，长名字和重名不出错。全文 `archive/plan-139.md`

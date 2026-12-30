@@ -315,6 +315,9 @@
             rec.paths = cm.getAbsolutePaths(DzContentMgr.NativeDirs, REL).map(String);
             sendChecked(mode + "_send", fig, writePackage(mode, mine, NEW), NEW, rec);
             rec.is_older = off(state(fig), OLD) <= DELTA_TOL;
+            rec.paths_after = cm.getAbsolutePaths(DzContentMgr.NativeDirs, REL).map(String);
+            const said = rec[mode + "_send"].warnings.filter(function (w) { return w.indexOf("an older file of it") >= 0; }).length;
+            out.checks[mode + "_said"] = said === (mode === "elsewhere_first" ? 1 : 0);
             const next = newScene(); // as in a later session: with the figure
             rec.later = { mine: brief(state(next), NEW), older: off(state(next), OLD) };
         });

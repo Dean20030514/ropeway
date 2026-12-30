@@ -209,7 +209,7 @@ def pictures(tmp, checks, info, clothing, arm):
     def sent(folder, save_asset):
         r = clothing.export_clothing(bpy.context, quads, arm, content, os.path.join(tmp, folder), save_asset=save_asset)
         lib = {m["id"]: m for m in dson.read_dson(r["assets"][0]["path"])["material_library"]}
-        return r, {k: lib[k]["diffuse"]["channel"].get("image_file") for k in images}
+        return r, {k: lib[f"{r['assets'][0]['name']}-{k}-material"]["diffuse"]["channel"].get("image_file") for k in images}
 
     def value(url):
         """The first pixel's red, 0 to 255, of the picture at `url` as it is in the file."""
@@ -381,7 +381,7 @@ def main():
             return (b - a).cross(c - a)
         checks["winding_kept"] = all(normal(p).dot(Vector(normals[s])) > 0 for p, s in zip(polys, src_faces))
 
-        lib = {m["id"]: m for m in duf["material_library"]}
+        lib = {m["id"].removeprefix("Skirt-").removesuffix("-material"): m for m in duf["material_library"]}
         fab = lib["Fabric"]
         chans = {c["channel"]["id"]: c["channel"] for c in fab["extra"][1]["channels"]}
         checks["fabric_values"] = (  # 0.1, 0.2, 0.6 to the power of 1 / 2.2: Daz reads its colours with gamma 2.2

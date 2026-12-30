@@ -29,7 +29,7 @@ import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _props  # noqa: E402
 import _synth as synth  # noqa: E402
 from _checks import files_under  # noqa: E402
-from dbb_format import dson, package  # noqa: E402
+from dbb_format import dson, package, png  # noqa: E402
 
 TOL_CM = 1e-4
 
@@ -88,7 +88,7 @@ def read_props(path):
         channels = {}
         for m in data["scene"]["materials"]:
             if m["geometry"] == "#" + shape["id"]:
-                library = by_id("material_library")[m["url"][1:]]
+                library = by_id("material_library")[unquote(m["url"][1:])]
                 channels[m["groups"][0]] = {"diffuse": library["diffuse"]["channel"], **{
                     c["channel"]["id"]: c["channel"] for e in m.get("extra", []) for c in e.get("channels", [])}}
         out[inst.get("label") or node["label"]] = {
@@ -259,6 +259,76 @@ def main():
             "Glowing: Daz does not get displacement, emission, the tiling, moving or turning of its pictures"]
         checks["left_behind_in_chinese"] = "Fancy" in language.chinese(warnings[0]) and "涂层" in language.chinese(warnings[0])
 
+    def opacity():  # an opacity kept in a colour picture: Daz gets a grey one of it (root plan item 133)
+        size = 4
+        def picture(name, alpha, **options):
+            img = bpy.data.images.new(name, size, size, alpha=options.pop("with_alpha", True))
+            px = np.full((size * size, 4), 0.25, dtype=np.float32)
+            px[:, 3] = alpha
+            img.pixels.foreach_set(px.reshape(-1))
+            for k, v in options.items():
+                setattr(img, k, v)
+            return img
+        steps = np.arange(size * size) * 17  # bottom row first, as Blender counts
+        def made(name, img, output="Alpha", **values):
+            m, bsdf = _props.material(name, **values)
+            tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+            tex.image = img
+            m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+            m.node_tree.links.new(tex.outputs[output], bsdf.inputs["Alpha"])
+            return m
+        leaf = picture("Leaf", steps / 255.0)
+        several = [made("Leaf", leaf), made("Leaf again", leaf), made("Solid", picture("Solid", 1.0)),
+                   made("Half", picture("Half", 128 / 255.0)), made("No alpha", picture("Plain", 0.3, with_alpha=False)),
+                   made("Ignored", picture("Ignored", steps / 255.0, alpha_mode="NONE")), made("Mask", leaf, "Color")]
+        objs = [_props.block(m.name, (0.1, 0.1, 0.1), (m,), (0,) * 6) for m in several]
+        files, manifest, warnings = props.plan_props(bpy.context, objs, "", os.path.join(tmp, "pkg8"))
+        r = props.export_props(bpy.context, objs, "", os.path.join(tmp, "pkg8"))
+        got = {}
+        for a in r["assets"]:
+            for c in read_props(a["path"]).values():
+                for name, channels in c["channels"].items():
+                    cut = channels["Cutout Opacity"]
+                    got[name] = round(cut.get("current_value", cut["value"]), 6), (cut.get("image_file") or "").rsplit("/", 1)[-1], channels["diffuse"].get("image_file")
+        info["opacity"] = got, warnings
+        grey = got["Leaf"][1]
+        checks["a_grey_picture_of_it"] = got["Leaf"][0] == 1.0 and grey.startswith("Leaf_alpha_") and got["Leaf again"] == got["Leaf"]
+        checks["not_the_colours"] = got["Leaf"][2] is not None and grey not in got["Leaf"][2]
+        path = next((p for p, _ in files if p.endswith(grey)), None) if grey else None
+        width, height, values = png.read_gray16(path) if path else (0, 0, [])
+        checks["as_it_is_the_right_way_up"] = (width, height) == (size, size) and [round(v / 257) for v in values] == \
+            steps.reshape(size, size)[::-1].reshape(-1).tolist()
+        checks["the_same_all_over_needs_none"] = [got[n][:2] for n in ("Solid", "Half", "No alpha", "Ignored")] == [
+            (1.0, ""), (round(128 / 255.0, 6), ""), (1.0, ""), (1.0, "")]
+        checks["a_mask_of_its_own_as_it_is"] = got["Mask"][1] == got["Mask"][2].rsplit("/", 1)[-1] and \
+            "_alpha_" not in got["Mask"][1]
+        checks["nothing_to_say"] = warnings == []
+        gone = made("Gone", None)
+        tex = next(n for n in gone.node_tree.nodes if n.type == "TEX_IMAGE")
+        tex.image = bpy.data.images.new("Gone", 4, 4)
+        tex.image.source, tex.image.filepath = "FILE", os.path.join(tmp, "gone.png")
+        obj = _props.block("Gone", (0.1, 0.1, 0.1), (gone,), (0,) * 6)
+        info["gone"] = props.plan_props(bpy.context, [obj], "", os.path.join(tmp, "pkg9"))[2]
+        checks["a_missing_one_is_said"] = any(w.startswith("Gone Alpha: image Gone is missing (") for w in info["gone"])
+
+    def set_material():  # a material that only geometry nodes give (root plan item 133)
+        old, new = _props.material("Old")[0], _props.material("Given")[0]
+        obj = _props.block("Painted", (0.1, 0.1, 0.1), (old,), (0,) * 6)
+        tree = bpy.data.node_groups.new("Paint", "GeometryNodeTree")
+        for way in ("INPUT", "OUTPUT"):
+            tree.interface.new_socket("Geometry", in_out=way, socket_type="NodeSocketGeometry")
+        enter, leave, paint = (tree.nodes.new(t) for t in ("NodeGroupInput", "NodeGroupOutput", "GeometryNodeSetMaterial"))
+        paint.inputs["Material"].default_value = new
+        tree.links.new(enter.outputs[0], paint.inputs["Geometry"])
+        tree.links.new(paint.outputs[0], leave.inputs[0])
+        r = props.export_props(bpy.context, [obj], "", os.path.join(tmp, "pkg10"))
+        before = set(read_props(r["assets"][0]["path"])["Painted"]["materials"])
+        obj.modifiers.new("Nodes", "NODES").node_group = tree
+        r = props.export_props(bpy.context, [obj], "", os.path.join(tmp, "pkg11"))
+        after = set(read_props(r["assets"][0]["path"])["Painted"]["materials"])
+        info["set_material"] = sorted(before), sorted(after)
+        checks["the_material_nodes_give"] = (before, after) == ({"Old"}, {"Given"})
+
     def instances():  # geometry nodes that leave instances
         obj = _props.block("Many", (0.1, 0.1, 0.1), (), (0,) * 6)
         tree = bpy.data.node_groups.new("Many", "GeometryNodeTree")
@@ -315,7 +385,7 @@ def main():
         Dialog = sys.modules[_ext.MODULE + ".daz"].DBB_OT_export_clothing  # noqa: N806
 
         class Filled:  # an operator as invoke() sees it
-            figure = ""
+            figure, figures = "", ["not asked: the scene has none"]
             start_from = lambda self, values: self.__dict__.update(values)  # noqa: E731
             start_dir = lambda self, _dir: None  # noqa: E731
         context = SimpleNamespace(active_object=None, scene=bpy.context.scene, preferences=bpy.context.preferences,
@@ -370,7 +440,7 @@ def main():
         no = refusal(props=["Between"], folder=os.path.join(tmp, "ai4"))
         checks["assistant_refuses_others"] = "'Between' is a empty object: only a mesh made in Blender goes as a prop" in (no or "")
 
-    for step in (together, alone, names, refused, materials, instances, mirrored, assistant, dialog):
+    for step in (together, alone, names, refused, materials, opacity, set_material, instances, mirrored, assistant, dialog):
         try:
             step()
         except Exception:

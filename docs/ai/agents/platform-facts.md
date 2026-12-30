@@ -126,6 +126,11 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   other URI needs the group `/Morphs/DazBlenderBridge`. A user's own morph of the same name (another folder and
   group: as loaded, edited in the scene, and that saved and loaded again) is still refused and keeps its deltas; a
   negative control that takes every morph as Ferry's fails exactly those checks (run 20261218-044600-ResendMorphMut).
+- Two content directories with a morph file at the same place (root plan item 133, runs 20261229-205321 and
+  20261229-205416-ResendMorph): Daz loads the file of the directory that comes first in the Content Directory Manager, with
+  a loader `.duf` that names the asset id and with the figure in a new scene, and says nothing.
+  `getAbsolutePaths(DzContentMgr.NativeDirs, "/data/...")` gives the files that exist, that one first. So `loadMorph` puts
+  the package's own deltas and range in when another file comes first, and names that file.
 - What is saved with a scene (root plan item 96, run 20261225 `BxNote`): a persistent `DzSimpleElementData` on a figure
   node (`addDataItem`) comes back from the saved scene, one on a modifier does not. So the loader notes the morphs it
   puts into another group than `/Morphs/DazBlenderBridge` on the node (`RopewaySculpts`). Reading `assetUri` of the 255
@@ -599,6 +604,12 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - A scene saved after the merge holds the props' geometry itself: it opens the same when the package's `.duf` files are
   gone. Its pictures are still paths into the package folder.
 - A child node's `translation` is in its parent's space, the parent's rotation applied; the exporter writes parents first.
+- A picture at `Cutout Opacity` (root plan item 133, `tests/daz/leaf.dsa`, run 20261229-212013-Leaf): Iray reads its colours
+  as grey and never its alpha. The colour picture of a leaf there, whose alpha runs from 0 to 1, showed 6 to 12 % everywhere
+  (0.95 off at worst); its alpha as a 16-bit grey picture of its own showed 0, 0.254, 0.502, 0.748, 1 where Blender shows 0,
+  0.249, 0.501, 0.749, 1 (0.05 off at worst, along the outline).
+- Daz's automatic gamma (0) for such a picture: 16-bit grey is read as linear (1), 8-bit grey with 2.2, so half opaque comes
+  out at 0.217. So the exporter writes 16 bits, and no gamma.
 - Blender: `evaluated_get()` of an object that is disabled in viewports, or in a collection excluded from the view layer,
   gives the object itself, without its modifiers and with a stale `matrix_world` (`is_evaluated` is false). One hidden
   with the eye is evaluated.

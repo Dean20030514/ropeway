@@ -941,6 +941,8 @@ MESSAGES = {
     "Preferences > Content > Content Directory Manager":
         "{0}：{1} 不是 DAZ 的内容目录，下次载入人物时不会带上这个形变；请在 DAZ 的 Edit > Preferences > Content > "
         "Content Directory Manager 里加上它",
+    "{}: Daz Studio finds an older file of it first, {}, and will load that one with the figure next time; delete it if you do "
+    "not need it": "{0}：DAZ 会先找到一份旧的文件（{1}），下次载入人物时用的是那一份；不需要的话把它删掉",
     "{}: {} is not a Daz content directory, so Daz will not find the saved clothing's files; add it in Edit > Preferences > "
     "Content > Content Directory Manager":
         "{0}：{1} 不是 DAZ 的内容目录，DAZ 会找不到存下的服装文件；请在 DAZ 的 Edit > Preferences > Content > Content "

@@ -295,7 +295,8 @@ Object.assign(globalThis, {
     App: { getTempPath: () => DAZ_TEMP, longVersionString: "6.26.0.0", getSimulationMgr: () => manager,
         getDocumentsPath: () => TMP + "/documents", showPrompts: () => false, statusLine: (t) => { scene.status.push(t); },
         getContentMgr: () => ({ getNumContentDirectories: () => 0, contentDirectoryIsMapped: (d) => d !== TMP + "/unmapped",
-        openFile: () => true }),
+        getAbsolutePaths: (types, relative) => (scene.libraries || []).map((d) => d + relative).filter((p) => fs.existsSync(p)),
+        openFile: (path) => { if (scene.opens) { scene.opens(path); } return true; } }),
         getRenderMgr: () => ({ getRenderElementObjects: () => scene.render, getActiveRenderer: () => null,
             getRenderOptions: () => ({ imageSize: { width: 10, height: 10 }, setAspectRatio: () => {} }) }) },
     MainWindow: { getViewportMgr: () => {
@@ -304,6 +305,7 @@ Object.assign(globalThis, {
             getViewCamera: (type) => type === DzCamera.PerspectiveCamera ? scene.view.perspective : null };
     } },
     DzCamera: { PerspectiveCamera: 6 },
+    DzContentMgr: { NativeDirs: 0 },
     MessageBox: { question: (text, title, first) => {
         scene.asked.push(text);
         scene.button = first;
@@ -1067,6 +1069,49 @@ const cases = {
         [fig, dent] = figure({ value: 1 });
         r = load(fig, 1.5, [0, 2], [{ type: "displacement", name: "Skin", target_label: "Genesis 9", material: "Torso" }]);
         assert.deepEqual([r.ok, r.put_back.problems, dent.o.range, dent.getDeltas().list], [false, [], [0, 1], [[0, 0, 1, 0]]]);
+    },
+    // root plan item 133
+    "a morph is the one just sent, also when an older file of it lies in another content directory"() {
+        const libraries = [folder("library-a"), folder("library-b")], rel = "/data/a/Morphs/DazBlenderBridge/Dent.dsf";
+        const write = (dir, lift, max) => {
+            fs.mkdirSync(path.dirname(dir + rel), { recursive: true });
+            fs.writeFileSync(dir + rel, JSON.stringify({ asset_info: { id: rel }, modifier_library: [{ id: "Dent",
+                group: "/Morphs/DazBlenderBridge", channel: { min: 0, max: max },
+                morph: { vertex_count: 4, deltas: { values: [[1, 0, lift, 0]] } } }] }));
+        };
+        const older = [libraries[0] + rel, "Dent: Daz Studio finds an older file of it first, " + libraries[0] + rel + ", and will "
+            + "load that one with the figure next time; delete it if you do not need it"];
+        const send = (to, there) => {
+            start();
+            scene.libraries = libraries;
+            write(libraries[0], 1, 1);
+            write(libraries[1], 1, 1);
+            write(to, 2, 3);
+            const fig = node("Genesis 9", { cls: "DzFigure" });
+            const load = () => { // as Daz does: the file of the first content directory
+                const lib = JSON.parse(fs.readFileSync(older[0])).modifier_library[0];
+                const m = morph("Dent", 1, { uri: rel + "#Dent", group: lib.group, range: [0, lib.channel.max] });
+                m.getDeltas().list = lib.morph.deltas.values;
+                fig.o.modifiers.push(m);
+            };
+            if (there) { load(); }
+            scene.opens = load;
+            const dir = folder("sent");
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange", cameras: [],
+                format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: [{ type: "morph", name: "Dent",
+                    target_label: "Genesis 9", path: to + rel, value: 2.5, content_dir: to }] }));
+            scene.selected = [fig];
+            const r = dbbIn.loadPackage({ manifest: dir + "/manifest.json" });
+            const m = fig.o.modifiers[0];
+            assert.deepEqual([r.failures, fig.o.modifiers.length], [[], 1]);
+            return [m.getDeltas().list, m.o.range, m.o.value, r.warnings];
+        };
+        const sent = [[[1, 0, 2, 0]], [0, 3], 2.5];
+        assert.deepEqual(send(libraries[1]), sent.concat([[older[1]]]));
+        assert.deepEqual(send(libraries[1], true), sent.concat([[older[1]]]));
+        assert.deepEqual(send(libraries[0]), sent.concat([[]]));
+        assert.deepEqual(send(libraries[0], true), sent.concat([[]]));
     },
     "a camera of Blender's is found by who it is, one of Daz Studio's by its name"() {
         const dir = folder("cameras");

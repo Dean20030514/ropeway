@@ -2,25 +2,22 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 19 [--versions 5.2,5.3]`: plan item 19's acceptance, the transfer
-//! 0.2.0 through the tools: clothing sent without its figure attaches in Blender, dForce results go out as vertex caches
-//! (heavy: one Daz run with Genesis 9 and a dForce simulation, and Blender 5.2 and 5.3 started from its check, both open
-//! at once). Ported from tests/daz/accept_item19.py and check_item19.py (plan item 37).
+//! `cargo xtask accept daz 19 [--versions 5.2,5.3]`: plan item 19's acceptance, the transfer 0.2.0 through the tools:
+//! clothing sent without its figure attaches in Blender, dForce results go out as vertex caches (heavy: one Daz run
+//! with Genesis 9 and a dForce simulation, and Blender 5.2 and 5.3 started from its check, both open at once).
 //!
 //! Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
-//! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list the
-//! catalog's tools, which the check asserts), and one that differs from build/ is
-//! said, not refused. The transfer's Daz scripts come from the repository
-//! (--transfer-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
-//! Ropeway installed in the user's real setup. The run goes through daz-run (instance McItem19,
-//! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
-//! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
+//! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list
+//! the catalog's tools, which the check asserts), and one that differs from build/ is said, not refused. The transfer's
+//! Daz scripts come from the repository (--transfer-scripts) and the check's Blenders assemble the extension into their
+//! throwaway profiles, never from the Ropeway installed in the user's real setup. The run goes through daz-run
+//! (instance McItem19, removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which
+//! starts the Blenders (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
 //! Content is read from the user's content library, never written there; every package is in the run folder.
-//! Afterwards, with Daz closed: the scene script cleared the scene, the real Daz profile and DazScriptServer's settings
-//! and token file are unchanged, the instance folder and key are gone, and nothing in a content directory Daz mapped
-//! (and the two default libraries) was created or changed since the run began. Processes other sessions start or stop
-//! meanwhile are notes, not failures. Writes work/daz-runs/item19-<time>.json; exit 0 = every check passed, 3 = a Daz
-//! is open (never closed here).
+//! Afterwards, with Daz closed: the scene script cleared the scene, the real Daz profile is unchanged, the instance
+//! folder and key are gone, and nothing in a content directory Daz mapped (and the two default libraries) was created
+//! or changed since the run began. Processes other sessions start or stop meanwhile are notes, not failures. Writes
+//! work/daz-runs/item19-<time>.json; exit 0 = every check passed, 3 = a Daz is open (never closed here).
 //!
 //! The check starts one Blender per version in job.json, at the same time, one Blender server for each (use_instance)
 //! and the Daz server, which names each Blender by blender_pid. Genesis 9 and the transfer's sim_g9.dsa shirt (the
@@ -199,7 +196,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     let dbb = get(&d.summary, "dbbScripts");
     d.check("ROPEWAY_SCRIPTS was the repository's Daz scripts", same_path(&dbb, &json!(scripts)), dbb);
     d.served_and_cleared_check();
-    d.cleanup_checks("real Daz profile and DazScriptServer settings and token unchanged");
+    d.cleanup_checks();
     d.note_new_items();
     d.content_check(since);
     let pid = get(&d.summary, "dazPid");

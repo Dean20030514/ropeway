@@ -215,11 +215,6 @@ pub fn head_shares(turns: &[[f64; 3]], limits: &[[Option<(f64, f64)>; 3]], share
     }
 }
 
-/// Angle (radians) of the rotation from a to b.
-pub fn angle_between(a: &M, b: &M) -> Result<f64> {
-    Ok(axis_angle(&matmul(b, &transpose(a)))?.1)
-}
-
 // ---- files
 
 /// What [`read_capture`] gives

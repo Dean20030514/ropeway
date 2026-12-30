@@ -224,6 +224,14 @@ pub fn sum_f<I: IntoIterator<Item = f64>>(items: I) -> f64 {
     sum(items.into_iter().map(Float)).f()
 }
 
+/// `a / b` for floats: ZeroDivisionError when `b` is 0.
+pub fn fdiv(a: f64, b: f64) -> Result<f64> {
+    if b == 0.0 {
+        return Err(Error::ZeroDivision("float division by zero".into()));
+    }
+    Ok(a / b)
+}
+
 fn is_odd_integer(x: f64) -> bool {
     (x.abs() % 2.0) == 1.0
 }

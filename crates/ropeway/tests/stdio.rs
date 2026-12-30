@@ -3,7 +3,6 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The server as a separate process over stdio (spec/SERVER.md rule S1), with a fake Daz Studio on a thread.
-//! Ported from tests/test_stdio.py (plan item 37).
 
 mod common;
 

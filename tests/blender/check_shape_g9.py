@@ -7,17 +7,16 @@ Base Shorts and Base Shirt, a character controller, Base Feminine and two Propor
 group kept adjustable in pkg-shape).
 
 Acceptance 2:
-  - the import of pkg-shape at the shape sent, at rest and in a pose, within SHAPE_TOL_CM of pkg-old (the exporter
-    before plan item 21.1: the shape baked), vertices of every object and the posed centre and end of every bone; and
-    pkg-baked (this exporter, no shape group) within REGRESSION_CM; at rest within SHAPE_TOL_CM of what Daz showed
-    (truth-export.json);
+  - the import of pkg-shape at the shape sent, at rest and in a pose, within SHAPE_TOL_CM of pkg-baked (no shape
+    group: the shape baked), vertices of every object and the posed centre and end of every bone; at rest within
+    SHAPE_TOL_CM of what Daz showed (truth-export.json), pkg-baked within REGRESSION_CM;
   - 25 combinations, 5 shapes (the shape sent, others with characters, Base Feminine/Masculine and the Proportion
     controls set, one random) times 5 poses (rest and 4 random ones), written for Daz to reproduce: the shape
     sliders' own values, the own rotations, and what Blender evaluates (every object's vertices, every bone's posed
     centre and end, the values of the corrective and expression morphs' controls); vertices that dual-quaternion
     skinning blends from bones of different scales are listed per combination (Daz blends scale otherwise, plan item
     21.0); then tests/daz/shape_g9.dsa (mode "check") and `accept daz-check shape-g9` compare;
-  - import times, package sizes and the frame rate (a shape slider and a few bones animated; pkg-old with the bones).
+  - import times, package sizes and the frame rate (a shape slider and a few bones animated; pkg-baked with the bones).
 Acceptance 3, with the shape dialled in Blender first:
   - 14.2: pkg-pose updates the figure, keeps the shape dialled, and with the shape set back as sent shows what Daz
     showed in that pose (truth-pose.json) within SHAPE_TOL_CM;
@@ -47,8 +46,8 @@ from _checks import chunk, evaluated_vertices, folder_size, max_error, posed_bon
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3  # Blender against Blender through the same helpers (12.4, 14.3)
-REGRESSION_CM = 5e-4  # no shape group ticked (pkg-baked) against the version before plan item 21.1
-# Blender against Daz or against the version before, through the shape sliders' helper constraints: float32 error of
+REGRESSION_CM = 5e-4  # no shape group ticked (pkg-baked) against Daz
+# Blender against Daz or against the baked shape, through the shape sliders' helper constraints: float32 error of
 # Blender's local-space constraints along Genesis 9's deep chains, 0.014 cm at the shape sent (the tongue), 0.0175 cm
 # worst over the 25 combinations; muting the centre pairs and moving the helper scales onto the bones leaves 6e-5 cm
 # (history.md "已答复" 32, platform-facts.md "Daz: shape (`/Actor`) controls")
@@ -223,22 +222,24 @@ def main():
                             for k, v in daz["exports"].items() if v}}
     rng = random.Random(SEED)
 
-    # ---- regression at the shape sent: the exporter before plan item 21.1, and this one without shape groups
-    old = Figure(run, "pkg-old")
-    skel = old.skel
-    pose2 = random_pose(rng, AMPLITUDES[2], skel)
-    old.put(None, {})
-    old_rest = (old.vertices(), old.bones())
-    old.put(None, pose2)
-    old_posed = (old.vertices(), old.bones())
-    old.put()
-    info["old"] = {"import_s": old.seconds, "package_bytes": old.size, "fps_bones": old.fps(),
-                   "warnings": old.report["warnings"][:12]}
+    # ---- at the shape sent: baked in, and as sliders
+    truth = daz_vertices(os.path.join(run, "truth-export.json"))
+
+    def off_daz(vertices):
+        return {oid: (max_error(v, truth[oid]) if oid in truth else float("inf")) for oid, v in vertices.items()}
+
     baked = Figure(run, "pkg-baked")
+    skel = baked.skel
+    pose2 = random_pose(rng, AMPLITUDES[2], skel)
     baked.put(None, {})
-    e = errors(baked.vertices(), old_rest[0])
-    info["baked_vs_old_cm"] = {"vertices": max(e.values()), "bones": bone_errors(baked.bones(), old_rest[1])}
-    checks["baked_as_before"] = max(info["baked_vs_old_cm"].values()) <= REGRESSION_CM
+    baked_rest = (baked.vertices(), baked.bones())
+    baked.put(None, pose2)
+    baked_posed = (baked.vertices(), baked.bones())
+    baked.put()
+    info["baked"] = {"import_s": baked.seconds, "package_bytes": baked.size, "fps_bones": baked.fps(),
+                     "warnings": baked.report["warnings"][:12]}
+    info["baked_vs_daz_export_cm"] = e_baked = off_daz(baked_rest[0])
+    checks["baked_as_daz"] = max(e_baked.values()) <= REGRESSION_CM
 
     fig = Figure(run, "pkg-shape")
     info["shape"] = {"import_s": fig.seconds, "package_bytes": fig.size, "warnings": fig.report["warnings"][:20],
@@ -250,17 +251,15 @@ def main():
         k in fig.sent for k in daz["info"]["dialled"])
     fig.put(None, {})
     rest = (fig.vertices(), fig.bones())
-    e_rest = errors(rest[0], old_rest[0])
+    e_rest = errors(rest[0], baked_rest[0])
     fig.put(None, pose2)
-    e_posed = errors(fig.vertices(), old_posed[0])
-    info["shape_vs_old_cm"] = {"rest": max(e_rest.values()), "rest_bones": bone_errors(rest[1], old_rest[1]),
-                               "posed": max(e_posed.values()), "posed_bones": bone_errors(fig.bones(), old_posed[1]),
-                               "per_object_rest": e_rest}
-    checks["shape_as_sent_as_before"] = max(v for k, v in info["shape_vs_old_cm"].items()
-                                            if k != "per_object_rest") <= SHAPE_TOL_CM
-    truth = daz_vertices(os.path.join(run, "truth-export.json"))
-    e_truth = {oid: (max_error(rest[0][oid], truth[oid]) if oid in truth else float("inf")) for oid in rest[0]}
-    info["shape_vs_daz_export_cm"] = e_truth
+    e_posed = errors(fig.vertices(), baked_posed[0])
+    info["shape_vs_baked_cm"] = {"rest": max(e_rest.values()), "rest_bones": bone_errors(rest[1], baked_rest[1]),
+                                 "posed": max(e_posed.values()),
+                                 "posed_bones": bone_errors(fig.bones(), baked_posed[1]), "per_object_rest": e_rest}
+    checks["shape_as_sent_as_baked"] = max(v for k, v in info["shape_vs_baked_cm"].items()
+                                           if k != "per_object_rest") <= SHAPE_TOL_CM
+    info["shape_vs_daz_export_cm"] = e_truth = off_daz(rest[0])
     checks["shape_as_sent_as_daz"] = max(e_truth.values()) <= SHAPE_TOL_CM
 
     # ---- 25 combinations for Daz

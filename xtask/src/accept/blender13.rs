@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 13 acceptance, Blender side (spec/SERVER.md rule B19, with B3, B6 and B8), ported from
-//! tests/blender/accept_item13.py (plan item 37).
+//! Plan item 13 acceptance, Blender side (spec/SERVER.md rule B19, with B3, B6 and B8).
 //!
 //! `cargo xtask accept blender 13 [--only window,background] [--versions 5.2,5.3]`
 //!

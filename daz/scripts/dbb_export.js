@@ -806,13 +806,32 @@ function makeSliderDrivenTest(sliderIds) {
     };
 }
 
+function directDrivers(prop) {
+    // the properties prop takes its value from: ERC links, a link, and the one it follows (projected morphs on fitted
+    // items follow the figure's morph of the same name, JCMs included)
+    const out = [];
+    const n = prop.getNumControllers ? prop.getNumControllers() : 0;
+    for (let i = 0; i < n; i++) {
+        const c = prop.getController(i);
+        if (c && c.getProperty) {
+            out.push(c.getProperty());
+        }
+    }
+    if (prop.isLinked && prop.isLinked() && prop.getLinkProperty) {
+        out.push(prop.getLinkProperty());
+    }
+    if (prop.getFollowProperty) {
+        out.push(prop.getFollowProperty());
+    }
+    return out.filter(function (p) { return !!p; });
+}
+
 function makeDrivenTest(isSource) {
-    // test(prop): whether one of the properties prop takes its value from (ERC links, a link, a follow link), or one
-    // of theirs, and so on, is a source (isSource(p)).
+    // test(prop): whether one of prop's direct drivers, or one of theirs, and so on, is a source (isSource(p)).
     const memo = {};
 
     function test(prop, depth) {
-        if (!prop || depth > 16) {
+        if (depth > 16) {
             return false;
         }
         const owner = prop.getOwner ? prop.getOwner() : null;
@@ -822,42 +841,24 @@ function makeDrivenTest(isSource) {
         }
         memo[key] = false; // cycle guard
         let result = false;
-        const drivers = [];
-        const n = prop.getNumControllers ? prop.getNumControllers() : 0;
-        for (let i = 0; i < n; i++) {
-            const c = prop.getController(i);
-            if (c && c.getProperty) {
-                drivers.push(c.getProperty());
-            }
-        }
-        if (prop.isLinked && prop.isLinked() && prop.getLinkProperty) {
-            drivers.push(prop.getLinkProperty());
-        }
-        // projected morphs on fitted items follow the figure's morph of the same name (JCMs included)
-        if (prop.getFollowProperty) {
-            drivers.push(prop.getFollowProperty());
-        }
+        const drivers = directDrivers(prop);
         for (let i = 0; i < drivers.length && !result; i++) {
-            const p = drivers[i];
-            if (p) {
-                result = isSource(p) || test(p, depth + 1);
-            }
+            result = isSource(drivers[i]) || test(drivers[i], depth + 1);
         }
         memo[key] = result;
         return result;
     }
 
-    return function (prop) { return test(prop, 0); };
+    return function (prop) { return !!prop && test(prop, 0); };
 }
 
 function makeDriverKeys(keyOf) {
-    // keys(prop): { key: true } for every property prop takes its value from (ERC links, a link, a follow link), or
-    // one of theirs, and so on, prop itself included, that keyOf(p) gives a key for. One walk for all the keys, where
-    // makeDrivenTest() would walk once per key (shapeGroups()).
+    // keys(prop): { key: true } for prop, its direct drivers, theirs, and so on, that keyOf(p) gives a key for. One
+    // walk for all the keys, where makeDrivenTest() would walk once per key (shapeGroups()).
     const memo = {};
 
     function keys(prop, depth) {
-        if (!prop || depth > 16) {
+        if (depth > 16) {
             return {};
         }
         const owner = prop.getOwner ? prop.getOwner() : null;
@@ -871,27 +872,13 @@ function makeDriverKeys(keyOf) {
         if (own) {
             out[own] = true;
         }
-        const drivers = [];
-        const n = prop.getNumControllers ? prop.getNumControllers() : 0;
-        for (let i = 0; i < n; i++) {
-            const c = prop.getController(i);
-            if (c && c.getProperty) {
-                drivers.push(c.getProperty());
-            }
-        }
-        if (prop.isLinked && prop.isLinked() && prop.getLinkProperty) {
-            drivers.push(prop.getLinkProperty());
-        }
-        if (prop.getFollowProperty) {
-            drivers.push(prop.getFollowProperty());
-        }
-        drivers.forEach(function (p) {
+        directDrivers(prop).forEach(function (p) {
             Object.keys(keys(p, depth + 1)).forEach(function (k) { out[k] = true; });
         });
         return out;
     }
 
-    return function (prop) { return keys(prop, 0); };
+    return function (prop) { return prop ? keys(prop, 0) : {}; };
 }
 
 function controlIdOf(prop) {
@@ -4002,7 +3989,7 @@ function exportPackageNow(opts, made) {
     const candidatesOf = {}; // a slider update measures the rest shape with every one of them at 0
     const none = [];
     entries.forEach(function (e) {
-        if (e.type !== "figure" || e.conform || opts.correctives === false) {
+        if (e.type !== "figure" || e.conform) {
             return;
         }
         const chosen = {};
@@ -4028,7 +4015,7 @@ function exportPackageNow(opts, made) {
     }
 
     // pose-driven correctives, expression morphs, driven channels, slider offsets and joint centres of every root
-    // figure, and fitted figures' own (opts.correctives false: none)
+    // figure, and fitted figures' own
     let t = Date.now();
     const corrOf = {};
     const correctiveNames = [];
@@ -4055,7 +4042,7 @@ function exportPackageNow(opts, made) {
         }
         return out;
     }
-    const figures = entries.filter(function (e) { return e.type === "figure" && opts.correctives !== false; });
+    const figures = entries.filter(function (e) { return e.type === "figure"; });
     // the root figures first: their shape sliders that move nothing of the figure itself are left out before the
     // fitted figures read the sliders (they stay baked, spec/FORMAT.md "Sliders")
     figures.filter(function (e) { return !e.conform; }).concat(figures.filter(function (e) { return !!e.conform; }))

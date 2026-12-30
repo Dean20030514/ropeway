@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check scale <run>`: checks the scale and inherits_scale rule of dbb-format's pose.rs against a
-//! tests/daz/probe_scale.dsa run (live Daz data; the data stays in work/). (was tests/daz/check_scale.py)
+//! tests/daz/probe_scale.dsa run (live Daz data; the data stays in work/).
 //!
 //! For every pose, pose::world_matrices puts every bone's centre and end within TOL of Daz's, the channels
 //! pose::channels_from_world reads back from Daz's matrices give Daz's matrices again and Daz's own scale values, and the

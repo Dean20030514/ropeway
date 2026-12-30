@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! spec/FORMAT.md record tables and `schema::RECORDS` must say the same thing. (was tests/test_spec_sync.py)
+//! spec/FORMAT.md record tables and `schema::RECORDS` must say the same thing.
 
 use dbb_format::schema;
 use dbb_format::text::{self, repr_str};

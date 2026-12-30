@@ -5,9 +5,10 @@
 //! `cargo xtask check [--only-this-python] [--require-blender]`: all of the repository's tests. First everything they need
 //! is built: the Python module dbb_format (`pymodule.rs`, into build/python/), ropeway.exe and the Rust tests. Then they
 //! run at once (one after another on a computer with few processors): the Rust tests (`cargo test`) of every crate in
-//! groups, and every `tests/test_*.py` with this Python (`python` on PATH) and with the Python inside each installed
-//! Blender (5.2, 5.3; `blender.rs` says where). Each one's output is printed whole when all have ended, always in that
-//! order. One that failed does not stop the rest. Exit code 0 = all passed.
+//! groups, and every `tests/test_*.py` with this Python (`python` on PATH) and with the Python inside the installed
+//! Blenders (5.2, 5.3; `blender.rs` says where), once for each Python version: both have 3.13 (root plan item 126). Each
+//! one's output is printed whole when all have ended, always in that order. One that failed does not stop the rest. Exit
+//! code 0 = all passed.
 //!
 //! Starts no Blender, only its bundled interpreter: the extension's module must load in Blender's Python 3.13. A Blender
 //! not found is skipped with a warning, or fails with --require-blender (CI). The Python tests get `ROPEWAY_XTASK` (this
@@ -89,8 +90,38 @@ fn build(groups: &[(&str, &[&str])]) -> Result<(), String> {
     Ok(())
 }
 
-/// The interpreters to test with: a label, and the program (None: not found, which fails).
-fn interpreters(only_this: bool, require: bool) -> Vec<(String, Option<PathBuf>)> {
+/// An interpreter to test with: a label, and the program (None: not found, which fails).
+type Interpreter = (String, Option<PathBuf>);
+
+/// The version of the Python `exe` ("3.13.9"; "" when it does not start).
+fn python_version(exe: &Path) -> String {
+    Command::new(exe)
+        .args(["-I", "-c", "import sys; print(sys.version.split()[0])"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// `found` without the ones whose Python has the same major and minor version as one before: the compiled module and
+/// the standard library are the same there. One that is missing or does not start stays, and fails.
+fn one_of_each_version(found: Vec<Interpreter>, version: impl Fn(&Path) -> String) -> Vec<Interpreter> {
+    let mut seen: Vec<(String, String)> = Vec::new();
+    let mut kept = Vec::new();
+    for (label, exe) in found {
+        let full = exe.as_deref().map(&version).unwrap_or_default();
+        let short = full.splitn(3, '.').take(2).collect::<Vec<_>>().join(".");
+        if let Some((_, first)) = seen.iter().find(|(v, _)| !short.is_empty() && *v == short) {
+            println!("{label} is {full}: the same Python as {first}, tested once");
+            continue;
+        }
+        seen.push((short, label.clone()));
+        kept.push((label, exe));
+    }
+    kept
+}
+
+/// The interpreters there are; which of them run: one_of_each_version.
+fn interpreters(only_this: bool, require: bool) -> Vec<Interpreter> {
     let python = util::python();
     if python.is_none() {
         println!("python not found on PATH");
@@ -126,11 +157,7 @@ fn collected(title: String, command: &mut Command) -> (bool, String) {
 
 /// The Python tests with the interpreter `exe`.
 fn python_tests(label: &str, exe: &Path) -> (bool, String) {
-    let version = Command::new(exe)
-        .args(["-I", "-c", "import sys; print(sys.version.split()[0])"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
+    let version = python_version(exe);
     let mut tests = Command::new(exe);
     // into a pipe Python 3.13 writes the console's code page: ask for UTF-8 (under -I it reads no variable)
     tests.args(["-X", "utf8", "-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]);
@@ -191,7 +218,7 @@ pub fn main(args: &[String]) -> u8 {
         println!("FAILED: {e}");
         return 1;
     }
-    let interpreters = interpreters(only_this, require);
+    let interpreters = one_of_each_version(interpreters(only_this, require), python_version);
     let mut parts = Vec::new();
     for (label, packages) in groups {
         if packages != SERVER {
@@ -268,6 +295,27 @@ mod tests {
         assert_eq!(named, there);
         assert_eq!(parts.len(), SLOW.len() + 1);
         assert_eq!(parts.iter().filter(|(_, args)| args.iter().any(|a| a == "--bins")).count(), 1);
+    }
+
+    /// Two Blenders with one Python are one run; what is missing or does not start still counts as one, and fails.
+    #[test]
+    fn each_python_version_runs_once() {
+        let version = |exe: &Path| match exe.to_str().unwrap() {
+            "this" => "3.15.1",
+            "5.2" => "3.13.9",
+            "5.3" => "3.13.11",
+            "5.4" => "3.14.0",
+            _ => "",
+        }.to_string();
+        let run = |names: &[&str]| -> Vec<String> {
+            let found = names.iter().map(|n| (n.to_string(), (*n != "gone").then(|| PathBuf::from(n)))).collect();
+            one_of_each_version(found, version).into_iter().map(|(label, _)| label).collect()
+        };
+        assert_eq!(run(&["this", "5.2", "5.3"]), ["this", "5.2"]);
+        assert_eq!(run(&["this", "5.2", "5.3", "5.4"]), ["this", "5.2", "5.4"]);
+        assert_eq!(run(&["this", "gone", "5.3"]), ["this", "gone", "5.3"]);
+        assert_eq!(run(&["this", "gone", "gone"]), ["this", "gone", "gone"]);
+        assert_eq!(run(&["broken", "broken"]), ["broken", "broken"]);
     }
 
     /// A lane that fails, cannot start or breaks off is named, in order, and the others still count.

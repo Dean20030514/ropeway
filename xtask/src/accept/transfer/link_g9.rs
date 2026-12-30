@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check link-g9 <Daz run folder>` (plan item 7): checks a tests/daz/link_g9.dsa run against what
-//! tests/blender/link_g9.py expected; `accept link` starts it through daz-run --then-check. (was
-//! tests/daz/check_link_g9.py)
+//! tests/blender/link_g9.py expected; `accept link` starts it through daz-run --then-check.
 //!
 //! Per Blender version (5.2, 5.3):
 //!   - Send to Blender reached a listening Blender, which imported the figure and replied (first round through the

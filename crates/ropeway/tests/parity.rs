@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Fixed sessions with a server process: ropeway.exe writes byte for byte what tests/golden/session-<app>.txt holds,
-//! first recorded from the Python server it replaced (0.2.0, plan item 30; results compact since item 40). Ported
-//! from tests/test_parity.py and tests/parity_session.py (plan item 37).
+//! first recorded from the Python server it replaced (0.2.0, plan item 30; results compact since item 40).
 //!
 //! A session records every line the server writes to stdout, in order, then replaces what differs between runs: the
 //! mailbox and content folders, times, confirmation tokens and the self-check's command (which names the program that

@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 5a [--only main,missing,cameras] [--repo-scripts]`: plan item 5a's
-//! acceptance, Daz side, in isolated Daz Studio instances (heavy: up to three Daz runs, one with Genesis 9). Ported from
-//! tests/daz/accept_item5a.py and check_item5a.py (plan item 37); what the Daz sides of items 5a to 5d share is here.
+//! acceptance, Daz side, in isolated Daz Studio instances (heavy: up to three Daz runs, one with Genesis 9). What the
+//! Daz sides of items 5a to 5d share is here.
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Each run goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 5a`:
@@ -15,10 +15,10 @@
 //!       run's export may add.
 //!   cameras (instance McItem5aCams): ROPEWAY_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given
 //!       as nodes, a point light and all_lights.
-//! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
-//! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
-//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
-//! work/daz-runs/item5a-<time>.json; exit 0 = everything passed, 3 = a Daz is open (never closed here).
+//! Afterwards, with Daz closed: the scene script cleared the scene, the real profile is unchanged, and the instance
+//! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the
+//! DLL's built-in copy (not for the final acceptance). Writes work/daz-runs/item5a-<time>.json; exit 0 = everything
+//! passed, 3 = a Daz is open (never closed here).
 //!
 //! The check, with the run's job.json:
 //!   mode "main": loads Genesis 9 and a shirt (read only), exports them with export_to_blender into <run>/pkg-mcp and
@@ -89,7 +89,7 @@ pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, insta
     let wanted = if with_transfer { scripts.as_str() } else { "no-dbb-scripts" };
     d.check("ROPEWAY_SCRIPTS was what this run is about", py_str(&dbb).ends_with(wanted), dbb);
     d.served_checks();
-    d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
+    d.cleanup_checks();
     let checks = d.record.shift_remove("checks").and_then(|c| c.as_array().cloned()).unwrap_or_default();
     if let Value::Array(all) = record.entry("checks").or_insert_with(|| json!([])) {
         for mut c in checks {

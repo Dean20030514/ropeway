@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Array files: the large arrays of an Object in objects/<id>.bin (spec/FORMAT.md "Array files"; plan item 15.3).
-//! (was tests/test_arrays.py; dbb-synth's samples from common/samples.rs)
+//! (dbb-synth's samples from common/samples.rs)
 
 mod common;
 

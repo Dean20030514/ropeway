@@ -2,9 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Validator: the cross-field rules of FORMAT.md from rule 18 on, and lists checked as a whole (plan item 15.1). (was
-//! tests/test_schema.py: RuleTest from test_18_strands on, and BlockCheckTest; RuleTest's earlier tests are in
-//! schema.rs)
+//! Validator: the cross-field rules of FORMAT.md from rule 18 on, and lists checked as a whole (plan item 15.1).
+//! The rules before 18 are in schema.rs.
 //!
 //! Test names drop Python's `test_`; RuleTest's `test_<n>_<what>` is `rule_<n>_<what>` (a Rust name cannot start
 //! with a digit), as in schema.rs. Its test_30_look_at checks look_at alone: it is in
@@ -1143,9 +1142,8 @@ fn numbers_reject_bool_and_nan() {
 // ------------------------------------------------------------------ BlockCheckTest: plan item 15.1, lists checked
 // as a whole give the errors the item-by-item checks give.
 //
-// The Python validator checked a list as a whole first (`_block_ok`) and the tests compared it with the item checks
-// by replacing `_block_ok`. Here a plain list is checked item by item, and what is checked as a whole is an array read
-// from an array file (`Value::Arr`: item by item only when the whole-array check finds a problem). So each test gives
+// A plain list is checked item by item; what is checked as a whole is an array read from an array file
+// (`Value::Arr`: item by item only when the whole-array check finds a problem). So each test gives
 // the cube figure's arrays both ways, as lists and as the arrays the reader gives for the same values (where an array
 // file can hold them), and the errors must be the same.
 
@@ -1287,9 +1285,6 @@ fn valid_lists_pass_as_a_whole() {
     let root = d2b();
     let fig = get(&root, FIG);
     let lists = block_arrays(&root);
-    for (path, type_) in &lists {
-        assert!(schema::block_ok(get(fig, path), type_).expect("block_ok raised"), "{path}");
-    }
     assert_valid(&root, "as lists (item by item)");
     // as the reader gives them: the figure's array file written and read back
     let (rec, data) = arrays::encode(fig.clone()).expect("encode raised");
@@ -1305,7 +1300,6 @@ fn valid_lists_pass_as_a_whole() {
             continue;
         }
         assert!(matches!(v, Value::Arr(_)) && v.py_eq(get(fig, path)), "{path}: read back as {}", v.repr());
-        assert!(schema::block_ok(v, type_).expect("block_ok raised"), "{path} read from the array file");
         // what the tests below give as read is what the reader gives
         assert_eq!(format!("{:?}", get(&read, &format!("{FIG}/{path}"))), format!("{v:?}"), "{path}");
     }

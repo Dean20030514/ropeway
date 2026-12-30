@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Lights, dome, sky and tone mapping against what Iray and Cycles rendered. (was tests/test_lights.py)
+//! Lights, dome, sky and tone mapping against what Iray and Cycles rendered.
 
 // Plan item 19.2. Iray: tests/daz/light_compare.dsa (DS 6.26, runs 20261209-051337 and -052318) and
 // `accept daz-check light-fit`; Cycles: tests/blender/light_units.py.
@@ -273,6 +273,14 @@ fn ies_against_iray() {
     }
 }
 
+/// The profile the importer gives the emission of the Blender spot for `rec` (blender/ropeway/lighting.py), `degrees`
+/// from its axis.
+fn spot_profile(rec: &Value, degrees: f64) -> f64 {
+    let b = blender(rec);
+    let (edge, c) = (fl(&b, "spot_cos"), degrees.to_radians().cos());
+    if c <= edge { 0.0 } else { ((c - edge) / (1.0 - edge)).powf(fl(&b, "beam_exponent")) }
+}
+
 #[test]
 fn spot_profile_against_iray() {
     // Iray's spot (plane under the light, normalized to the axis): (spread, exponent) -> {degrees: value}
@@ -286,7 +294,7 @@ fn spot_profile_against_iray() {
     for (spread, e, points) in measured {
         let rec = light(json!({"kind": "spot", "spread_angle": spread, "beam_exponent": e}));
         for &(deg, want) in points {
-            let got = L::spot_profile(&rec, Int(deg)).unwrap();
+            let got = spot_profile(&rec, deg as f64);
             assert!((got - want).abs() < 0.035, "spread {spread}, exponent {e}, angle {deg}: {got} vs {want}");
         }
     }
@@ -303,11 +311,7 @@ fn plain_spot_ignores_beam_exponent() {
     for e in [1.0, 20.0] {
         assert_eq!(fl(&blender(&plain(e)), "beam_exponent"), 4.0, "exponent {e}");
         assert_eq!(fl(&blender(&plain(e)), "energy"), fl(&blender(&plain(4.0)), "energy"), "exponent {e}");
-        assert_eq!(
-            L::spot_profile(&plain(e), Float(20.0)).unwrap(),
-            L::spot_profile(&plain(4.0), Float(20.0)).unwrap(),
-            "exponent {e}"
-        );
+        assert_eq!(spot_profile(&plain(e), 20.0), spot_profile(&plain(4.0), 20.0), "exponent {e}");
     }
     let photometric = light(json!({"kind": "spot", "spread_angle": 90.0, "beam_exponent": 20.0}));
     assert_eq!(fl(&blender(&photometric), "beam_exponent"), 20.0);

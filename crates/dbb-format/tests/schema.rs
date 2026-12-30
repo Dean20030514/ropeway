@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Validator: every field of every record (generated), and the cross-field rules of FORMAT.md up to rule 17
-//! (schema_rules.rs has the others). (was tests/test_schema.py; dbb-synth's samples come from common/samples.rs)
+//! (schema_rules.rs has the others). (dbb-synth's samples come from common/samples.rs)
 
 mod common;
 use common::*;
@@ -269,8 +269,8 @@ fn samples_are_valid_in_strict_mode() {
 
 #[test]
 fn samples_use_every_record() {
-    // Block is the form of some arrays inside object files (spec/FORMAT.md "Array files"); readers replace it
-    // before validating, so the array tests check it (was tests/test_arrays.py)
+    // Block is the form of some arrays inside object files (spec/FORMAT.md "Array files"); readers replace it before
+    // validating, so the array tests check it
     let roots = roots();
     let used: BTreeSet<&str> = instances(&roots).iter().map(|i| i.record).collect();
     let all: BTreeSet<&str> = RECORDS.iter().map(|(name, _)| *name).filter(|name| *name != "Block").collect();

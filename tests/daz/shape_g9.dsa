@@ -8,9 +8,9 @@
 //   mode "export": dials the shape SEND gives (a character controller, Base Feminine, Proportion Head and Foot Size),
 //                  lists dbb_export.js shapeGroups() (what the Send to Blender dialog shows) and builds the dialog's
 //                  shape group widgets without showing them; exports pkg-figure (every shape group kept adjustable);
-//                  loads the G9 Base Shirt and exports pkg-shape (the whole family, every shape group), pkg-baked (no
-//                  group: everything baked) and, with the exporter of job.oldExporter (the one before plan item 21.1),
-//                  pkg-old; records what Daz shows in truth-export.json. Plan items 12.4, 14.2 and 14.3: pkg-attach
+//                  loads the G9 Base Shirt and exports pkg-shape (the whole family, every shape group) and pkg-baked
+//                  (no group: everything baked); records what Daz shows in truth-export.json. Plan items 12.4, 14.2
+//                  and 14.3: pkg-attach
 //                  (the shirt alone: fitted_to names Genesis 9), pkg-pose (POSE only, poseOnly) and truth-pose.json,
 //                  pkg-topup (one pose control group added, slidersOnly) and pkg-full (the whole family with the shape
 //                  groups and that group), and a slider update with a shape group, which the exporter must refuse.
@@ -38,7 +38,7 @@
 //   point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
 //   `accept daz-check shape-g9`, `accept daz-check apply-g9` and tests/blender/check_shape_g9.py.
 // Run: cargo xtask daz-run transfer --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json>
-//      --timeout 2400, job.json {"mode": "export", "oldExporter": "<dbb_export.js from before plan item 21.1>"},
+//      --timeout 2400, job.json {"mode": "export"},
 //      {"mode": "check", "combos": ["<run>/shape-combos-5.2.5 LTS.json", ...]}, {"mode": "apply"} or
 //      {"mode": "back", "combos": ["<apply run>/apply-combos-5.2.5 LTS.json", ...]}
 (function () {
@@ -347,10 +347,6 @@
         out.info.family = [fig].concat(followersOf(fig)).map(function (n) { return String(n.getName()); });
         exportTo("pkg-shape", [fig], keys);
         exportTo("pkg-baked", [fig], []);
-        step("oldExporter", function () {
-            if (!job.oldExporter) { throw new Error("job.oldExporter is not set"); }
-            exportTo("pkg-old", [fig], [], {}, require(job.oldExporter));
-        });
         exportTo("pkg-attach", [shirt], keys);
         step("truth", function () { dbb.writeText(dir + "/truth-export.json", record("export", [])); });
         // 14.3: the smallest pose control group, added; and refused with a shape group

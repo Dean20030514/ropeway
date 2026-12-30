@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `arkit`: the ARKit names and the sliders of Genesis 9, 8.1, 8 and 3 they reach (spec/FORMAT.md "ARKit names", plan
-//! item 9.3, root plan item 107; was tests/test_arkit.py, plan item 29.3).
+//! item 9.3, root plan item 107).
 
 mod common;
 

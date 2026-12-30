@@ -3,9 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! DSON morph assets, pose and shape presets and clothing props (`dson`), checked against the shapes of files Daz
-//! Studio ships (spec/FORMAT.md; was tests/test_dson.py, plan item 29.3). The shapes here come from such files: change
-//! them only after looking at those files again (read only, never copied into the repository). dbb-synth's
-//! figure and manifest come from `common/samples.rs`.
+//! Studio ships (spec/FORMAT.md). The shapes here come from such files: change them only after looking at those files
+//! again (read only, never copied into the repository). dbb-synth's figure and manifest come from `common/samples.rs`.
 
 mod common;
 

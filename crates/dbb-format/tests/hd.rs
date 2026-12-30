@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The binary HD shape file (spec/FORMAT.md "HD shapes", crates/dbb-format/src/hd.rs), rule 19 and the package checks.
-//! (was tests/test_hd.py; dbb-synth's samples from common/samples.rs)
+//! (dbb-synth's samples from common/samples.rs)
 
 mod common;
 

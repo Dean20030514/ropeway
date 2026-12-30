@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Blenders for the live checks (ported from the Run and Instance of tests/blender/accept_item3.py, plan item 37).
-//! Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the run folder (made before it
-//! starts: Blender ignores one that does not exist), its own TEMP and TMP (Blender saves quit.blend and autosaves
-//! there, where they would replace the user's own), the run's mailbox and a presence log in its folder
-//! (presence-log.jsonl through ROPEWAY_PRESENCE_LOG: who wrote each presence, when, the errors; plan item 50). Each one
-//! runs in a job object, so a run that ends early leaves none of them, nor what they started, behind. Blenders this
-//! run did not start are never touched; those that come or go meanwhile (other sessions) are a note, not a failure.
+//! Blenders for the live checks. Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the
+//! run folder (made before it starts: Blender ignores one that does not exist), its own TEMP and TMP (Blender saves
+//! quit.blend and autosaves there, where they would replace the user's own), the run's mailbox and a presence log in
+//! its folder (presence-log.jsonl through ROPEWAY_PRESENCE_LOG: who wrote each presence, when, the errors; plan item
+//! 50). Each one runs in a job object, so a run that ends early leaves none of them, nor what they started, behind.
+//! Blenders this run did not start are never touched; those that come or go meanwhile (other sessions) are a note, not
+//! a failure.
 
 use super::client::append;
 use super::{Record, panic_text, read_json, tail, wait_until};

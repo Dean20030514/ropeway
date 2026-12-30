@@ -4,18 +4,17 @@
 
 //! `cargo xtask accept daz 12 [--blender 5.2|5.3] [--repo-scripts]`: plan item 12's acceptance,
 //! send_to_blender and send_to_daz with both programs open (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2
-//! with --blender 5.2, started from its check). Ported from tests/daz/accept_item12.py and check_item12.py (plan item
-//! 37); the driver and the Blender its check starts are shared with items 25, 33 and 34.
+//! with --blender 5.2, started from its check). The
+//! driver and the Blender its check starts are shared with items 25, 33 and 34.
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Item 12 changes only the server, so the
 //! installed plugin is what it checks. The run goes through daz-run (instance Mc<Item>, removed afterwards) with
-//! tests/daz/item5a_scene.dsa, ROPEWAY_SCRIPTS = the transfer's Daz scripts
-//! and the check `accept daz-check <item>`, which starts that Blender in a throwaway profile on the run's mailbox
-//! (tests/blender/item5a_scene.py, with crate::live::blender's isolation). Content
-//! is read from the user's content library, never written there; packages and the content directory the morph goes to
-//! are in the run folder. Afterwards, with Daz closed: the scene script cleared the scene, the real profile and
-//! DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone. --repo-scripts
-//! runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS). Writes work/daz-runs/item<item>-<time>.json; exit 0 = everything
+//! tests/daz/item5a_scene.dsa, ROPEWAY_SCRIPTS = the transfer's Daz scripts and the check `accept daz-check <item>`,
+//! which starts that Blender in a throwaway profile on the run's mailbox (tests/blender/item5a_scene.py, with
+//! crate::live::blender's isolation). Content is read from the user's content library, never written there; packages
+//! and the content directory the morph goes to are in the run folder. Afterwards, with Daz closed: the scene script
+//! cleared the scene, the real profile is unchanged, and the instance folder and key are gone. --repo-scripts runs the
+//! repository's tool script (ROPEWAY_TOOL_SCRIPTS). Writes work/daz-runs/item<item>-<time>.json; exit 0 = everything
 //! passed, 3 = a Daz is open (never closed here).
 //!
 //! Item 12's check (rule S18):

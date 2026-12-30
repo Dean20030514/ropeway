@@ -5,8 +5,8 @@
 //! `accept daz-check undo-clothing <run> [--baseline <run before a change>]`: checks a tests/daz/undo_clothing.dsa run:
 //! undoing a load that fitted clothing leaves no unfitted prop behind, puts the figure's pose and everything else the
 //! enclosing hold recorded back, and leaves the fitted clothing (it is not undoable: spec/FORMAT.md "Clothing"); Load
-//! from Blender is one undo step; the fit is the loader's usual one. With --baseline the fit in the hold case must equal
-//! that run's (same scene history). (was tests/daz/check_undo_clothing.py)
+//! from Blender is one undo step; the fit is the loader's usual one. With --baseline the fit in the hold case must
+//! equal that run's (same scene history).
 
 use super::{Steps, items, num, read, refuse, run_folder};
 use crate::live::{at, py_eq, truthy};

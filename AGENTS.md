@@ -53,7 +53,6 @@ paths are from the repository root. Read the plan (`docs/ai/agents/plan.md`) bef
 - Nothing here uses DazScriptServer (user decisions 2026-12-05). Never read or regenerate its API token
   (`%USERPROFILE%\.daz3d\dazscriptserver_token.txt`) and never change its settings
   (`HKCU\Software\DAZ 3D\DazScriptServer`; no `setPort`): isolated instances share both with the user's real Daz.
-  `cargo xtask daz-run` fails a run that changed either.
 - Live checks in Daz run in isolated instances only, `-instanceName <prefix><Name>` through `cargo xtask daz-run`; read
   `docs/ai/agents/live-testing.md` first. Prefixes: `Mc` the AI tools' (`daz-run ai`), `Bx` the transfer's (`daz-run
   transfer`), `Zh` DAZ汉化's. After the round remove every `Studio6 [<prefix>*]` folder and `Studio6[<prefix>*]` registry
@@ -84,7 +83,7 @@ one at a time (below).
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (builds `ropeway.exe` and `build\python\dbb_format.pyd`, then at once `cargo test` and `tests\test_*.py` with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Before every commit | `cargo xtask check` (builds `ropeway.exe` and `build\python\dbb_format.pyd`, then at once `cargo test` and `tests\test_*.py` with this Python and with Blender's, each version once; starts no Blender) |
 | One test | Rust: `cargo test -p dbb-format --test schema`; Python: `python -I -m unittest discover -s tests -p test_core.py` (after `cargo xtask pymodule`, which builds the module it imports) |
 | The Daz plugin and its C++ tests (heavy) | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`; VS 2026; into `build\daz-plugin\Release`; installs nothing) |
 | The Blender extension | `cargo xtask build-blender-ext [--out <folder>] [--zip]` (into `build\ropeway`; `--zip`, heavy: Blender 5.3 validates and zips it into `dist\` and tries it in a throwaway profile) |
@@ -102,8 +101,8 @@ one at a time (below).
   real Blenders. Tests add `--home <temp> --content-dir <temp> --daz-plugins <temp>` and set `CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`, `DSH_HOME` and `BLENDER_USER_RESOURCES`; a step whose location is not redirected is refused.
 - `accept install` installs, uses, repairs and removes the release zip in throwaway homes (into `work\install-runs\`;
-  isolated Daz runs without `--no-daz`). Its Daz part, `accept menu` and `accept link --installed` exit 2 while
-  `Scripts\Ropeway` is in a real content directory, as it is since 2026-12-24.
+  isolated Daz runs without `--no-daz`). Its Daz part, `accept menu` and `accept link --installed` exit 2 unless the
+  `Scripts\Ropeway` in the real content directory has the same files as theirs.
 - CI (`.github\workflows\ci.yml`, Linux) runs `cargo xtask check --require-blender`. The server and most of `accept` are
   Windows only. Blender's folders: `xtask/src/blender.rs`, `ROPEWAY_BLENDER_ROOT`.
 

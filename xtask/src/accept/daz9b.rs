@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 9b [--repo-scripts]`: plan item 9b's acceptance in an isolated Daz Studio instance (heavy:
-//! one Daz run with Genesis 9). Ported from tests/daz/accept_item9b.py and check_item9b.py (plan item 37).
+//! one Daz run with Genesis 9).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run goes through daz-run (instance
 //! McItem9b, removed afterwards) with Daz's prompts on, so a dialog that saving or exporting would show is met for real
@@ -14,12 +14,11 @@
 //! the confirmation (S16) with a call that it stops, and compares what they say with what Daz Studio reads, one undo
 //! step per change included. The exported models are deleted at the end (their sizes are in the record). Saving adds
 //! the scenes to Daz Studio's recent files in the real profile, which daz-run puts back. Afterwards, with Daz closed:
-//! the scene script cleared the scene (nothing to save), the real profile and DazScriptServer's settings and token file
-//! are unchanged or put back, and the instance folder and key are gone. Daz's own welcome (sign-in) wizard is left
-//! unanswered: daz-run then kills this instance after 90 s. --repo-scripts runs the repository's tool script
-//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
-//! work/daz-runs/item9b-<time>.json; exit 0 = everything passed, 3 = a Daz is open. Rules: spec/SERVER.md (named in
-//! each check).
+//! the scene script cleared the scene (nothing to save), the real profile is unchanged or put back, and the instance
+//! folder and key are gone. Daz's own welcome (sign-in) wizard is left unanswered: daz-run then kills this instance
+//! after 90 s. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in
+//! copy (not for the final acceptance). Writes work/daz-runs/item9b-<time>.json; exit 0 = everything passed, 3 = a Daz
+//! is open. Rules: spec/SERVER.md (named in each check).
 
 use super::daz::{DazCheck, Step, Stop, app_tools, drive_prompted, run_steps_with};
 use super::daz4a::{FIGURE, SHIRT, ours};
@@ -35,7 +34,7 @@ const CONFIRMED: [&str; 3] = ["export_file", "save_scene", "delete_nodes"];
 const MADE_UP: &str = "0123456789abcdef0123456789abcdef";
 
 pub fn main(args: Vec<String>) -> u8 {
-    drive_prompted(args, "9b", "real profile and DazScriptServer settings and token unchanged or put back")
+    drive_prompted(args, "9b")
 }
 
 // ---------------------------------------------------------------- the check (inside daz-run)

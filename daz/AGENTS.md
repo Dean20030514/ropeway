@@ -37,7 +37,7 @@ conventions and the shared decisions are there. Paths are from the repository ro
   exists in the reference above.
 - The DLL is also loaded into DAZ汉化's `Zh*` instances and the transfer's `Bx*`: `ROPEWAY_LISTEN=0` keeps it from
   listening at all. `cargo xtask accept menu [--content <content dir>]` runs its `File > Send To` items in an isolated
-  Daz (heavy; refuses unless the installed DLL is the build, and while our scripts are in a real content directory).
+  Daz (heavy; refuses unless the installed DLL is the build and the scripts in a real content directory are these).
 
 ## Interfaces the AI tools call
 

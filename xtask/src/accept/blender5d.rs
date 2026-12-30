@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 5d acceptance, Blender side (spec/SERVER.md rule B14, exchange format 0.10's animation), ported from
-//! tests/blender/accept_item5d.py (plan item 37).
+//! Plan item 5d acceptance, Blender side (spec/SERVER.md rule B14, exchange format 0.10's animation).
 //!
 //! `cargo xtask accept blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3]`
 //!

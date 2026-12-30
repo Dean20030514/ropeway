@@ -2,13 +2,12 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The exchange format library (plan item 29): what `src/dbb_format` did in Python, moved to Rust one batch at a
-//! time; `crates/dbb-format-py` makes it the Python module `dbb_format`, with the old module names and functions.
+//! The exchange format library; `crates/dbb-format-py` makes it the Python module `dbb_format`.
 //!
-//! The modules keep the Python modules' names and do their arithmetic as Python did ([`num`]: Python's int and float,
-//! `sum()`, `**`, `%`, `min`/`max`, the `math` functions through the same C library, the same float formatting), in
-//! the same order, so their results are the old ones bit for bit, ints where Python gave ints. Errors carry the
-//! Python exception they stand for ([`Error`]).
+//! It was Python once (plan item 29) and does its arithmetic as Python does ([`num`]: Python's int and float, `sum()`,
+//! `**`, `%`, `min`/`max`, the `math` functions through the same C library, the same float formatting), ints where
+//! Python gives ints: Blender's side computes with the same values. Errors carry the Python exception they stand for
+//! ([`Error`]).
 
 use std::fmt;
 

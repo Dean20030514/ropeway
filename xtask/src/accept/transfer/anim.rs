@@ -6,8 +6,8 @@
 //! checks of tests/daz/anim_to_daz_g9.dsa runs. A frame passes with every vertex and bone point within 0.001 cm, morph
 //! and driven values within 0.001 and the sliders' own values within 1e-6 (sliders.rs, evaluated.rs).
 //!
-//! `accept daz-check anim-to-daz-g9 <run> [<its plugin run>]` (plan item 10.2; was tests/daz/check_anim_to_daz_g9.py).
-//! For each combination file of the run (tests/blender/anim_to_daz_g9.py in Blender 5.2 and 5.3):
+//! `accept daz-check anim-to-daz-g9 <run> [<its plugin run>]` (plan item 10.2). For each combination file of the run
+//! (tests/blender/anim_to_daz_g9.py in Blender 5.2 and 5.3):
 //!   - native, driver-rig, rigify: 12 or more frames, every one passes; the load reports no failure and no warning; Daz's
 //!     time step is 4800 / fps, its animation and play ranges are the package's frames and its current time the package's
 //!     current frame; every keyed property has one linear key at each frame time of the range; the loader keyed as many
@@ -27,9 +27,9 @@
 //! nothing is left waiting, the timeline and keys as above, every frame as native's. With the plugin run: the same for
 //! the request the plugin loaded. Writes anim-check.json into the run.
 //!
-//! `accept daz-check retarget-to-daz <run> [<another such run> ...]` (plan item 27 acceptance 2; was
-//! tests/daz/check_retarget_to_daz.py): the retargeted motions tests/blender/retarget_to_daz.py sent, one run per figure
-//! (Genesis 9, Genesis 8 Female; job.figure). For each combination file of each run:
+//! `accept daz-check retarget-to-daz <run> [<another such run> ...]` (plan item 27 acceptance 2): the retargeted
+//! motions tests/blender/retarget_to_daz.py sent, one run per figure (Genesis 9, Genesis 8 Female; job.figure). For
+//! each combination file of each run:
 //!   - Blender's own checks passed (names matched, the Genesis 9 round trip, the Rigify transfer's FK measure, the
 //!     timeline, no warning);
 //!   - every scenario (mixamo, own, from-g9, rigify): 12 or more frames, every one passes; the load reports no failure and

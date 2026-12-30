@@ -3,15 +3,13 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan items 4a, 11 and 13 acceptance, Daz side (`cargo xtask accept daz 4a`, 11 and 13 run it through daz-run):
+// Plan items 4a and 13 acceptance, Daz side (`cargo xtask accept daz 4a` and 13 run it through daz-run):
 // writes done.json at once, then keeps running and answers the check (`accept daz-check <item>`,
-// xtask/src/accept/daz4a.rs, daz11.rs, daz13.rs) with what Daz Studio itself reads, without the tool script's
+// xtask/src/accept/daz4a.rs, daz13.rs) with what Daz Studio itself reads, without the tool script's
 // code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
 //   {"op": "state", "props": [{"id": <element id>, "property": <name>}]}  nodes, undo caption, viewport camera,
 //        render settings, the load-dialog settings, and the named property values
 //   {"op": "undo"}  UndoStack.undo(), with the undo caption before and after
-//   {"op": "set_render", "values": {<render setting name>: <value>}}  sets the active renderer's settings (this
-//        instance's own), answering [before, after] per name or null when there is no such setting (plan item 11)
 //   {"op": "keys", "props": [{"id": <element id>, "property": <name>}]}  the timeline in ticks, the undo caption, and
 //        each property's keys [[ticks, value, interpolation or null]], value, raw value and the interpolation
 //        constants (plan item 13)
@@ -126,22 +124,6 @@
         return { before: before, after: String(UndoStack.getUndoCaption()) };
     }
 
-    function setRender(cmd) {
-        const out = Object.create(null);
-        Object.keys(cmd.values || {}).forEach(function (name) {
-            const p = renderSetting(name);
-            if (!p) { out[name] = null; return; }
-            const before = valueOf(p);
-            if (p.inherits("DzBoolProperty")) {
-                p.setBoolValue(!!cmd.values[name]);
-            } else {
-                p.setValue(cmd.values[name]);
-            }
-            out[name] = [before, valueOf(p)];
-        });
-        return out;
-    }
-
     function keys(cmd) {
         const anim = Scene.getAnimRange();
         const play = Scene.getPlayRange();
@@ -188,7 +170,7 @@
         let ack;
         try {
             ack = { ok: true, value: cmd.op === "state" ? state(cmd) : cmd.op === "undo" ? undo()
-                                     : cmd.op === "set_render" ? setRender(cmd) : cmd.op === "keys" ? keys(cmd) : null };
+                                     : cmd.op === "keys" ? keys(cmd) : null };
             if (ack.value === null) { throw new Error("unknown op " + cmd.op); }
         } catch (e) {
             ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };

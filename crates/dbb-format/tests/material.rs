@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `material`: Daz material -> Principled recipe (plan item 5; was tests/test_material.py, plan item 29.3).
-//! Property sets are written here by hand; expected values come from the formulas the module documents (Iray's MDL,
-//! Kokhanovsky's fit, plan item 18.2's model of what Iray shows), worked out here per channel.
+//! `material`: Daz material -> Principled recipe (plan item 5). Property sets are written here by hand; expected values
+//! come from the formulas the module documents (Iray's MDL, Kokhanovsky's fit, plan item 18.2's model of what Iray
+//! shows), worked out here per channel.
 
 mod common;
 

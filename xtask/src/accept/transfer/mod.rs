@@ -41,7 +41,7 @@ mod uvsets;
 // what the release installed, used by Daz Studio: `accept install`
 pub(super) use link::main as link_main;
 pub(super) use menu::main as menu_main;
-pub(super) use real_daz::{installed_scripts, real_content_dirs, refusal};
+pub(super) use real_daz::{Real, real_content_dirs, real_scripts};
 
 use super::daz::{DazRun, daz_run_as};
 use crate::live::{indented, normcase, truthy};

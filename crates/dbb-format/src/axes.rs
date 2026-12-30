@@ -37,15 +37,6 @@ pub fn point_to_daz([x, y, z]: [Num; 3]) -> [Num; 3] {
     [x * s, z * s, -y * s]
 }
 
-/// Quaternion [w, x, y, z]: the rotation axis changes like a vector.
-pub fn quat_to_blender([w, x, y, z]: [Num; 4]) -> [Num; 4] {
-    [w, x, -z, y]
-}
-
-pub fn quat_to_daz([w, x, y, z]: [Num; 4]) -> [Num; 4] {
-    [w, x, z, -y]
-}
-
 /// `sum(a[i][k] * b[k][j] for k in range(3))` with Python's sum
 fn mul3(a: &[[Num; 3]; 3], b: &[[Num; 3]; 3]) -> [[Num; 3]; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| num::sum((0..3).map(|k| a[i][k] * b[k][j]))))
@@ -128,11 +119,7 @@ mod tests {
         let q = [Float(s), Float(s), Float(0.0), Float(0.0)];
         let m = quat_to_matrix(q);
         let m3 = [m[0], m[1], m[2]];
-        let via_quat = quat_to_matrix(quat_to_blender(q));
         let via_matrix = matrix_to_blender(&m3);
-        for i in 0..4 {
-            assert!(close(&via_quat[i], &via_matrix[i].map(Num::f)));
-        }
         let back = matrix_to_daz(&[via_matrix[0], via_matrix[1], via_matrix[2]]);
         for i in 0..3 {
             assert!(close(&back[i], &m[i].map(Num::f)));

@@ -15,6 +15,56 @@ The Daz checks that start one Blender (items 12, 25, 33, 34) end with "Blenders 
 running, untouched": a Blender of another session that runs when the check starts and ends on its own during it
 (another session's background tests, measured 2026-12-17) fails it. Start them when no other Blender runs.
 
+## Which acceptance to run after a change to a tool
+
+The number is an `accept daz` or `accept blender` item; "daz 12" in the Blender column is a Daz run that starts Blender.
+The first is the one to run, the others look at part of it. Tests without either program (`cargo xtask check`) come first.
+`xtask/src/accept/mod.rs` tests that every tool is here and every item exists.
+
+| Tool | Daz Studio | Blender |
+|---|---|---|
+| `list_instances` | 2 | 3 |
+| `use_instance` | 19 | 3 |
+| `get_app_info` | 2 | 3 |
+| `get_scene_summary` | 2 | 3 |
+| `get_node_details` | 2, 4a | |
+| `get_object_details` | | 3, 102 |
+| `find_properties` | 22 | |
+| `capture_viewport` | 2 | 3 |
+| `run_daz_script` | 2 | |
+| `run_blender_python` | | 3, 29 |
+| `search_content` | 4a | |
+| `load_content` | 4a | |
+| `create_node` | 4a | |
+| `create_object` | | 4b |
+| `set_properties` | 4a, 22 | 4b, 102 |
+| `set_keyframes` | 13, 22 | 13, 102 |
+| `set_surface` | 22 | |
+| `set_material` | | 4b |
+| `edit_shader` | | 22 |
+| `set_modifiers` | | 22 |
+| `rename_items` | | 4b |
+| `set_parent` | 104 | |
+| `save_pose` | 104 | |
+| `frame_camera` | 4a | 4b |
+| `render_image` | 4a, 29d | 4b, 11, 46 |
+| `wait_for_job` | 29d | 11, 46 |
+| `check_scene` | | 4b |
+| `set_environment` | 9b, 5a | |
+| `set_world` | | 9a |
+| `export_file` | 9b | 9a |
+| `save_scene` | 9b | |
+| `save_file` | | 9a |
+| `delete_nodes` | 9b | |
+| `delete_objects` | | 9a |
+| `export_to_blender` | 5a, 5c, 33 | |
+| `load_from_blender` | 5b, 5d, 34, 51 | |
+| `import_daz_package` | | 5a, 5c, 102 |
+| `export_to_daz` | | 5b, 5d |
+| `apply_motion` | | 51 |
+| `send_to_blender` | 12, 19, 25 | |
+| `send_to_daz` | | daz 12, daz 33, daz 34 |
+
 ## Plan item 2 acceptance (heavy, five Daz runs)
 
 - Run: `cargo xtask accept daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]` (refuses unless the installed `dsp_Ropeway.dll` is this build: installing it needs approval each time; runs `daz-run --then-check 2`, so the check is `cargo xtask accept daz-check 2 <run folder>` inside the run; record `work\daz-runs\item2-<time>.json`)
@@ -82,8 +132,8 @@ running, untouched": a Blender of another session that runs when the check start
 
 ## Plan item 11 acceptance
 
-- About: long calls; heavy: Cycles renders of 90 s, then one Daz run with a 90 s Iray render
-- Run: `cargo xtask accept blender 11 [--versions 5.2,5.3] [--seconds 90]`, `cargo xtask accept daz 11` (same install check), and with Claude Code `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]` (one `claude -p`, temporary MCP config; uses Claude quota; `--tasks`: plan item 64, the render as an MCP task, rule S22)
+- About: long calls with the server's real 50 s; heavy: Cycles renders of 90 s. An Iray render past them is in item 29d's
+- Run: `cargo xtask accept blender 11 [--versions 5.2,5.3] [--seconds 90]`, and with Claude Code `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]` (one `claude -p`, temporary MCP config; uses Claude quota; `--tasks`: plan item 64, the render as an MCP task, rule S22)
 
 ## Plan item 12 acceptance
 

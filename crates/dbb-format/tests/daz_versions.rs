@@ -2,9 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Daz scripts read and write the exchange format version `schema::FORMAT_VERSION`, and export it: the AI tools read
-//! FORMAT_VERSION from dbb_export.js and dbb_import.js to see a version mismatch early (daz/AGENTS.md).
-//! (was tests/test_daz_versions.py)
+//! The Daz scripts read and write the exchange format version `schema::FORMAT_VERSION`, and export it: the AI tools
+//! read FORMAT_VERSION from dbb_export.js and dbb_import.js to see a version mismatch early (daz/AGENTS.md).
 
 use dbb_format::schema;
 use std::path::Path;

@@ -2,10 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 25 [--blender 5.2|5.3] [--repo-scripts]`: plan item 25's acceptance, pose
-//! and slider updates through send_to_blender with both programs open (heavy: one Daz run with Genesis 9, and Blender
-//! 5.3, or 5.2 with --blender 5.2, started from its check). Ported from tests/daz/accept_item25.py and check_item25.py
-//! (plan item 37). The driver, install check and isolation are item 12's (instance McItem25).
+//! `cargo xtask accept daz 25 [--blender 5.2|5.3] [--repo-scripts]`: plan item 25's acceptance, pose and slider updates
+//! through send_to_blender with both programs open (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2 with
+//! --blender 5.2, started from its check). The driver, install check and isolation are item 12's (instance McItem25).
 //!
 //! The check (rules D11, B13, S18; the transfer's "Pose updates" and "Slider updates"):
 //!   Genesis 9 with a shirt goes to Blender whole (send_to_blender);

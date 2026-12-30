@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `accept link-camera` (plan items 19.1 acceptance 3 and 19.2), live: cameras alone and lights alone go from Daz Studio
-//! to Blender 5.2 and 5.3 with the one-click Send to Blender, through a test mailbox, in four rounds: to 5.2 the one
-//! camera selected (the scene's other camera stays), to 5.3 with nothing selected and "every camera" on, both cameras
-//! (no light); to 5.2 one light selected and "every light" on, to 5.3 nothing selected and "every light" on: both
-//! lights each time. An isolated Daz instance plus headless Blender, about two minutes. (was tests/link_camera.py)
+//! `accept link-camera` (plan items 19.1 acceptance 3 and 19.2), live: cameras alone and lights alone go from Daz
+//! Studio to Blender 5.2 and 5.3 with the one-click Send to Blender, through a test mailbox, in four rounds: to 5.2 the
+//! one camera selected (the scene's other camera stays), to 5.3 with nothing selected and "every camera" on, both
+//! cameras (no light); to 5.2 one light selected and "every light" on, to 5.3 nothing selected and "every light" on:
+//! both lights each time. An isolated Daz instance plus headless Blender, about two minutes.
 //!
 //! Makes work/link-camera/<time>/ with a test mailbox (never the user's own). Starts
 //! `blender-run --version all tests/blender/link_camera.py` twice, one after the other, in the background (5.2, 5.3,

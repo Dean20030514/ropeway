@@ -40,9 +40,7 @@ invalid = tools.invalid
 UNDO_NAME = "Ropeway import_daz_package"
 MAX_ROWS = 50
 MAX_WARNINGS = 20
-# export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
-MAP_SIZES = (512, 1024, 2048, 4096)  # bake.SIZES
-PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
+# export_to_daz
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
                   "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing", "smoothing", "face_groups", "content_type")

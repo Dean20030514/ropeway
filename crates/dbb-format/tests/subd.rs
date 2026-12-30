@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Daz Studio's subdivided vertex order on the generated cube figure. (was tests/test_subd.py)
+//! Daz Studio's subdivided vertex order on the generated cube figure.
 //!
 //! The order itself was measured on Genesis 9 (`accept daz-check hd-order` compares every facet Daz lists at levels
 //! 1-3); these tests pin it on the generated cube figure and check the grid's own consistency.

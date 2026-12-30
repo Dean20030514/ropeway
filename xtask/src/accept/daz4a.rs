@@ -2,19 +2,18 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 4a [--repo-scripts]`: plan item 4a's acceptance in an isolated Daz Studio instance
-//! (heavy: one Daz run with Genesis 9 and Iray renders). Ported from tests/daz/accept_item4a.py and check_item4a.py
-//! (plan item 37).
+//! `cargo xtask accept daz 4a [--repo-scripts]`: plan item 4a's acceptance in an isolated Daz Studio instance (heavy:
+//! one Daz run with Genesis 9 and Iray renders).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run goes through daz-run (instance
 //! McItem4a, removed afterwards) with Daz's prompts on, so the "new figure or preset?" question is met for real, and
-//! with tests/daz/item4a_scene.dsa and the check `accept daz-check 4a`. Content is read from the user's content library,
-//! never written there; renders go into the run folder. Afterwards, with Daz closed: the scene script cleared the scene
-//! (nothing to save), the real profile and DazScriptServer's settings and token file are unchanged, and the instance
-//! folder and key are gone. Daz's own welcome (sign-in) wizard, shown when the startup script ends, is left
-//! unanswered: daz-run then kills this instance after 90 s. --repo-scripts runs the repository's tool script
-//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
-//! work/daz-runs/item4a-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
+//! with tests/daz/item4a_scene.dsa and the check `accept daz-check 4a`. Content is read from the user's content
+//! library, never written there; renders go into the run folder. Afterwards, with Daz closed: the scene script cleared
+//! the scene (nothing to save), the real profile is unchanged, and the instance folder and key are gone. Daz's own
+//! welcome (sign-in) wizard, shown when the startup script ends, is left unanswered: daz-run then kills this instance
+//! after 90 s. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in
+//! copy (not for the final acceptance). Writes work/daz-runs/item4a-<time>.json; exit 0 = everything passed, 3 = a Daz
+//! is open.
 //!
 //! The check uses the tools of plan item 4a on the user's content library (read only) and compares what they say with
 //! what Daz Studio reads, one undo step per change included (rule D6). The "new figure or preset?" case comes last.
@@ -38,7 +37,7 @@ pub fn ours(tool: &str) -> String {
 // ---------------------------------------------------------------- the driver
 
 pub fn main(args: Vec<String>) -> u8 {
-    drive_prompted(args, "4a", "real profile and DazScriptServer settings and token unchanged")
+    drive_prompted(args, "4a")
 }
 
 // ---------------------------------------------------------------- what the checks of items 4a, 11 and 13 share
@@ -77,7 +76,7 @@ pub fn start(c: &mut DazCheck) -> Result<Base, Stop> {
 }
 
 /// Rule D10: render_image leaves the render settings, the viewport and the undo list as they were.
-pub fn settings_kept(c: &mut DazCheck, before: &Value, after: &Value) {
+fn settings_kept(c: &mut DazCheck, before: &Value, after: &Value) {
     let pick = |s: &Value| -> Value {
         Value::Object(["options", "max_time", "viewport_camera", "undo_caption"]
             .iter()
@@ -414,10 +413,10 @@ pub fn default_timeout_s() -> f64 {
     info["_timeout_s"].as_f64().expect("get_app_info's _timeout_s")
 }
 
-/// How many colours a PNG has, every `step`-th row and column: 0 for no PNG.
-pub fn colours(png: &[u8], row_step: usize, column_step: usize) -> usize {
+/// How many colours a PNG has, every eighth column: 0 for no PNG.
+fn colours(png: &[u8]) -> usize {
     png_pixels(png).map_or(0, |(_, _, rows)| {
-        rows.iter().step_by(row_step).flat_map(|r| r.iter().step_by(column_step).copied()).collect::<HashSet<_>>().len()
+        rows.iter().flat_map(|r| r.iter().step_by(8).copied()).collect::<HashSet<_>>().len()
     })
 }
 
@@ -430,7 +429,7 @@ fn render(c: &mut DazCheck, s: &S4a) -> Step {
     let image = if is_error(&d.r) { json!({}) } else { at(&d.r, "content")[0].clone() };
     let preview = b64decode(get(&image, "data").as_str().unwrap_or_default());
     let written = fs::read(&file).unwrap_or_default();
-    let count = colours(&written, 1, 8);
+    let count = colours(&written);
     let record = json!({"result": d.shown(), "seconds": d.seconds, "colours": count});
     c.data.insert("render".into(), record.clone());
     let dd = d.d();

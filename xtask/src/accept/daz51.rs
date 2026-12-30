@@ -10,10 +10,9 @@
 //! in its temporary content directory (inside that run's folder; no Daz maps it). Needs the built plugin installed: it
 //! refuses to run against another copy. The run (instance McItem51) goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 51`; ROPEWAY_SCRIPTS is the transfer's Daz scripts.
-//! Genesis 9 is read from the user's content library, never written there.
-//! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings
-//! and token file are unchanged, and the instance folder and key are gone. Writes work/daz-runs/item51-<time>.json;
-//! exit 0 = everything passed, 3 = a Daz is open.
+//! Genesis 9 is read from the user's content library, never written there. Afterwards, with Daz closed: the scene
+//! script cleared the scene, the real profile is unchanged, and the instance folder and key are gone. Writes
+//! work/daz-runs/item51-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 //!
 //! The check loads Genesis 9, then the package: the result's timeline and pose (a key per frame); Daz Studio takes the
 //! package's frame rate, range and current frame; at five frames over the motion Daz shows each channel's value from

@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check hd-order <run folder> [--negative]`: checks the vertex order of crates/dbb-format/src/subd.rs
-//! against the meshes Daz Studio subdivided in a tests/daz/probe_hd2.dsa run. (was tests/daz/check_hd_order.py)
+//! against the meshes Daz Studio subdivided in a tests/daz/probe_hd2.dsa run.
 //!
 //! The run folder holds base-f.bin and cached-L<n>-f.bin (int32, 4 per facet). For each level the faces subd::faces_at
 //! predicts must equal Daz's facets exactly. --negative also checks that the other orientation of the interior edges

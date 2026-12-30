@@ -6,8 +6,6 @@
 //! (daz/plugin/scripts/dbmcp_tools.dsa), the script run under Node with stand-ins for Daz Studio's objects
 //! (tests/daz_stub.js). Without Node each script test says so and returns; the definition tests always run. The live
 //! checks are in tests/daz/.
-//!
-//! Ported from tests/test_daz_tools.py (plan item 52).
 #![recursion_limit = "256"]
 
 mod common;

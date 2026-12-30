@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `pose`: posed bone transforms from Daz channels (was tests/test_pose.py; plan item 29.3). dbb-synth's figures
-//! come from `common/samples.rs`.
+//! `pose`: posed bone transforms from Daz channels. dbb-synth's figures come from `common/samples.rs`.
 
 mod common;
 

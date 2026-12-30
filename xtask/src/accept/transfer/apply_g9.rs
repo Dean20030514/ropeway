@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check apply-g9 <back run>` (plan item 21.2 acceptance 2): shapes applied in Blender and sent back to Daz
-//! (a shape preset and a pose preset) against what Blender showed. (was tests/daz/check_apply_g9.py)
+//! (a shape preset and a pose preset) against what Blender showed.
 //!
 //! Reads a tests/daz/shape_g9.dsa run in mode "back" (job.json lists the files tests/blender/apply_shape_g9.py wrote
 //! into an apply run; ds-<file>/<label>.json hold what Daz showed after Load from Blender's loader,

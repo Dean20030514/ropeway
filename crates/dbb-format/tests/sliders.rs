@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `sliders`: property names, channel offsets and the own values a pose preset holds (spec/FORMAT.md "Sliders"; was
-//! tests/test_sliders.py, plan item 29.3), the values of a figure's controls and the merging of updates (importer.py,
-//! shapes.py and update.py until root plan item 78). dbb-synth's figures come from `common/samples.rs`;
-//! `daz_preset_pose` here is what dbb-synth's shows for a preset's own values, written again on `formula`.
+//! `sliders`: property names, channel offsets and the own values a pose preset holds (spec/FORMAT.md "Sliders"), the
+//! values of a figure's controls and the merging of updates (importer.py, shapes.py and update.py until root plan item
+//! 78). dbb-synth's figures come from `common/samples.rs`; `daz_preset_pose` here is what dbb-synth's shows for a
+//! preset's own values, written again on `formula`.
 
 mod common;
 

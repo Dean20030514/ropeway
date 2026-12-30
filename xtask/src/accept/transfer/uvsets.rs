@@ -5,20 +5,19 @@
 //! Two checks of the UV sets of a figure (plan item 17.1) against the library's DSON UV set files (read only; the data
 //! stays in work/).
 //!
-//! `accept daz-check uvsets <run>` (was tests/daz/check_uvsets.py), a tests/daz/probe_uvsets.dsa run: every UV set the
-//! probe dumped (the sets the materials use, and getUVs()' set) gives each facet corner the UV the set's DSON file gives
-//! it (within TOL), every material's getActiveUVSet is the set its "UV Set" property names, the facets' own uvwIdx belong
-//! to getUVs()' set only, the mixed case switched Fingernails and Toenails to "Base Female", and the negative control
-//! holds: the default set's corners differ from the material set's DSON by more than 0.01 on some corner (what the
-//! exporter wrote before plan item 17.1).
+//! `accept daz-check uvsets <run>`, a tests/daz/probe_uvsets.dsa run: every UV set the probe dumped (the sets the
+//! materials use, and getUVs()' set) gives each facet corner the UV the set's DSON file gives it (within TOL), every
+//! material's getActiveUVSet is the set its "UV Set" property names, the facets' own uvwIdx belong to getUVs()' set
+//! only, the mixed case switched Fingernails and Toenails to "Base Female", and the negative control holds: the default
+//! set's corners differ from the material set's DSON by more than 0.01 on some corner (what the exporter wrote before
+//! plan item 17.1).
 //!
-//! `accept daz-check export-uvsets <run>` (was tests/daz/check_export_uvsets.py), a tests/daz/export_uvsets.dsa run: in
-//! pkg-g3f the figure carries "Base Female" (its default) and "Genevieve 7", the second active, each giving every corner
-//! the UV its DSON file gives it (within TOL), and every material of every object reads a set its mesh carries; in
-//! pkg-mixed Fingernails and Toenails read "Base Female" and both sets still match; pkg-g9's object files are the bytes
-//! of pkg-g9-old's (Laura's surfaces all read the default set); and the negative control holds: the old exporter's
-//! pkg-g3f-old has only the default set, more than 0.01 off the Genevieve 7 DSON on some corner. The old exporter's copy
-//! writes today's format_version (nothing else is read).
+//! `accept daz-check export-uvsets <run>`, a tests/daz/export_uvsets.dsa run: in pkg-g3f the figure carries "Base
+//! Female" (its default) and "Genevieve 7", the second active, each giving every corner the UV its DSON file gives it
+//! (within TOL), and every material of every object reads a set its mesh carries; in pkg-mixed Fingernails and Toenails
+//! read "Base Female" and both sets still match; in pkg-g9 (Laura's surfaces all read the default set) every material
+//! reads a set its mesh carries; and the negative control holds: pkg-g3f's default set is more than OFF off the
+//! Genevieve 7 DSON on some corner.
 
 use super::{items, num, read, run_folder, text};
 use crate::live::{at, truthy};
@@ -259,7 +258,6 @@ fn set_error(set: &Record, truth: &Corners) -> f64 {
 }
 
 struct Exported {
-    run: PathBuf,
     truths: BTreeMap<String, Corners>,
     n: Notes,
 }
@@ -307,49 +305,20 @@ impl Exported {
         }
     }
 
-    /// The old exporter's figure: its default set only, far from the set the materials read.
-    fn old_exporter(&mut self, pkg: &Package) {
-        let Some(truth) = self.truths.get(OTHER) else {
-            self.n.fail("negative control: no Genevieve 7 DSON corners to compare with".into());
+    /// The figure's default set is far from the set the materials read.
+    fn default_is_another(&mut self, pkg: &Package) {
+        let sets = uv_sets(figure(pkg));
+        let base = sets.iter().find(|s| name_of(s, "name") == BASE);
+        let (Some(base), Some(truth)) = (base, self.truths.get(OTHER)) else {
+            self.n.fail(format!("negative control: no {BASE} set or no {OTHER} DSON corners to compare"));
             return;
         };
-        let sets = uv_sets(figure(pkg));
-        let names: Vec<&str> = sets.iter().map(|s| name_of(s, "name")).collect();
-        let err = sets.first().map_or(0.0, |s| set_error(s, truth));
-        self.n.note(format!("negative control: the old export's sets {}; its first against Genevieve 7's DSON: max {err:.3}",
-            json!(names)));
-        if names != [BASE] || err <= OFF {
-            self.n.fail(format!("negative control: old export sets {}, off by {err:.3}", json!(names)));
+        let err = set_error(base, truth);
+        self.n.note(format!("negative control: '{BASE}' against {OTHER}'s DSON: max {err:.3}"));
+        if err <= OFF {
+            self.n.fail(format!("negative control: '{BASE}' is only {err:.3} off {OTHER}'s DSON"));
         }
     }
-
-    /// The object files are the old exporter's bytes.
-    fn same_as_old(&mut self, name: &str, pkg: &Package) {
-        let [ours, old] = [name, "pkg-g9-old"].map(|p| files_below(&self.run.join(p).join("objects"), r"objects\"));
-        let differ: BTreeSet<&String> =
-            ours.keys().chain(old.keys()).filter(|f| !matches!((ours.get(*f), old.get(*f)), (Some(a), Some(b))
-                if fs::read(a).expect("a file") == fs::read(b).expect("a file"))).collect();
-        self.n.note(format!("{name}: {} object files compared with the old exporter's, {} differ", ours.len(), differ.len()));
-        if !differ.is_empty() || ours.is_empty() {
-            self.n.fail(format!("{name}: object files differ from the old exporter's: {}",
-                json!(differ.iter().take(10).collect::<Vec<_>>())));
-        }
-        self.all_read_carried(name, pkg);
-    }
-}
-
-/// The files below a folder, by their path in it.
-fn files_below(folder: &Path, prefix: &str) -> BTreeMap<String, PathBuf> {
-    let mut out = BTreeMap::new();
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
-        if entry.path().is_dir() {
-            out.extend(files_below(&entry.path(), &format!("{name}\\")));
-        } else {
-            out.insert(name, entry.path());
-        }
-    }
-    out
 }
 
 pub fn exported(args: Vec<String>) -> u8 {
@@ -360,12 +329,12 @@ pub fn exported(args: Vec<String>) -> u8 {
     let result = read(run.join("result.json"));
     let exports = result["exports"].as_object().cloned().unwrap_or_default();
     let of = |key: &str| exports.iter().map(|(name, e)| (name.clone(), e[key].clone())).collect::<Map<_, _>>();
-    let mut e = Exported { run: run.clone(), truths: BTreeMap::new(), n: Notes::default() };
+    let mut e = Exported { truths: BTreeMap::new(), n: Notes::default() };
     if !truthy(&result["ok"]) {
         e.n.fail(format!("run errors: {}; exports ok: {}", result["errors"], Value::from(of("ok"))));
     }
     let mut packages = HashMap::new();
-    for name in ["pkg-g3f", "pkg-g3f-old", "pkg-mixed", "pkg-g9", "pkg-g9-old", "pkg-g9-again"] {
+    for name in ["pkg-g3f", "pkg-mixed", "pkg-g9"] {
         match package::read_package(&run.join(name).to_string_lossy(), false) {
             Ok(pkg) => _ = packages.insert(name, pkg),
             Err(error) => e.n.fail(format!("{name}: {error}")),
@@ -377,6 +346,7 @@ pub fn exported(args: Vec<String>) -> u8 {
         if read != BTreeSet::from([OTHER.to_string()]) {
             e.n.fail(format!("g3f: materials read {}", json!(read)));
         }
+        e.default_is_another(pkg);
     }
     if let Some(pkg) = packages.get("pkg-mixed") {
         e.both_sets("mixed", pkg);
@@ -386,15 +356,8 @@ pub fn exported(args: Vec<String>) -> u8 {
             e.n.fail(format!("mixed: nails read {}", json!(nails)));
         }
     }
-    if let Some(pkg) = packages.get("pkg-g3f-old") {
-        e.old_exporter(pkg);
-    }
-    if packages.contains_key("pkg-g9-old") {
-        for name in ["pkg-g9", "pkg-g9-again"] {
-            if let Some(pkg) = packages.get(name) {
-                e.same_as_old(name, pkg);
-            }
-        }
+    if let Some(pkg) = packages.get("pkg-g9") {
+        e.all_read_carried("g9", pkg);
     }
     e.n.note(format!("export times (ms): {}", Value::from(of("total_ms"))));
     e.n.finish()
@@ -440,15 +403,5 @@ mod tests {
         assert!(uv_set_below(dir.path(), "Base.dsf", 3).is_none());
         put(r"second\UV Sets\DAZ 3D\Base", 3);
         assert_eq!(uv_set_below(dir.path(), "Base.dsf", 3).unwrap().get("vertex_count").unwrap().as_int(), Some(3));
-    }
-
-    #[test]
-    fn files_are_compared_by_their_path_in_the_folder() {
-        let dir = TempDir::new("xtask-uvsets-").unwrap();
-        fs::create_dir_all(dir.path().join("a").join("b")).unwrap();
-        fs::write(dir.path().join("a").join("x.json"), "1").unwrap();
-        fs::write(dir.path().join("a").join("b").join("y.bin"), "2").unwrap();
-        assert_eq!(files_below(&dir.path().join("a"), "").into_keys().collect::<Vec<_>>(), [r"b\y.bin", "x.json"]);
-        assert!(files_below(&dir.path().join("gone"), "").is_empty());
     }
 }

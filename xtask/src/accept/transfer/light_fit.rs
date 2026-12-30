@@ -4,7 +4,7 @@
 
 //! `accept daz-check light-fit <run folder> [--json <file>]` (plan item 19.2): what Iray's lights, dome, emission and
 //! tone mapper come to in Blender's units, from the renders of tests/daz/light_compare.dsa (its run folder: truth.json
-//! and the PNGs). It measures and prints; nothing passes or fails. (was tests/daz/light_fit.py)
+//! and the PNGs). It measures and prints; nothing passes or fails.
 //!
 //! The unit is the dome: Blender's world strength is the dome's radiance (Environment Intensity times the map), so the
 //! grey plane under the uniform dome (calib) gives the plane's albedo, and a light's irradiance on the plane follows

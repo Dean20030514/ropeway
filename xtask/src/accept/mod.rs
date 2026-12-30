@@ -29,7 +29,6 @@ mod blender5d;
 mod blender9a;
 mod daz;
 mod daz104;
-mod daz11;
 mod daz12;
 mod daz13;
 mod daz19;
@@ -84,6 +83,8 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)
   blender 51 [--package <folder>] [--versions 5.2,5.3]
       plan item 51: apply_motion of a Mixamo BVH onto Genesis 9 against the transfer directly (rules B22, B14)
+  blender 102 [--package <folder>] [--versions 5.2,5.3]
+      root plan item 102: a figure's sliders through the tools, and update_figure of the same figure (rules B23, B13)
   daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
   daz 4a [--repo-scripts]
@@ -98,8 +99,6 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 5d, Daz side: load_from_blender of Blender's animation, the timeline and undo (D12)
   daz 9b [--repo-scripts]
       plan item 9b: set_environment, export_file, save_scene and delete_nodes, every guard of the confirmation (S16)
-  daz 11
-      plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
   daz 12 [--blender 5.2|5.3] [--repo-scripts]
       plan item 12: send_to_blender and send_to_daz with both programs open, against the two steps (rule S18)
   daz 13
@@ -111,7 +110,7 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
   daz 25 [--blender 5.2|5.3] [--repo-scripts]
       plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
-      plan item 29d: stopping an Iray render, a job's and a cancelled call's (rules M17, S12, S17, D10)
+      plan item 29d: an Iray render past 50 s answers a job; stopping it, and a cancelled call's (rules D2, M17, S12, S17)
   daz 33 [--blender 5.2|5.3] [--repo-scripts]
       plan item 33: shape groups to Blender, the shape back to Daz and a pose update after it (D11, D12, B14)
   daz 34 [--blender 5.2|5.3] [--repo-scripts]
@@ -177,8 +176,6 @@ fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
         ("daz-check", "9b") => daz9b::check_main,
         ("daz", "104") => daz104::main,
         ("daz-check", "104") => daz104::check_main,
-        ("daz", "11") => daz11::main,
-        ("daz-check", "11") => daz11::check_main,
         ("daz", "12") => daz12::main,
         ("daz-check", "12") => daz12::check_main,
         ("daz", "13") => daz13::main,
@@ -254,7 +251,7 @@ mod tests {
     #[test]
     fn a_daz_check_goes_to_the_side_that_has_it() {
         // both kinds of Daz run start their checks as `accept daz-check <name>`: no name may be both's
-        for item in ["2", "4a", "5a", "11", "25", "51", "install"] {
+        for item in ["2", "4a", "5a", "13", "25", "51", "install"] {
             assert!(ai("daz-check", item).is_some() && !transfer::has_check(item), "{item}");
         }
         for name in ["load-g9", "link-g9", "undo-clothing", "scale"] {
@@ -271,6 +268,29 @@ mod tests {
             let mut words = line.split_whitespace();
             if let (Some(program @ ("blender" | "daz")), Some(item)) = (words.next(), words.next()) {
                 assert!(ai(program, item).is_some(), "{line}");
+            }
+        }
+    }
+
+    /// The table "Which acceptance to run after a change to a tool" has every tool of each program and no other, and
+    /// names items that exist.
+    #[test]
+    fn every_tool_has_its_acceptance() {
+        let path = util::root().join("docs").join("ai").join("agents").join("acceptance-ai.md");
+        let text = std::fs::read_to_string(path).unwrap();
+        let rows: Vec<Vec<&str>> = text.lines().filter(|l| l.starts_with("| `"))
+            .map(|l| l.trim_matches('|').split('|').map(str::trim).collect()).collect();
+        for (column, app) in [(1, "daz"), (2, "blender")] {
+            let mut listed: Vec<&str> =
+                rows.iter().filter(|r| !r[column].is_empty()).map(|r| r[0].trim_matches('`')).collect();
+            let tools = crate::catalog::tools(app);
+            let mut tools: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+            listed.sort_unstable();
+            tools.sort_unstable();
+            assert_eq!(listed, tools, "{app}");
+            for item in rows.iter().flat_map(|r| r[column].split(", ")).filter(|i| !i.is_empty()) {
+                let (program, item) = item.split_once(' ').unwrap_or((app, item));
+                assert!(ai(program, item).is_some(), "accept {program} {item}");
             }
         }
     }

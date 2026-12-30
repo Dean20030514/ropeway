@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! spec/MAILBOX.md, spec/SERVER.md and their tests must say the same thing: every numbered rule is covered by a test that
-//! names it (the word rule, then the number). Ported from tests/test_spec_sync.py (mcp plan item 37). The record tables
+//! names it (the word rule, then the number). The record tables
 //! are checked against the mailbox crate's RECORDS by its own test (crates/mailbox/src/records.rs
 //! `records_match_the_spec`), spec/FORMAT.md by crates/dbb-format/tests/spec_sync.rs.
 //!

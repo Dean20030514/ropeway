@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What dbb-synth makes, checked against itself: the cube's HD points and simulated vertex cache, a camera's frame, and
-//! the slider split. (was tests/test_synth.py)
+//! the slider split.
 
 // the helpers of dbb-format's integration tests: paths into records, closeness, validating
 #[path = "../../dbb-format/tests/common/mod.rs"]

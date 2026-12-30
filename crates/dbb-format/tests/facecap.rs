@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `facecap`: Live Link Face CSV and Face Cap TXT recordings as ARKit name curves (plan item 9.3b; was
-//! tests/test_facecap.py, plan item 29.3). The recordings dbb-synth makes come from `common/samples.rs`.
+//! `facecap`: Live Link Face CSV and Face Cap TXT recordings as ARKit name curves (plan item 9.3b). The recordings
+//! dbb-synth makes come from `common/samples.rs`.
 
 mod common;
 
@@ -19,6 +19,11 @@ use std::f64::consts::PI;
 /// Daz: +Z forward, +Y up, +X the figure's left
 const FORWARD: [f64; 3] = [0.0, 0.0, 1.0];
 const UP: [f64; 3] = [0.0, 1.0, 0.0];
+
+/// Angle (radians) of the rotation from a to b.
+fn angle_between(a: &M, b: &M) -> f64 {
+    F::axis_angle(&F::matmul(b, &F::transpose(a))).unwrap().1
+}
 
 fn floats(v: &Value) -> Vec<f64> {
     v.as_list().unwrap().iter().map(|x| x.num().unwrap().f()).collect()
@@ -230,13 +235,13 @@ fn split() {
     let parts = F::split_rotation(&m, &fractions).unwrap();
     assert!((F::HEAD_SHARES.iter().sum::<f64>() - 1.0).abs() < 5e-8);
     let total = parts[1..].iter().fold(parts[0], |t, p| F::matmul(&t, p));
-    assert!(F::angle_between(&total, &m).unwrap() < 1e-9);
+    assert!(angle_between(&total, &m) < 1e-9);
     let reversed_total = F::matmul(&F::matmul(&parts[2], &parts[1]), &parts[0]); // the parts share the axis
-    assert!(F::angle_between(&reversed_total, &m).unwrap() < 1e-9);
+    assert!(angle_between(&reversed_total, &m) < 1e-9);
     // negative control: shares not adding up to 1
     let short = F::split_rotation(&m, &f([0.4, 0.4, 0.1])).unwrap();
     let total = F::matmul(&F::matmul(&short[0], &short[1]), &short[2]);
-    assert!(F::angle_between(&total, &m).unwrap().to_degrees() > 0.5);
+    assert!(angle_between(&total, &m).to_degrees() > 0.5);
     let half = F::rotation([0.0, 1.0, 0.0], PI).unwrap(); // about pi
     let (axis, angle) = F::axis_angle(&half).unwrap();
     assert!((angle - PI).abs() < 5e-8);
@@ -314,10 +319,10 @@ fn calibrate() {
         }
     }
     let head = F::calibrated_head(&cap.head, row).unwrap();
-    assert!(F::angle_between(&head[row], &F::rotation([1.0, 0.0, 0.0], 0.0).unwrap()).unwrap() < 1e-9);
+    assert!(angle_between(&head[row], &F::rotation([1.0, 0.0, 0.0], 0.0).unwrap()) < 1e-9);
     let k = 20; // the others: the neutral turn taken away
     let back = F::matmul(&head[k], &cap.head[row]);
-    assert!(F::angle_between(&back, &cap.head[k]).unwrap() < 1e-9);
+    assert!(angle_between(&back, &cap.head[k]) < 1e-9);
     assert!(matches!(F::calibrated(&[Float(0.5)], 1), Err(Error::Index(_))));
 }
 

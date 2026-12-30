@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check erc <run> [--negative]` (plan item 6): checks the ERC rules of crates/dbb-format/src/formula.rs
-//! against Daz Studio. (was tests/daz/check_erc.py)
+//! against Daz Studio.
 //!
 //! Reads a tests/daz/probe_erc.dsa run (work/daz-runs/<run>: erc_graph.json, samples.json), evaluates every property of
 //! Genesis 9 the graph reaches from the raw values alone (bone channels and controls as set in each sample) and compares

@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 22 acceptance, Blender side (spec/SERVER.md rules B20 and B21, with S16), ported from
-//! tests/blender/accept_item22.py (plan item 37).
+//! Plan item 22 acceptance, Blender side (spec/SERVER.md rules B20 and B21, with S16).
 //!
 //! `cargo xtask accept blender 22 [--only window,background] [--versions 5.2,5.3]`
 //!

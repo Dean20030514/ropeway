@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--repo-scripts]`: plan item
-//! 5b's acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9). Ported from
-//! tests/daz/accept_item5b.py and check_item5b.py (plan item 37); what item 5d's check shares with it is here.
+//! 5b's acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9). What item
+//! 5d's check shares with it is here.
 //!
 //! Runs after `cargo xtask accept blender 5b`: --handoff is its handoff.json (default: the newest one under
 //! work/blender-runs/item5b-*), naming the packages Blender sent and their temporary content directory (inside that
@@ -13,10 +13,10 @@
 //!   main (instance McItem5b): ROPEWAY_SCRIPTS is the transfer's Daz scripts; Genesis 9 is read from the user's content library, never written there; the
 //!       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
 //!   missing (instance McItem5bNone): ROPEWAY_SCRIPTS is a folder without them; load_from_blender says so.
-//! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
-//! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
-//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
-//! work/daz-runs/item5b-<time>.json; exit 0 = everything passed, 3 = a Daz is open (never closed here).
+//! Afterwards, with Daz closed: the scene script cleared the scene, the real profile is unchanged, and the instance
+//! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the
+//! DLL's built-in copy (not for the final acceptance). Writes work/daz-runs/item5b-<time>.json; exit 0 = everything
+//! passed, 3 = a Daz is open (never closed here).
 //!
 //! The check, with the run's job.json (its handoff: the packages Blender sent, their content directory and the Daz
 //! package they started from):

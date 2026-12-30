@@ -218,37 +218,13 @@ class Builder:
                 self.link(b, n.inputs[0])
                 n.inputs[1].default_value = M.QUOTIENT_FLOOR
                 b = n.outputs[0]
-            if colour:
-                n = self.node("ShaderNodeMix", 3)
-                n.data_type = "RGBA"
-                n.blend_type = "DIVIDE"  # a zero channel of b leaves a's as it is
-                _find_input(n, "Factor", "VALUE").default_value = 1.0
-                self.set_or_link(_find_input(n, "A", "RGBA"), a)
-                self.set_or_link(_find_input(n, "B", "RGBA"), b)
-                return _find_output(n, "RGBA")
-            n = self.node("ShaderNodeMath", 3)
-            n.operation = "DIVIDE"
-            self.set_or_link(n.inputs[0], a)
-            self.set_or_link(n.inputs[1], b)
-            return n.outputs[0]
+            return self._math("DIVIDE", a, b, colour)  # colours: a zero channel of b leaves a's as it is
         raise TypeError(f"unknown channel {ch!r}")
 
     def _add(self, a, b, colour):
         if isinstance(a, (float, tuple)) and isinstance(b, (float, tuple)):
             return tuple(x + y for x, y in zip(a, b)) if colour else a + b
-        if colour:
-            n = self.node("ShaderNodeMix", 3)
-            n.data_type = "RGBA"
-            n.blend_type = "ADD"
-            _find_input(n, "Factor", "VALUE").default_value = 1.0
-            self.set_or_link(_find_input(n, "A", "RGBA"), a)
-            self.set_or_link(_find_input(n, "B", "RGBA"), b)
-            return _find_output(n, "RGBA")
-        n = self.node("ShaderNodeMath", 3)
-        n.operation = "ADD"
-        self.set_or_link(n.inputs[0], a)
-        self.set_or_link(n.inputs[1], b)
-        return n.outputs[0]
+        return self._math("ADD", a, b, colour)
 
     @staticmethod
     def _as(v, colour):
@@ -263,16 +239,20 @@ class Builder:
         return a * b
 
     def _mul(self, a, b, colour):
+        return self._math("MULTIPLY", a, b, colour)
+
+    def _math(self, operation, a, b, colour):
+        """The output of a node that does `operation` (a Math node's; for colours a Mix node's blend type) with a and b."""
         if colour:
             n = self.node("ShaderNodeMix", 3)
             n.data_type = "RGBA"
-            n.blend_type = "MULTIPLY"
+            n.blend_type = operation
             _find_input(n, "Factor", "VALUE").default_value = 1.0
             self.set_or_link(_find_input(n, "A", "RGBA"), a)
             self.set_or_link(_find_input(n, "B", "RGBA"), b)
             return _find_output(n, "RGBA")
         n = self.node("ShaderNodeMath", 3)
-        n.operation = "MULTIPLY"
+        n.operation = operation
         self.set_or_link(n.inputs[0], a)
         self.set_or_link(n.inputs[1], b)
         return n.outputs[0]

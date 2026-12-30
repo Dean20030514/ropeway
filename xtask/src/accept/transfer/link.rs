@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept link` (plan item 7), live: one-click send between Daz Studio and Blender 5.2 and 5.3: an isolated Daz
-//! instance and headless Blender together, one heavy group, about two minutes. (was tests/link_g9.py)
+//! instance and headless Blender together, one heavy group, about two minutes.
 //!
 //! Makes work/link-g9/<time>/ with a test mailbox (never the user's own) and seeds it with a
 //! request older than a day and a file with another name, which nothing may take. Starts `blender-run --version all
@@ -27,12 +27,12 @@
 //! <folder>/<version> (blender-run's ROPEWAY_BLENDER_PROFILES).
 //!
 //! Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
-//! (never closed by this test), (--plugin) the plugin is not installed, or (--installed) Ropeway's scripts are installed
-//! in the real content directories (`real_daz`: Daz would find those before the mapped ones).
+//! (never closed by this test), (--plugin) the plugin is not installed, or (--installed) the real content directories
+//! hold other scripts than that directory (`real_daz`: Daz would find those before the mapped ones).
 
 use super::link_g9::PLUGIN_VERSION;
-use super::{Checks, DAZ_IS_OPEN, Log, blender_run, daz_run, first3, new_run, plugin_is_this_build, read, real_daz, refuse,
-    slashes, text, usage, write_job};
+use super::{Checks, DAZ_IS_OPEN, Log, Real, SCRIPTS_FOLDER, blender_run, daz_run, first3, new_run,
+    plugin_is_this_build, read, real_scripts, refuse, slashes, text, usage, write_job};
 use crate::live::blender::Proc;
 use crate::util::{take_flag, take_value};
 use serde_json::json;
@@ -147,9 +147,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
         return refuse(&format!("--plugin: {problem}"));
     }
     // without --installed, ROPEWAY_SCRIPTS comes first
-    let real = if installed.is_some() { real_daz::installed_scripts() } else { Vec::new() };
-    if !real.is_empty() {
-        return refuse(&real_daz::refusal(&real));
+    if let Some(content) = &installed && let Real::Other(why) = real_scripts(&content.join(SCRIPTS_FOLDER)) {
+        return refuse(&why);
     }
     let run = new_run("link-g9");
     let mailbox = run.join("mailbox");

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! A minimal MCP client of this repository's server over stdio, for the live checks (ported from tests/mcp_client.py,
-//! plan item 37). Protocol revision 2025-11-25; safe for calls from several threads.
+//! A minimal MCP client of this repository's server over stdio, for the live checks. Protocol revision 2025-11-25; safe
+//! for calls from several threads.
 
 use super::round;
 use crate::util;

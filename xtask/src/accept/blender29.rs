@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 29 acceptance, Blender side: rule B5's notes after code that loads a file (29c) and rule S21's notes on
-//! a Blender that restarted or listens anew (29a), ported from tests/blender/accept_item29.py (plan item 37).
+//! Plan item 29 acceptance, Blender side: rule B5's notes after code that loads a file (29c) and rule S21's notes on a
+//! Blender that restarted or listens anew (29a).
 //!
 //! `cargo xtask accept blender 29 [--versions 5.2,5.3]`
 //!

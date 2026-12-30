@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! What the live checks (`cargo xtask accept`, plan item 37) share: Python's reading of JSON values, the tool
-//! results' text and images, rule S20's lean results, and the record of checks each run writes. Ported from
-//! tests/mcp_client.py and the drivers' Run classes; the MCP client is `client`, Blender runs are `blender`.
+//! results' text and images, rule S20's lean results, and the record of checks each run writes. The MCP
+//! client is `client`, Blender runs are `blender`.
 //! Every live check is heavy: one at a time, never in a subagent (AGENTS.md).
 
 pub mod blender;

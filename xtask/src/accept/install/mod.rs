@@ -24,7 +24,8 @@
 //!            menu, does what is typed and stays until Enter
 //! The user's real registrations, Blender profiles, Daz plugins and scripts folders and ~/.ropeway are compared before
 //! and after. Without --no-daz the release's DLL must be the one in Daz's plugins folder (putting it there needs the
-//! user's approval) and our scripts in no real content directory (`real_daz`). --keep keeps the throwaway folders.
+//! user's approval) and our scripts in the real content directories, if any, the release's (`real_daz`). --keep keeps
+//! the throwaway folders.
 //!
 //! Writes work/install-runs/<time>.json; exit 0 = every check passed, 1 = one failed, 2 = usage or something
 //! missing, 3 = Daz Studio or Blender is open (never closed here).
@@ -536,12 +537,17 @@ pub fn main(args: Vec<String>) -> u8 {
     unzip(&zip_file, &unzipped).unwrap_or_else(|e| panic!("{e}"));
     let package = unzipped.join(names(&unzipped).unwrap_or_default().first().expect("a folder in the zip"));
     if !no_daz && wants("fresh") {
-        let real = transfer::installed_scripts();
-        let theirs = same_content(Path::new(INSTALLED), &package.join("daz").join(DLL));
-        if !real.is_empty() || !theirs {
+        let why = if !same_content(Path::new(INSTALLED), &package.join("daz").join(DLL)) {
+            Some(format!("{INSTALLED} is not the release's: installing it needs the user's approval; or leave Daz \
+                Studio out with --no-daz"))
+        } else if let transfer::Real::Other(why) = transfer::real_scripts(&package.join("Content").join(SCRIPTS_FOLDER)) {
+            Some(why)
+        } else {
+            None
+        };
+        if let Some(why) = why {
             let _ = fs::remove_dir_all(&base);
-            return refuse(&if theirs { transfer::refusal(&real) } else { format!("{INSTALLED} is not the \
-                release's: installing it needs the user's approval; or leave Daz Studio out with --no-daz") });
+            return refuse(&why);
         }
     }
     println!("run: {}\nzip: {}\nG9 package: {}", shown(&base), shown(&zip_file), shown(&g9));

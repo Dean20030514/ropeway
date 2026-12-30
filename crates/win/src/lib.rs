@@ -186,32 +186,12 @@ mod imp {
         }
     }
 
-    /// A value's data of type `kind` as daz-run compares it: text as it is, a number, anything else as its type and
-    /// bytes in hex.
-    pub(crate) fn json_of(kind: u32, bytes: &[u8]) -> serde_json::Value {
-        match value_of(kind, bytes) {
-            RegValue::Text(text) => serde_json::Value::from(text),
-            RegValue::Number(n) => serde_json::Value::from(n),
-            RegValue::Other => serde_json::Value::from(format!(
-                "type {kind}: {}",
-                bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            )),
-        }
-    }
-
     /// (name, value) of each value of `key` under HKCU (`machine` false) or HKLM, read only; empty when it cannot be
     /// read.
     pub fn registry_values(machine: bool, key: &str) -> Vec<(String, RegValue)> {
         let hive = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
         let values = raw_values(hive, key).unwrap_or_default();
         values.into_iter().map(|(name, kind, bytes)| (name, value_of(kind, &bytes))).collect()
-    }
-
-    /// Each value of HKCU\<key> as (name, value): text values as they are, numbers in decimal, anything else as its
-    /// type and bytes in hex (`"type 3: 0a1b"`). None when the key does not exist.
-    pub fn registry_json(key: &str) -> Option<Vec<(String, serde_json::Value)>> {
-        let values = raw_values(HKEY_CURRENT_USER, key)?;
-        Some(values.into_iter().map(|(name, kind, bytes)| (name, json_of(kind, &bytes))).collect())
     }
 
     /// Whether HKCU\<key> exists.
@@ -629,10 +609,6 @@ mod stand_in {
         Vec::new()
     }
 
-    pub fn registry_json(_key: &str) -> Option<Vec<(String, serde_json::Value)>> {
-        None
-    }
-
     pub fn key_exists(_key: &str) -> bool {
         false
     }
@@ -771,44 +747,26 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn values_read_as_the_installers_and_daz_run_read_them() {
-        use serde_json::json;
+    fn values_read_as_the_installers_read_them() {
         let text = [0x41, 0, 0x62, 0, 0, 0]; // "Ab" and its NUL
         assert_eq!(imp::value_of(1, &text), RegValue::Text("Ab".into())); // REG_SZ
         assert_eq!(imp::value_of(2, b"%\0T\0%\0"), RegValue::Text("%T%".into())); // REG_EXPAND_SZ, as stored
         assert_eq!(imp::value_of(4, &[0x2a, 1, 0, 0]), RegValue::Number(298)); // REG_DWORD, little-endian
         assert_eq!(imp::value_of(4, &[0x2a, 1, 0]), RegValue::Other); // a DWORD of three bytes
         assert_eq!(imp::value_of(3, &[0xab, 1]), RegValue::Other); // REG_BINARY
-        assert_eq!(imp::json_of(1, &text), json!("Ab"));
-        assert_eq!(imp::json_of(4, &[0x2a, 1, 0, 0]), json!(298));
-        assert_eq!(imp::json_of(4, &[0x2a, 1, 0]), json!("type 4: 2a0100"));
-        assert_eq!(imp::json_of(3, &[0xab, 1]), json!("type 3: ab01"));
-        assert_eq!(imp::json_of(11, &[]), json!("type 11: ")); // REG_QWORD with no data
     }
 
     #[cfg(windows)]
     #[test]
-    fn the_registry_is_read_in_both_shapes() {
+    fn the_registry_is_read() {
         let missing = r"Software\DazBlender-win-test\No such key";
         assert!(key_exists("Software") && !key_exists(missing));
         assert!(subkeys("Software").iter().any(|k| k.eq_ignore_ascii_case("Microsoft")));
         assert!(subkeys(missing).is_empty() && registry_values(false, missing).is_empty());
-        assert_eq!(registry_json(missing), None);
         let product = registry_values(true, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
         let windows = |v: &RegValue| matches!(v, RegValue::Text(t) if t.starts_with("Windows"));
         assert!(product.iter().any(|(n, v)| n == "ProductName" && windows(v)));
-        // the same key read both ways gives the same values
         let values = registry_values(false, "Environment");
-        let json = registry_json("Environment").expect("HKCU\\Environment");
-        assert_eq!(values.len(), json.len());
-        for ((name, value), (json_name, json_value)) in values.iter().zip(&json) {
-            assert_eq!(name, json_name);
-            match value {
-                RegValue::Text(t) => assert_eq!(json_value.as_str(), Some(t.as_str())),
-                RegValue::Number(n) => assert_eq!(json_value.as_u64(), Some(u64::from(*n))),
-                RegValue::Other => assert!(json_value.as_str().is_some_and(|s| s.starts_with("type ")), "{json_value}"),
-            }
-        }
         let text = registry_text("Environment");
         assert_eq!(text.len(), values.iter().filter(|(_, v)| matches!(v, RegValue::Text(_))).count());
     }

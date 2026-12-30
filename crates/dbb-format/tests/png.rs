@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The 16-bit greyscale PNG writer and reader. (was tests/test_png.py)
+//! The 16-bit greyscale PNG writer and reader.
 
 use dbb_format::Error;
 use dbb_format::png as P;

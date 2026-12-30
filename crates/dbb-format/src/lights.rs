@@ -44,7 +44,7 @@
 //! Records are JSON values as the package holds them, read as Python read its dicts: a missing key is a KeyError where
 //! it is used, numbers keep int or float ([`Num`]), a bool counts as 0 or 1.
 
-use crate::num::{self, Float, Int, Num, PI};
+use crate::num::{self, Float, Int, Num, PI, fdiv};
 use crate::{Error, Result, slice_bounds, text};
 use serde_json::Value;
 
@@ -183,14 +183,6 @@ fn is(v: &Value, s: &str) -> bool {
     v.as_str() == Some(s)
 }
 
-/// `a / b` for floats: Python's ZeroDivisionError
-fn fdiv(a: f64, b: f64) -> Result<f64> {
-    if b == 0.0 {
-        return Err(Error::ZeroDivision("float division by zero".into()));
-    }
-    Ok(a / b)
-}
-
 /// A dict of results in Python's insertion order (a key set again keeps its place).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dict(pub Vec<(&'static str, Out)>);
@@ -317,17 +309,6 @@ pub fn candela(light: &Value) -> Result<Num> {
 pub fn spot_cos(light: &Value) -> Result<f64> {
     let spread = num::max(Float(0.1), num(get(light, "spread_angle")?)?);
     num::cos(num::radians(spread.f()) / 2.0)
-}
-
-/// A spot light's intensity at `angle` degrees from its axis over its intensity on the axis.
-pub fn spot_profile(light: &Value, angle: Num) -> Result<f64> {
-    let ca = spot_cos(light)?;
-    let c = num::cos(num::radians(angle.f()))?;
-    if c <= ca {
-        return Ok(0.0);
-    }
-    let e = num(&spot_exponent(light)?)?;
-    num::float_pow(fdiv(c - ca, 1.0 - ca)?, e.f())
 }
 
 /// The exponent of a spot light's falloff: its Beam Exponent, or SPOT_PLAIN_EXPONENT when not photometric.
@@ -848,8 +829,6 @@ mod tests {
         let mut no_width = light(json!({}));
         no_width.as_object_mut().unwrap().remove("width");
         assert!(matches!(blender_light(&no_width), Err(Error::Key(k)) if k == "width"));
-        assert_eq!(spot_profile(&light(json!({})), Int(0)).unwrap(), 1.0);
-        assert_eq!(spot_profile(&light(json!({})), Int(40)).unwrap(), 0.0);
         assert!(matches!(emission_strength(Some("kcd/m^2"), Int(2), Float(15.0)), (Some(Float(x)), false) if x == 2.0 * 1000.0 * EMISSION_CD));
     }
 

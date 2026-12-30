@@ -71,11 +71,8 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   temporary paths without mapping anything.
 - **Not every plugin keeps its settings per instance.** DazScriptServer keeps them in
   `HKCU\Software\DAZ 3D\DazScriptServer` and its API token in `%USERPROFILE%\.daz3d\dazscriptserver_token.txt`, both
-  shared with the user's real Daz, and saves its settings when Daz closes. On 2026-12-04 a test that called
-  `setPort(18899)` changed the user's stored port from 18811 to 18899 this way (restored to 18811 the same day with
-  the user's approval, `reg.exe add` run outside the package). `daz-run` now compares both before
-  and after each run and fails the run when they changed (it does not restore them: that is a registry write the user
-  approves). Tests never call `setPort`, never regenerate the token, never change server settings.
+  shared with the user's real Daz: a test's `setPort` changed the user's port on 2026-12-04. The plugin is gone since
+  2026-12-07, the key and the file are still there: never touch either.
 
 ## Packaged apps (Claude desktop app)
 

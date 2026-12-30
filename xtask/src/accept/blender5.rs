@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! What the Blender drivers of plan items 5a to 5d share, ported from tests/blender/accept_item5a.py (plan item 37).
+//! What the Blender drivers of plan items 5a to 5d share.
 //!
 //! Each version in turn, never two at once, with a window opened behind other windows, running
 //! tests/blender/item5a_scene.py, which installs the extension into the throwaway profile. Besides

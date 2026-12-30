@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Reading and writing package folders. (was tests/test_package.py)
+//! Reading and writing package folders.
 //!
 //! dbb-synth's samples come from `common/samples.rs`. Files the Python test wrote with `json.dump` in
 //! text mode are written here as it wrote them ([`py_json_dumps`], [`write_text`]).

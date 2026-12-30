@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept quick-dialog` (plan item 12.1, negative control), live: the one-click Send to Blender still shows its report
-//! or its dialog when it should. Two isolated Daz runs, one after the other. (was tests/quick_send_dialog.py)
+//! or its dialog when it should. Two isolated Daz runs, one after the other.
 //!
 //! `accept link --quick` proves the quiet way shows nothing: under -noPrompt a dialog window makes Daz quit and a
 //! message box is logged as "MessageBox::<kind> :: Send to Blender : <text>" (answered at once, the script goes on), so

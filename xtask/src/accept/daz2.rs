@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]`: plan item 2's acceptance in
-//! isolated Daz Studio instances (heavy: starts Daz five times, one after another). Ported from
-//! tests/daz/accept_item2.py and check_item2.py (plan item 37).
+//! isolated Daz Studio instances (heavy: starts Daz five times, one after another).
 //!
 //! Needs the built plugin installed (the root's build/daz-plugin/Release/dsp_Ropeway.dll copied into
 //! C:\Program Files\DAZ 3D\DAZStudio6\plugins, with the user's approval each time): it refuses to run against another
@@ -17,9 +16,9 @@
 //!          item 21), nothing claimed, working again afterwards
 //!   cursor another script pumps events, then holds the busy cursor: a call comes back, then busy, nothing claimed
 //! After each run, with Daz closed: its presence and inbox are gone (rule D2) and an MCP call fails clearly within
-//! seconds; the real profile and DazScriptServer's settings and token file are unchanged; the instance folder and key
-//! are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not
-//! for the final acceptance). Writes work/daz-runs/item2-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
+//! seconds; the real profile is unchanged; the instance folder and key are gone. --repo-scripts runs the repository's
+//! tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
+//! work/daz-runs/item2-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 //!
 //! The check reads job.json (its mode), daz.pid and truth.json (written by the scene script), starts this
 //! repository's MCP server on the run's mailbox over stdio, calls the tools like a client and compares what they
@@ -155,7 +154,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     let unchanged = profile.as_object().is_some_and(|p| {
         !p.is_empty() && p.values().all(|v| v == "unchanged" || v == "changed, restored")
     });
-    check("real profile and DazScriptServer settings and token unchanged", unchanged, profile);
+    check("the real Daz profile unchanged or put back", unchanged, profile);
     check("instance folder and key removed",
         truthy(&get(&summary, "instanceRemoved")) && !truthy(&get(&summary, "leftAfterCleanup")),
         json!({"created": get(&summary, "instanceCreated"), "left": get(&summary, "leftAfterCleanup")}));

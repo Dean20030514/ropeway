@@ -12,17 +12,17 @@
 //! combination was loaded in Daz from its own package by Load from Blender's loader: every slider's own value in Daz
 //! equals Blender's within TOL_OWN too, and every load reports neither a failure nor a warning.
 //!
-//! `accept daz-check sliders-g9 <run>` (plan items 9.1, 9.2; was tests/daz/check_sliders_g9.py), files of
-//! tests/blender/check_sliders_g9.py or roundtrip_sliders_g9.py. "plain" and "export" (the regression at the export
-//! values) are compared with truth-export.json. Plan item 17.3: "limits-on" (bones past Daz's limits, the limits on in
-//! Blender and Daz) and "limits-off" (off in both) pass; Blender without its limits fails against Daz's "limits-on".
-//! Plan item 17.2: the same presets loaded as a double click loads them (ds-<file>-direct/), nothing corrected: every
-//! combination passes as above except the negative controls ("expect_direct"), which include a preset of the values
-//! Blender shows (the exporter before plan item 17.2); Load from Blender's loader still corrects that one. Writes
-//! sliders-check.json into the run.
+//! `accept daz-check sliders-g9 <run>` (plan items 9.1, 9.2), files of tests/blender/check_sliders_g9.py or
+//! roundtrip_sliders_g9.py. "plain" and "export" (the regression at the export values) are compared with
+//! truth-export.json. Plan item 17.3: "limits-on" (bones past Daz's limits, the limits on in Blender and Daz) and
+//! "limits-off" (off in both) pass; Blender without its limits fails against Daz's "limits-on". Plan item 17.2: the
+//! same presets loaded as a double click loads them (ds-<file>-direct/), nothing corrected: every combination passes as
+//! above except the negative controls ("expect_direct"), which include a preset of the values Blender shows (the
+//! exporter before plan item 17.2); Load from Blender's loader still corrects that one. Writes sliders-check.json into
+//! the run.
 //!
-//! `accept daz-check arkit-g9 <run>` (plan item 9.3a; was tests/daz/check_arkit_g9.py), files of
-//! tests/blender/check_arkit_g9.py: Blender's ARKit name combinations. Besides:
+//! `accept daz-check arkit-g9 <run>` (plan item 9.3a), files of tests/blender/check_arkit_g9.py: Blender's ARKit name
+//! combinations. Besides:
 //!   - sign: in each sign record Genesis 9's own formulas show the name's direction (hidden left/right jaw and mouth
 //!     morphs, the eye bones' rotations, the hidden lid controls); the same evidence fails on the records of the
 //!     opposite direction and of the other side (negative controls: a table with a sign or a side swapped would put the
@@ -35,12 +35,12 @@
 //!
 //! Writes arkit-check.json into the run.
 //!
-//! `accept daz-check arkit-bake-g9 <run>` (plan item 9.3d; was tests/daz/check_arkit_bake_g9.py), files of
-//! tests/blender/check_arkit_bake_g9.py: the baked ARKit shape keys. Each record is Genesis 9 at rest with the sliders'
-//! own values the name gives (arkit.own_values), and each entry's vertices are the bake's copies with that key at 1 (the
-//! others 0; "bake-neutral": the Basis). Besides: all 52 names and the Basis are there, in each file; negative controls
-//! fail (the eyeBlinkLeft key against eyeBlinkRight's record, the Basis against jawOpen's); the Blender side's own checks
-//! in the file passed. Writes arkit-bake-check.json into the run.
+//! `accept daz-check arkit-bake-g9 <run>` (plan item 9.3d), files of tests/blender/check_arkit_bake_g9.py: the baked
+//! ARKit shape keys. Each record is Genesis 9 at rest with the sliders' own values the name gives (arkit.own_values),
+//! and each entry's vertices are the bake's copies with that key at 1 (the others 0; "bake-neutral": the Basis).
+//! Besides: all 52 names and the Basis are there, in each file; negative controls fail (the eyeBlinkLeft key against
+//! eyeBlinkRight's record, the Basis against jawOpen's); the Blender side's own checks in the file passed. Writes
+//! arkit-bake-check.json into the run.
 
 use super::evaluated::{Compared, Skeleton, all_hold, compare, failed, listed, mark, measured, problems, size, skeletons};
 use super::{file_stem, items, num, read, run_folder, text};

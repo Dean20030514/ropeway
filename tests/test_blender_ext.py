@@ -494,7 +494,6 @@ class BlenderExtensionTest(unittest.TestCase):
         # the lists the extension checks against are the ones the schema offers
         bridge = constants("transfer.py")
         props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
-        self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         self.assertEqual(props["map_size"]["enum"], list(tooldefs.BAKE_SIZES))
         self.assertEqual(props["projection"]["enum"], list(tooldefs.PROJECTIONS))
         self.assertEqual((props["smoothing"]["properties"]["type"]["enum"], props["face_groups"]["enum"]),

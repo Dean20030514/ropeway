@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The binary strand file (spec/FORMAT.md "Strands"). (was tests/test_strands.py)
+//! The binary strand file (spec/FORMAT.md "Strands").
 //!
 //! Its class PackageTest (strand files in a package) is in tests/package.rs, `strands_package`.
 

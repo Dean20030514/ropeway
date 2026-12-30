@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 3 acceptance (spec/SERVER.md rules B1 to B5, with M13, S9 and S11), ported from
-//! tests/blender/accept_item3.py (plan item 37).
+//! Plan item 3 acceptance (spec/SERVER.md rules B1 to B5, with M13, S9 and S11).
 //!
 //! `cargo xtask accept blender 3 [--only window,background] [--versions 5.2,5.3]`
 //!

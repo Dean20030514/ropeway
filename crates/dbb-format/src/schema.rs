@@ -615,14 +615,6 @@ fn arr_ok(a: &Arr, inner: &str) -> bool {
     }
 }
 
-/// The block check of plan item 15.1, which the Python validator ran before the item checks: True when every item
-/// of the list passes (here the item checks find nothing; the list of an array file is checked as a whole)
-pub fn block_ok(values: &Value, inner: &str) -> Result<bool> {
-    let mut errors = Vec::new();
-    check_type(values, &format!("array<{inner}>"), "", &mut errors, false)?;
-    Ok(errors.is_empty())
-}
-
 fn check_type(value: &Value, type_: &str, path: &str, errors: &mut Vec<String>, strict: bool) -> Result<()> {
     let mut type_ = type_;
     if let Some(t) = type_.strip_suffix("|null") {

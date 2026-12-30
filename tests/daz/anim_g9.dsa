@@ -15,11 +15,9 @@
 // at 18 frames of the play range (keys lie between most of them) in truth/frame-<f>.json: { frame, vertices: {
 // figure: [x, y, z, ...] } (cached base-resolution geometry, cm), bones: { "figure/bone": [m11, ..., m34, ox, oy,
 // oz] } (world transform and current centre: a rest point p lands at M (p - o)), values: { control id: value } (the
-// root's correctives and expression morphs in pkg-anim) }; last, with the exporter of job.oldExporter (the one before
-// plan item 10, which leaves keys behind) writes pkg-old for comparison with pkg-static.
+// root's correctives and expression morphs in pkg-anim) }.
 // For tests/blender/check_anim_g9.py.
-// Run: cargo xtask daz-run transfer --script tests\daz\anim_g9.dsa --instance Anim --job <job.json>
-//      --timeout 2400, job.json {"oldExporter": "<a copy of dbb_export.js from before plan item 10>"}
+// Run: cargo xtask daz-run transfer --script tests\daz\anim_g9.dsa --instance Anim --timeout 2400
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
@@ -289,35 +287,15 @@
     }
     step("truth", function () {
         if (!new DzDir(dir).mkpath(dir + "/truth")) { throw new Error("cannot make truth"); }
-        // baseCached() turns subdivision off; put it back for the old exporter's timing
-        const lods = family.map(function (n) {
-            const s = n.getObject().getCurrentShape();
-            const c = s.getLODControl ? s.getLODControl() : null;
-            return [c, c ? c.getValue() : 0];
+        TRUTH_FRAMES.forEach(function (f) {
+            Scene.setTime(T(f));
+            dbb.writeText(dir + "/truth/frame-" + f + ".json", record(f));
         });
-        try {
-            TRUTH_FRAMES.forEach(function (f) {
-                Scene.setTime(T(f));
-                dbb.writeText(dir + "/truth/frame-" + f + ".json", record(f));
-            });
-        } finally {
-            Scene.setTime(T(0)); // frame 0 first: set at another time, Daz would key the level there
-            lods.forEach(function (l) { if (l[0] && l[0].getValue() !== l[1]) { l[0].setValue(l[1]); } });
-            Scene.setTime(T(CURRENT));
-        }
     });
     out.info.truthFrames = TRUTH_FRAMES;
     out.info.timeline = { first: 0, last: LAST, current: CURRENT };
 
-    // ---- last: the exporter from before plan item 10 (it leaves keys behind)
-    step("export_old", function () {
-        if (!job.oldExporter) { throw new Error("job.oldExporter is not set"); }
-        const old = require(job.oldExporter);
-        out.exports.old = summary(old.exportPackage({ folder: dir + "/pkg-old", nodes: [fig], morphs: [SHAPE],
-            activeMorphs: false, sliders: SLIDERS }));
-    });
-
-    out.ok = Object.keys(out.errors).length === 0 && ["anim", "static", "partial", "old"].every(function (k) {
+    out.ok = Object.keys(out.errors).length === 0 && ["anim", "static", "partial"].every(function (k) {
         return !!out.exports[k] && out.exports[k].ok;
     }) && !!out.info.unchanged && out.info.unchanged.keys && out.info.unchanged.time && out.info.unchanged.playRange;
     finish();

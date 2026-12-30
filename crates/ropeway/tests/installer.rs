@@ -8,8 +8,7 @@
 //! goes through cmd.exe as it would to the real npm shim. No Blender, no Daz Studio: Blender's state comes from
 //! `--test-blender-state`, running processes from `--test-running`, a running Claude desktop from `--test-desktop`,
 //! Windows' Code Integrity block events from `--test-ci-events`; Claude desktop's folders are under the temporary
-//! home's AppData. The steps themselves are tested in crates/installer. Ported from tests/test_installer.py (plan item
-//! 37).
+//! home's AppData. The steps themselves are tested in crates/installer.
 
 mod common;
 

@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check load-graft <run folder>` (plan item 8.1): compares a tests/daz/load_graft.dsa run with the
-//! expected.json files that tests/blender/export_graft_to_daz.py wrote, one per Blender version. (was
-//! tests/daz/check_load_graft.py)
+//! expected.json files that tests/blender/export_graft_to_daz.py wrote, one per Blender version.
 //!
 //! Per package (one per geograft and Blender version):
 //!   - the morph is on the target and on the graft, labelled with the shape key's name, at the shape key's value;

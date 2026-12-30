@@ -16,7 +16,7 @@
 use crate::formula::{self as F, FErr, FResult, Id, Interner, Records};
 use crate::num::{self, Float, Num};
 use crate::pose::{self as P, ByName, M4};
-use crate::record::{field, float, item, items, number};
+use crate::record::{field, float, item, items, num_value, number};
 use crate::sliders;
 use crate::value::{Dict, Value};
 use crate::{Error, Result};
@@ -163,7 +163,7 @@ pub fn frames(timeline: &Value) -> Result<Vec<i64>> {
     let first = field(timeline, "start_frame")?;
     let count = field(timeline, "frame_count")?;
     let end = match (first.num_or_bool(), count.num_or_bool()) {
-        (Some(a), Some(b)) => num_value_of(a + b),
+        (Some(a), Some(b)) => num_value(a + b),
         _ => {
             return Err(Error::Type(format!(
                 "unsupported operand type(s) for +: '{}' and '{}'",
@@ -174,13 +174,6 @@ pub fn frames(timeline: &Value) -> Result<Vec<i64>> {
     };
     let (start, end) = (as_index(start, "range")?, as_index(&end, "range")?);
     Ok((start..end.max(start)).collect())
-}
-
-fn num_value_of(n: Num) -> Value {
-    match n {
-        Num::Int(i) => Value::Int(i),
-        Num::Float(f) => Value::Float(f),
-    }
 }
 
 /// `count` entries from AnimatedChannel.values or Animation.world_matrices (one entry: the same at every frame)

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `accept daz-check probe <run folder>`: checks crates/dbb-format/src/rotation.rs against a tests/daz/probe_api.dsa run
-//! (live Daz data; the data stays in work/). Exit code 0 = every probed bone and the child-position check match within
-//! tolerance. (was tests/daz/check_probe.py)
+//! `accept daz-check probe <run folder>`: checks crates/dbb-format/src/rotation.rs against a tests/daz/probe_api.dsa
+//! run (live Daz data; the data stays in work/). Exit code 0 = every probed bone and the child-position check match
+//! within tolerance.
 
 use super::{items, nums, read, run_folder, text};
 use crate::live::{at, truthy};

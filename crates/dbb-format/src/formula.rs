@@ -24,7 +24,8 @@
 //! [`Folded`] when needed (a field that is missing or of the wrong kind is an error where the Python version raised
 //! it, kept in the field until then), sources that are not controls are handed back by index.
 
-use crate::num::{self, Float, Num};
+use crate::num::{self, Float, Num, fdiv};
+use crate::record;
 use crate::value::Value;
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
@@ -200,13 +201,6 @@ pub trait Folded {
 
 /// a piece of a spline: (x0, x1, (c0, c1, c2, c3)), value c0 + c1 u + c2 u^2 + c3 u^3, u = x - x0
 pub type Piece = (f64, f64, [f64; 4]);
-
-fn fdiv(a: f64, b: f64) -> Result<f64> {
-    if b == 0.0 {
-        return Err(Error::ZeroDivision("float division by zero".into()));
-    }
-    Ok(a / b)
-}
 
 fn interp_of(interpolation: &F<Interp>) -> Result<&Interp> {
     match interpolation {
@@ -1115,31 +1109,12 @@ pub struct Records {
     pub sources: Vec<Value>,
 }
 
-fn rec_field<'a>(d: &'a Value, key: &str) -> Result<&'a Value> {
-    match d {
-        Value::Dict(dict) => dict.get(key).ok_or_else(|| Error::Key(key.to_string())),
-        v => Err(Error::Type(format!("'{}' object is not subscriptable", v.type_name()))),
-    }
-}
-
-fn rec_num(v: &Value) -> Result<Num> {
-    v.num_or_bool().ok_or_else(|| Error::Type(format!("unsupported operand type for arithmetic: '{}'", v.type_name())))
-}
-
-fn rec_items(v: &Value) -> Result<Vec<Value>> {
-    match v {
-        Value::List(_) | Value::Arr(_) => Ok(v.items().into_owned()),
-        Value::Other(o) if o.items.is_some() => Ok(o.items.clone().unwrap_or_default()),
-        v => Err(Error::Type(format!("'{}' object is not iterable", v.type_name()))),
-    }
-}
-
 impl Records {
     /// The controls of a list of Control records
     pub fn new(controls: &[Value], ids: &mut Interner) -> Result<Records> {
         let mut out = Records::default();
         for c in controls {
-            let id = ids.intern(rec_field(c, "id")?);
+            let id = ids.intern(record::field(c, "id")?);
             let control = out.control(c, ids);
             if !out.map.contains_key(&id) {
                 out.order.push(id);
@@ -1152,7 +1127,7 @@ impl Records {
 
     /// An input record as the crate takes it (`source` interned or kept)
     pub fn input(&mut self, o: &Value, ids: &mut Interner) -> Input {
-        let source = rec_field(o, "source").map(|s| match s.get("control") {
+        let source = record::field(o, "source").map(|s| match s.get("control") {
             Some(c) => Source::Control(ids.intern(c)),
             None => {
                 self.sources.push(s.clone());
@@ -1167,39 +1142,39 @@ impl Records {
             Some(i) => i,
             None => Interp::Other(v.repr()),
         };
-        let keys = rec_field(o, "keys").cloned().and_then(|k| {
+        let keys = record::field(o, "keys").cloned().and_then(|k| {
             if !k.truthy() {
                 return Ok(vec![]);
             }
-            Ok(rec_items(&k)?
+            Ok(record::items(&k)?
                 .iter()
                 .map(|key| {
                     let at = |i: usize| -> Result<f64> {
-                        let xs = rec_items(key)?;
-                        Ok(rec_num(xs.get(i).ok_or_else(|| Error::Index("list index out of range".into()))?)?.f())
+                        let xs = record::items(key)?;
+                        Ok(record::number(xs.get(i).ok_or_else(|| Error::Index("list index out of range".into()))?)?.f())
                     };
                     [at(0), at(1)]
                 })
                 .collect())
         });
         Input {
-            op: rec_field(o, "op").map(parse_op),
+            op: record::field(o, "op").map(parse_op),
             source,
-            scalar: rec_field(o, "scalar").and_then(rec_num),
-            addend: rec_field(o, "addend").and_then(rec_num),
+            scalar: record::field(o, "scalar").and_then(record::number),
+            addend: record::field(o, "addend").and_then(record::number),
             keys,
-            interpolation: rec_field(o, "interpolation").map(parse_interp),
+            interpolation: record::field(o, "interpolation").map(parse_interp),
             part: None,
         }
     }
 
     fn control(&mut self, c: &Value, ids: &mut Interner) -> Control {
-        let inputs = rec_field(c, "inputs").and_then(rec_items).map(|l| l.iter().map(|i| self.input(i, ids)).collect());
+        let inputs = record::field(c, "inputs").and_then(record::items).map(|l| l.iter().map(|i| self.input(i, ids)).collect());
         Control {
-            value: rec_field(c, "value").and_then(rec_num),
-            clamped: rec_field(c, "clamped").map(Value::truthy),
-            min: rec_field(c, "min").and_then(rec_num),
-            max: rec_field(c, "max").and_then(rec_num),
+            value: record::field(c, "value").and_then(record::number),
+            clamped: record::field(c, "clamped").map(Value::truthy),
+            min: record::field(c, "min").and_then(record::number),
+            max: record::field(c, "max").and_then(record::number),
             inputs,
         }
     }

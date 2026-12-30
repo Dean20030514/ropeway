@@ -2,10 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 34 [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance,
-//! Blender's cameras to Daz Studio (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2 with --blender 5.2,
-//! started from its check). Ported from tests/daz/accept_item34.py and check_item34.py (plan item 37). The driver,
-//! install check and isolation are item 12's (instance McItem34).
+//! `cargo xtask accept daz 34 [--blender 5.2|5.3] [--repo-scripts]`: plan item 34's acceptance, Blender's cameras to
+//! Daz Studio (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2 with --blender 5.2, started from its check).
+//! The driver, install check and isolation are item 12's (instance McItem34).
 //!
 //! The check (rules B14, D12, S18; Ferry plan item 19.3):
 //!   Genesis 9 with a shirt goes to Blender (send_to_blender); Blender gets two cameras of its own;

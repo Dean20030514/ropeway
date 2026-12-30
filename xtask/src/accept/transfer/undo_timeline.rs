@@ -5,7 +5,7 @@
 //! `accept daz-check undo-timeline <run>`: checks a tests/daz/undo_timeline.dsa run: one undo after loading an animated
 //! package gives back the frame rate, animation range, play range and current time from before; redo gives the loaded
 //! timeline again; Load from Blender is one undo step; with the loader from before the fix (the "old" case, if run) the
-//! undone play range is wrong. (was tests/daz/check_undo_timeline.py)
+//! undone play range is wrong.
 
 use super::{Steps, num, read, run_folder};
 use crate::live::{at, py_eq, truthy};

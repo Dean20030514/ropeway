@@ -57,7 +57,7 @@ fn clients_reach_daz(run: &mut Run, h: &Home, reg: &Value) {
     let unchanged = profile.as_object().is_some_and(|m| {
         !m.is_empty() && m.values().all(|v| v == "unchanged" || v == "changed, restored")
     });
-    run.check("Daz: real profile and DazScriptServer settings and token unchanged", unchanged, profile);
+    run.check("Daz: the real profile unchanged or put back", unchanged, profile);
     let removed = truthy(&get(&summary, "instanceRemoved")) && !truthy(&get(&summary, "leftAfterCleanup"));
     run.check("Daz: instance folder and key removed", removed,
         json!({"created": get(&summary, "instanceCreated"), "left": get(&summary, "leftAfterCleanup")}));

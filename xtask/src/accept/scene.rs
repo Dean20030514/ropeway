@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! What the Blender drivers built on item 4b's scene share (ported from tests/blender/accept_item4b.py, plan item 37):
-//! the Tester that calls a tool through the server and reads the scene back through run_blender_python, diff() of
-//! two states, the watcher of the presence's heartbeat, and one Blender's session, with a window or in background mode
-//! (root plan item 68.1): start, client, quit. Each driver's own checks are free functions taking `t: &mut Tester`.
+//! What the Blender drivers built on item 4b's scene share: the Tester that calls a tool through the server and reads
+//! the scene back through run_blender_python, diff() of two states, the watcher of the presence's heartbeat, and one
+//! Blender's session, with a window or in background mode (root plan item 68.1): start, client, quit. Each driver's own
+//! checks are free functions taking `t: &mut Tester`.
 //!
 //! Undo bookkeeping: run_blender_python pushes an undo step of its own after its code, so a read is one step, a tool
 //! call one step, and a failed call none. after_undo() reads the state and then undoes inside one call, before its

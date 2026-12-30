@@ -14,12 +14,12 @@ number is 55 or more: those are the shared plan's.
 
 Git on old commits (`history.md`, "合并之前的历史"): commits up to `acc4bf8` have `daz/` etc. at
 their root, those from 2026-12-18 to `14999d4^` under `bridge/`. `<rev>:<path>` is relative to the tree root: `git
-cat-file blob <commit>:daz/...` (sections 10.1 and 21.1) works as written for the first kind, the second needs
+cat-file blob <commit>:daz/...` works as written for the first kind, the second needs
 `<commit>:bridge/daz/...`. Run `git archive` from the root, with the paths that commit has.
 
-Old Daz scripts for a comparison (`oldExporter`, `oldScripts`): since plan item 34 `dbb_export.js` and `dbb_link.js`
-load `dbb_util.js` from their own folder, so from a commit that has it take the whole folder and point `oldExporter` at
-the copy's `dbb_export.js`; an older commit's `dbb_export.js` alone still works. The folder is `daz/scripts` since root
+Old Daz scripts for a comparison (`oldScripts`): since plan item 34 `dbb_export.js` and `dbb_link.js` load
+`dbb_util.js` from their own folder, so take the whole folder. Only an exporter of today's format can be compared:
+`package.rs` refuses an older one's packages. The folder is `daz/scripts` since root
 plan item 70 (`git archive <commit> daz/scripts | tar -x -C work/old-<sha>`); before it `bridge/daz/Scripts/DazBlenderBridge`,
 and in commits up to `acc4bf8` `daz/Scripts/DazBlenderBridge`.
 
@@ -231,13 +231,13 @@ the content folders they name are still in `work`.
 
 ## Plan item 21.1, Daz export
 
-- Run: `git cat-file blob <commit before 21.1>:daz/Scripts/DazBlenderBridge/dbb_export.js` into `work\old-exporter-211\dbb_export.js` (cmd redirection), then `daz-run transfer --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json> --timeout 2400`, job `{"mode": "export", "oldExporter": "<that copy>"}`
-- Exit: 0 `pkg-figure`, `pkg-shape`, `pkg-baked`, `pkg-old`, `pkg-attach`, `pkg-topup`, `pkg-full`, `pkg-pose`, `truth-export.json` and `truth-pose.json` written, the slider update with a shape group refused
+- Run: `daz-run transfer --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json> --timeout 2400`, job `{"mode": "export"}`
+- Exit: 0 `pkg-figure`, `pkg-shape`, `pkg-baked`, `pkg-attach`, `pkg-topup`, `pkg-full`, `pkg-pose`, `truth-export.json` and `truth-pose.json` written, the slider update with a shape group refused
 
 ## Plan item 21.1, Blender side
 
 - Run: `cargo xtask blender-run --version all tests/blender/check_shape_g9.py -- --run work/daz-runs/<export run>` (set `ROPEWAY_BLENDER_TIMEOUT=1500`)
-- Exit: 0 at the shape sent within 0.02 cm of the exporter before 21.1 and of Daz (no shape group: 0.0005 cm; history.md "已答复" 32); 12.4, 14.2 and 14.3 on a dialled figure; writes `shape-combos-<version>.json` (25 combinations), the vertex files and `shape-check-<version>.json` into the export run
+- Exit: 0 at the shape sent within 0.02 cm of the shape baked in and of Daz (the baked one of Daz: 0.0005 cm; history.md "已答复" 32); 12.4, 14.2 and 14.3 on a dialled figure; writes `shape-combos-<version>.json` (25 combinations), the vertex files and `shape-check-<version>.json` into the export run
 
 ## Plan item 21.1, Daz check
 
@@ -464,6 +464,16 @@ the content folders they name are still in `work`.
 - Run: `daz-run transfer --script tests\daz\sliders_g9.dsa --instance Sliders --job <job.json> --timeout 1800 --then-check arkit-bake-g9`, job `{"mode": "check", "combos": [<both arkit-bake files>]}`
 - Exit: 0 Basis and every key within 0.001 cm of Daz with the sliders the name gives, negative controls fail
 
+## HD vertex order (plan item 8.3)
+
+- Run: `daz-run transfer --script tests\daz\probe_hd2.dsa --instance Hd --timeout 900`, then `cargo xtask accept daz-check hd-order work/daz-runs/<run> [--negative]`
+- Exit: 0 at every level the faces `crates/dbb-format/src/subd.rs` predicts are the ones Daz subdivided to (`--negative`: the other orientations do not match)
+
+## The menu items (plan item 11.1)
+
+- Run: `cargo xtask accept menu` (one isolated Daz, no content; the installed DLL must be `build\daz-plugin`'s, and a real `Scripts\Ropeway` must hold this repository's scripts or not be there)
+- Exit: 0 File > Send To has both items, each finds its script, and the plugin takes packages once it finds the loader
+
 ## Scale and `inherits_scale` vs `pose.rs`
 
 - Run: `daz-run transfer --script tests\daz\probe_scale.dsa --instance Scale`, then `cargo xtask accept daz-check scale work/daz-runs/<run>`
@@ -471,13 +481,13 @@ the content folders they name are still in `work`.
 
 ## Plan item 10.1, Daz side
 
-- Run: `git cat-file blob <commit before plan item 10>:daz/Scripts/DazBlenderBridge/dbb_export.js` into `work\old-exporter\dbb_export.js` (cmd redirection keeps the bytes), then `daz-run transfer --script tests\daz\anim_g9.dsa --instance Anim --job <job.json> --timeout 2400`, job `{"oldExporter": "<that copy>"}`
-- Exit: 0 `pkg-anim`, `pkg-static`, `pkg-partial`, `pkg-action`, `pkg-old` and `truth/` written, the exports kept every key
+- Run: `daz-run transfer --script tests\daz\anim_g9.dsa --instance Anim --timeout 2400`
+- Exit: 0 `pkg-anim`, `pkg-static`, `pkg-partial`, `pkg-action` and `truth/` written, the exports kept every key
 
 ## Plan item 10.1, Blender side
 
 - Run: `cargo xtask blender-run --version all tests/blender/check_anim_g9.py -- --run work/daz-runs/<run>`
-- Exit: 0 every compared frame within 0.001 cm (vertices, bones) and 0.001 (values), timing and keys right, negative controls fail; the package without animation as the old exporter's but for the fields added since and the 8-bit colours plan item 18.2 converts with gamma 2.2 (history.md 26.2); writes `anim-check-<version>.json`
+- Exit: 0 every compared frame within 0.001 cm (vertices, bones) and 0.001 (values), timing and keys right, negative controls fail; the import without animation shows the current frame; writes `anim-check-<version>.json`
 
 ## Plan item 10.2, Blender side
 
@@ -633,9 +643,8 @@ the content folders they name are still in `work`.
 
 ## Plan item 17.1, Daz side
 
-- Run: `git archive <commit before 17.1> daz/Scripts/DazBlenderBridge/dbb_export.js | tar -x -C work/head-<sha>` (an old commit: "Git on old commits" above), then `daz-run transfer --script tests\daz\export_uvsets.dsa --instance UvExport --job <job.json> --timeout 1200 --then-check export-uvsets`,
-  job `{"oldExporter": "<that copy>"}` (the copy's `FORMAT_VERSION` set to today's first, or its packages are refused; run so on 2026-12-23 the G9 files differ from today's exporter's, which later plan items changed, so 1)
-- Exit: 0 G3F Genevieve 7's sets match the library's DSON corner by corner (also with the nails on Base Female), G9 Laura's object files are the old exporter's bytes, the old export fails the DSON check
+- Run: `daz-run transfer --script tests\daz\export_uvsets.dsa --instance UvExport --timeout 1200 --then-check export-uvsets`
+- Exit: 0 G3F Genevieve 7's sets match the library's DSON corner by corner (also with the nails on Base Female), its default set does not (negative control), every material of G9 with Laura's materials reads a set its mesh carries
 
 ## Plan item 90, props held in a hand
 

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 27's bone name tables on synth's skeletons and on hand-written name lists. (was tests/test_retarget.py)
+//! Plan item 27's bone name tables on synth's skeletons and on hand-written name lists.
 
 use dbb_format::retarget::{self as T, BoneMap, Bone};
 use std::collections::{HashMap, HashSet};

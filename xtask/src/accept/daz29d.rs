@@ -3,8 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 29d [--repo-scripts]`: plan item 29d's acceptance, stopping a Daz render (rules M17, S12,
-//! S17, D10), in an isolated Daz Studio instance (heavy: one Daz run with Genesis 9 and Iray). Ported from
-//! tests/daz/check_item29d.py (plan item 37), which ran under `cargo xtask daz-run --then`.
+//! S17, D10), in an isolated Daz Studio instance (heavy: one Daz run with Genesis 9 and Iray).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run goes through daz-run (instance
 //! McItem29d, removed afterwards) with tests/daz/item29d_scene.dsa, which makes Iray the active renderer and keeps it
@@ -12,20 +11,21 @@
 //! repository's MCP server on the run's mailbox, loads Genesis 9 from the user's content library (read only: nothing is
 //! written into it) and stops two Iray renders (rule M17): one that became a job, with wait_for_job's cancel (rule
 //! S17), and one the client cancels before that (rule S12); the renders go into the run folder. While the first one
-//! runs, the progress messages and the job's answer say what Iray says (rule M21, root plan item 92). Afterwards, with Daz
-//! closed: the real profile and DazScriptServer's settings and token file are unchanged or put back, and the instance
-//! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's
-//! built-in copy (not for the final acceptance). Writes work/daz-runs/item29d-<time>.json; exit 0 = everything passed,
-//! 3 = a Daz is open.
+//! runs, the progress messages and the job's answer say what Iray says (rule M21, root plan item 92), and the presence stays fresh and busy (rules D2, M13). Afterwards, with
+//! Daz closed: the real profile is unchanged or put back, and the instance folder and key are gone. --repo-scripts runs
+//! the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final
+//! acceptance). Writes work/daz-runs/item29d-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 
-use super::daz::{DazCheck, Step, Stop, drive, record_start, repo_scripts_start};
+use super::daz::{DazCheck, SetOnDrop, Step, Stop, drive, record_start, repo_scripts_start};
 use super::daz4a::FIGURE;
-use crate::live::{clip, data_of, get, panic_text, round, text_of, truthy, wait_until};
+use crate::live::{clip, data_of, get, panic_text, read_json, round, text_of, truthy, wait_until};
 use crate::util;
 use serde_json::{Value, json};
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The id of the request the client cancels: past any the client numbers itself.
@@ -47,7 +47,7 @@ pub fn main(args: Vec<String>) -> u8 {
     d.record.insert("scene_result".into(), result.clone());
     d.check("the scene script made Iray the active renderer, without an early stop (result.json)",
         truthy(&result) && truthy(&get(&result, "ok")), result);
-    d.cleanup_checks("real profile and DazScriptServer settings and token unchanged or put back");
+    d.cleanup_checks();
     d.finish("item29d", "item 29d acceptance")
 }
 
@@ -59,6 +59,26 @@ fn render(file: &str) -> Value {
 
 fn busy(c: &DazCheck) -> Option<Value> {
     c.presence().filter(|p| truthy(&get(p, "busy")))
+}
+
+/// What `work` gives, and each update of the presence while it ran: (seconds since its start, busy).
+fn watched<T>(c: &mut DazCheck, work: impl FnOnce(&mut DazCheck) -> T) -> (T, Vec<(f64, bool)>) {
+    let (path, stop, seen, start) = (c.presence_path(), AtomicBool::new(false), Mutex::new(Vec::new()), Instant::now());
+    let out = std::thread::scope(|s| {
+        let _stop = SetOnDrop(&stop); // the watcher ends even when the work panics
+        s.spawn(|| {
+            let mut last = Value::Null;
+            while !stop.load(Ordering::Relaxed) {
+                if let Some(p) = read_json(&path).filter(|p| truthy(p) && get(p, "updated") != last) {
+                    last = get(&p, "updated");
+                    seen.lock().unwrap().push((start.elapsed().as_secs_f64(), truthy(&get(&p, "busy"))));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        work(c)
+    });
+    (out, seen.into_inner().unwrap_or_default())
 }
 
 /// The stop markers in Daz Studio's inbox (rule M17).
@@ -137,13 +157,17 @@ fn checks(c: &mut DazCheck) -> Step {
 
     // a render that became a job: wait_for_job's cancel stops it (rules S17, M17, D10)
     let file_a = util::slashes(&c.run.join("stopped-job.png"));
-    let (r, seconds) = told(c, "render_image", render(&file_a), 120.0, Some("render"));
+    let ((r, seconds), beats) = watched(c, |c| told(c, "render_image", render(&file_a), 120.0, Some("render")));
     let job = data_of(&r);
     c.must("a render past about 50 s answers a job (rule S17)",
         get(&job, "status") == "running" && get(&job, "tool") == "render_image" && seconds >= 45.0,
         json!({"seconds": seconds, "answer": job}))?;
-    let rendering = busy(c).is_some();
-    c.check("Daz Studio is busy while it renders (rule M13)", rendering, json!(""));
+    let gap = beats.windows(2).map(|w| w[1].0 - w[0].0).fold(0.0, f64::max);
+    let later: Vec<bool> = beats.iter().filter(|(t, _)| *t >= 10.0).map(|(_, busy)| *busy).collect();
+    c.check("the presence stays fresh and says busy while Daz Studio renders (rules D2, M13)",
+        gap < 7.5 && later.len() >= 5 && later.iter().all(|b| *b) && busy(c).is_some(),
+        json!({"beats": beats.len(), "max_gap_s": round(gap, 2),
+            "busy": format!("{}/{}", later.iter().filter(|b| **b).count(), later.len())}));
     let messages: Vec<String> = c.client().progress("render").iter()
         .map(|(_, p)| p["message"].as_str().unwrap_or_default().to_string())
         .collect();

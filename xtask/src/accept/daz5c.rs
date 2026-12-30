@@ -2,19 +2,17 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask accept daz 5c [--repo-scripts]`: plan item 5c's acceptance, Daz side, in an isolated
-//! Daz Studio instance (heavy: one Daz run with Genesis 9). Ported from tests/daz/accept_item5c.py and check_item5c.py
-//! (plan item 37).
+//! `cargo xtask accept daz 5c [--repo-scripts]`: plan item 5c's acceptance, Daz side, in an isolated Daz Studio
+//! instance (heavy: one Daz run with Genesis 9).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run (instance McItem5c) goes through
 //! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; ROPEWAY_SCRIPTS is the transfer's Daz
-//! scripts. export_to_blender
-//! writes <run>/pkg-anim (with animation) and <run>/pkg-still, which `cargo xtask accept blender 5c` imports next.
-//! Content is read from the user's content library, never written there. Afterwards, with Daz closed: the scene script
-//! cleared the scene, the real profile and DazScriptServer's settings and token file are unchanged, and the instance
-//! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's
-//! built-in copy (not for the final acceptance). Writes work/daz-runs/item5c-<time>.json; exit 0 = everything passed,
-//! 3 = a Daz is open (never closed here).
+//! scripts. export_to_blender writes <run>/pkg-anim (with animation) and <run>/pkg-still, which `cargo xtask accept
+//! blender 5c` imports next. Content is read from the user's content library, never written there. Afterwards, with Daz
+//! closed: the scene script cleared the scene, the real profile is unchanged, and the instance folder and key are gone.
+//! --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for
+//! the final acceptance). Writes work/daz-runs/item5c-<time>.json; exit 0 = everything passed, 3 = a Daz is open (never
+//! closed here).
 //!
 //! The check (the scene script's ops "animate" and "keys" are this item's) loads Genesis 9 and a shirt (read only),
 //! keys bones, the figure's translation and a shape morph over frames 0-29 with the time at frame 12, then:

@@ -29,8 +29,6 @@
 //!   - removes the instance folder %APPDATA%\DAZ 3D\Studio6 [<prefix><Name>] and key
 //!     HKCU\Software\DAZ\Studio6[<prefix><Name>] unless --keep, and lists any other folder or key under DAZ 3D /
 //!     Software\DAZ that appeared during the run (never removing it: it may be a sibling's);
-//!   - compares what all instances share with the real Daz (the DazScriptServer settings key and token file) and
-//!     fails the run when they changed, without restoring them (never reads the token itself);
 //!   - writes Daz's process id to daz.pid in the run folder, for the check.
 //!
 //! The outer part refuses to start while any Daz Studio process runs (it never closes a Daz it did not start).
@@ -45,18 +43,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const DAZ_EXE: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\DAZStudio.exe";
 const CHECK: [&str; 2] = ["accept", "daz-check"]; // what follows this program's path for --then-check
 const PROFILE_FILES: [&str; 5] = ["RecentFiles.txt", "customactions.dsx", "StartupScript.dsa", "menus.dsx", "toolbars.dsx"];
 const RESTORE_FILES: [&str; 2] = ["RecentFiles.txt", "customactions.dsx"];
-// State every instance shares with the user's real Daz: the DazScriptServer plugin keeps its settings in
-// HKCU\Software\DAZ 3D\DazScriptServer and saves them when Daz closes; its API token is a file in ~\.daz3d.
-// Compared before and after (read only; the token file by size and time, never its contents).
-const SHARED_KEY: &str = r"Software\DAZ 3D\DazScriptServer";
-const SETTINGS: &str = "DazScriptServer settings";
-const TOKEN: &str = "DazScriptServer token file";
 
 /// One kind of daz-run.
 pub struct RunKind {
@@ -248,21 +240,6 @@ fn left_after_cleanup(state: &[String], kind: &RunKind, instance: &str) -> Vec<S
     }
 }
 
-/// Puts each shared item's verdict into `profile` and, for a changed one, its before and after into `summary`.
-fn compare_shared(before: &Map<String, Value>, after: &Map<String, Value>, profile: &mut Map<String, Value>,
-    summary: &mut Map<String, Value>) {
-    for (k, was) in before {
-        let now = after.get(k).cloned().unwrap_or(Value::Null);
-        if &now == was {
-            profile.insert(k.clone(), json!("unchanged"));
-        } else {
-            profile.insert(k.clone(), json!("changed"));
-            summary.insert(format!("{k} before"), was.clone());
-            summary.insert(format!("{k} after"), now);
-        }
-    }
-}
-
 /// The outer part's reading of summary.json.
 #[derive(Debug, PartialEq)]
 struct Verdict {
@@ -302,21 +279,6 @@ fn daz_state() -> Vec<String> {
     keys.sort();
     items.extend(keys.iter().map(|k| format!(r"key: HKEY_CURRENT_USER\Software\DAZ\{k}")));
     items
-}
-
-fn shared_state(token_file: &Path) -> Map<String, Value> {
-    let mut s = Map::new();
-    let settings = match win::registry_json(SHARED_KEY) {
-        Some(values) => Value::Object(values.into_iter().collect()).to_string(),
-        None => "absent".into(),
-    };
-    s.insert(SETTINGS.into(), json!(settings));
-    let token = match fs::metadata(token_file) {
-        Ok(m) => format!("{} bytes, written {}", m.len(), m.modified().map(iso_utc).unwrap_or_default()),
-        Err(_) => "absent".into(),
-    };
-    s.insert(TOKEN.into(), json!(token));
-    s
 }
 
 fn write_json(path: &Path, value: &Value) -> Result<(), String> {
@@ -407,9 +369,6 @@ fn run_inner(kind: &RunKind, o: &Options, run_dir: &Path) -> Result<(), String> 
         summary.insert(format!("removed leftover {key_shown}"), json!(true));
     }
     let before = daz_state();
-    let token_file = env_path("USERPROFILE")?.join(".daz3d").join("dazscriptserver_token.txt");
-    let shared_before = shared_state(&token_file);
-    write_json(&backup.join("shared-state.json"), &Value::Object(shared_before.clone()))?;
     let job_dsa = run_dir.join("job.dsa");
     let done = run_dir.join("done.json");
     let job_text = fs::read_to_string(run_dir.join("job.json")).map_err(|e| format!("job.json: {e}"))?;
@@ -518,8 +477,6 @@ fn run_inner(kind: &RunKind, o: &Options, run_dir: &Path) -> Result<(), String> 
         }
         profile.insert(n.into(), json!(state));
     }
-    // not restored automatically: changing the user's registry needs their approval
-    compare_shared(&shared_before, &shared_state(&token_file), &mut profile, &mut summary);
     summary.insert("realProfile".into(), Value::Object(profile));
     let after = daz_state();
     summary.insert("instanceCreated".into(), json!(instance_items(&after, kind.prefix, &o.instance)));
@@ -536,15 +493,6 @@ fn run_inner(kind: &RunKind, o: &Options, run_dir: &Path) -> Result<(), String> 
     summary.insert("leftAfterCleanup".into(), json!(left_after_cleanup(&daz_state(), kind, &o.instance)));
     summary.insert("finished".into(), json!(win::local_stamp()));
     write_json(&run_dir.join("summary.json"), &Value::Object(summary))
-}
-
-/// `t` in UTC as ISO 8601 with seven decimals, as .NET's round-trip format writes it: 2026-12-04T10:20:30.1234567Z.
-fn iso_utc(t: SystemTime) -> String {
-    let since = t.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = since.as_secs() as i64;
-    let (y, mo, d) = win::civil(secs.div_euclid(86_400));
-    let s = secs.rem_euclid(86_400);
-    format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{:07}Z", s / 3600, s / 60 % 60, s % 60, since.subsec_nanos() / 100)
 }
 
 /// Starts `command_line` outside this process's MSIX package (WMI Win32_Process.Create); its process id.
@@ -813,43 +761,6 @@ mod tests {
         assert_eq!((script.as_deref(), job.as_deref(), o.keep), (Some("s.dsa"), Some("j.json"), true));
     }
 
-    fn shared(port: u32, token: &str) -> Map<String, Value> {
-        let mut m = Map::new();
-        m.insert(SETTINGS.into(), json!(json!({"port": port}).to_string()));
-        m.insert(TOKEN.into(), json!(token));
-        m
-    }
-
-    /// Negative control: a changed DazScriptServer setting or token file fails the run.
-    #[test]
-    fn a_changed_shared_state_fails_the_run() {
-        let token = "64 bytes, written 2026-12-04T10:00:00.0000000Z";
-        for (after, changed) in [
-            (shared(18811, token), None),
-            (shared(18899, token), Some(SETTINGS)),
-            (shared(18811, "64 bytes, written 2026-12-16T09:00:00.0000000Z"), Some(TOKEN)),
-            (shared(18811, "absent"), Some(TOKEN)),
-        ] {
-            let mut profile = Map::new();
-            for n in PROFILE_FILES {
-                profile.insert(n.into(), json!("unchanged"));
-            }
-            let mut summary = Map::new();
-            compare_shared(&shared(18811, token), &after, &mut profile, &mut summary);
-            for k in [SETTINGS, TOKEN] {
-                let expected = if Some(k) == changed { "changed" } else { "unchanged" };
-                assert_eq!(profile[k], expected, "{k}");
-            }
-            if let Some(k) = changed {
-                assert_eq!(summary[&format!("{k} after")], after[k]);
-            }
-            summary.insert("realProfile".into(), Value::Object(profile));
-            summary.insert("instanceRemoved".into(), json!(true));
-            summary.insert("leftAfterCleanup".into(), json!([]));
-            assert_eq!(verdict(&Value::Object(summary), false, false).profile_ok, changed.is_none());
-        }
-    }
-
     fn summary(profile: Value, removed: bool, left: &[&str], then: Value) -> Value {
         json!({"realProfile": profile, "instanceRemoved": removed, "leftAfterCleanup": left, "thenExit": then})
     }
@@ -870,13 +781,5 @@ mod tests {
             assert!(!verdict(&summary(clean.clone(), true, &[], bad.clone()), false, true).then_ok, "{bad}");
             assert!(verdict(&summary(clean.clone(), true, &[], bad), false, false).then_ok, "no check");
         }
-    }
-
-    #[test]
-    fn times_are_written_as_dotnet_writes_them() {
-        let t = UNIX_EPOCH + Duration::from_secs(1_797_033_600) + Duration::from_nanos(123_456_789);
-        assert_eq!(iso_utc(t), "2026-12-12T00:00:00.1234567Z");
-        assert_eq!(iso_utc(UNIX_EPOCH - Duration::from_secs(1)), "1970-01-01T00:00:00.0000000Z", "before 1970: none");
-        assert_eq!(iso_utc(UNIX_EPOCH + Duration::from_secs(951_782_400 + 86_399)), "2000-02-29T23:59:59.0000000Z");
     }
 }

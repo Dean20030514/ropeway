@@ -4,8 +4,8 @@
 
 //! The camera model both ways (`camera`), without Blender: a Daz camera taken to Blender's values and back is the same
 //! camera (plan item 19.3), and a Blender camera of any sensor fit lands its points where a separate implementation of
-//! Blender's view plane puts them (was tests/test_camera.py; plan item 29.3). tests/blender/test_camera_synth.py checks
-//! the same against Blender's own projection. The records are made here as synth.camera and synth.look_at make them.
+//! Blender's view plane puts them. tests/blender/test_camera_synth.py checks the same against Blender's own projection.
+//! The records are made here as synth.camera and synth.look_at make them.
 
 mod common;
 

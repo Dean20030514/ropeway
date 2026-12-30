@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 11 acceptance with Claude Code, ported from tests/blender/claude_item11.py (plan item 37): one
-//! `claude -p` (uses a little Claude quota), one Blender renders.
+//! Plan item 11 acceptance with Claude Code: one `claude -p` (uses a little Claude quota), one Blender renders.
 //!
 //! `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]`
 //!

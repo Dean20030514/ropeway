@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 11 acceptance, shared by the Daz and Blender sides: one long render through the server (rule S17),
-//! ported from tests/long_call.py (plan item 37).
+//! Plan item 11 acceptance, shared by the Daz and Blender sides: one long render through the server (rule S17).
 //!
 //! render_image runs past the 50 s after which the server answers the call with a job; a call meanwhile is told the
 //! app is busy; wait_for_job (first with wait_s 20, then the default 45) gives 'running' again for the same job until

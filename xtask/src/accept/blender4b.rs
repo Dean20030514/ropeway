@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Plan item 4b acceptance (spec/SERVER.md rules B2 and B6 to B12, with S9), ported from
-//! tests/blender/accept_item4b.py (plan item 37).
+//! Plan item 4b acceptance (spec/SERVER.md rules B2 and B6 to B12, with S9).
 //!
 //! `cargo xtask accept blender 4b [--only window,background] [--versions 5.2,5.3]`
 //!

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The MCP server (spec/SERVER.md "MCP server"): rules S2 to S17 and S19 to S22, with fake Daz Studio listeners. S1 is in stdio.rs, S18 in send.rs. Ported from tests/test_server.py (plan item 37).
+//! The MCP server (spec/SERVER.md "MCP server"): rules S2 to S17 and S19 to S22, with fake Daz Studio listeners. S1 is
+//! in stdio.rs, S18 in send.rs.
 
 mod common;
 

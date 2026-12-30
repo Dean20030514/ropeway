@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Daz ERC formulas: evaluation rules and the Blender expressions built from them. (was tests/test_formula.py)
+//! Daz ERC formulas: evaluation rules and the Blender expressions built from them.
 
 // Keys and graphs here are made up; the rules themselves were measured on Genesis 9 (`accept daz-check erc`). The
 // graphs are written as the Python test wrote its dicts (`Graph`, `C`, `In`) and handed to the crate the way the binding

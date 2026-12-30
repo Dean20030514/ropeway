@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `ifacialmocap`: iFacialMocap live frames (plan item 9.3c; was the FrameTest of tests/test_ifacialmocap.py, plan
-//! item 29.3). The frames dbb-synth makes come from `common/samples.rs`.
+//! `ifacialmocap`: iFacialMocap live frames (plan item 9.3c). The frames dbb-synth makes come from `common/samples.rs`.
 
 mod common;
 

@@ -446,15 +446,15 @@ impl Driven {
         self.record.insert("closed".into(), get(&self.summary, "closed"));
     }
 
-    /// The real profile and DazScriptServer's settings and token unchanged (or put back), under `name`; the
-    /// instance folder and key removed. The record gets "new_items", what appeared in the Daz profile meanwhile.
-    pub fn cleanup_checks(&mut self, name: &str) {
+    /// The real profile unchanged (or put back); the instance folder and key removed. The record gets "new_items", what
+    /// appeared in the Daz profile meanwhile.
+    pub fn cleanup_checks(&mut self) {
         self.record.insert("new_items".into(), get(&self.summary, "newItems"));
         let profile = get(&self.summary, "realProfile");
         let unchanged = profile.as_object().is_some_and(|p| {
             !p.is_empty() && p.values().all(|v| v == "unchanged" || v == "changed, restored")
         });
-        self.check(name, unchanged, profile);
+        self.check("the real Daz profile unchanged or put back", unchanged, profile);
         let s = &self.summary;
         let removed = truthy(&get(s, "instanceRemoved")) && !truthy(&get(s, "leftAfterCleanup"));
         let detail = json!({"created": get(s, "instanceCreated"), "left": get(s, "leftAfterCleanup")});
@@ -534,9 +534,8 @@ pub fn repo_scripts_start(mut args: Vec<String>, item: &str) -> Result<(bool, St
     Ok((repo_scripts, plugin_is_this_build()?))
 }
 
-/// The driver of items 4a and 9b: one run of tests/daz/item<item>_scene.dsa with Daz's prompts on; `unchanged` names
-/// the check of the real profile.
-pub fn drive_prompted(args: Vec<String>, item: &str, unchanged: &str) -> u8 {
+/// The driver of items 4a and 9b: one run of tests/daz/item<item>_scene.dsa with Daz's prompts on.
+pub fn drive_prompted(args: Vec<String>, item: &str) -> u8 {
     let (repo_scripts, digest) = match repo_scripts_start(args, item) {
         Ok(v) => v,
         Err(code) => return code,
@@ -552,8 +551,29 @@ pub fn drive_prompted(args: Vec<String>, item: &str, unchanged: &str) -> u8 {
         Err(code) => return code,
     };
     d.served_checks();
-    d.cleanup_checks(unchanged);
+    d.cleanup_checks();
     d.finish(&format!("item{item}"), &format!("item {item} acceptance"))
+}
+
+/// The driver of item 13: one run of tests/daz/item4a_scene.dsa without Daz's prompts.
+pub fn drive_plain(args: &[String], item: &str, label: &str) -> u8 {
+    if !args.is_empty() {
+        println!("usage: cargo xtask accept daz {item}");
+        return 2;
+    }
+    let digest = match plugin_is_this_build() {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    let record = record_start(None, &digest);
+    let instance = format!("Item{item}");
+    let mut d = match drive(record, item, "item4a_scene.dsa", &instance, &json!({"serveSeconds": 900}), 900, &[]) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    d.served_and_cleared_check();
+    d.cleanup_checks();
+    d.finish(&format!("item{item}"), label)
 }
 
 /// A driver's end: prints the record's checks and notes, writes it to work/daz-runs/<name>-<started>.json, prints

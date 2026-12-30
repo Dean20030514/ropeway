@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept daz-check jcm <check run>` (plan item 6): compares Blender's corrective and driven-channel values with Daz's
-//! for the same poses. (was tests/daz/check_jcm.py)
+//! for the same poses.
 //!
 //! Reads a tests/daz/jcm_g9.dsa run in mode "check" (job.json lists the pose files of tests/blender/check_jcm.py,
 //! ds_values.json holds what Daz computed) and checks every value: |Blender - Daz| <= 0.001 for correctives (shape key

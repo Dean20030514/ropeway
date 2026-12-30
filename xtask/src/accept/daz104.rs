@@ -34,7 +34,7 @@ pub fn main(args: Vec<String>) -> u8 {
         Err(code) => return code,
     };
     d.served_checks();
-    d.cleanup_checks("real profile and DazScriptServer settings and token unchanged or put back");
+    d.cleanup_checks();
     d.finish("item104", "item 104 acceptance")
 }
 

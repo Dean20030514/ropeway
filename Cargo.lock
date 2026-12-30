@@ -62,7 +62,6 @@ version = "0.0.0"
 name = "dazblender-win"
 version = "0.0.0"
 dependencies = [
- "serde_json",
  "windows-sys",
 ]
 

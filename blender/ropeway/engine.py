@@ -36,6 +36,8 @@ CM = 100.0
 MOVED_M = 1e-6  # a shape moves a vertex by more than this (0.0001 cm), or the vertex is left out of the shape
 LEAST_M = 1e-5  # ... and some vertex by more than this (0.001 cm), or the mesh does without the shape
 TURNED = 1e-5  # a slider that changes a bone's matrix by more turns it
+KEY_BYTES = 63  # Blender's limit on the name of a shape key
+BASIS = "Basis"  # ... of the one the others start from, so no other has it
 ROOT = "root"  # the armature object: Unreal makes its root bone from it
 Y_UP = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))  # Blender's axes to the file's
 
@@ -416,9 +418,10 @@ def _attribute(me, name, dtype, count, missing):
 
 class _Joined:
     """The mesh of the file `mesh` stands for: what its parts are made one from (engine.join). `mirrored`: the names of the
-    parts that a negative scale turns inside out"""
+    parts that a negative scale turns inside out; `unseen`: the materials whose faces are left out. Those it had faces of
+    are its own `unseen` then."""
 
-    def __init__(self, mesh, mirrored):
+    def __init__(self, mesh, mirrored, unseen):
         parts = self.parts = mesh.parts
         gone_marks = [importer.GRAFT_HIDDEN] if any("dbb_graft_target" in o for o in parts) else []
         if _has(mesh.shown_by, hidden.MODIFIER):
@@ -428,7 +431,7 @@ class _Joined:
             self.offsets[o.name] = total
             total += len(o.data.vertices)
         sizes, corners, same, drop = [], [], [], []
-        self.smooth, slots, self.materials, order, edges = [], [], [], [], []
+        self.smooth, slots, self.materials, order, edges, self.unseen = [], [], [], [], [], set()
         for o in parts:
             me = o.data
             n = len(me.loops)
@@ -456,13 +459,16 @@ class _Joined:
             gone = np.zeros(len(s), dtype=bool)
             for name in gone_marks:
                 gone |= _attribute(me, name, bool, len(s), False)
-            drop.append(gone)
             flat, slot = np.empty(len(s), dtype=bool), np.empty(len(s), dtype=np.int32)
             me.polygons.foreach_get("use_smooth", flat)
             me.polygons.foreach_get("material_index", slot)
             self.smooth.append(flat)
             slots.append(slot + len(self.materials))
-            self.materials += [s.material for s in o.material_slots] or [None]
+            its = [s.material for s in o.material_slots] or [None]
+            self.materials += its
+            clear = np.isin(slot, [i for i, mat in enumerate(its) if mat in unseen])
+            self.unseen |= {its[i] for i in np.unique(slot[clear & ~gone])}
+            drop.append(gone | clear)
         j = engine.join(np.concatenate(sizes).astype(np.uint32), np.concatenate(corners).astype(np.uint32),
                         np.concatenate(same).astype(np.int32), np.concatenate(drop).astype(np.uint8))
         self.verts, faces, self.sizes, self.loops, self.corners = (
@@ -518,7 +524,27 @@ class _Joined:
         return np.concatenate(index), np.concatenate(moves)
 
 
-def _shape_list(joined, sliders_found, correctives, taken):
+def _key_name(name, unreal, is_free):
+    """What a shape key of the file is called after the user's `name`: with the first number that makes it `is_free`"""
+    n = 1
+    while not is_free(key := engine.name_in_file(name, n, unreal, KEY_BYTES)):
+        n += 1
+    return key
+
+
+def _data_name(name, keys):
+    """What the data of the mesh `name` with the shapes `keys` is called. It stands in the file as the name of all its shapes,
+    and Unreal takes that and one character more off a shape's name that begins with it, in whatever case."""
+    def seen(text):  # as Unreal does
+        return engine.name_in_file(text, 1, True, engine_textures.NAME_BYTES).lower()
+
+    out, n = name, 1
+    while any(seen(key).startswith(seen(out)) for key in keys):
+        out, n = f"{name} mesh {n}", n + 1
+    return out
+
+
+def _shape_list(joined, sliders_found, correctives, taken, unreal):
     """[(key, sparse move, its entry in the JSON file or None, value at rest)] of one mesh of the file. `taken`: {name in
     small letters: what a shape of that name follows}, so far"""
     out = [(key, joined.move(by_object), None, key) for key, by_object in sliders_found.items()]
@@ -530,9 +556,7 @@ def _shape_list(joined, sliders_found, correctives, taken):
         name, control, _less = follows
         move = joined.move({s["object"]: s["move"] for s in its})
         if move is not None:
-            key, n = name, 2
-            while taken.setdefault(key.lower(), follows) != follows:
-                key, n = f"{name} {n}", n + 1
+            key = _key_name(name, unreal, lambda k: taken.setdefault(k.lower(), follows) == follows)  # noqa: B023
             out.append((key, move, {"shape": key, "control": control, "less": its[0]["less"]}, its[0]))
     return [s for s in out if s[1] is not None]
 
@@ -674,8 +698,9 @@ class _Copies:
         """The user's name of `data`, whatever it is called meanwhile"""
         return next((name for other, name in self.renamed if other == data), data.name)
 
-    def add(self, name, data_of, make):
-        data = make(self.named(data_of, name))
+    def add(self, name, data_of, make, data_name=None):
+        """A new object `name`; its data is called so too, or `data_name`"""
+        data = make(self.named(data_of, data_name or name))
         self.data.append((data_of, data))
         o = bpy.data.objects.new(self.named(bpy.data.objects, name), data)
         self.objects.append(o)
@@ -729,7 +754,7 @@ def _make_armature(context, copies, skeleton, y_up):
 
 
 def _make_mesh(copies, arm, name, joined, base, shapes, held, skeleton, y_up):
-    me_of = copies.add(name, bpy.data.meshes, bpy.data.meshes.new)
+    me_of = copies.add(name, bpy.data.meshes, bpy.data.meshes.new, _data_name(name, [s[0] for s in shapes]))
     me = me_of.data
     points = joined.points(base)
     me.vertices.add(len(points))
@@ -747,7 +772,7 @@ def _make_mesh(copies, arm, name, joined, base, shapes, held, skeleton, y_up):
     joined.mark_sharp(me)
     copies.scene.collection.objects.link(me_of)
     if shapes:
-        me_of.shape_key_add(name="Basis", from_mix=False)
+        me_of.shape_key_add(name=BASIS, from_mix=False)
         for key, (index, move), _entry, _source in shapes:
             kb = me_of.shape_key_add(name=key, from_mix=False)
             if kb.name != key:
@@ -811,11 +836,12 @@ def _advice(target, most):
 def export(context, rig, path, target="UNITY", others=False, animation=False, textures=0):
     """Write the figure of the Daz armature `rig` to the FBX file `path` for `target` (a key of TARGETS), and what drives
     its correctives beside it. `others`: the figure's other face and pose sliders as shape keys too; `animation`: the
-    scene's frame range, baked; `textures`: the materials painted as pictures of at most so many pixels across (0: the file
-    has the figure's own pictures). Returns a dict: "path", "correctives" (the JSON file), "pictures" (theirs, None
-    without), "meshes" [{"name", "triangles", "materials", "shapes", "bones"}], "materials", "largest_texture",
-    "shape_keys", "bones", "frames", "warnings", "seconds", "painting_seconds". Raises EngineError; whatever happens, the
-    scene stays as it is, and the files that were there stay until all the new ones are whole."""
+    scene's frame range, or its preview range while that is on, baked; `textures`: the materials painted as pictures of at
+    most so many pixels across (0: the file has the figure's own pictures). Returns a dict: "path", "correctives" (the JSON
+    file), "pictures" (theirs, None without), "removed" (the names of an earlier export's files that were deleted), "meshes"
+    [{"name", "triangles", "materials", "shapes", "bones"}], "materials", "largest_texture", "shape_keys", "bones", "frames",
+    "warnings", "seconds", "painting_seconds". Raises EngineError; whatever happens, the scene stays as it is, and the files
+    that were there stay until all the new ones are whole."""
     if not os.path.isdir(os.path.dirname(path)):
         raise EngineError(f"The folder {os.path.dirname(path)} does not exist")
     if "fbx" not in dir(bpy.ops.export_scene):
@@ -842,20 +868,27 @@ def _export(context, rig, path, target, others, animation, textures, after):
     foreign = _foreign_weights(objs, skeleton.foreign)
     if foreign:
         warnings.append(f"Bones of your own are not in the file, so Daz's have their part of these meshes: {some(foreign)}")
+    maps = [f"{o.name} ({x.name})" for o in objs for x in o.data.uv_layers if not x.active_render]
+    if maps and not textures:
+        warnings.append(f"The file has the UV map of each mesh that is rendered, not these: {some(maps)}")
 
     names = {n: n for n in importer.arkit_layer(rig)["names"]}
     rows = [s.to_dict() if hasattr(s, "to_dict") else s for s in rig.get("dbb_sliders", [])]
     rows = [s for s in rows if s["prop"] in rig.keys()]
-    face, taken = {}, {n.lower() for n in names}  # the sliders that are no part of the body's shape, by a key name of their own
+    unreal = target == "UNREAL"
+    # the sliders that are no part of the body's shape, by a key name of their own
+    face, labels, taken = {}, {}, {BASIS.lower(), *(n.lower() for n in names)}
     for s in rows:
         if not s["shape"]:
-            key, n = s["label"], 2
-            while key.lower() in taken:
-                key, n = f"{s['label']} {n}", n + 1
+            key = _key_name(s["label"], unreal, lambda k: k.lower() not in taken)
             taken.add(key.lower())
-            face[key] = s["prop"]
+            face[key], labels[key] = s["prop"], s["label"]
     fixed = {s["prop"]: float(rig[s["prop"]]) for s in rows if s["shape"]}
     keyed = {fc.data_path for fc in rigify_rig.all_curves(rig)} if animation else ()
+    frozen = [s["label"] for s in rows if s["shape"] and importer.prop_path(s["prop"]) in keyed]
+    if frozen:
+        warnings.append("The body's shape does not change in the file: these sliders stay at the value they have now, whatever "
+                        f"their keys say: {some(frozen)}")
     moved = [key for key, prop in {**names, **face}.items()
              if abs(float(rig[prop])) > 1e-6 or importer.prop_path(prop) in keyed]
     carried = {m.parts[0] for m in meshes if m.bone is not None}
@@ -878,32 +911,51 @@ def _export(context, rig, path, target, others, animation, textures, after):
     for name, error in list(failed.items())[:1]:  # mostly the figure's own, which all it wears has too
         warnings.append(f"Without correctives, as a formula of {name} cannot be worked out ({error}): {some(failed)}")
     if turning:
+        turning = [labels[key] for key in turning]
         warnings.append(f"They turn bones of the body, so they are no shape keys in the file: {some(turning)}")
     props = {key: prop for key, prop in {**face, **names}.items() if key in found}
     if animation:
         moved = [key for key in moved if key not in props]
-        if moved:
-            warnings.append(f"The animation has the bones they turn, not their shapes: {some(moved)}")
+    moved = [labels.get(key, key) for key in moved]
+    if moved and animation:
+        warnings.append(f"The animation has the bones they turn, not their shapes: {some(moved)}")
     elif moved:
         warnings.append(f"Set to 0 in the file, as they are no part of the body's shape: {some(moved)}")
     sampled = _sample(context, rig, objs, skeleton, props, fixed, driven, first, last) if animation else None
-    joined = [_Joined(m, mirrored) for m in meshes]
+    unseen = engine_textures.unseen(slot.material for o in objs for slot in o.material_slots)
+    joined = [_Joined(m, mirrored, unseen) for m in meshes]
+    clear = sorted({mat.name for j in joined for mat in j.unseen})
+    if clear:
+        warnings.append(f"Their opacity is 0, so the faces they lie on are not in the file: {some(clear)}")
+    empty = [m.name for m, j in zip(meshes, joined) if not len(j.sizes)]
+    if empty:
+        warnings.append(f"Nothing of these meshes can be seen, so they are not in the file: {some(empty)}")
+    kept = [(m, j) for m, j in zip(meshes, joined) if len(j.sizes)]
+    if not kept:
+        raise EngineError(f"{rig.name} has no face that can be seen")
+    meshes, joined = zip(*kept)
+    gone, unsaved = engine_textures.lost_pictures({mat for j in joined for mat in j.materials} - {None})
+    if gone:
+        warnings.append(f"The files of these pictures are gone, so what shows them is wrong: {some(gone)}")
+    if unsaved and not textures:
+        warnings.append("The file cannot point to these pictures, as they are in Blender only; save them as files first: "
+                        f"{some(unsaved)}")
     # Unreal makes one shape of those that have one name, on whatever mesh and in whatever case
-    names_taken = [{key.lower(): key for key in found} for _ in joined]
-    if target == "UNREAL":
+    names_taken = [{key.lower(): key for key in (BASIS, *found)} for _ in joined]
+    if unreal:
         names_taken = names_taken[:1] * len(joined)
-    shapes = [_shape_list(j, found, driven, t) for j, t in zip(joined, names_taken)]
+    shapes = [_shape_list(j, found, driven, t, unreal) for j, t in zip(joined, names_taken)]
 
     y_up = target == "UNITY"
     entries, report, materials, painting = [], [], set(), 0.0
-    files = engine_textures.Files()
+    files, earlier = engine_textures.Files(), engine_textures.Earlier(path)
     after.callback(files.remove)
     copies = _Copies(os.path.splitext(os.path.basename(path))[0])
     after.callback(copies.remove)
     painter = None
     if textures:
         t = time.monotonic()
-        painter = engine_textures.Painter(copies, files, target, textures, path)
+        painter = engine_textures.Painter(copies, files, target, textures, path, earlier.others)
         after.callback(painter.remove)
         for m, j in zip(meshes, joined):
             painter.paint(m.name, j, j.points(base))
@@ -945,14 +997,17 @@ def _export(context, rig, path, target, others, animation, textures, after):
         "controls": _used(controls, {e["control"] for e in entries}), "shapes": entries})
     _write_fbx(context, copies.scene, files.part(path), animation)
     files.keep()
-    biggest = engine_textures.largest(materials - {d for _c, d in copies.data})
+    removed = earlier.clear(files)
+    if removed:
+        warnings.append("Deleted, as the earlier export of this name wrote them and this one did not; a material in the engine "
+                        f"may still use them: {some(removed)}")
     advice = _advice(target, max(r["bones"] for r in report))
     if advice:
         warnings.append(advice)
-    if painter is not None:
-        biggest = max(biggest, painter.largest, key=lambda s: s[0] * s[1])
-    return {"path": path, "correctives": companion(path), "pictures": painter.companion() if painter is not None else None,
-            "meshes": report, "materials": len(materials), "largest_texture": biggest,
+    return {"path": path, "correctives": companion(path), "removed": removed,
+            "pictures": engine_textures.companion(path) if painter is not None else None,
+            "meshes": report, "materials": len(materials),
+            "largest_texture": painter.largest if painter is not None else engine_textures.largest(materials),
             "shape_keys": len({k for r in report for k in r["shapes"]}), "bones": len(skeleton.names),
             "frames": last - first + 1 if animation else 0, "warnings": warnings,
             "seconds": round(time.monotonic() - t0, 1), "painting_seconds": round(painting, 1)}

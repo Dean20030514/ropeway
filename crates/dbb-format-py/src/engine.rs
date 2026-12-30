@@ -40,6 +40,20 @@ fn driven<'py>(py: Python<'py>, chains: &Bound<'py, PyAny>, sliders: HashMap<Str
     (shapes, PyList::new(py, controls)?, found.bones).into_pyobject(py)
 }
 
+/// What a file for the engine calls the `n`th thing of the name `name`: with a number from the second on, cut to `room`
+/// bytes of UTF-8 with it, and for Unreal without the characters it replaces.
+#[pyfunction]
+fn name_in_file(name: &str, n: usize, unreal: bool, room: usize) -> String {
+    E::name_in_file(name, n, unreal, room)
+}
+
+/// The pictures the text of a .materials.json lists, as their names in the folder Textures (only such as the export
+/// makes); None when it is no such file. ValueError when it is broken.
+#[pyfunction]
+fn listed_pictures(py: Python<'_>, text: &str) -> PyResult<Option<Vec<String>>> {
+    ok(py, E::listed_pictures(text))
+}
+
 /// The faces (`sizes`, `corners`) not in `drop`, over the vertices they use, where `same` names another vertex for one (not
 /// negative) that one: a dict of array('I') "verts", "faces", "sizes", "loops" (what each came from) and "corners" (the
 /// new vertex of each corner).
@@ -171,6 +185,8 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "engine")?;
     m.add("__doc__", "A figure as a game engine takes it (spec/ENGINE.md).")?;
     m.add_function(wrap_pyfunction!(driven, &m)?)?;
+    m.add_function(wrap_pyfunction!(name_in_file, &m)?)?;
+    m.add_function(wrap_pyfunction!(listed_pictures, &m)?)?;
     m.add_function(wrap_pyfunction!(join, &m)?)?;
     m.add_function(wrap_pyfunction!(tiles, &m)?)?;
     m.add_function(wrap_pyfunction!(weights, &m)?)?;

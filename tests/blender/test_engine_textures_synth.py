@@ -20,10 +20,9 @@ extra faces the pattern has holes.
 
 import importlib
 import os
-import struct
 import sys
 import tempfile
-import zlib
+import types
 
 import addon_utils
 import bpy
@@ -33,108 +32,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _engine as E  # noqa: E402
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
+from _engine import GRID, STEP, Made, middle, near, picture, read_png  # noqa: E402
 from dbb_format import package  # noqa: E402
-
-GRID = 4  # squares across a UV tile
-STEP = 2  # 8-bit steps a value may be off
-
-
-def read_png(path):
-    """(height, width, channels) uint8, the first row at the top"""
-    data = open(path, "rb").read()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    at, packed = 8, b""
-    while at < len(data):
-        n, kind = struct.unpack(">I4s", data[at:at + 8])
-        body = data[at + 8:at + 8 + n]
-        if kind == b"IHDR":
-            width, height, depth, colour, _c, _f, interlace = struct.unpack(">IIBBBBB", body)
-            assert depth == 8 and interlace == 0, (depth, interlace)
-            channels = {0: 1, 2: 3, 4: 2, 6: 4}[colour]
-        elif kind == b"IDAT":
-            packed += body
-        at += 12 + n
-    raw = np.frombuffer(zlib.decompress(packed), dtype=np.uint8).reshape(height, 1 + width * channels)
-    out = np.zeros((height, width * channels), dtype=np.int32)
-    before = np.zeros(width * channels, dtype=np.int32)
-    for y in range(height):
-        f, row = raw[y, 0], raw[y, 1:].astype(np.int32)
-        if f == 2:
-            row = (row + before) & 255
-        elif f:
-            for x in range(width * channels):
-                a = row[x - channels] if x >= channels else 0
-                b, c = before[x], before[x - channels] if x >= channels else 0
-                if f == 1:
-                    row[x] = (row[x] + a) & 255
-                elif f == 3:
-                    row[x] = (row[x] + (a + b) // 2) & 255
-                else:
-                    p = a + b - c
-                    row[x] = (row[x] + min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]) & 255
-        out[y] = before = row
-    return out.reshape(height, width, channels)
-
-
-def picture(name, values, data=False):
-    """An image of `values` (rows from the bottom, each a list of (r, g, b[, a]) as the picture holds them)"""
-    rows = np.array(values, dtype=np.float32)
-    h, w = rows.shape[:2]
-    image = bpy.data.images.new(name, w, h, alpha=False, is_data=data)
-    if rows.shape[2] == 3:
-        rows = np.concatenate([rows, np.ones((h, w, 1), dtype=np.float32)], axis=2)
-    image.pixels.foreach_set(rows.ravel())
-    image.pack()
-    return image
 
 
 def blocks(n, *colours):
     """An n x n picture of four squares: bottom left, bottom right, top left, top right"""
     half = n // 2
     return [[colours[2 * (y >= half) + (x >= half)] for x in range(n)] for y in range(n)]
-
-
-class Made:
-    """A material and its node tree"""
-
-    def __init__(self, name):
-        self.mat = bpy.data.materials.new(name)
-        if self.mat.node_tree is None:
-            self.mat.use_nodes = True
-        self.nodes, self.links = self.mat.node_tree.nodes, self.mat.node_tree.links
-        self.nodes.clear()
-        self.out = self.node("ShaderNodeOutputMaterial")
-
-    def node(self, kind, **inputs):
-        n = self.nodes.new(kind)
-        for name, v in inputs.items():
-            socket = n.inputs[int(name[1:])] if name[0] == "_" else n.inputs[name.replace("_", " ")]
-            if isinstance(v, bpy.types.NodeSocket):
-                self.links.new(v, socket)
-            else:
-                socket.default_value = (*v, 1.0) if isinstance(v, tuple) and len(v) == 3 and socket.type == "RGBA" else v
-        return n
-
-    def surface(self, shader):
-        self.links.new(shader.outputs[0], self.out.inputs["Surface"])
-        return self.mat
-
-    def shader(self, **inputs):
-        return self.node("ShaderNodeBsdfPrincipled", **inputs)
-
-    def texture(self, image, uv=None, tiles=None):
-        vector = None
-        if uv is not None:
-            n = self.node("ShaderNodeUVMap")
-            n.uv_map = uv
-            vector = n.outputs["UV"]
-        if tiles is not None:
-            vector = self.node("ShaderNodeMapping", Vector=vector or self.node("ShaderNodeTexCoord").outputs["UV"],
-                               Scale=(tiles, tiles, 1.0)).outputs["Vector"]
-        n = self.node("ShaderNodeTexImage", **({"Vector": vector} if vector is not None else {}))
-        n.image = image
-        n.interpolation = "Closest"
-        return n
 
 
 def materials():
@@ -213,16 +118,6 @@ def lay_out(body, shirt, made):
     return used
 
 
-def middle(image, square):
-    """The pixel in the middle of a square of the UV tile"""
-    h, w = image.shape[:2]
-    return image[h - 1 - int((square // GRID + 0.5) / GRID * h), int((square % GRID + 0.5) / GRID * w)].tolist()
-
-
-def near(got, want):
-    return len(got) == len(want) and all(abs(g - w) <= STEP for g, w in zip(got, want))
-
-
 def check(engine, rig, shirt, target, folder, checks, info):
     path = os.path.join(folder, f"{target.title()} Figure.fbx")
     before = E.snapshot(bpy.context)
@@ -235,7 +130,7 @@ def check(engine, rig, shirt, target, folder, checks, info):
     data, file = E.load(r["pictures"]), E.File(path)
     worn = [m for m in data["materials"] if m["mesh"] == shirt]
     checks[f"{target}: one material on two meshes"] = sorted(m["of"] for m in worn) == [["Cloth"], ["Skin"]] and sorted(
-        m["material"] for m in worn) == ["Cloth", "Skin 2"]
+        m["material"] for m in worn) == ["Cloth", "Skin 2" if target == "UNITY" else "Skin_2"]
     sets = {name: m for m in data["materials"] if m["mesh"] != shirt or m["of"] == ["Cloth"] for name in m["of"]}
     images = {name: {k: read_png(os.path.join(folder, m[k])) for k in ("color", "mask", "normal") if k in m}
               for name, m in sets.items()}
@@ -314,7 +209,7 @@ def main():
             check(engine, rig, shirt.name, target, out, checks, info)
 
         # negative controls: the picture of a tile painted where the figure's UVs are; no face twice
-        real = textures.engine.tiles
+        real, rust = textures.engine.tiles, {k: v for k, v in vars(textures.engine).items() if k[0] != "_"}
 
         def as_laid_out(uv, *rest):
             return dict(real(uv, *rest), uv=uv)
@@ -326,7 +221,7 @@ def main():
             return dict(t, faces=faces[first], moves=np.asarray(t["moves"]).reshape(-1, 2)[first].ravel())
 
         for name, fake in (("as laid out", as_laid_out), ("once", once)):
-            textures.engine = type("Fake", (), {"tiles": staticmethod(fake)})
+            textures.engine = types.SimpleNamespace(**{**rust, "tiles": fake})
             try:
                 r = engine.export(bpy.context, rig, os.path.join(out, "wrong.fbx"), "UNITY", textures=2048)
             finally:
@@ -348,12 +243,13 @@ def main():
 
         engine._write_fbx = broken
         try:
-            for path in (os.path.join(out, "Unity Figure.fbx"), os.path.join(folder, "Unity Figure.fbx")):
+            for where, to in (("over another", out), ("in a new folder", folder)):
+                says = f"a failed export says so: {where}"
                 try:
-                    engine.export(bpy.context, rig, path, "UNREAL", textures=2048)
-                    checks["a failed export says so"] = False
+                    engine.export(bpy.context, rig, os.path.join(to, "Unity Figure.fbx"), "UNREAL", textures=2048)
+                    checks[says] = False
                 except engine.EngineError as e:
-                    checks["a failed export says so"] = "no space left" in str(e)
+                    checks[says] = "no space left" in str(e)
         finally:
             engine._write_fbx = write
         checks["a failed export changes nothing"] = not E.changed(before, E.snapshot(bpy.context)) and old == {

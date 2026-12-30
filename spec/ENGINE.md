@@ -1,7 +1,7 @@
 # A figure for a game engine (version 1)
 
 What **File > Export > Daz Figure for Unity or Unreal** writes (`blender/ropeway/engine.py`, `crates/dbb-format/src/engine.rs`,
-root plan items 114, 115 and 119): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
+root plan items 114, 115, 119 and 139): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
 shapes, and with pictures (2K unless told otherwise) `<name>.materials.json` and the folder `Textures`.
 `tests/blender/_engine.py` reads both the way described here, without the extension's code.
 
@@ -9,7 +9,12 @@ shapes, and with pictures (2K unless told otherwise) `<name>.materials.json` and
 engine imports them, retargets the skeleton or lights the skin is not known.
 
 The files are written under names that end in `.tmp`, which Unity does not import, and take their places together once all
-are whole: when one of the old ones is held by another program, all the old ones stay.
+are whole: when one of the old ones is held by another program, all the old ones stay. After that, what an earlier export
+of the same name wrote and this one did not (for the other engine, without pictures) is deleted and named in the report, for a
+material in the engine may still use it: the pictures the old `<name>.materials.json` lists, and that file itself when the new
+export has none. Deleted is only what bears a name as below in the folder `Textures`; whatever else the list says, a picture
+that another `*.materials.json` of the folder lists and one that an image in Blender shows stay. When one of these files
+cannot be read, nothing is deleted.
 
 ## The FBX file
 
@@ -25,6 +30,15 @@ are whole: when one of the old ones is held by another program, all the old ones
   figure's mesh, wherever it is shown itself, and the faces it hides are gone, as is every face `Daz Hidden Parts` hides
   while it is on. Faces look outwards, also those of a mirrored mesh; smooth and sharp edges are kept. A mesh called `root`
   or like a bone has a number after its name, as those are nodes already.
+- Faces whose material shows nothing are left out, as an engine may draw them solid: its opacity is 0 everywhere, without a
+  picture, a driver or an animation, and it is no glass. The report names the materials, and the meshes of which nothing is
+  left. An opacity of nearly 0 is one.
+- The name of a mesh's data stands in the file as the name of all its shapes, and Unreal takes it and one character more off a
+  shape's name that begins with it, in whatever case (`Mouth` and the shape `mouthClose`). It is the mesh's name, or, where a
+  shape's name begins with that, `<mesh> mesh 1`. The node keeps its name.
+- One UV map, the one that is rendered. Without pictures of Ropeway's own the report names the others, and the pictures that
+  are in Blender only (packed, or never saved), to which the file cannot point.
+- In any case the report names the pictures whose file is gone.
 - What a bone holds has the shape its modifiers give it. What the armature deforms does not, as its shape keys would be lost
   with that: such modifiers are named in the report. Subdivision is not applied.
 - Not in the file, and named in the report: hidden meshes (those only in a collection that is left out too), figures of
@@ -43,13 +57,19 @@ are whole: when one of the old ones is held by another program, all the old ones
   formula of a mesh cannot be worked out, the mesh is without correctives, and named in the report.
   - A name has one meaning: Unreal makes one shape of those that have the same name on different meshes, in whatever case. An
     ARKit name or a slider is the same on all of them, so lashes and clothes follow the face. Correctives that follow
-    something else have a number after the name: for Unreal in the whole file, for Unity in a mesh.
+    something else have a number after the name: for Unreal in the whole file, for Unity in a mesh. `Basis`, the shape the
+    others start from, is taken in whatever case.
+  - Blender keeps 63 bytes of a name (UTF-8): a longer one is cut between two characters, with room for its number.
+  - For Unreal, `_` stands for each character it replaces itself (a space, a tab, a line's end and
+    ``" ' , / . : | & ! ~ @ # ( ) { } [ ] = ; ^ % $ ` ``), a number comes after a `_` too, and names are told apart after that.
+    The JSON files have the names of the FBX file.
   - An ARKit shape is what the figure shows with that name at 1, at rest: what the jaw, eye and lid bones it turns do to the
     skin is in it as a straight move. Halfway, `jawOpen` is therefore not quite where the turned jaw would be.
   - Shape sliders that scale or shift neighbouring bones differently leave the vertices between those bones off by a little
     once a shape and a pose act together (0.23 cm at most on the generated figure made to provoke it).
-- Animation, if asked for: the scene's frame range, one key per frame, for `root`, the bones and the shape keys, the
-  correctives included: no script is needed to play it.
+- Animation, if asked for: the scene's frame range, or its preview range while that is on, one key per frame, for `root`, the
+  bones and the shape keys, the correctives included: no script is needed to play it. The body's shape does not change in it:
+  shape sliders with keys stay at the value they have now, and are named in the report.
 
 ## The pictures
 
@@ -63,7 +83,13 @@ each of a few things. Blender's Cycles paints them (`blender/ropeway/engine_text
   pattern that repeats: its UVs reach over the tile's edge. A material whose faces lie on several tiles that do not look the
   same (a picture for each tile, or a pattern that does not fit a tile a whole number of times) has one picture all the
   same, wrong in part, and is named in the report.
-- Files: `Textures/<fbx name>_<material>_<picture>.png`. Unity looks for a model's pictures in a folder of this name.
+- Files: `Textures/<fbx name>_<material>_<picture>.png`, of letters, digits and `_`, with a number where another set of the
+  file or another `*.materials.json` of the folder has that name, in whatever case. Unity looks for a model's pictures in a
+  folder of this name.
+- A material of the file has the user's name, with a number where the file has that name already (the same material on another
+  mesh, painted or not). Unreal takes two materials for one whose names differ in case only, or in `.` and `_`: these count as
+  the same name. For Unreal the names are as those of the shapes above, of up to 255 bytes.
+- A node that names no UV map reads the one that is rendered, as in Blender, in a group too.
 
 | Picture | Unity | Unreal |
 |---|---|---|
@@ -95,6 +121,9 @@ Specular is turned down: 7 to 11 of 255 on average in the renders of the check, 
 is mixed in), glow (named in the report), displacement, and occlusion.
 A material with a node that cannot be read as colour, roughness, metal, opacity and normal is left as it is, and named; so is
 one whose faces have no place in the UV map.
+A material that reads what no picture has is painted all the same, not as Blender shows it, and named in the report with what
+it reads: a colour attribute or another attribute, the Generated, Object, Camera, Window or Reflection coordinates (Generated
+also where nothing is linked to a noise or another pattern), Fresnel, Layer Weight. Only nodes that lead to the surface count.
 
 ## The JSON file
 
@@ -107,7 +136,7 @@ animation.
 | `fbx` | the FBX file's name |
 | `engine` | `"unity"` or `"unreal"` |
 | `bones` | `[{"name", "order", "start"}]`: the bones whose turns are read |
-| `controls` | `[{"id", "value", "factor", "min"?, "max"?, "inputs"}]`: in this order, a control reads only earlier ones |
+| `controls` | `[{"id", "value", "factor", "min"?, "max"?, "inputs"}]`: in this order, a control reads only earlier ones; when two meshes have different formulas under one id, the second has a number after it |
 | `shapes` | `[{"mesh", "shape", "control", "less"}]`: the shape keys to set |
 
 **1. The angles of each bone of `bones`.** `turn` is how the bone is turned from its rest in its own axes: with its local

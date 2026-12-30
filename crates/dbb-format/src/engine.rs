@@ -40,11 +40,18 @@ pub struct Driven {
 }
 
 /// The driven shape keys of the figures `chains` (each with those it is fitted to, nearest first: the kept formulas
-/// `skeleton`, `controls`, `morphs`) with the sliders fixed at `sliders` (id -> value, 0 for one it lacks).
+/// `skeleton`, `controls`, `morphs`) with the sliders fixed at `sliders` (id -> value, 0 for one it lacks). An id that
+/// stands for another formula in another chain has a number after it there.
 pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<Driven> {
     let mut out = Driven::default();
-    let (mut done, mut bones) = (HashSet::new(), HashSet::new());
-    for chain in chains {
+    let mut bones = HashSet::new();
+    let all = chains.iter().map(|c| chain_controls(c)).collect::<Result<Vec<_>>>()?;
+    let mut taken = HashSet::new(); // the ids there are
+    for c in all.iter().flatten() {
+        taken.insert(field(c, "id")?.py_str());
+    }
+    let mut written: HashMap<String, Vec<(String, String)>> = HashMap::new(); // id -> [(what a record says, its id in the file)]
+    for (chain, mut records) in chains.iter().zip(all) {
         let first = chain.first().ok_or_else(|| Error::Index("list index out of range".into()))?;
         let mut keys = Vec::new(); // (name, control, base)
         for m in items(field(first, "morphs")?)? {
@@ -68,7 +75,6 @@ pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<D
                 keys.push((name, field(&m, "control")?.clone(), base));
             }
         }
-        let mut records = chain_controls(chain)?;
         for c in &mut records {
             let own = sliders.get(&field(c, "id")?.py_str()).copied().unwrap_or(0.0);
             if let Value::Dict(d) = c
@@ -82,14 +88,11 @@ pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<D
         let roots: Vec<_> = keys.iter().map(|k| ids.intern(&k.1)).collect();
         let nodes = F::fold(&mut controls, &roots, &HashSet::new(), &ids).map_err(|e| F::error_of(e, &ids, None))?;
         let skeleton = skeleton_of(chain)?;
+        let mut called: HashMap<_, String> = HashMap::new(); // a node -> its id in the file
         for (id, node) in &nodes {
             let FNode::Node(n) = &**node else { continue };
-            let id = ids.value(*id);
-            if !done.insert(id.py_str()) {
-                continue; // the figure's, read by what it wears too
-            }
+            let name = ids.value(*id).py_str();
             let mut d = Dict::new();
-            d.insert("id", id.clone());
             d.insert("value", Value::Float(n.value.clone()?.f()));
             d.insert("factor", Value::Float(n.factor.clone()?.f()));
             if n.clamped.clone()? {
@@ -100,7 +103,7 @@ pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<D
             for i in n.inputs.clone()? {
                 let mut e = Dict::new();
                 match i.source.clone()? {
-                    Source::Control(c) => e.insert("control", ids.value(c).clone()),
+                    Source::Control(c) => e.insert("control", Value::str(&called[&c])),
                     Source::Other(k) => {
                         let source = &controls.sources[k];
                         let bone = field(source, "bone")?.py_str();
@@ -119,7 +122,7 @@ pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<D
                     Op::Add => "add",
                     Op::Multiply => "multiply",
                     Op::Spline => "spline",
-                    Op::Divide | Op::Other(_) => return Err(Error::Formula(format!("a formula of {} cannot be written", id.py_str()))),
+                    Op::Divide | Op::Other(_) => return Err(Error::Formula(format!("a formula of {name} cannot be written"))),
                 }));
                 if op == Op::Spline {
                     e.insert("keys", curve(&i.keys, &i.interpolation)?);
@@ -133,15 +136,32 @@ pub fn driven(chains: &[Vec<Value>], sliders: &HashMap<String, f64>) -> Result<D
                 inputs.push(Value::Dict(e));
             }
             d.insert("inputs", Value::List(inputs));
-            out.controls.push(Value::Dict(d));
+            let mut record = Value::Dict(d);
+            let says = format!("{record:?}");
+            let theirs = written.entry(name.clone()).or_default();
+            if let Some((_, own)) = theirs.iter().find(|(s, _)| *s == says) {
+                called.insert(*id, own.clone()); // the figure's, read by what it wears too
+                continue;
+            }
+            let mut own = name.clone();
+            if !theirs.is_empty() {
+                own = (2..).map(|n| format!("{name} {n}")).find(|x| !taken.contains(x)).unwrap();
+                taken.insert(own.clone());
+            }
+            theirs.push((says, own.clone()));
+            if let Value::Dict(d) = &mut record {
+                d.0.insert(0, ("id".into(), Value::str(&own)));
+            }
+            out.controls.push(record);
+            called.insert(*id, own);
         }
         let nodes: HashMap<_, _> = nodes.into_iter().collect();
         out.shapes.push(
             keys.into_iter()
                 .zip(&roots)
-                .map(|((name, control, base), id)| match &*nodes[id] {
+                .map(|((name, _, base), id)| match &*nodes[id] {
                     FNode::Const(v) => Shape { name, control: None, less: v - base },
-                    FNode::Node(_) => Shape { name, control: Some(control.py_str()), less: base },
+                    FNode::Node(_) => Shape { name, control: Some(called[id].clone()), less: base },
                 })
                 .collect(),
         );
@@ -162,6 +182,45 @@ fn curve(keys: &F::F<Vec<F::Key>>, interpolation: &F::F<Interp>) -> Result<Value
     }
     let row = |p: &[f64; 2], m: &[f64; 2]| Value::List([p[0], p[1], m[0], m[1]].map(Value::Float).into());
     Ok(Value::List(points.iter().zip(&slopes).map(|(p, m)| row(p, m)).collect()))
+}
+
+// ------------------------------------------------------------------ names and pictures
+
+/// What Unreal puts `_` in the place of when it imports a name (its InterchangeHelper and NameTypes, 5.9)
+const UNREAL_REPLACES: &str = " \"',/.:|&!~@#(){}[]=;^%$`\n\r\t";
+
+/// What a file for the engine calls the `n`th thing of the name `name`: with a number from the second on, cut to `room`
+/// bytes of UTF-8 with it, and for Unreal without the characters it replaces
+pub fn name_in_file(name: &str, n: usize, unreal: bool, room: usize) -> String {
+    let number = match n {
+        0 | 1 => String::new(),
+        _ if unreal => format!("_{n}"),
+        _ => format!(" {n}"),
+    };
+    let clean: String =
+        name.chars().map(|c| if unreal && UNREAL_REPLACES.contains(c) { '_' } else { c }).collect();
+    let end = (0..=room.saturating_sub(number.len()).min(clean.len())).rev().find(|&i| clean.is_char_boundary(i)).unwrap_or(0);
+    format!("{}{number}", &clean[..end])
+}
+
+/// The pictures the text of a `.materials.json` (spec/ENGINE.md) lists, as their names in the folder `Textures`; None when
+/// it is no such file. Only names as the export makes them: anything else the text says could be a file of the user's.
+pub fn listed_pictures(text: &str) -> Result<Option<Vec<String>>> {
+    let data = crate::json::loads_any(text).map_err(Error::Value)?;
+    if data.get("format").and_then(Value::as_str) != Some("ropeway-engine-materials") {
+        return Ok(None);
+    }
+    let ours = |path: &str| {
+        let name = path.strip_prefix("Textures/")?;
+        let stem = ["BaseMap", "MaskMap", "Normal", "BaseColor", "ORM"]
+            .iter()
+            .find_map(|kind| name.strip_suffix(".png")?.strip_suffix(kind)?.strip_suffix('_'))?;
+        let plain = !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        plain.then(|| name.to_string())
+    };
+    let Some(Value::List(rows)) = data.get("materials") else { return Ok(Some(vec![])) };
+    let listed = rows.iter().flat_map(|m| ["color", "mask", "normal"].map(|what| m.get(what)));
+    Ok(Some(listed.filter_map(|v| ours(v?.as_str()?)).collect()))
 }
 
 // ------------------------------------------------------------------ one mesh
@@ -730,5 +789,84 @@ mod tests {
         assert!(d.controls[0].get("min").is_some() && d.controls[1].get("min").is_none());
         let input = &items(d.controls[0].get("inputs").unwrap()).unwrap()[0];
         assert_eq!((input.get("bone").unwrap().py_str(), input.get("axis").unwrap().py_str()), ("b".into(), "x".into()));
+    }
+
+    #[test]
+    fn one_id_with_two_formulas_is_two_controls() {
+        // three shirts of the user's own with a control `S:fix`, full at 90, 45 and 90 degrees, and one that doubles it,
+        // whose record is the same in all three; the first has a `S:fix 2` already
+        let shirt = |full: i32, more: &str| {
+            record(&format!(
+                r#"{{"skeleton":[{{"name":"b","label":"b","parent":null,"center":[0,0,0],"end":[0,10,0],"orientation":[1,0,0,0],
+                "rotation_order":"YXZ","inherits_scale":true}}],
+                "morphs":[{{"name":"fix","kind":"corrective","control":"S:fix"}},{{"name":"twice","kind":"corrective","control":"S:twice"}}
+                {}],
+                "controls":[
+                  {{"id":"S:fix","value":0,"clamped":false,"min":0,"max":1,"slider":false,"inputs":[
+                    {{"op":"spline","source":{{"bone":"b","channel":"rotation","axis":"x"}},"interpolation":"linear","keys":[[0,0],[{full},1]]}}]}},
+                  {{"id":"S:fix 2","value":0,"clamped":false,"min":0,"max":1,"slider":false,"inputs":[
+                    {{"op":"add","source":{{"bone":"b","channel":"rotation","axis":"y"}},"scalar":1,"addend":0}}]}},
+                  {{"id":"S:twice","value":0,"clamped":false,"min":0,"max":1,"slider":false,"inputs":[
+                    {{"op":"add","source":{{"control":"S:fix"}},"scalar":2,"addend":0}}]}}]}}"#,
+                more
+            ))
+        };
+        let own = r#",{"name":"other","kind":"corrective","control":"S:fix 2"}"#;
+        let d = driven(&[vec![shirt(90, own)], vec![shirt(45, "")], vec![shirt(90, "")]], &HashMap::new()).unwrap();
+        let of = |i: usize| -> Vec<_> { d.shapes[i].iter().map(|s| s.control.clone().unwrap()).collect() };
+        assert_eq!(of(0), ["S:fix", "S:twice", "S:fix 2"]);
+        assert_eq!(of(1), ["S:fix 3", "S:twice 2"]);
+        assert_eq!(of(2), ["S:fix", "S:twice"]);
+        let input = |id: &str| {
+            let c = d.controls.iter().find(|c| c.get("id").unwrap().py_str() == id).unwrap();
+            items(c.get("inputs").unwrap()).unwrap()[0].clone()
+        };
+        assert_eq!(d.controls.len(), 5);
+        assert_eq!(crate::json::dumps(input("S:fix 3").get("keys").unwrap(), false).unwrap().replace(' ', "").split(',').nth(4), Some("[45.0"));
+        assert_eq!(input("S:twice 2").get("control").unwrap().py_str(), "S:fix 3");
+        assert_eq!(input("S:twice").get("control").unwrap().py_str(), "S:fix");
+    }
+
+    #[test]
+    fn names_fit_the_file_and_the_engine() {
+        assert_eq!(name_in_file("Smile Full Face", 1, false, 63), "Smile Full Face");
+        assert_eq!(name_in_file("Smile Full Face", 2, false, 63), "Smile Full Face 2");
+        // Unreal has `_` for a space and for these; a letter of another script stays
+        assert_eq!(name_in_file("Smile Full Face", 2, true, 63), "Smile_Full_Face_2");
+        assert_eq!(name_in_file("a\"b'c,d/e.f:g|h&i!j~k@l#m(n)o{p}q[r]s=t;u^v%w$x`y\tz-1_\u{7b11}", 1, true, 63),
+                   "a_b_c_d_e_f_g_h_i_j_k_l_m_n_o_p_q_r_s_t_u_v_w_x_y_z-1_\u{7b11}");
+        assert_eq!(name_in_file("a.b:c", 1, false, 63), "a.b:c");
+        // 63 bytes: 21 characters of three; with a number one fewer, as " 2" takes two bytes
+        let long = "\u{7b11}".repeat(30);
+        assert_eq!(name_in_file(&long, 1, false, 63), "\u{7b11}".repeat(21));
+        assert_eq!(name_in_file(&long, 2, false, 63), "\u{7b11}".repeat(20) + " 2");
+        assert_eq!(name_in_file(&long, 100, true, 63), "\u{7b11}".repeat(19) + "_100");
+        assert_eq!(name_in_file(&"x".repeat(63), 1, false, 63), "x".repeat(63));
+        assert_eq!(name_in_file(&"x".repeat(64), 12, false, 63), "x".repeat(60) + " 12");
+    }
+
+    #[test]
+    fn only_pictures_of_ours_are_listed() {
+        let of = |names: &[&str]| {
+            let rows: Vec<String> = names.iter().map(|n| format!(r#"{{"material":"m","of":["m"],"color":{n}}}"#)).collect();
+            listed_pictures(&format!(r#"{{"format":"ropeway-engine-materials","version":1,"materials":[{}]}}"#, rows.join(",")))
+        };
+        let all = r#"{"format":"ropeway-engine-materials","materials":[{"material":"Skin","of":["Skin"],
+            "color":"Textures/Eve_Skin_BaseMap.png","mask":"Textures/Eve_Skin_MaskMap.png","normal":"Textures/Eve_Skin_Normal.png"},
+            {"color":"Textures/Eve_Skin_BaseColor.png","mask":"Textures/Eve_Skin_ORM.png"}]}"#;
+        assert_eq!(listed_pictures(all).unwrap().unwrap(), [
+            "Eve_Skin_BaseMap.png", "Eve_Skin_MaskMap.png", "Eve_Skin_Normal.png", "Eve_Skin_BaseColor.png", "Eve_Skin_ORM.png"]);
+        // what a file may say to reach another one, or one that is not ours
+        assert_eq!(of(&[
+            r#""Textures/../Eve_Normal.png""#, r#""Textures\\Eve_Normal.png""#, r#""Textures/sub/Eve_Normal.png""#, r#""Textures/.._Normal.png""#,
+            r#""../Eve_Normal.png""#, r#""C:/Textures/Eve_Normal.png""#, r#""Textures/C:Eve_Normal.png""#, r#""Textures/Eve_Normal.png:x""#,
+            r#""/Textures/Eve_Normal.png""#, r#""Eve_Normal.png""#, r#""Textures/Eve.png""#, r#""Textures/Eve_Normal.png.meta""#,
+            r#""Textures/_Normal.png""#, r#""Textures/Eve_Normal.jpg""#, r#""Textures/E\u0000ve_Normal.png""#, "7", "null", r#"["Textures/Eve_Normal.png"]"#,
+        ]).unwrap(), Some(vec![]));
+        // none of ours, and one that is broken
+        assert_eq!(listed_pictures(r#"{"format":"other","materials":[{"color":"Textures/Eve_Normal.png"}]}"#).unwrap(), None);
+        assert_eq!(listed_pictures("[1]").unwrap(), None);
+        assert_eq!(listed_pictures(r#"{"format":"ropeway-engine-materials","materials":7}"#).unwrap(), Some(vec![]));
+        assert!(listed_pictures(r#"{"format":"ropeway-engine-materials","#).is_err());
     }
 }

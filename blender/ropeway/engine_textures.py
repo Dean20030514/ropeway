@@ -36,7 +36,14 @@ NAMES = {"UNITY": {"color": "BaseMap", "mask": "MaskMap", "normal": "Normal"},
 MASK = {"UNITY": {"r": "metallic", "g": "occlusion (1)", "b": "detail (1)", "a": "smoothness"},
         "UNREAL": {"r": "occlusion (1)", "g": "roughness", "b": "metallic"}}
 GREEN = {"UNITY": "POS_Y", "UNREAL": "NEG_Y"}
+NAME_BYTES = 255  # Blender's limit on a material's name
 UV_READERS = {"ShaderNodeUVMap", "ShaderNodeNormalMap", "ShaderNodeTangent"}
+# What a picture does not have as Blender shows it: the painted mesh has UV maps only and other bounds, and a picture has no
+# side one looks from. Textures of the second kind read Generated when nothing is linked to them.
+MISREAD = {"ShaderNodeVertexColor", "ShaderNodeAttribute", "ShaderNodeFresnel", "ShaderNodeLayerWeight"}
+GENERATED = {"ShaderNodeTexNoise", "ShaderNodeTexVoronoi", "ShaderNodeTexWave", "ShaderNodeTexMagic", "ShaderNodeTexGradient",
+             "ShaderNodeTexChecker", "ShaderNodeTexBrick", "ShaderNodeTexGabor"}
+COORDINATES = {"Generated", "Object", "Camera", "Window", "Reflection"}
 
 # What a surface shows; each a value or a socket of its node tree. `normal`: None for the mesh's own. `gloss`: whether it is
 # a layer of gloss alone (True), a base without any (False) or both (None). `glass`: what is behind it shines through.
@@ -114,6 +121,69 @@ class Files:
             _try(os.rmdir, folder)
 
 
+def _same(path):
+    """The path `path` as every other way to write it"""
+    return os.path.normcase(os.path.normpath(path))
+
+
+def companion(path):
+    """Where the JSON file on the pictures of the FBX file `path` goes"""
+    return os.path.splitext(path)[0] + ".materials.json"
+
+
+class Earlier:
+    """The pictures that earlier exports into the folder of the FBX file `path` wrote, as their .materials.json files list
+    them: `own`, those of the export this one replaces (None: there is none), and `others`, those of all the other files,
+    in small letters"""
+
+    def __init__(self, path):
+        self.companion, self.own, self.others, self.known = companion(path), None, set(), True
+        folder = os.path.dirname(path)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            names, self.known = [], False
+        for name in names:
+            if not name.lower().endswith(".materials.json"):
+                continue
+            file = os.path.join(folder, name)
+            try:
+                with open(file, encoding="utf-8") as f:
+                    listed = engine.listed_pictures(f.read())
+            except (OSError, ValueError):
+                self.known = False  # it may list any
+                continue
+            if _same(file) == _same(self.companion):
+                self.own = listed
+            else:
+                self.others.update(n.lower() for n in listed or ())
+
+    def clear(self, files):
+        """Delete what the replaced export wrote and this one, whose Files are `files`, did not; the names. What another
+        file lists stays, and what a picture in Blender shows."""
+        if self.own is None or not self.known:
+            return []
+        kept = {_same(path) for _part, path in files.parts} | {_same(_file(i)) for i in bpy.data.images}
+        folder, gone = os.path.join(os.path.dirname(self.companion), FOLDER), []
+        for path in [*(os.path.join(folder, n) for n in dict.fromkeys(self.own) if n.lower() not in self.others),
+                     self.companion]:
+            if _same(path) not in kept and os.path.isfile(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    continue
+                gone.append(os.path.basename(path))
+        return gone
+
+
+def _file(image):
+    """The file `image` is read from (the first of one for each UV tile), whether it is there or not"""
+    path = bpy.path.abspath(image.filepath, library=image.library)
+    if image.source == "TILED":
+        path = path.replace("<UDIM>", str(image.tiles[0].number))
+    return path
+
+
 def _link(socket):
     return next((link for link in socket.links if not link.is_muted), None) if socket.is_linked else None
 
@@ -124,17 +194,62 @@ def _fixed(v):
 
 # ------------------------------------------------------------------ what a material shows
 
+def _output(tree):
+    """The node of `tree` Cycles takes the surface from"""
+    outputs = [n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial" and n.target in {"ALL", "CYCLES"}]
+    return next((n for n in outputs if n.is_active_output), outputs[0] if outputs else None)
+
+
+def _reached(mat):
+    """{node: the names of its outputs that are read} of the nodes the surface of `mat` is made of, in groups too"""
+    out = _output(mat.node_tree) if mat is not None and mat.node_tree is not None else None
+    found, seen = {}, set()
+    waiting = [(out.inputs["Surface"], ())] if out is not None else []  # (an input, the groups it is in)
+    while waiting:
+        socket, groups = waiting.pop()
+        link = _link(socket)
+        if link is None:
+            continue
+        node, source = link.from_node, link.from_socket
+        if (groups, node, source.identifier) in seen:
+            continue
+        seen.add((groups, node, source.identifier))
+        if node.mute:
+            waiting += [(x.from_socket, groups) for x in node.internal_links if x.to_socket == source]
+        elif node.bl_idname == "ShaderNodeGroup":
+            inside = node.node_tree.nodes if node.node_tree is not None else ()
+            waiting += [(s, (*groups, node)) for n in inside if n.bl_idname == "NodeGroupOutput" and n.is_active_output
+                        for s in n.inputs if s.identifier == source.identifier]
+        elif node.bl_idname == "NodeGroupInput":
+            waiting += [(s, groups[:-1]) for g in groups[-1:] for s in g.inputs if s.identifier == source.identifier]
+        else:
+            found.setdefault(node, set()).add(source.name)
+            waiting += [(s, groups) for s in node.inputs if s.enabled]
+    return found
+
+
+def _misread(mat):
+    """What the surface of `mat` is made of that a picture does not have as Blender shows it"""
+    out = set()
+    for n, read in _reached(mat).items():
+        if n.bl_idname in MISREAD:
+            out.add(n.bl_label)
+        elif n.bl_idname == "ShaderNodeTexCoord":
+            out |= read & COORDINATES
+        elif n.bl_idname in GENERATED and n.inputs["Vector"].enabled and _link(n.inputs["Vector"]) is None:
+            out.add("Generated")
+    return sorted(out)
+
+
 class _Reader(shading.Builder):
     """What the surface of `mat`, a copy, shows (`look`), and the nodes that show it to the painter"""
 
     def __init__(self, mat):
         super().__init__(mat, None, {}, "", ())
         self.y = -4000
-        outputs = [n for n in self.nt.nodes if n.bl_idname == "ShaderNodeOutputMaterial" and n.target in {"ALL", "CYCLES"}]
-        self.out = next((n for n in outputs if n.is_active_output), outputs[0] if outputs else None)
+        self.out = _output(self.nt)
         if self.out is None:
             raise Unpaintable(bpy.types.ShaderNodeOutputMaterial.bl_rna.name)
-        self.read_drawn_uv()
         self.look = self.surface(self.out.inputs["Surface"])
         for link in list(self.out.inputs["Displacement"].links):
             self.nt.links.remove(link)
@@ -142,23 +257,6 @@ class _Reader(shading.Builder):
         self.bare = self.node("ShaderNodeBsdfDiffuse", 0)
         self.picture = self.node("ShaderNodeTexImage", 0)
         self.nt.nodes.active = self.picture
-
-    def read_drawn_uv(self):
-        """What reads "the UV map that is drawn" reads DRAWN: while it is painted, PAINT is the drawn one"""
-        drawn = None
-        for n in list(self.nt.nodes):
-            into = []
-            if n.bl_idname in UV_READERS and not n.uv_map:
-                n.uv_map = DRAWN
-            elif n.bl_idname == "ShaderNodeTexImage" and not n.inputs["Vector"].is_linked:
-                into = [n.inputs["Vector"]]
-            elif n.bl_idname == "ShaderNodeTexCoord":
-                into = [link.to_socket for link in n.outputs["UV"].links]
-            for socket in into:
-                if drawn is None:
-                    drawn = self.node("ShaderNodeUVMap", 7)
-                    drawn.uv_map = DRAWN
-                self.link(drawn.outputs["UV"], socket)
 
     # -- values: a number, a tuple or a socket
 
@@ -220,6 +318,8 @@ class _Reader(shading.Builder):
         if kind == "NodeReroute":
             return self.surface(node.inputs[0])
         if kind == "ShaderNodeBsdfPrincipled":
+            if of("Alpha") == 0.0:
+                return HOLE
             through = of("Transmission Weight")
             glows = of("Emission Strength") != 0.0 and of("Emission Color") != (0.0, 0.0, 0.0)
             return Look(of("Base Color"), of("Roughness"), of("Metallic"), self.times(of("Alpha"), self.rest_of(through)),
@@ -318,11 +418,48 @@ def _size(image):
     return size
 
 
+def _area(size):
+    return size[0] * size[1]
+
+
 def largest(materials):
     """(width, height) of the largest picture the node trees of `materials` read"""
     images = {n.image for m in materials if m is not None for n in _nodes(m.node_tree)
               if n.bl_idname == "ShaderNodeTexImage" and n.image is not None}
-    return max((_size(i) for i in images), key=lambda s: s[0] * s[1], default=(0, 0))
+    return max((_size(i) for i in images), key=_area, default=(0, 0))
+
+
+def lost_pictures(materials):
+    """The names of the pictures the surfaces of `materials` read: (those whose file is gone, those that Blender has all the
+    same: in the .blend file, or in memory only)"""
+    images = {n.image for m in materials for n in _reached(m) if n.bl_idname == "ShaderNodeTexImage" and n.image is not None}
+    gone = {i for i in images if not _area(_size(i))}
+    return sorted(i.name for i in gone), sorted(i.name for i in images - gone if not os.path.isfile(_file(i)))
+
+
+def _moves(mat):
+    """Whether a driver or an animation changes a node of `mat`"""
+    trees = {mat.node_tree, *(n.node_tree for n in _nodes(mat.node_tree) if n.bl_idname == "ShaderNodeGroup")} - {None}
+    found = [t.animation_data for t in trees if t.animation_data is not None]
+    return any(ad.action is not None or len(ad.drivers) or len(ad.nla_tracks) for ad in found)
+
+
+def unseen(materials):
+    """Those of `materials` that show nothing: their opacity is 0 whatever the place and the frame, and they are no glass"""
+    out = set()
+    for mat in set(materials) - {None}:
+        if mat.node_tree is None or _moves(mat):
+            continue
+        copy = mat.copy()
+        try:
+            look = _Reader(copy).look
+            if look.opacity == 0.0 and not look.glass:
+                out.add(mat)
+        except Unpaintable:
+            pass
+        finally:
+            bpy.data.materials.remove(copy)
+    return out
 
 
 def _detail(mat, limit):
@@ -399,15 +536,18 @@ class _Set:
 
 class Painter:
     """Paints the materials of the meshes of a file. `copies` (engine._Copies): holds the new materials and takes them away
-    again; `files`: the Files the pictures go to. `remove` takes away what it needed."""
+    again; `files`: the Files the pictures go to; `others`: the pictures of other exports in the folder (Earlier). `remove`
+    takes away what it needed."""
 
-    def __init__(self, copies, files, target, size, path):
+    def __init__(self, copies, files, target, size, path, others):
         self.copies, self.files, self.target, self.limit, self.path = copies, files, target, size, path
+        self.others = others
         self.stem = os.path.splitext(os.path.basename(path))[0]
         self.folder = os.path.join(os.path.dirname(path), FOLDER)
         self.records, self.taken, self.data = [], set(), []
+        self.called, self.kept = set(), {}  # the names of the file's materials; {a material that is not painted: its copy}
         self.largest = (0, 0)
-        self.unread, self.unplaced, self.stepped, self.glowing = [], [], [], []
+        self.unread, self.unplaced, self.stepped, self.glowing, self.misread = [], [], [], [], {}
         files.folder(self.folder)
         self.scene = bpy.data.scenes.new("Ropeway paint")
         try:
@@ -454,8 +594,13 @@ class Painter:
                 uv_names += read
             except Unpaintable as e:
                 self.unread.append(f"{names[m]} ({e})")
+                continue
+            unlike = _misread(mat)
+            if unlike:
+                self.misread[names[m]] = f"{names[m]} ({', '.join(unlike)})"
         if not readers:
             self.free()
+            joined.materials = [self.unpainted(mat, name) for mat, name in zip(was, names)]
             return
         tiles = engine.tiles(joined.uv.astype(np.float32).ravel(), sizes.astype(np.uint32), slots.astype(np.uint32),
                              [readers[m].kind if m in readers else 3 + m for m in range(count)])
@@ -480,7 +625,7 @@ class Painter:
         to = np.zeros(count, dtype=joined.slots.dtype)
         for i, its in enumerate([*(s.slots for s in sets), *([m] for m in rest)]):
             to[its] = i
-        joined.materials = [*(self.material(name, s, names) for s in sets), *(was[m] for m in rest)]
+        joined.materials = [*(self.material(name, s, names) for s in sets), *(self.unpainted(was[m], names[m]) for m in rest)]
         joined.slots = to[slots]
         joined.uv = np.asarray(tiles["uv"], dtype=np.float32).reshape(-1, 2)
 
@@ -505,7 +650,9 @@ class Painter:
         uv = np.asarray(tiles["uv"], dtype=np.float32).reshape(-1, 2)[corners] + np.repeat(moves, sizes, axis=0)
         for layer, at in ((PAINT, uv), (DRAWN, joined.uv[corners]), *((n, joined.uv_map(n)[corners]) for n in uv_names)):
             me.uv_layers.new(name=layer, do_init=False).uv.foreach_set("vector", at.ravel())
-        me.uv_layers[PAINT].active = me.uv_layers[PAINT].active_render = True
+        # The pixels are painted where the operator is told to (PAINT). Blender takes the directions of a normal from the
+        # active map, and whatever names no map, in a group too, reads the one that is rendered.
+        me.uv_layers[PAINT].active = me.uv_layers[DRAWN].active_render = True
         o = self.new(bpy.data.objects, name, me)
         self.scene.collection.objects.link(o)
         return o
@@ -599,22 +746,41 @@ class Painter:
         except RuntimeError as e:
             raise EngineError(f"{to} cannot be written: {str(e).strip()}") from None
         s.files[what] = to
-        self.largest = max(self.largest, tuple(image.size), key=lambda size: size[0] * size[1])
+        self.largest = max(self.largest, tuple(image.size), key=_area)
 
     def free_name(self, name):
-        """A name for the files of a set that no other of this file has"""
+        """A name for the files of a set that no other of this file has, nor one of another export in the folder"""
         base = sculpts.safe_name(f"{self.stem}_{name}")
         out, n = base, 2
-        while out.lower() in self.taken:
+        while out.lower() in self.taken or any(f"{out}_{x}.png".lower() in self.others for x in NAMES[self.target].values()):
             out, n = f"{base}_{n}", n + 1
         self.taken.add(out.lower())
         return out
 
+    def free_material(self, name):
+        """What the file calls one more material of the name `name`. Unreal has `_` for a dot, and takes two materials whose
+        names are then the same for one."""
+        n = 1
+        while True:
+            out = engine.name_in_file(name, n, self.target == "UNREAL", NAME_BYTES)
+            if out.replace(".", "_").lower() not in self.called:
+                self.called.add(out.replace(".", "_").lower())
+                return out
+            n += 1
+
+    def unpainted(self, mat, name):
+        """What the file has for the user's material `mat`, whose name is `name`, where it is not painted: a copy, as the
+        name may be that of a painted one by now"""
+        if mat is not None and mat not in self.kept:
+            copy = self.kept[mat] = mat.copy()
+            self.copies.data.append((bpy.data.materials, copy))
+            copy.name = self.copies.named(bpy.data.materials, self.free_material(name))
+            self.largest = max(self.largest, largest([mat]), key=_area)
+        return self.kept.get(mat)
+
     def material(self, mesh, s, names):
         """The new material of the set `s`, with links to its colour and normal in the file: the ones both engines follow"""
-        name, n = names[s.slots[0]], 2
-        while any(r["material"] == name for r in self.records):
-            name, n = f"{names[s.slots[0]]} {n}", n + 1
+        name = self.free_material(names[s.slots[0]])
         mat = bpy.data.materials.new(self.copies.named(bpy.data.materials, name))
         self.copies.data.append((bpy.data.materials, mat))
         if mat.node_tree is None:
@@ -651,14 +817,12 @@ class Painter:
                  (self.unplaced, "Not painted, as their faces have no place in the UV map: {}"),
                  (self.stepped, "They do not look the same on every UV tile their faces lie on, which one picture cannot show, so "
                                 "parts of them are wrong: {}"),
-                 (self.glowing, "Their glow is not in the pictures: {}"))
+                 (self.glowing, "Their glow is not in the pictures: {}"),
+                 (self.misread.values(), "Painted, but not as Blender shows them, for they read what no picture has: {}"))
         return [text.format(some(names)) for names, text in texts if names]
 
-    def companion(self):
-        return os.path.splitext(self.path)[0] + ".materials.json"
-
     def write_companion(self):
-        self.files.write_json(self.companion(), {
+        self.files.write_json(companion(self.path), {
             "format": "ropeway-engine-materials", "version": 1, "fbx": os.path.basename(self.path),
             "engine": self.target.lower(), "mask": MASK[self.target],
             "normal": "green up" if GREEN[self.target] == "POS_Y" else "green down", "materials": self.records},

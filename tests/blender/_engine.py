@@ -10,6 +10,8 @@ compare that with the figure as Blender shows it."""
 import json
 import math
 import os
+import struct
+import zlib
 
 import bpy
 import numpy as np
@@ -17,6 +19,8 @@ from io_scene_fbx import parse_fbx
 from mathutils import Euler, Matrix, Quaternion
 
 TICKS = 46186158000  # FBX time units in a second (version 7400)
+GRID = 4  # squares across a UV tile
+STEP = 2  # 8-bit steps a value may be off
 
 
 def _child(elem, name):
@@ -45,7 +49,8 @@ def _local(place, turn, size):
 class File:
     """`units`, `axes`; `nodes` {name: {"kind", "parent" (a name), "local" (place, turn in degrees, size)}}; `meshes`
     {name: {"verts", "faces", "shapes" {name: (indices, moves)}, "starts" {name: what it is at as the file is opened, 0 to
-    1}, "skin" [(bone, indices, weights, bind matrix)], ...}};
+    1}, "deformer": the name over the shapes, "slots": the material of each face, "skin" [(bone, indices, weights, bind
+    matrix)], ...}};
     `curves` {(node or shape id, what, axis): {frame: value}}; `pictures` {material: {property: file}}"""
 
     def __init__(self, path, fps=30.0):
@@ -94,7 +99,7 @@ class File:
     @staticmethod
     def _mesh(by_id, below, models, g):
         out = {"verts": _array(by_id[g], b"Vertices").reshape(-1, 3), "shapes": {}, "starts": {},
-               "channels": {}, "skin": []}
+               "channels": {}, "skin": [], "deformer": None}
         faces, face = [], []
         for v in _array(by_id[g], b"PolygonVertexIndex"):
             face.append(int(v) if v >= 0 else int(~v))
@@ -104,7 +109,11 @@ class File:
         out["faces"] = faces
         uv = _child(by_id[g], b"LayerElementUV")
         out["uv"] = _array(uv, b"UV").reshape(-1, 2)[_array(uv, b"UVIndex")] if uv is not None else None
+        slots = _child(by_id[g], b"LayerElementMaterial")
+        out["slots"] = np.resize(_array(slots, b"Materials"), len(faces)) if slots is not None else None  # one: of all
         for d in below(g, b"Deformer"):
+            if by_id[d].props[2] == b"BlendShape":
+                out["deformer"] = _name(by_id[d])
             for c in below(d, b"Deformer"):
                 e = by_id[c]
                 if e.props[2] == b"BlendShapeChannel":
@@ -230,6 +239,108 @@ def load(path):
 
 
 # ------------------------------------------------------------------ the pictures
+
+def read_png(path):
+    """(height, width, channels) uint8, the first row at the top"""
+    data = open(path, "rb").read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at, packed = 8, b""
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + n]
+        if kind == b"IHDR":
+            width, height, depth, colour, _c, _f, interlace = struct.unpack(">IIBBBBB", body)
+            assert depth == 8 and interlace == 0, (depth, interlace)
+            channels = {0: 1, 2: 3, 4: 2, 6: 4}[colour]
+        elif kind == b"IDAT":
+            packed += body
+        at += 12 + n
+    raw = np.frombuffer(zlib.decompress(packed), dtype=np.uint8).reshape(height, 1 + width * channels)
+    out = np.zeros((height, width * channels), dtype=np.int32)
+    before = np.zeros(width * channels, dtype=np.int32)
+    for y in range(height):
+        f, row = raw[y, 0], raw[y, 1:].astype(np.int32)
+        if f == 2:
+            row = (row + before) & 255
+        elif f:
+            for x in range(width * channels):
+                a = row[x - channels] if x >= channels else 0
+                b, c = before[x], before[x - channels] if x >= channels else 0
+                if f == 1:
+                    row[x] = (row[x] + a) & 255
+                elif f == 3:
+                    row[x] = (row[x] + (a + b) // 2) & 255
+                else:
+                    p = a + b - c
+                    row[x] = (row[x] + min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]) & 255
+        out[y] = before = row
+    return out.reshape(height, width, channels)
+
+
+def picture(name, values, data=False):
+    """An image of `values` (rows from the bottom, each a list of (r, g, b[, a]) as the picture holds them)"""
+    rows = np.array(values, dtype=np.float32)
+    h, w = rows.shape[:2]
+    image = bpy.data.images.new(name, w, h, alpha=False, is_data=data)
+    if rows.shape[2] == 3:
+        rows = np.concatenate([rows, np.ones((h, w, 1), dtype=np.float32)], axis=2)
+    image.pixels.foreach_set(rows.ravel())
+    image.pack()
+    return image
+
+
+class Made:
+    """A material and its node tree"""
+
+    def __init__(self, name):
+        self.mat = bpy.data.materials.new(name)
+        if self.mat.node_tree is None:
+            self.mat.use_nodes = True
+        self.nodes, self.links = self.mat.node_tree.nodes, self.mat.node_tree.links
+        self.nodes.clear()
+        self.out = self.node("ShaderNodeOutputMaterial")
+
+    def node(self, kind, **inputs):
+        n = self.nodes.new(kind)
+        for name, v in inputs.items():
+            socket = n.inputs[int(name[1:])] if name[0] == "_" else n.inputs[name.replace("_", " ")]
+            if isinstance(v, bpy.types.NodeSocket):
+                self.links.new(v, socket)
+            else:
+                socket.default_value = (*v, 1.0) if isinstance(v, tuple) and len(v) == 3 and socket.type == "RGBA" else v
+        return n
+
+    def surface(self, shader):
+        self.links.new(shader.outputs[0], self.out.inputs["Surface"])
+        return self.mat
+
+    def shader(self, **inputs):
+        return self.node("ShaderNodeBsdfPrincipled", **inputs)
+
+    def texture(self, image, uv=None, tiles=None):
+        vector = None
+        if uv is not None:
+            n = self.node("ShaderNodeUVMap")
+            n.uv_map = uv
+            vector = n.outputs["UV"]
+        if tiles is not None:
+            vector = self.node("ShaderNodeMapping", Vector=vector or self.node("ShaderNodeTexCoord").outputs["UV"],
+                               Scale=(tiles, tiles, 1.0)).outputs["Vector"]
+        n = self.node("ShaderNodeTexImage", **({"Vector": vector} if vector is not None else {}))
+        n.image = image
+        n.interpolation = "Closest"
+        return n
+
+
+def middle(image, square):
+    """The pixel in the middle of a square of the UV tile"""
+    h, w = image.shape[:2]
+    return image[h - 1 - int((square // GRID + 0.5) / GRID * h), int((square % GRID + 0.5) / GRID * w)].tolist()
+
+
+def near(got, want):
+    return len(got) == len(want) and all(abs(g - w) <= STEP for g, w in zip(got, want))
+
 
 def painted_material(name, record, data, folder, normal=True, flip=False):
     """A Blender material that shows the pictures of `record` (of the .materials.json file `data`, in `folder`) as the
@@ -447,6 +558,21 @@ NEGATIVE_CM = 0.1  # a negative control is off by more
 POSES = 20
 
 
+def invisible(mat):
+    """Whether nothing of an imported material shows: its opacity, the BSDF's Alpha or the Mix Shader over a Transparent
+    BSDF, is a plain 0 (Genesis 8 Male's EyeMoisture)"""
+    out = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial" and n.is_active_output), None)
+    if out is None or not out.inputs["Surface"].links:
+        return False
+    n = out.inputs["Surface"].links[0].from_node
+    if n.bl_idname == "ShaderNodeMixShader":
+        under = n.inputs[1].links
+        by = n.inputs["Fac"] if under and under[0].from_node.bl_idname == "ShaderNodeBsdfTransparent" else None
+    else:
+        by = n.inputs.get("Alpha")
+    return by is not None and not by.is_linked and by.default_value == 0.0
+
+
 def expected(parts, importer):
     """[(object, vertex)] of the file's mesh made of `parts`: those the faces that stay use, a welded one as its target's"""
     out = set()
@@ -455,8 +581,9 @@ def expected(parts, importer):
         gone = [o.data.attributes[n].data for n in (importer.GRAFT_HIDDEN, "dbb_hidden_faces", "dbb_hidden_faces_render")
                 if n in o.data.attributes and o.data.attributes[n].domain == "FACE"]
         pair = o.data.attributes.get(importer.GRAFT_PAIR) if o.get("dbb_graft_target") else None
+        clear = {s.slot_index for s in o.material_slots if s.material is not None and invisible(s.material)}
         for p in o.data.polygons:
-            if any(g[p.index].value for g in gone):
+            if p.material_index in clear or any(g[p.index].value for g in gone):
                 continue
             for v in p.vertices:
                 to = pair.data[v].value if pair is not None else -1
@@ -526,8 +653,8 @@ def check_file(engine, importer, rig, parts, target, options, folder, checks, in
     checks[f"{tag}: no scale, no custom properties"] = all(
         max(abs(s - 1.0) for s in d["local"][2]) < 1e-5 and not d["custom"] for d in file.nodes.values())
     checks[f"{tag}: materials"] = all(
-        set(file.meshes[m]["materials"]) == {s.material.name for o in its for s in o.material_slots if any(
-            p.material_index == s.slot_index for p in o.data.polygons)} for m, its in parts.items())
+        set(file.meshes[m]["materials"]) == {s.material.name for o in its for s in o.material_slots if not invisible(
+            s.material) and any(p.material_index == s.slot_index for p in o.data.polygons)} for m, its in parts.items())
     checks[f"{tag}: report"] = [m["name"] for m in r["meshes"]] == list(file.meshes) and all(
         m["triangles"] == sum(len(f) - 2 for f in file.meshes[m["name"]]["faces"]) and
         set(m["shapes"]) == set(file.meshes[m["name"]]["shapes"]) for m in r["meshes"])

@@ -1864,7 +1864,7 @@ What the Blender exporter writes:
 - What is sculpted on the Basis goes as a shape key too (root plan item 96): the exporter moves the difference between
   the Basis and the rest shape the figure came with into a new shape key at 1, the other shape keys keeping their
   deltas, for the figure and its grafts alike. "Send to Daz" does so by itself, the export dialog when "Sculpt on the
-  Basis" is ticked; when the export fails, the mesh is as it was. The AI tools leave the Basis alone and say so.
+  Basis" is ticked; when the export fails, the mesh is as it was. The AI tools do so when a call names nothing to send, and else leave the Basis alone and say so.
 - Geografts: a shape key of a geograft or of its target is written for every object of the welded group (the target
   and its grafts) that has a shape key of that name, each as its own morph asset with the same morph name. A graft
   without the key gets a morph that moves only its paired vertices, by the target's deltas: Blender leaves the rest

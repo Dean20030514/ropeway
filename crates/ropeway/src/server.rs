@@ -72,6 +72,28 @@ fn sends(name: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// S18: `export` for the pose updates that may follow a whole send with `sent` as its `export`. Blender finds the figure
+/// by the shape it came with, which the sliders and morphs of that send decided. None when there were none to repeat.
+fn pose_update(tool: &str, sent: &Value) -> Option<Value> {
+    let given = |key: &str| sent.get(key).filter(|v| truthy(v));
+    let shaping = ["sliders", "morphs", "active_morphs"];
+    if tool != "export_to_blender" || given("update").is_some() || !shaping.iter().any(|k| given(k).is_some()) {
+        return None;
+    }
+    let mut export = Map::new();
+    if let Some(nodes) = given("nodes") {
+        export.insert("nodes".into(), nodes.clone());
+    }
+    export.insert("update".into(), json!("pose"));
+    for key in shaping {
+        if let Some(value) = given(key) {
+            export.insert(key.into(), value.clone());
+        }
+    }
+    let note = "以后只更新姿势时，export 照这样填：sliders 和形态要和这次一样，否则 Blender 认不出这个人物。";
+    Some(json!({"export": export, "note": note}))
+}
+
 fn peer_of(app: &str) -> &'static str {
     if app == "daz" { "blender" } else { "daz" }
 }
@@ -1722,6 +1744,9 @@ impl Server {
         out.insert("export".into(), export_data.clone());
         out.insert("import".into(), import_data.clone());
         out.insert(pid_key.into(), peer["pid"].clone());
+        if let Some(later) = pose_update(first, &export_args) {
+            out.insert("pose_update".into(), later);
+        }
         let here = export_data.get("bridge_version").cloned().unwrap_or(Value::Null);
         let there = import_data.as_object().and_then(|m| m.get("bridge_version")).cloned().unwrap_or(Value::Null);
         if truthy(&here) && truthy(&there) && here != there {

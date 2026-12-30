@@ -121,7 +121,8 @@ fn at_default(key: &str, value: &Value) -> bool {
 
 /// What a call of export_to_daz sends (B14): "clothing" (`figure` given), "figure" (a figure's changes) or "cameras"
 /// (`cameras` without a figure's changes: a package of cameras only, plan item mcp 34), or "props" (`props` given, root
-/// plan item 101). Options of another kind, unless at their defaults, and options that do not go together, are refused.
+/// plan item 101), or "changes" (nothing of these named: what the sidebar's button would send, root plan item 148).
+/// Options of another kind, unless at their defaults, and options that do not go together, are refused.
 pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'static str> {
     let given = |key: &str| arguments.get(key).is_some();
     let on = |key: &str| arguments.get(key).is_some_and(Value::truthy);
@@ -142,9 +143,6 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
         }
         if !given("folder") {
             return refuse("give folder (a new folder for the package): props have no import package to put it next to".into());
-        }
-        if on("save_props") && !given("content_dir") {
-            return refuse("give content_dir to save the props in".into());
         }
         return Ok("props");
     }
@@ -183,11 +181,6 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
         }
         return Ok("cameras");
     }
-    if !given("content_dir") {
-        return refuse(
-            "give content_dir: a content directory the Daz server's get_app_info lists (cameras alone need none)".into(),
-        );
-    }
     let (other, reason) = match wear {
         true => (options.figure, "do not apply to clothing (figure is given)"),
         false => (options.clothing, "apply only to clothing: give figure too"),
@@ -202,14 +195,11 @@ pub fn export_kind(arguments: &Value, options: &ExportOptions) -> Result<&'stati
     if on("animation") && !on("pose") {
         return refuse("the animation is sent as the pose preset, one key per frame: give pose: true too".into());
     }
-    if !wear && !changes {
-        return refuse(
-            "nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a Blender-made mesh \
-             as clothing; or props; or cameras)"
-                .into(),
-        );
-    }
-    Ok(if wear { "clothing" } else { "figure" })
+    Ok(match (wear, changes) {
+        (true, _) => "clothing",
+        (_, true) => "figure",
+        _ => "changes",
+    })
 }
 
 #[cfg(test)]

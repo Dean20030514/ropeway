@@ -92,7 +92,8 @@ The first is the one to run, the others look at part of it. Tests without either
 
 ## Plan item 5b acceptance, Blender side (heavy, same Blenders)
 
-- Run: `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side, plan item 31's clothing options among it: smoothing off and the item's own face group)
+- Run: `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side, plan item 31's clothing options among it: smoothing off and the item's own face group). Do not edit files under `spec\` or `crates\` while it runs: each Blender builds the extension with `cargo xtask`, which cannot replace its own running program
+- Root plan item 148, a call that names nothing: the step "nothing named" of that run, on Genesis 9 from Sculpt Mode; on generated data `cargo xtask blender-run --version all tests/blender/test_ai_send_changes_synth.py`
 
 ## Plan item 5b acceptance, Daz side (heavy, two Daz runs, one with Genesis 9)
 

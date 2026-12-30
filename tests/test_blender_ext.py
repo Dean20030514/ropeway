@@ -397,6 +397,12 @@ class BlenderExtensionTest(unittest.TestCase):
                       dict(crate, pose=False)):
             self.assertEqual(kind(given), "props", given)
         self.assertEqual(kind(dict(alone, save_props=False)), "cameras")
+        # root plan item 148: without content_dir the tool finds one; nothing named is what the sidebar's button sends
+        self.assertEqual([kind(given) for given in ({"pose": True}, {"figure": "Genesis 9"}, dict(crate, save_props=True))],
+                         ["figure", "clothing", "props"])
+        for given in ({}, {"pose": False}, {"object": "Genesis 9"}, {"content_dir": "C:/L", "replace": False},
+                      {"pose_name": "Bow", "map_size": 4096, "folder": "C:/out/bow"}):
+            self.assertEqual(kind(given), "changes", given)
         own = namespace["prop_objects"]
         self.assertEqual([o.name for o in own(None, ["Crate", "Crate"])], ["Crate"])
         for name, words in (("Shirt", "'Shirt' came from Daz Studio"), ("Cam", "'Cam' is a camera object")):
@@ -410,15 +416,12 @@ class BlenderExtensionTest(unittest.TestCase):
                              ({"cameras": ["Cam"]}, "give folder (a new folder for the package): cameras alone"),
                              ({"cameras": ["Cam"], "figure": "Genesis 9", "content_dir": "C:/L"},
                               "cameras do not go with clothing"),
-                             ({"pose": True}, "give content_dir"),
-                             ({"content_dir": "C:/L"}, "Blender-made mesh as clothing; or props; or cameras)"),
                              # plan item 101: props
                              (dict(crate, figure="Genesis 9", pose=True, cameras=["Cam"]),
                               "figure, cameras, pose do not apply to props"),
                              (dict(crate, object="Crate"), "object do not apply to props"),
                              (dict(crate, save_clothing=False), "save_clothing do not apply to props"),
                              ({"props": ["Crate"]}, "give folder (a new folder for the package): props"),
-                             (dict(crate, save_props=True), "give content_dir to save the props in"),
                              (dict(alone, save_props=True), "save_props apply only to props")):
             with self.assertRaises(ToolError) as caught:
                 kind(given)
@@ -497,10 +500,11 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
         # the animation options are figure options
         self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
-        # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
+        # animation alone is told to add pose, not taken for a call that names nothing (measured in plan item 5d's run)
         lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS", "PROP_OPTIONS")]
         for given, words in (({"animation": True}, "give pose: true too"),
-                             ({"frame_start": 1}, "apply only with animation: true"), ({}, "nothing to send")):
+                             ({"frame_start": 1}, "apply only with animation: true"),
+                             ({"projection": "dress_loose"}, "projection apply only to clothing: give figure too")):
             with self.assertRaisesRegex(ValueError, words):
                 calls.export_kind(dict(given, content_dir="C:/L"), *lists)
 
@@ -514,7 +518,8 @@ class BlenderExtensionTest(unittest.TestCase):
                                                 "content_type", "save_props", "replace"})
         asked = {"figure": {"content_dir": "C:/L", "shape_keys": ["Belly"]},
                  "clothing": {"content_dir": "C:/L", "figure": "Genesis 9"},
-                 "cameras": {"folder": "C:/out", "cameras": ["Cam"]}, "props": {"folder": "C:/out", "props": ["Crate"]}}
+                 "cameras": {"folder": "C:/out", "cameras": ["Cam"]}, "props": {"folder": "C:/out", "props": ["Crate"]},
+                 "changes": {}}
         for kind, given in asked.items():
             self.assertEqual(calls.export_kind({**defaults, **given}, *lists), kind)
         other = {"map_size": 4096, "projection": "dress_loose", "save_clothing": False, "smoothing": False,

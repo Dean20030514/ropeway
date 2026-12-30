@@ -1037,7 +1037,7 @@
     {
       "name": "export_to_daz",
       "title": "Send to Daz Studio",
-      "description": "Send to Daz Studio, as a Ropeway package: a figure from import_daz_package, a mesh as clothing, meshes as props, or cameras. Returns the manifest path for the Daz server's load_from_blender. A figure (object: mesh or armature) sends shape_keys as morphs, its shape when shape sliders changed since Daz sent it, pose (with slider values), bake_detail (Multires as displacement maps); animation (with pose) keys frame_start to frame_end; cameras go along, or alone (then folder, no object or content_dir; animation keys them). Clothing: object is the mesh, figure the imported figure (at rest) it is for. props: meshes made in Blender, each where it is, on its parent when that goes too (folder; save_props also into content_dir). content_dir: one the Daz server's get_app_info lists, not the main library unless asked; existing files there need replace. folder: new or empty, outside content_dir. Needs Object Mode.",
+      "description": "Send to Daz Studio, as a Ropeway package: a figure from import_daz_package, a mesh as clothing, meshes as props, or cameras. Returns the manifest for the Daz server's load_from_blender. With none named: what the user changed on the active figure (or object), as Blender's Send to Daz does, over its earlier files; sent and not_sent tell. A figure (object) sends shape_keys as morphs, its shape if shape sliders changed, pose (with slider values), bake_detail (Multires as displacement maps); animation (with pose) keys frame_start to frame_end; cameras go along, or alone (then folder, no object; animation keys them). Clothing: object is the mesh, figure the imported figure (at rest). props: meshes made in Blender, in place, on a parent that goes too (folder; save_props also into content_dir). content_dir: default Send to Daz's; the Daz server's get_app_info lists others, not the main library unless asked. Named calls need Object Mode, and replace for existing files. folder: new or empty, outside content_dir.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1068,8 +1068,7 @@
             }
           },
           "pose": {
-            "type": "boolean",
-            "default": false
+            "type": "boolean"
           },
           "pose_name": {
             "type": "string",
@@ -1131,12 +1130,12 @@
               "long_gloves"
             ],
             "default": "figure",
-            "description": "Source of the clothing's weights."
+            "description": "Weight source."
           },
           "save_clothing": {
             "type": "boolean",
             "default": true,
-            "description": "Save it as a wearable in content_dir."
+            "description": "As a wearable in content_dir."
           },
           "smoothing": {
             "type": [
@@ -1167,7 +1166,7 @@
             },
             "additionalProperties": false,
             "default": true,
-            "description": "Default: as Daz's own clothing (base_shape_matching, 2 iterations, collide, 3 collision iterations); an object changes fields."
+            "description": "Default as Daz's: base_shape_matching, 2 iterations, collide, 3 collision iterations."
           },
           "face_groups": {
             "type": "string",
@@ -1176,7 +1175,7 @@
               "blender"
             ],
             "default": "figure",
-            "description": "blender: its own, so a click selects it, not a bone."
+            "description": "blender: a click selects it, not a bone."
           },
           "content_type": {
             "type": "string",
@@ -1487,7 +1486,7 @@
     {
       "name": "send_to_daz",
       "title": "Send to Daz Studio and load",
-      "description": "Do export_to_daz with export, then the Daz Studio server's load_from_blender with import on that package, in one call. Each step is one undo step in its own program; if the second fails the result names the package to retry. daz_pid: when several Daz Studio instances listen.",
+      "description": "Do export_to_daz with export (left out: what changed on the active figure), then the Daz server's load_from_blender with import, in one call. Each is one undo step there; if the second fails the result has the package to retry. daz_pid: if several Daz Studios listen.",
       "inputSchema": {
         "type": "object",
         "properties": {

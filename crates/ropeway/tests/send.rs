@@ -168,6 +168,52 @@ fn send_to_daz_is_the_two_calls() {
 }
 
 #[test]
+fn a_whole_send_says_what_a_pose_update_needs() {
+    // rule S18: Blender knows a figure by the shape it was sent with, so the sliders and morphs of a whole send go
+    // with every pose update after it; the result repeats them (root plan item 148)
+    let mut t = Send::new();
+    t.apps(Some(vec![("export_to_blender", exported())]), Some(vec![("import_daz_package", imported())]), None);
+    for (key, export, later) in [
+        ("sliders", json!({"nodes": ["Genesis 9"], "sliders": ["all"], "folder": "C:/exports/G9-1", "animation": true}),
+            json!({"nodes": ["Genesis 9"], "update": "pose", "sliders": ["all"]})),
+        ("morphs", json!({"morphs": ["Belly"], "active_morphs": true, "hd": true}),
+            json!({"update": "pose", "morphs": ["Belly"], "active_morphs": true})),
+    ] {
+        let r = t.daz.tool("send_to_blender", json!({"export": export}), key);
+        assert!(ok(&r), "{}", text_of(&r));
+        let data = parsed(&text_of(&r));
+        assert_eq!(data["pose_update"]["export"], later, "{key}");
+        let said = data["pose_update"]["note"].as_str().unwrap();
+        assert!(said.contains("sliders") && said.contains("Blender"), "{said}");
+    }
+    // nothing to repeat: a send without any, the defaults written out, and an update itself
+    for (key, export) in [
+        ("plain", json!({"nodes": ["Genesis 9"]})),
+        ("defaults", json!({"active_morphs": false, "morphs": []})),
+        ("update", json!({"update": "pose", "sliders": ["all"]})),
+    ] {
+        let r = t.daz.tool("send_to_blender", json!({"export": export}), key);
+        assert!(ok(&r), "{}", text_of(&r));
+        assert!(parsed(&text_of(&r)).get("pose_update").is_none(), "{key}");
+    }
+}
+
+#[test]
+fn send_to_daz_needs_no_arguments() {
+    // rule S18: `export` may be left out: Blender's export_to_daz then sends what the user changed (rule B14)
+    let mut t = Send::new();
+    let (export, sent) = recorder(exported());
+    let (load, got) = recorder(imported());
+    t.daz.app(AppOpts { pid: DAZ_PID, tools: Some(vec![("load_from_blender", load)]), ..Default::default() });
+    t.blender_app(BLENDER_PID, vec![("export_to_daz", export)]);
+    let r = t.blender.tool("send_to_daz", json!({}), 1);
+    assert!(ok(&r), "{}", text_of(&r));
+    assert_eq!(seen(&sent)[0]["arguments"], json!({}));
+    assert_eq!(seen(&got)[0]["arguments"], json!({"manifest": MANIFEST}));
+    assert!(parsed(&text_of(&r)).get("pose_update").is_none());
+}
+
+#[test]
 fn different_bridge_versions() {
     // rule S18: when both steps name the transfer's version and they differ, the result tells the user to install
     // both sides from one release

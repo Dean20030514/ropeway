@@ -16,6 +16,8 @@
 //!   figure: a shape key (value 0.7) and a pose, sent as a morph and a pose preset; sent again, the files that exist
 //!       are refused and nothing is written, and with replace they are overwritten;
 //!   bake: a bump sculpted on a Multires level, sent as a displacement map.
+//! In between export_to_daz is called twice with nothing named, from Sculpt Mode, as "send my changes back" does (root
+//! plan item 148): it saves where Blender's preferences say, which this run points at its own content directory first.
 //! Each is compared with what the transfer's own plan_export or plan_clothing builds for the same call: the same
 //! files with the same data, apart from the package folder and time stamps. Refusals (paths, folders, options,
 //! objects, shape keys, what the transfer refuses, Edit Mode) write nothing; no export
@@ -139,6 +141,47 @@ pub fn state5b() -> String {
 }
 
 // A tube around the torso at rest, 0.8 cm off the body (after tests/blender/make_clothing_g9.py)
+// The package names the content directories of the Daz that wrote it, the user's: nothing of this run may go there.
+const OWN_FOLDER: &str = r#"
+_prefs = C.preferences.addons[_EXTENSION].preferences
+_prefs.content_dir = _content
+for _o in D.objects:
+    if "dbb_content_dirs" in _o:
+        _o["dbb_content_dirs"] = "[]"
+{"content_dir": _prefs.content_dir}
+"#;
+
+const NEW_KEY: &str = "McNew";
+
+// A new shape key, a file of its name from somebody else beside the morph sent before, and the user in Sculpt Mode.
+const CHANGE_SOMETHING: &str = r#"
+import glob, os
+_fig = D.objects[_MESH]
+_kb = _fig.shape_key_add(name="McNew", from_mix=False)
+for _i in range(100):
+    _kb.data[_i].co.x += 0.01
+_kb.value = 0.5
+_ours = glob.glob(os.path.join(_content, "data", "**", _KEY + ".dsf"), recursive=True)
+_theirs = os.path.join(os.path.dirname(_ours[0]), "McNew.dsf")
+with open(_theirs, "wb") as _f:
+    _f.write(b"somebody else's")
+for _o in C.selected_objects:
+    _o.select_set(False)
+_fig.select_set(True)
+C.view_layer.objects.active = _fig
+bpy.ops.object.mode_set(mode="SCULPT")
+{"theirs": _theirs, "ours": len(_ours), "mode": C.mode, "keys": [k.name for k in _fig.data.shape_keys.key_blocks][-2:]}
+"#;
+
+const PUT_BACK: &str = r#"
+_mode = C.mode
+bpy.ops.object.mode_set(mode="OBJECT")
+_fig = D.objects[_MESH]
+_keys = [k.name for k in _fig.data.shape_keys.key_blocks][-2:]
+_fig.shape_key_remove(_fig.data.shape_keys.key_blocks["McNew"])
+{"mode": _mode, "keys": _keys}
+"#;
+
 const MAKE_TOP: &str = r#"
 import math, re
 _fig = D.objects[_MESH]
@@ -405,6 +448,8 @@ fn prepare(t: &mut T5) {
     let d = t.data("import_daz_package", json!({"manifest": path_text(&t.package)}), 240.0);
     let names: Map<String, Value> =
         at(&d, "objects").as_array().into_iter().flatten().map(|r| (py_str(at(r, "name")), at(r, "type").clone())).collect();
+    let own = t.py(&format!("_content = {}\n{OWN_FOLDER}", literal(&t.content)));
+    assert!(normpath(at(&own, "content_dir")) == normpath(&json!(path_text(&t.content))), "Problem: the run's own folder: {own}");
     let top = t.py(MAKE_TOP);
     t.keep(" prepare", json!({"top": top}));
     t.check("Genesis 9 imported (import_daz_package) and a tube made around its torso",
@@ -663,7 +708,8 @@ fn refusal_checks(t: &mut T5) {
          vec!["Ropeway refused", "not imported from Daz"]),
         (json!({"object": MESH, "content_dir": c, "shape_keys": ["No Such Key"], "folder": out("key")}),
          vec!["Ropeway refused", "no shape key"]),
-        (json!({"object": MESH, "content_dir": c}), vec!["nothing to send"]),
+        (json!({"object": "Cube", "content_dir": c}), vec!["made in Blender", "name figure", ARMATURE]),
+        (json!({"object": MESH, "content_dir": c, "animation": true}), vec!["give pose: true too"]),
         (with("figure", json!(ARMATURE)), vec!["do not apply to clothing"]),
         (json!({"object": TOP, "content_dir": c, "projection": "dress_loose"}), vec!["apply only to clothing"]),
         // the figure holds the pose from figure()
@@ -682,6 +728,40 @@ fn refusal_checks(t: &mut T5) {
     let mode2 = t.py("bpy.ops.object.mode_set(mode='OBJECT')\nC.mode");
     t.check("in Edit Mode the export is refused with a clear reason (rule B14)",
         mode == json!("EDIT_MESH") && r.0 && mode2 == json!("OBJECT"), json!([mode, [r.0, r.1], mode2]));
+}
+
+// ---------------------------------------------------------------- nothing named (root plan item 148)
+
+fn changes(t: &mut T5) {
+    let made = t.py(&format!("_content = {}\n{CHANGE_SOMETHING}", literal(&t.content)));
+    let theirs = PathBuf::from(py_str(at(&made, "theirs")));
+    let (first_call, _, _) = export(t, json!({}));
+    let (second, _, _) = export(t, json!({"pose": false, "bake_detail": false, "map_size": 2048, "replace": false}));
+    let left = t.py(PUT_BACK);
+    t.keep(" nothing named", json!({"made": made, "first": first_call, "second": second, "left": left}));
+    let names = |d: &Value| assets(d).iter().map(|a| py_str(at(a, "name"))).collect::<Vec<_>>();
+    let own = normpath(&json!(path_text(&t.content)));
+    let sent = at(&first_call, "sent");
+    t.check("with nothing named export_to_daz sends what changed: the new shape key and the pose, not the key sent \
+             before, and says both (rule B14)",
+        at(&first_call, "kind") == "figure" && py_eq(at(sent, "shape_keys"), &json!([NEW_KEY]))
+            && py_eq(at(sent, "pose"), &json!(true)) && names(&first_call).len() == 2
+            && py_str(at(&first_call, "not_sent")).contains(KEY),
+        pick(&first_call, &["kind", "assets", "sent", "not_sent", "warnings"]));
+    t.check("it saves where Blender's preferences say, and the result names the folder and where it is from (rule B14)",
+        normpath(at(&first_call, "content_dir")) == own && at(&first_call, "content_dir_from") == "Blender's preferences",
+        pick(&first_call, &["content_dir", "content_dir_from"]));
+    t.check("a file of the same name from somebody else stays as it is, to the byte (rule B14)",
+        fs::read(&theirs).is_ok_and(|b| b == b"somebody else's") && names(&first_call).contains(&format!("{NEW_KEY}_2")),
+        json!([names(&first_call), at(&first_call, "replaced")]));
+    t.check("the same again, with defaults written out, works at once: it replaces the figure's own file and lists it \
+             (rule B14)",
+        names(&second).len() == 1 && py_eq(at(&second, "replaced_total"), &json!(1))
+            && py_eq(at(at(&second, "sent"), "shape_keys"), &json!([])),
+        pick(&second, &["assets", "sent", "replaced", "not_sent"]));
+    t.check("the user stays in Sculpt Mode, with the same shape keys (rule B14)",
+        at(&made, "mode") == "SCULPT" && at(&left, "mode") == "SCULPT" && py_eq(at(&left, "keys"), at(&made, "keys")),
+        left);
 }
 
 // ---------------------------------------------------------------- the run
@@ -706,8 +786,9 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
             return false;
         }
         let mut t = tester(Tester::new(run, client, inst, label), opts, record, state5b(), "_state5b");
-        let steps: [(&str, super::blender5::Step); 6] = [("prepare", prepare), ("clothing", clothing),
-            ("clothing options", clothing_options), ("figure", figure), ("refusals", refusal_checks), ("bake", bake)];
+        let steps: [(&str, super::blender5::Step); 7] = [("prepare", prepare), ("clothing", clothing),
+            ("clothing options", clothing_options), ("figure", figure), ("refusals", refusal_checks),
+            ("nothing named", changes), ("bake", bake)];
         for (name, f) in steps {
             t.group(name, f);
         }

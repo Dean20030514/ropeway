@@ -181,7 +181,11 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   gives an `isError` result with the package's
   manifest and how to retry the second tool alone, never that the whole call can be made again, which would export a
   second time. The result is one text block, a JSON object: `export` (the first
-  result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
+  result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`).
+  `send_to_daz` without `export` sends what the user changed (B14). A `send_to_blender` whose `export` gave `sliders`,
+  `morphs` or `active_morphs`, and was no update, adds `pose_update` (root plan item 148): its `export` is what a later pose update takes,
+  `update` `pose` with the same nodes, sliders and morphs, since Blender knows the figure by the shape they left it with,
+  and `note` says so in Chinese. When
   both results name the transfer's version (`bridge_version`) and the two differ, also `note`, telling the user to
   install both ends from one release. A call still running after 50 s becomes a job (S17).
 - **S19 Connection leases.** Codex (from 0.173) shares one server process between its chats once `server/discover`
@@ -977,24 +981,42 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   per figure updated, its package id and what the importer reports of it (figure, armature, and what it set or added),
   text clipped and lists and objects at most 50 items, three levels deep (a list further down is its length).
 - **B14 Sending to Daz Studio.** `export_to_daz` writes an exchange package for Daz Studio with the
-  extension's exporter, as its Send to Daz does. `content_dir` (required, no default, except for cameras alone and for
-  props that are not saved) is an absolute path
+  extension's exporter, as its Send to Daz does. `content_dir` is an absolute path
   without `..` of an existing Daz content directory: morph, pose and texture files go into it where Daz Studio looks for them (the transfer's
   `FORMAT.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
-  not the user's main library unless the user asks. A call is one of four kinds. Without `figure`, `object` (default:
+  not the user's main library unless the user asks. Without it (root plan item 148) the call saves where the sidebar's
+  Send to Daz does: the Daz Content Directory of the extension's preferences, else the first existing content directory
+  that Daz Studio named in the figure's package (props that are saved: the preferences only). `content_dir_from` of the
+  result says which (`this call`, `Blender's preferences` or `the figure's package from Daz Studio`), next to the
+  folder's full path; with none, or one that does not exist, the call is `invalid_arguments`, says how to get one and
+  writes nothing. Cameras alone and props that are not saved need none. A call is one of four kinds. Without `figure`, `object` (default:
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
-  Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
-  required. Such a call also sends the figure's shape as a shape preset (Ferry plan item 21.2c), before the pose, when
+  Multires modifier above the base level as displacement maps of `map_size` pixels. A call that names none of the
+  three, nor `figure`, `cameras` or `props`, sends what Send to Daz would (below). Such a call also sends the figure's shape as a shape preset (Ferry plan item 21.2c), before the pose, when
   shape sliders differ from what Daz Studio sent (the exporter's `plan_export` decides, for any call on a figure with an
   armature). Once the package is written its `shape_sent` notes on the armature that Daz Studio has that shape, so the
   next call does not send it again and Daz Studio's pose updates for it are not refused; when noting fails, a warning
   says the shape goes again. Its `note_sent` likewise notes the shape keys that went, their morph names and values
   (`FORMAT.md` "Sculpts"), so later packages from Daz Studio know them. A figure sculpted on its Basis gets a warning:
-  that sculpt is not sent (the sidebar's Send to Daz makes a shape key of it). `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
+  that sculpt is not sent (a call that names nothing sends it). `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
-  each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
+  each frame and ends at the one it was at.
+  A call that names nothing to send (root plan item 148; an option at its default, `pose` false among them, names
+  nothing; `object`, `content_dir`, `folder`, `pose_name` and `map_size` may be given) sends of the figure what the sidebar's Send to Daz sends at once: the
+  shape keys that Daz Studio does not have as they are now (`exporter.keys_at_once`), the pose, the sculpted detail when the
+  figure has a Multires modifier of the user's own, the selected cameras, and a sculpt on the Basis as the shape key it
+  becomes (`sculpts.BasisToKey`): that one change to the scene is an undo step of its own, and a call that is refused or
+  fails leaves the Basis as it was. With a camera active, or named by `object`, the selected cameras go alone (or that
+  one), and `folder` may be left out. A mesh made in Blender can go as clothing or as a prop and is not guessed:
+  `invalid_arguments` says to name it, and that, any other object and none at all list the scene's figures for `object`.
+  Such a call replaces the files this figure saved before without `replace` and lists them; another figure's or project's
+  stay as they are. It works in every mode, which stays as it is, where a call that names something needs Object Mode.
+  The result adds `sent` (the shape keys, whether the pose and sculpted detail went, the cameras) and `not_sent`:
+  sentences on the muted shape keys and those Daz would refuse, those sent before and not changed since, an animation of
+  which only this frame went, the scene's other figures and fitted meshes with changes, and visible meshes made in Blender.
+  `frame_start` or `frame_end` without `animation`, and `animation` without
   `pose`, are `invalid_arguments`. An option of another kind is refused unless it
   has the default its schema names, which models write out. `cameras` (plan item 34), names of camera objects (each sent once; another object is
   `invalid_arguments`), go along with such a call (`plan_export`'s `cameras`, keyed over the same frames with
@@ -1005,7 +1027,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   never go with clothing. `props` (root plan item 101), names of meshes made in Blender (each sent once; a mesh from Daz
   Studio or another object is `invalid_arguments`), makes the fourth kind: each goes as a prop of its own, on its parent
   when that goes too (`props.plan_props`, `FORMAT.md` "Props"). It takes `folder` (required), `save_props` (default
-  false: true also writes them into `content_dir`, then required, under `Props/DazBlenderBridge`, their pictures under
+  false: true also writes them into `content_dir` under `Props/DazBlenderBridge`, their pictures under
   `Runtime/Textures`), `replace`, and no other option; `save_props` true applies to props only. What went is noted on
   the objects (`props.note_sent`), so that sending one again gets a warning: Daz Studio gets another one. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in
   Daz Studio by the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. Clothing also takes
@@ -1023,16 +1045,17 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   It must be outside `content_dir`. Before anything is written it refuses as `invalid_arguments` what the exporter
   refuses (its `ExportError_`, `ClothingError`, `PropError` and `DsonError`, such as shape keys whose vertex count is not the
   figure's), and files that this figure or prop saved in `content_dir` before (with clothing's saved `.duf`), listing up to
-  10, unless `replace` is true; any mode but Object Mode is `failed`. What another figure or another project saved there is
+  10, unless `replace` is true or the call names nothing to send; any mode but Object Mode is `failed` when it does name
+  something. What another figure or another project saved there is
   never written over: the new file gets a number, with a warning (`FORMAT.md` "Names in the content library"), and presets
   that a waiting package needs (`plan_export`'s `waiting`) are kept too. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
-  `write_export`; `plan_cameras` for cameras alone, `plan_props` for props). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
+  `write_export`; `plan_cameras` for cameras alone, `plan_props` for props). The call changes nothing in the scene and pushes no undo step, but for a sculpt on the Basis (above): every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as the transfer's did
   before its commit `048b389`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the extension's version
-  (`bridge_version`), the kind, object and figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, a prop's and clothing's saved
+  (`bridge_version`), `content_dir_from`, the kind, object and figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, a prop's and clothing's saved
   file and clothing's `smoothing`, `face_groups` and `content_type` as the manifest has them,
   a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without

@@ -20,6 +20,8 @@ tools belong to the Blender server; without that server, ask the user to connect
   - `sliders` `["all"]` keeps the pose controls and expressions adjustable; `active_morphs` makes shape keys of the
     morphs in use; `animation` sends the play range. `hd` is large: only when the user wants the HD shape.
 - Again: `export` with `update` `"pose"` changes the figure that is in Blender already, instead of adding a second one.
+  Give it the same `sliders` and morphs as the whole figure was sent with, else Blender does not find the figure: the
+  first result has them under "pose_update". When the user sent the figure with Daz Studio's menu it is usually `sliders` `["all"]`.
 - The figure changed its shape or its materials in Daz Studio: send it whole again with `import` `{"update_figure": true}`
   or `{"update_materials": true}`; both are refused rather than lose what the user sculpted. For the shape give `export`
   the same `sliders` and morphs as the first time, else it is refused too. The pose and animation in Blender stay: send
@@ -38,24 +40,28 @@ tools belong to the Blender server; without that server, ask the user to connect
 
 ## 4. Bring it back
 
-`send_to_daz` with `export` naming only what changed:
+`send_to_daz` without `export` sends what the user changed on the active figure, as the sidebar's Send to Daz does; for
+another figure give `export` its name as `object`. Tell the user what went and what did not: the result's "sent" and "not_sent".
+
+Name what to send for only a part of it, for what "not_sent" lists, and for meshes made in Blender:
 
 | Changed | `export` |
 |---|---|
-| Shape keys | `shape_keys`: their names, and `content_dir` |
-| Pose, expressions, shape sliders | `pose`: true, and `content_dir` |
-| Animation | `pose` and `animation`: true, and `content_dir` |
-| Multires sculpting | `bake_detail`: true, and `content_dir` |
-| A garment mesh | `object`: the garment, `figure`: the imported figure, and `content_dir` |
+| Shape keys | `shape_keys`: their names |
+| Pose, expressions, shape sliders | `pose`: true |
+| Animation | `pose` and `animation`: true |
+| Multires sculpting | `bake_detail`: true |
+| A garment mesh | `object`: the garment, `figure`: the imported figure |
 | Cameras alone | `cameras`: their names, and `folder`: a new folder for the package |
 | Other new meshes | `props`: their names, and `folder`: a new folder for the package |
 
 - Several of the first four go in one call. Changed shape sliders go along with any of them, cameras too (then without
   `folder`).
-- `content_dir` is where the morphs, poses and maps are saved: one of the folders the Daz server's `get_app_info` lists. Do not
-  choose the user's main library without asking.
+- Morphs, poses, maps and clothing are saved in the folder that the sidebar uses; the result's `content_dir` names it. For
+  another one give `content_dir`: one of the folders the Daz server's `get_app_info` lists, the user's main library only
+  when they ask for it.
 - A prop sent again is another one in Daz Studio: tell the user to delete the old one, or to keep both.
-- `replace` overwrites what an earlier round saved: ask before you use it.
+- A call that names something needs `replace` to overwrite what an earlier round saved: ask before you use it.
 
 ## 5. Check
 

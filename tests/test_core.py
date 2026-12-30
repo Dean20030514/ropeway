@@ -708,8 +708,9 @@ class ModulesTest(unittest.TestCase):
             calls.split_path('["x"]')
         self.assertEqual(calls.own_property('["Smile \\"A\\""]'), 'Smile "A"')  # rule B23
         self.assertIsNone(calls.own_property('data["Smile"]'))
-        with self.assertRaisesRegex(ValueError, "give content_dir"):
-            calls.export_kind({}, (), (), (), ())
+        self.assertEqual(calls.export_kind({}, (), (), (), ()), "changes")
+        with self.assertRaisesRegex(ValueError, "give folder"):
+            calls.export_kind({"props": ["Crate"]}, (), (), (), ())
 
     def test_mailbox(self):
         # what the Python layer adds to crates/mailbox/tests/packages.rs: the arguments and results as Python values,

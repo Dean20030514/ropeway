@@ -422,7 +422,7 @@ in File > Import). Their materials: "Material updates", with it or alone.
   reader's is generated again at the new joints with the user's channels, constraints, properties, drivers and animation
   on it.
 - Not taken: UVs, weights, HD detail, props, geografts, shells, strands, cameras, lights, world and exposure (nor the
-  materials, unless they are asked for too); the reader names the objects it left out.
+  materials, unless they are asked for too); the reader names the objects it left out, and a figure whose HD detail stays.
 - A figure from a reader that did not keep the rest shape is measured against the package it was imported from, when
   that is still there and unchanged. Without it a sculpt on the reference shape cannot be told from Daz's shape: the
   reader refuses, and goes on without the sculpt only when the user says so. It then leaves every shape key that differs
@@ -1897,7 +1897,8 @@ What the Blender exporter writes:
 - Poses: every bone of the figure (not the extra bones of fitted figures, e.g. the Genesis 9 Mouth's tongue) gets
   all ten channels, computed from the posed bone transforms relative to the figure node (`pose.channels_from_world`,
   the inverse of the model in "Space and units"): the translation is where the joint centre moved, the scale is
-  per axis of the bone orientation with `scale/general` 1, and the rotation channels are the Euler angles of
+  per axis of the bone orientation with `scale/general` 1 (the figure node's own is `scale/general` with the axes at 1
+  when every frame has one size in all three), and the rotation channels are the Euler angles of
   `O^-1 L O` in the bone's rotation order. Of a rotation's two Euler triples the exporter writes the one the
   importer's corrective drivers read (`rotation.channels_near`: the triple with the smaller sum of absolute angles,
   shifted by whole turns toward the bone's own Euler channels as Blender's `compatible_eul` does since Blender 3.6;

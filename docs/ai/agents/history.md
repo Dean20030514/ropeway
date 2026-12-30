@@ -139,6 +139,7 @@
 - **第 150 项** DAZ 对话框里少三个勾：全部相机、全部灯光、用这个场景的光都归「Same picture in Blender」，或选中再送；以前记住的设置不再起作用。现在：`daz/scripts/dbb_dialog.js`。全文 `archive/plan-150.md`
 - **第 151 项** 去掉「烘焙 ARKit 形态键」按钮：别的软件用导出给 Unity 的 FBX，里面有这 52 个；引擎导出的测试把它们读回来逐个比。改了 Ferry 9.3d。现在：`blender/ropeway/measure.py`、《参考》4.3。全文 `archive/plan-151.md`
 - **第 152 项** 说明书和规范里过时的几处改对；`accept` 先编一次服务程序；删掉 `tool-choice-check`。现在：`xtask/src/accept/mod.rs` 的 `server_built`。全文 `archive/plan-152.md`
+- **第 153 项** 量了社区报过的四种情况（人物缩放、8.1 的 HD 和两套 UV、Rigify 后的手指滑块、整个挪动），修好两处，两处列成候选。现在：`accuracy.md`、`tests/blender/check_reported.py`。全文 `archive/plan-153.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

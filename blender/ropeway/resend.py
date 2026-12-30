@@ -31,7 +31,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import exporter, importer, looks, rigify_rig, sculpts, sent, shapes, update
+from . import exporter, hdshape, importer, looks, rigify_rig, sculpts, sent, shapes, update
 from .dbb_format import arrays, axes, drivers, dson, formula, sliders
 from .dbb_format.pose import channel_map
 from .language import some
@@ -792,6 +792,10 @@ def _said(p, done, report):
     bound = [f"{o.name} ({m.name})" for o in daz for m in o.modifiers if getattr(m, BINDS.get(m.type, ""), False)]
     if bound:
         report.warn(f"{label}: bound to the shape before, bind them again: {some(sorted(bound))}")
+    for m in p["meshes"]:
+        if m["record"].get("hd") is not None or m["object"].modifiers.get(hdshape.MODIFIER) is not None:
+            report.note(f"{m['record']['label']}: Daz's HD detail is not updated; import the figure again to get what "
+                        "Daz Studio has now")
     importer.warn_drapes(p["rig"], label, report)
 
 

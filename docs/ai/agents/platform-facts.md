@@ -168,6 +168,12 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked
   translation channels, 52 locked rotation channels, all 414 rotation channels clamped (limits on), hip translation
   not locked. `dbb_import.js` applies the preset, then corrects every channel this way.
+- Opening a character's `.duf` from a script while another figure is selected opens `DzDsonCharacterLoadOptionsDlg` ("Apply
+  to selected"), which stops an unattended run: `Scene.selectAllNodes(false)` first (root plan item 153).
+- Setting every bone channel and dial back to 0 does not bring a posed Genesis 8 or 3 back: `lForearmBend`'s Z then shows
+  -0.24 degrees, the skin 0.14 to 0.2 cm (cause not looked for). Load the figure again between two poses (item 153).
+- A figure node's size is `Scale` (general) times its X, Y and Z Scale; a preset that writes 1.1 into the three axes and 1
+  into the general one looks the same, but `Scale` reads 100 % (item 153; the exporter writes the general one).
 - `DzScript.execute(args)` returns `true`; `DzScript.result()` gives `null` afterwards, so a calling script does not
   get the called script's return value.
 - Bone transforms: `getWSTransform()` maps (rest point - `getOrigin()`) to the posed point, so rest-to-posed is
@@ -846,6 +852,12 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   Distance in custom spaces (arms 0.523 m, 1.035 times the chain), so a control far from the limb (the figure moved a
   lot since the last frame) leaves the target short of it: place the IK controls by their rest relation to the bones
   they move first, then correct by what is left.
+- Genesis 9's elbow rests bent 13.6 degrees in a plane 23.3 degrees beside the axis its forearm bends about in Daz, the
+  knee 1.9 and 3.3 degrees. Rigify's automatic axis is that plane's, so at IK a forearm bent 45 degrees leaves the upper
+  arm twisted by 19.3 degrees and the skin 1.11 cm off, with elbow and hand in place. A trial with `_limb_axes` giving Daz's
+  axes for Genesis 9 too: 0.0012 cm, at rest 0.0003 (root plan item 153, a candidate).
+- A figure moved 100 m and turned 90 degrees by its armature, hip or Rigify rig changes its shape by up to 0.013 cm, a
+  mesh of the same vertices on one bone by 0.0014: single precision, added up along the chain of bones (item 153).
 - Rigify's own IK->FK snap (`pose.rigify_limb_ik2fk`) on Daz animation: arms 2–3.5 cm off, legs 26–52 cm when the
   torso moved far.
 - Blender's IK solver (legacy, 500 iterations) stops about 2e-7 m from its target; with a near-straight leg that moves

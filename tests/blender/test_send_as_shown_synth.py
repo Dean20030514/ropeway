@@ -9,7 +9,8 @@
 - shape keys: with a vertex group, with one that is not there, relative to another key: what a key adds to the evaluated
   mesh at 1 is what its morph moves, point by point; a muted key and one at 0 go with 0, which is said;
 - the figure moved as a whole: a pose alone takes it along once, with a sentence; a package Daz does not get takes that
-  back; where Daz sends it next and the scale its shape gives do not count;
+  back; where Daz sends it next and the scale its shape gives do not count; one size in every direction is Daz's Scale,
+  another one along an axis that axis's (plan item 153);
 - what is not sent is named: Daz's own morphs with another value; a sculpt on the Basis of a geograft goes with the body;
 - with the shirt active the pose and the package are the figure's;
 - a morph keeps the slider group the user chose when it is sent again without one;
@@ -209,6 +210,19 @@ def place(tmp, checks, info):
     was = s.arm[s.sent.PLACE]
     s.take(synth.pose_update_package(*synth.cube_posed_package(9)))
     checks["where_daz_sends_it_next"] = s.arm[s.sent.PLACE] != was and channels() == ({}, False, None)
+    # its size: Daz's Scale is one number, the three axes stay at 100 % (plan item 153)
+    s = Scene(tmp, "sized", made)
+    size = s.exporter.figure_matrix(bpy.context, s.arm)
+    size = math.sqrt(sum(size[i][0] ** 2 for i in range(3)))
+    s.arm.scale = s.arm.scale * 1.5
+    got = channels()[0]
+    info["sized"] = [got.get(f"scale/{a}/value") for a in ("general", "x", "y", "z")]
+    checks["one_size_is_dazs_scale"] = abs(info["sized"][0] - 1.5 * size) < 1e-6 and info["sized"][1:] == [1.0] * 3
+    s.arm.scale.z *= 1.2
+    got = channels()[0]
+    info["taller"] = [got.get(f"scale/{a}/value") for a in ("general", "x", "y", "z")]
+    checks["along_an_axis_is_that_axis"] = info["taller"][0] == 1.0 and max(
+        abs(v - 1.5 * size * k) for v, k in zip(info["taller"][1:], (1.0, 1.2, 1.0))) < 1e-6
     # its scale from the shape is no move
     s = Scene(tmp, "scaled", made)
     s.arm.scale = s.arm.scale * 1.5

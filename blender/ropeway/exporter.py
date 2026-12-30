@@ -618,6 +618,9 @@ def _add_place(context, arm, formulas, frames, matrices, unanswered):
         # a figure scale its shape sliders give: Daz adds it to the node's own scale (plan item 21.1)
         fr["figure"] = sliders.own_scale(ch["figure"], figure_scale) if figure_scale else ch["figure"]
         near = ch["figure"]["rotation"]
+    if not figure_scale and all(max(fr["figure"]["scale"]) - min(fr["figure"]["scale"]) < 1e-5 for fr in frames):
+        for fr in frames:  # one size in every direction is Daz's Scale, not that of its three axes (plan item 153)
+            fr["figure"] = {**fr["figure"], "scale": [1.0] * 3, "general_scale": sum(fr["figure"]["scale"]) / 3}
     return [] if moves else [f"{arm.name}: it was moved as a whole in Blender, so the pose moves it in Daz Studio too"]
 
 

@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 153, Daz side: four cases that users of other bridges reported and nobody here had measured. Genesis 9
+// (base shirt and shorts), 8 Female, 8.1 Female and 3 Female (Basic Wear), read only; the boxes are generated.
+//   mode "send", its packages <key>-<...> and what Daz showed after each, <name>.truth.json (node label -> vertices):
+//     scale  the figure's own Scale at 100, 110 and 90 %, posed with the hip moved, a box in the hand and one on the
+//            figure: <key>-<pct>-bare without clothes, -wear the clothes sent alone, -whole all of it, -next the hip
+//            moved on as a pose update; Genesis 9 also -rider, a second one in the hand, and -rider-next;
+//     hands  every slider group with hand dials in it: <key>-hands at rest, <key>-hands-pose a hand turned, forearm
+//            twisted and finger bent with Hand Fist at 0.5 (a pose update); truth <key>-hands@<dial>@<value> for each
+//            dial on both hands, and the pose with the dial at 0 and 1;
+//     walk   <key>-walk: 30 frames in which the hip walks 2 m; truth per frame <key>-walk@<frame>;
+//     uv     Genesis 8.1 with HD expressions on and two UV sets: <key>-uv, <key>-uv-shell with a shell on the figure,
+//            <key>-uv-again after the smile went back to half.
+//   mode "back": the packages of tests/blender/check_reported.py (job.combos, one file a Blender version) on the same
+//     figures (rotation limits off, as in Blender), every vertex against Blender's: <tag>|<key>|<pct>|<item>. What was
+//     made in Blender around the figure is sent back alone (<tag>-<key>-<pct>-made, with its truth), the figure's Scale
+//     put to 100 % under it.
+// job.parts, job.only: some of the parts and figures.
+// Run: cargo xtask daz-run transfer --script tests\daz\reported.dsa --instance Reported --job <job.json> --timeout 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const G9WEAR = "Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base ";
+    const FIGURES = {
+        g9: ["Genesis 9/Genesis 9.duf", G9WEAR + "Shirt.duf", G9WEAR + "Shorts.duf"],
+        g8f: ["Genesis 8 Female/Genesis 8 Basic Female.duf", "Genesis 8 Female/Clothing/Basic Wear/Basic Wear 01.duf"],
+        g81f: ["Genesis 8 Female/Genesis 8.1 Basic Female.duf", "Genesis 8 Female/Clothing/Basic Wear/Basic Wear 01.duf"],
+        g3f: ["Genesis 3 Female/Genesis 3 Female.duf", "Genesis 3 Female/Clothing/Basic Wear/Basic Wear.duf"],
+    };
+    const DIALS = ["HandFist", "HandGrasp", "HandSpread", "FingersInOut", "HandChop", "IndexBend", "ThumbFist", "ThumbInOut"];
+    const HD = ["facs_cbs_JawOpen_div2", "facs_bs_MouthSmileLeft_div2", "facs_bs_MouthSmileRight_div2"];
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    const POS = ["getXPosControl", "getYPosControl", "getZPosControl"];
+    const SIZE = ["getXScaleControl", "getYScaleControl", "getZScaleControl"];
+    const WALK = [0, 5, 10, 15, 20, 25, 30];
+    const TOL_CM = 0.01, HALF_ROUND_TOL_CM = 0.05; // as in check_reported.py: vertices between bones turned half round
+    const out = { ok: false, mode: job.mode, timings: {}, info: {}, exports: {}, off_cm: {}, errors: {} };
+    const step = h.stepper(out);
+    const T = function (f) { return f * Scene.getTimeStep(); };
+
+    function select(node) {
+        Scene.selectAllNodes(false);
+        node.select(true);
+        Scene.setPrimarySelection(node);
+    }
+    function onlyFigure() {
+        for (let i = 0; i < Scene.getNumSkeletons(); i++) {
+            const s = Scene.getSkeleton(i);
+            if (s.inherits("DzFigure") && !s.getFollowTarget()) { return s; }
+        }
+        throw new Error("no figure");
+    }
+    // a figure of the scene with what the parts need of it
+    function described(key, fig) {
+        const old = key !== "g9", bones = {};
+        const rec = g9.recorder(fig, { family: "current", atBase: "set", asciiJson: dbb.asciiJson });
+        fig.getAllBones().forEach(function (b) { bones[String(b.getName())] = b; });
+        const side = function (s, now, before) { return bones[old ? s + before : s + "_" + now]; };
+        return { key: key, node: fig, rec: rec, bones: bones, hip: bones.hip,
+            thighs: [side("l", "thigh", "ThighBend"), side("r", "thigh", "ThighBend")],
+            forearms: [side("l", "forearm", "ForearmBend"), side("r", "forearm", "ForearmBend")],
+            twist: side("l", "forearm", "ForearmTwist"), hand: side("l", "hand", "Hand"), index: side("l", "index1", "Index1"),
+            rightHand: side("r", "hand", "Hand"), shins: [side("l", "shin", "Shin"), side("r", "shin", "Shin")],
+            dial: function (name, s) {
+                const id = (old ? "pCTRL" : "body_ctrl_") + s + name;
+                const m = fig.getObject().findModifier(id);
+                return fig.findProperty(id) || (m && m.getValueControl ? m.getValueControl() : null);
+            } };
+    }
+    function load(key) {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(PEOPLE + FIGURES[key][0], false);
+        processEvents();
+        const f = described(key, onlyFigure());
+        zero(f);
+        return f;
+    }
+    function zero(f) {
+        f.node.getAllBones().forEach(function (b) {
+            ROT.concat(POS).forEach(function (g) { if (b[g]().getValue() !== 0) { b[g]().setValue(0); } });
+        });
+    }
+    // turns `control` by `degrees` the way its limits leave more room
+    function bend(control, degrees) {
+        control.setValue(control.getMax() > -control.getMin() ? degrees : -degrees);
+        return control.getValue();
+    }
+    function dress(f) {
+        const before = {};
+        g9.followersOf(f.node).forEach(function (n) { before[n.elementID] = true; });
+        FIGURES[f.key].slice(1).forEach(function (file) {
+            select(f.node);
+            App.getContentMgr().openFile(PEOPLE + file, true);
+            processEvents();
+        });
+        const wear = g9.followersOf(f.node).filter(function (n) { return !before[n.elementID]; });
+        if (!wear.length) { throw new Error("no clothing loaded"); }
+        return wear;
+    }
+    function truth(name, nodes, baseCached) {
+        processEvents();
+        const seen = {}, parts = [];
+        nodes.forEach(function (n) {
+            const label = String(n.getLabel());
+            if (seen[label]) { throw new Error("two nodes are called " + label); }
+            seen[label] = true;
+            parts.push(dbb.asciiJson(label, false) + ":" + baseCached(n));
+        });
+        dbb.writeText(dir + "/" + name + ".truth.json", "{" + parts.join(",") + "}");
+    }
+    function family(f) { return [f.node].concat(g9.followersOf(f.node)); }
+    // exports `nodes` and records `shown`
+    function pack(name, f, nodes, shown, options) {
+        step("export_" + name, function () {
+            const r = dbb.exportPackage(Object.assign({ folder: dir + "/" + name, nodes: nodes, morphs: [],
+                activeMorphs: false, sliders: [] }, options));
+            out.exports[name] = { ok: r.ok, ms: r.timings.total, warnings: r.warnings.slice(0, 12) };
+            if (!r.ok) { throw new Error("not exported: " + r.warnings[0]); }
+            if (shown) { truth(name, shown, f.rec.baseCached); }
+        });
+    }
+    function handGroups(f) {
+        return dbb.sliderGroups([f.node]).map(function (g) { return g.key; })
+            .filter(function (k) { return /Hand|Finger|Thumb|Arm/.test(k); });
+    }
+
+    // ---- the figure's own Scale
+    function scaled(key, pct) {
+        const tag = key + "-" + pct;
+        const f = step("load_" + tag, function () { return load(key); });
+        if (!f) { return; }
+        const info = out.info[tag] = {};
+        const sliders = handGroups(f);
+        let boxes = [], wear = [];
+        step("pose_" + tag, function () {
+            f.node.getScaleControl().setValue(pct / 100);
+            boxes = ["Held", "Own"].map(function (what, i) {
+                const n = g9.box(dir, what + "Box", what + " Box", [0, 0, 0]);
+                (i ? f.node : f.rightHand).addNodeChild(n, false);
+                n.getXPosControl().setValue(i ? 45 : -62);
+                n.getYPosControl().setValue(i ? 20 : 135);
+                n.getYRotControl().setValue(35);
+                return n;
+            });
+            f.hip.getYPosControl().setValue(-20);
+            f.hip.getXPosControl().setValue(10);
+            info.set = f.thighs.map(function (b) { return bend(b.getXRotControl(), 45); }).concat(
+                f.forearms.map(function (b) { return bend(b.getYRotControl(), 45); }));
+            f.dial("HandFist", "l").setValue(1);
+            processEvents();
+        });
+        pack(tag + "-bare", f, [f.node].concat(boxes), family(f).concat(boxes), { sliders: sliders });
+        step("dress_" + tag, function () { wear = dress(f); });
+        info.wear = wear.map(function (n) { return String(n.getLabel()); });
+        pack(tag + "-wear", f, wear, null, { sliders: sliders });
+        pack(tag + "-whole", f, [f.node].concat(boxes), family(f).concat(boxes), { sliders: sliders });
+        step("next_" + tag, function () { f.hip.getYPosControl().setValue(-40); });
+        pack(tag + "-next", f, [f.node], family(f).concat(boxes), { sliders: sliders, poseOnly: true });
+        if (key !== "g9" || pct === 100) { return; }
+        step("rider_" + tag, function () {
+            // a rigged thing in the scaled figure's hand; of another shape, by which Blender tells the two apart
+            const known = {};
+            for (let i = 0; i < Scene.getNumSkeletons(); i++) { known[Scene.getSkeleton(i).elementID] = true; }
+            Scene.selectAllNodes(false); // else Daz asks whether to load it onto the selected figure
+            App.getContentMgr().openFile(PEOPLE + FIGURES.g9[0], true);
+            processEvents();
+            let rider = null;
+            for (let i = 0; i < Scene.getNumSkeletons() && !rider; i++) {
+                const s = Scene.getSkeleton(i);
+                if (!known[s.elementID] && s.inherits("DzFigure") && !s.getFollowTarget()) { rider = s; }
+            }
+            rider.getObject().findModifier("BaseMasculine_body_bs_Body").getValueControl().setValue(0.5);
+            f.rightHand.addNodeChild(rider, false);
+            rider.getXPosControl().setValue(-90);
+            rider.getYPosControl().setValue(30);
+            rider.getYRotControl().setValue(-40);
+            const r = described("g9", rider), both = [f.node, rider];
+            info.rider_label = String(rider.getLabel());
+            [["-rider", {}], ["-rider-next", { poseOnly: true }]].forEach(function (e, i) {
+                r.thighs.concat(r.forearms).forEach(function (b, k) { b[ROT[k < 2 ? 0 : 1]]().setValue((i ? -1 : 1) * (20 + 10 * k)); });
+                r.hip.getZPosControl().setValue(5 + 10 * i);
+                f.forearms[1].getYRotControl().setValue(40 + 40 * i);
+                pack(tag + e[0], f, both, both, e[1]);
+            });
+        });
+    }
+
+    // ---- hand dials
+    function hands(key) {
+        const f = step("load_" + key + "-hands", function () { return load(key); });
+        if (!f) { return; }
+        const info = out.info[key + "-hands"] = { dials: [], missing: [] };
+        const sliders = info.groups = handGroups(f), body = [f.node];
+        pack(key + "-hands", f, body, body, { sliders: sliders });
+        step("dials_" + key, function () {
+            DIALS.forEach(function (d) {
+                const pair = ["l", "r"].map(function (s) { return f.dial(d, s); });
+                if (!pair[0] || !pair[1]) { info.missing.push(d); return; }
+                [1, -1].forEach(function (v) {
+                    if (v < pair[0].getMin()) { return; }
+                    pair.forEach(function (p) { p.setValue(v); });
+                    truth(key + "-hands@" + d + "@" + v, body, f.rec.baseCached);
+                    info.dials.push([d, v]);
+                });
+                pair.forEach(function (p) { p.setValue(0); });
+            });
+        });
+        step("handpose_" + key, function () {
+            info.set = [bend(f.twist.getXRotControl(), 60), bend(f.hand.getZRotControl(), 30), bend(f.index.getZRotControl(), 30),
+                bend(f.forearms[0].getYRotControl(), 45)];
+            const fist = f.dial("HandFist", "l");
+            [0, 1, 0.5].forEach(function (v) {
+                fist.setValue(v);
+                truth(key + "-hands-pose@" + v, body, f.rec.baseCached);
+            });
+        });
+        pack(key + "-hands-pose", f, body, body, { sliders: sliders, poseOnly: true });
+    }
+
+    // ---- an animation whose hip walks 2 m
+    function walk(key) {
+        const f = step("load_" + key + "-walk", function () { const l = load(key); dress(l); return l; });
+        if (!f) { return; }
+        step("keys_" + key + "-walk", function () {
+            const last = WALK[WALK.length - 1];
+            Scene.setAnimRange(new DzTimeRange(T(0), T(last)));
+            Scene.setPlayRange(new DzTimeRange(T(0), T(last)));
+            WALK.forEach(function (t, i) {
+                f.hip.getZPosControl().setValue(T(t), 200 * t / last);
+                f.hip.getYPosControl().setValue(T(t), i % 2 ? -3 : 0);
+                [1, -1].forEach(function (s, k) {
+                    const swing = i % 2 ? s * (i % 4 === 1 ? 1 : -1) : 0;
+                    f.thighs[k].getXRotControl().setValue(T(t), -5 - 25 * swing);
+                    f.shins[k].getXRotControl().setValue(T(t), 15 + 10 * swing);
+                });
+            });
+            Scene.setTime(0);
+        });
+        pack(key + "-walk", f, [f.node], null, { animation: true });
+        step("truth_" + key + "-walk", function () {
+            WALK.forEach(function (t) { Scene.setTime(T(t)); truth(key + "-walk@" + t, family(f), f.rec.baseCached); });
+            Scene.setTime(0);
+        });
+    }
+
+    // ---- HD detail on a figure with two UV sets
+    function uv(key) {
+        const f = step("load_" + key + "-uv", function () { return load(key); });
+        if (!f) { return; }
+        const info = out.info[key + "-uv"] = { as_loaded: {}, now: {}, hd: [] };
+        const shape = f.node.getObject().getCurrentShape();
+        step("sets_" + key, function () {
+            for (let i = 0; i < shape.getNumMaterials(); i++) {
+                const m = shape.getMaterial(i), c = m.getUVSetControl(), name = String(m.getName());
+                info.as_loaded[name] = String(c.getStringValue ? c.getStringValue() : c.getValue());
+                if (["Body", "Torso", "Legs", "Toenails"].indexOf(name) >= 0) {
+                    for (let k = 0; k < c.getNumItems(); k++) {
+                        if (String(c.getItem(k)) === "Base Female") { c.setValue(k); }
+                    }
+                }
+                info.now[name] = String(c.getItem(c.getValue()));
+            }
+        });
+        step("hd_" + key, function () {
+            HD.forEach(function (n) {
+                const m = f.node.getObject().findModifier(n);
+                if (!m) { throw new Error("no " + n); }
+                m.getValueControl().setValue(1);
+                info.hd.push([n, m.getValueControl().getValue(), m.getDeltas().getMaxFacetVertexLevel(), String(m.getDeltas().getHDUrl())]);
+            });
+            processEvents();
+        });
+        pack(key + "-uv", f, [f.node], [f.node], { hd: true });
+        let shell = null;
+        step("shell_" + key, function () {
+            shell = new DzGeometryShellNode();
+            shell.setName("Shell");
+            shell.setLabel("Shell");
+            Scene.addNode(shell);
+            const c = shell.getShellNodeControl();
+            if (c.setNode) { c.setNode(f.node); } else { c.setValue(f.node); }
+            f.node.addNodeChild(shell, true);
+            processEvents();
+            info.shell_target = shell.getTarget() ? String(shell.getTarget().getLabel()) : null;
+        });
+        pack(key + "-uv-shell", f, [f.node, shell], null, { hd: true });
+        step("again_" + key, function () {
+            Scene.removeNode(shell);
+            HD.slice(1).forEach(function (n) { f.node.getObject().findModifier(n).getValueControl().setValue(0.5); });
+            processEvents();
+        });
+        pack(key + "-uv-again", f, [f.node], [f.node], { hd: true });
+    }
+
+    // ---- what Blender sent back
+    // of the points but those in `but`
+    function apart(node, expected, baseCached, but) {
+        const at = JSON.parse(baseCached(node));
+        if (at.length !== expected.length) { throw new Error(at.length + " numbers, not " + expected.length); }
+        let most = 0;
+        const out_ = {};
+        (but || []).forEach(function (v) { out_[v] = true; });
+        for (let i = 0; i < at.length; i++) {
+            if (!out_[Math.floor(i / 3)]) { most = Math.max(most, Math.abs(at[i] - expected[i])); }
+        }
+        return most;
+    }
+    function back(tag, key, pct, items) {
+        const name = tag + "-" + key + "-" + pct;
+        const own = POS.concat(ROT, ["getScaleControl"]);
+        items.forEach(function (item) {
+            step("back_" + name + "-" + item.name, function () {
+                const got = out.info[name + "-" + item.name] = {};
+                const f = load(key);
+                f.node.getAllBones().concat([f.node]).forEach(function (b) {
+                    ROT.concat(POS).forEach(function (g) { if (b[g]().isClamped()) { b[g]().setIsClamped(false); } });
+                });
+                f.node.getScaleControl().setValue(pct / 100);
+                processEvents();
+                const shown = item.expected ? g9.readJson(item.expected) : null;
+                const expected = shown ? shown.vertices : null;
+                if (expected) { got.before = apart(f.node, expected, f.rec.baseCached); }
+                select(f.node);
+                const r = dbbIn.loadPackage({ manifest: item.manifest });
+                got.warnings = r.warnings.slice(0, 8);
+                if (!r.ok) { throw new Error("not loaded: " + r.warnings[0]); }
+                if (expected) {
+                    out.off_cm[name + "-" + item.name] = apart(f.node, expected, f.rec.baseCached, shown.half_round);
+                    if (shown.half_round.length) {
+                        got.half_round = [shown.half_round.length, apart(f.node, expected, f.rec.baseCached)];
+                    }
+                    const size = f.node.getScaleControl().getValue(), want = item.name === "bigger" ? 1.2 : pct / 100;
+                    if (Math.abs(size - want) > 1e-4) { throw new Error("Scale is " + size + ", not " + want); }
+                    SIZE.forEach(function (g) {
+                        const s = f.node[g]().getValue();
+                        if (Math.abs(s - 1) > 1e-4) { throw new Error(g + " is " + s); }
+                    });
+                }
+                got.node = own.map(function (g) { return f.node[g]().getValue(); });
+                got.hip = POS.map(function (g) { return f.hip[g]().getValue(); });
+                got.fist = ["l", "r"].map(function (s) { const p = f.dial("HandFist", s); return p.getRawValue(); });
+                if (!item.made) { return; }
+                // made in Blender around the figure: as Daz fits it, then with the figure's Scale at 100 %
+                const made = g9.followersOf(f.node).filter(function (n) { return item.made.indexOf(String(n.getName())) >= 0; });
+                got.made = made.map(function (n) { return String(n.getLabel()); });
+                got.fit = r.clothing.map(function (c) { return c.fit_error; });
+                truth(name + "-made", family(f), f.rec.baseCached);
+                pack(name + "-made", f, made, null, {});
+                f.node.getScaleControl().setValue(1);
+                truth(name + "-made@100", family(f), f.rec.baseCached);
+            });
+        });
+    }
+
+    const wanted = function (list, all) { return all.filter(function (x) { return !list || list.indexOf(x) >= 0; }); };
+    const keys = wanted(job.only, Object.keys(FIGURES));
+    if (job.mode === "send") {
+        const parts = wanted(job.parts, ["scale", "hands", "walk", "uv"]);
+        keys.forEach(function (k) {
+            if (parts.indexOf("scale") >= 0) { [100, 110, 90].forEach(function (p) { scaled(k, p); }); }
+            if (parts.indexOf("hands") >= 0) { hands(k); }
+            if (parts.indexOf("walk") >= 0 && (k === "g9" || k === "g8f")) { walk(k); }
+            if (parts.indexOf("uv") >= 0 && k === "g81f") { uv(k); }
+        });
+    } else {
+        job.combos.forEach(function (path) {
+            const c = g9.readJson(path);
+            Object.keys(c.figures).forEach(function (id) {
+                const at = id.split("|");
+                if (keys.indexOf(at[0]) >= 0) { back(c.tag, at[0], Number(at[1]), c.figures[id]); }
+            });
+        });
+        Object.keys(out.off_cm).forEach(function (n) {
+            if (!(out.off_cm[n] <= TOL_CM)) { out.errors[n + "_off"] = out.off_cm[n] + " cm off"; }
+            const half = out.info[n].half_round;
+            if (half && !(half[1] <= HALF_ROUND_TOL_CM)) { out.errors[n + "_half_round"] = half[1] + " cm off"; }
+            if (!(out.info[n].before > 1)) { out.errors[n + "_control"] = "the figure was where it should be already"; }
+        });
+    }
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

@@ -5,8 +5,8 @@
 """HD shapes on the generated cube (plan item 8.3): the cube gets a Multires modifier at the HD level instead of the
 Subdivision Surface one, Blender's subdivided faces are exactly Daz's (subd.faces_at) through subd.blender_order(), the
 top level is at the file's points (bump included) at rest, shape keys still pass the "Blender to Daz" mesh check (a
-Multires modifier of another name does not), and a geograft target keeps Subdivision Surface with a warning. Negative
-controls: the order with every edge reversed gives other faces; reshaping in the pose instead of at rest puts the shape
+Multires modifier of another name does not), a geograft target keeps Subdivision Surface with a warning, and an update of
+the shape leaves the HD detail and says so (plan item 153). Negative controls: the order with every edge reversed gives other faces; reshaping in the pose instead of at rest puts the shape
 off.
 
 Run: cargo xtask blender-run --version all tests/blender/test_hd_synth.py
@@ -133,6 +133,23 @@ def main():
         again = hdshape.reshape(bpy.context, cube, rec, tmp, rig=arm)
         checks["reshaped_again"] = again["max_error_cm"] < TOL_CM
         mod.levels = shown
+
+        # an update of the shape (plan item 153): the detail stays and the report says so, whether the package brings the
+        # figure's HD shape or not; nothing about it for a figure that has none
+        def updated(level):
+            with tempfile.TemporaryDirectory() as tmp3:
+                manifest3, objects3 = synth.cube_figure_package(hd_level=level)
+                package.write_package(tmp3, manifest3, objects3)
+                if level:
+                    synth.write_cube_hd(tmp3, objects3)
+                r = importer.import_package(tmp3, bpy.context, update_figure=True)
+            return r.get("update"), [x for x in r["warnings"] if "HD" in x], [x for x in r["notes"] if "HD" in x]
+        info["update"] = {"with": updated(LEVEL), "without": updated(0)}
+        cube.modifiers.remove(mod)
+        info["update"]["none"] = updated(0)
+        said = ["Cube Figure: Daz's HD detail is not updated; import the figure again to get what Daz Studio has now"]
+        checks["update_says_hd_stays"] = info["update"]["with"] == info["update"]["without"] == ("shape", said, said)
+        checks["negative_update_without_hd"] = info["update"]["none"] == ("shape", [], [])
 
         # a geograft target keeps Subdivision Surface (the weld comes before it), with a warning
         manifest2, objects2 = synth.cube_figure_package(graft=True, hd_level=LEVEL)

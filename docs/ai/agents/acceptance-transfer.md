@@ -766,3 +766,11 @@ the content folders they name are still in `work`.
 - Run: `cargo xtask blender-run --version all tests/blender/make_props.py -- --out work/props`, then `cargo xtask daz-run transfer --script tests\daz\props_again.dsa --instance PropsAgain --job work\props\job.json --timeout 600` (a minute and a half; Genesis 9 read only, for its hand) and `props.dsa` (item 101's section);
   generated data: `test_props_synth.py`, `node tests/daz_transfer.js` ("a prop sent again takes the older one's place"), `cargo test -p dbb-format --test schema_rules rule_38`
 - Exit: 0 ten cases for the packages of both Blenders, each sent twice: untouched, moved (keyed and locked), moved and sent a third time, in a hand, only hung on a hand, things hung on it, copied, renamed, saved and opened between; places within 0.001 cm, one undo brings the older ones back, redo the new ones; without the notes all five come a second time (negative control)
+
+## Plan item 153, four cases users of other bridges reported
+
+- Run (Genesis 9 and 8.1, 8, 3 Female with their clothes, read only): `cargo xtask daz-run transfer --script tests\daz\reported.dsa --instance Reported --job <{"mode": "send"}> --timeout 1800` (seven minutes, 820 MB), then for each case of `scale`, `hands`, `moved`, `uv`
+  `cargo xtask blender-run --version all tests/blender/check_reported.py -- --run work/daz-runs/<run> --case <case>` (4 to 7 minutes each, two at once), then `daz-run` again, `--instance ReportedBack`, job `{"mode": "back", "combos": ["<run>/reported-5.3/scale.json", ...]}` (`scale`, `hands` and `moved` of both versions), last `check_reported.py ... --case shoes --back work/daz-runs/<back run>`
+- Exit: 0 in Blender and back in Daz Studio every vertex as in the other program (limits on top of the script), Daz's Scale as it was, a figure made 120 % in Blender 120 % in Daz; the negative controls red. The numbers: `accuracy.md`
+- Generated data: `test_hd_synth.py` (an update says that the HD detail stays), `test_send_as_shown_synth.py` (one size is Daz's Scale)
+- Recorded, not checked: Genesis 9's elbow at IK, the hand dials past Daz's limits while these are off. The shapes were not rendered: corner by corner numbers are stricter

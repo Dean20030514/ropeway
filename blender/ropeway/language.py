@@ -445,6 +445,8 @@ MESSAGES = {
     "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新体形：{1}",
     "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新体形：{1}",
     "{}: bound to the shape before, bind them again: {}": "{0}：绑定的是原来的体形，请重新绑定：{1}",
+    "{}: Daz's HD detail is not updated; import the figure again to get what Daz Studio has now":
+        "{0}：DAZ 的 HD 细节没有更新；要换成 DAZ Studio 现在的，请重新导入人物",
     "only the shape is updated; left out: {}": "这次只更新体形，没有导入：{0}",
     "only the materials are updated; left out: {}": "这次只更新材质，没有导入：{0}",
     "only the shape and the materials are updated; left out: {}": "这次只更新体形和材质，没有导入：{0}",

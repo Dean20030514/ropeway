@@ -1,0 +1,72 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 137.8: after each AI tool that changes the scene, called as the plugin calls it, Daz Studio counts the
+// scene as not saved, so that closing it asks; a tool that only reads leaves a saved scene saved. In an isolated Daz
+// Studio with one Genesis 9 (read only); the scene is saved into the run folder before each call.
+// Run: cargo xtask daz-run transfer --script tests\daz\ai_marks_scene.dsa --instance Marks --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const FIGURE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const out = { ok: false, timings: {}, errors: {}, checks: {}, failed: [], info: {} };
+    const step = h.stepper(out, "info");
+    const source = dbb.readText(job.dazScripts + "/../plugin/scripts/dbmcp_tools.dsa");
+    let calls = 0;
+
+    function run(tool, args) {
+        const file = dir + "/answer-" + ++calls + ".json";
+        const call = { tool: tool, argumentsJson: JSON.stringify(args), resultsDir: dir, outFile: file, pluginVersion: "",
+            pid: 0, mailbox: "", scripts: job.dazScripts };
+        new Function("getArguments", source)(function () { return [call]; });
+        processEvents();
+        return JSON.parse(dbb.readText(file));
+    }
+    // `args` from a saved scene: whether the tool worked, and whether the scene counts as saved before and after it
+    function marks(name, tool, args, changes) {
+        step(name, function () {
+            Scene.saveScene(dir + "/scene.duf");
+            processEvents();
+            const before = Scene.needsSave();
+            let answer = run(tool, args);
+            const asks = answer.ok ? JSON.parse(answer.content[0].text) : {}; // a preview, which the server confirms
+            if (asks.needs_confirmation) { answer = run(tool, Object.assign({ _confirmed: asks.fingerprint }, args)); }
+            const after = Scene.needsSave();
+            out.checks[name] = answer.ok && !before && after === changes;
+            if (!out.checks[name]) { out.failed.push(name); }
+            return { before: before, after: after, error: answer.ok ? null : answer.error };
+        });
+    }
+
+    let lamp, ball, figure, bone;
+    step("scene", function () {
+        App.getContentMgr().openFile(FIGURE, true);
+        processEvents();
+        const node = Scene.getPrimarySelection();
+        figure = "#" + node.elementID;
+        bone = "#" + node.findBone("l_upperarm").elementID;
+        const made = run("create_node", { kind: "point_light", label: "Lamp" });
+        lamp = "#" + Scene.findNodeByLabel("Lamp").elementID;
+        run("create_node", { kind: "null", label: "Holder" });
+        ball = "#" + Scene.findNodeByLabel("Holder").elementID;
+        return { made: made.ok, nodes: Scene.getNumNodes() };
+    });
+    marks("get_scene_summary", "get_scene_summary", {}, false);
+    marks("get_node_details", "get_node_details", { node: figure }, false);
+    marks("create_node", "create_node", { kind: "camera", label: "Eye" }, true);
+    marks("set_properties", "set_properties", { changes: [{ node: lamp, property: "XTranslate", value: 12 }] }, true);
+    marks("a bone", "set_properties", { changes: [{ node: bone, property: "ZRotate", value: 20 }] }, true);
+    marks("set_keyframes", "set_keyframes", { keys: [{ node: lamp, property: "YTranslate", frames: [0, 10], values: [0, 50] }] }, true);
+    marks("set_surface", "set_surface", { node: figure, surfaces: ["Head"], properties: { "Glossy Roughness": 0.4 } }, true);
+    marks("set_environment", "set_environment", { intensity: 1.7 }, true);
+    marks("set_parent", "set_parent", { node: ball, parent: figure }, true);
+    marks("frame_camera", "frame_camera", { camera: "Eye", nodes: [figure] }, true);
+    marks("delete_nodes", "delete_nodes", { nodes: [ball] }, true);
+    step("clear", function () { Scene.clear(); });
+    out.ok = !out.failed.length && h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

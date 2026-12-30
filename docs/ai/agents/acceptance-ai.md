@@ -234,3 +234,6 @@ The first is the one to run, the others look at part of it. Tests without either
 
 - About: rules B3, B7, B8, B10, B18, B19 and B21 on generated data, no Daz; heavy
 - Run: `cargo xtask blender-run --version all tests/blender/test_ai_edit_synth.py`
+- Exit: 0 all checks
+- Daz Studio counts a scene the tools changed as not saved, after nine kinds of changes, and one they only read as saved:
+  `cargo xtask daz-run transfer --script tests\daz\ai_marks_scene.dsa --instance Marks --timeout 600` (Genesis 9, read only)

@@ -114,6 +114,7 @@
 - **第 125 项** 同一个人物送了两次时问要不要更新原来那个；发送时的选择记在人物身上；人物摆着姿势也能一键发送衣服全文 `archive/plan-125.md`
 - **第 126 项** 检查从 68 秒降到 46 秒，删掉再也跑不了的验收步骤和没人调用的函数，补“改了哪个工具、跑哪项验收”的表全文 `archive/plan-126.md`
 - **第 127 项** 给 agent 看的文档瘦身（2026-12-29；文2）：做完的项一项一个文件放进 `archive/`，每行不超过 500 个字符，出处能不能找到由 `xtask/src/docs.rs` 的测试看着。全文 `archive/plan-127.md`
+- **第 129 项** 说明书分成两份：《安装与使用》（上手，17 KB）和《参考》（细节，93 KB）；测试核对「」里的名字全文 `archive/plan-129.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

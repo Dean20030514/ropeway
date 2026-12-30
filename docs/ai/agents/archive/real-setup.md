@@ -45,8 +45,9 @@
 - 没变的：别家的插件，两个 Blender 的 `userpref.blend`，DAZ 的菜单、工具栏、自定义动作和启动脚本；五个 AI 客户端都还登记着，桌面版的配置重写了一次，登记没有变。
 - 备份：`文档\Ropeway 备份\20261229-172544\`（200 个文件，逐个比过哈希）。
 - 装之后 `ropeway status`“没有发现问题。”。
-- 新插件在隔离的 DAZ 里跑了第 118、120、121 项欠的：`accept menu`、`accept daz 104`、`5a`、`13`、`29d`、`4a` 和 `accept install --only fresh`（含 `accept link --installed`：真实的 Genesis 9 只用装好的文件往返 Blender 5.2、5.3，由插件自己载入）退出码都是 0。
+- 新插件在隔离的 DAZ 里跑了第 120、121 项欠的：`accept menu`、`accept daz 104`、`5a`、`13`、`29d`、`4a` 和 `accept install --only fresh`（含 `accept link --installed`：真实的 Genesis 9 只用装好的文件往返 Blender 5.2、5.3，由插件自己载入）退出码都是 0。
 - 其中 `daz 104` 第一次没过：第 121 项把覆盖姿势文件的询问改成写人物的标签和编号（“Genesis 9”（编号 762）），验收还在找内部名 `Genesis9`。改的是验收，产品没有变；重跑通过。
+- 第 118 项插件的那一半用一次性脚本测了（`20261229-174350-Closed118`）：DAZ 关着时送出的包留在 `unsent/daz`，新插件监听着，空场景 12 秒、有 Genesis 9 时 12 秒都没有动它；同一个请求放进 `inbox/daz`，插件 0.4 秒载入（正向对照）。
 - 没有做：没有打开真实的 DAZ 和 Blender；AI 客户端要重开才会用上新服务器。
 
 ## mcp 的构建，2026-12-09

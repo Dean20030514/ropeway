@@ -235,7 +235,7 @@ def main():
         msg, wrote = refusal(exporter, mesh, content, pkg)
         checks["control_exports"] = msg is None and wrote
 
-        # a change still in Edit mode is exported (the exporter leaves Edit mode first)
+        # a change still in Edit mode is exported, and the mesh is in Edit mode after it
         exporter, mesh, arm = fresh(src)
         add_bulge(mesh)
         mesh.active_shape_key_index = list(mesh.data.shape_keys.key_blocks.keys()).index("Bulge")
@@ -254,7 +254,7 @@ def main():
                                    export_pose=False)
         got = {d[0]: d[1:] for d in dson.read_dson(r["assets"][0]["path"])["modifier_library"][0]["morph"]["deltas"]["values"]}
         info["edit_mode_delta_v1"] = got.get(1)
-        checks["edit_mode_change_exported"] = 1 in got and abs(got[1][0] - 2.0) < TOL_CM and mesh.mode == "OBJECT"
+        checks["edit_mode_change_exported"] = 1 in got and abs(got[1][0] - 2.0) < TOL_CM and mesh.mode == "EDIT"
 
     _ext.finish(args, checks, info)
 

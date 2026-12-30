@@ -711,10 +711,10 @@ def add_rigify(context, daz_rig):
     problems = check(daz_rig)
     if problems:
         raise RigifyError("; ".join(problems))
-    _clear_deleted(daz_rig)
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
-    meta = build_metarig(context, daz_rig, collection)
-    rig = generate(context, meta)
+    with _in_place_of_deleted(daz_rig):
+        meta = build_metarig(context, daz_rig, collection)
+        rig = generate(context, meta)
     _place(rig, daz_rig, meta)
     switches = stretch_off(rig)
     twisted = finger_twist(rig)
@@ -738,13 +738,15 @@ def add_rigify(context, daz_rig):
 control_rig = rig_pair.control_rig
 
 
+def _held(daz_rig):
+    """[(pose bone, constraint)] of the Rigify constraints of `daz_rig`, whatever they target."""
+    return [(pb, c) for pb in daz_rig.pose.bones for c in pb.constraints if c.name.startswith(CONSTRAINT)]
+
+
 def let_go(daz_rig):
-    """Remove every Rigify constraint of `daz_rig`, whatever it targets. Returns the objects they targeted."""
-    held = [(pb, c) for pb in daz_rig.pose.bones for c in pb.constraints if c.name.startswith(CONSTRAINT)]
-    targets = {c.target for _pb, c in held if c.target is not None}
-    for pb, c in held:
+    """Remove every Rigify constraint of `daz_rig`, whatever it targets."""
+    for pb, c in _held(daz_rig):
         pb.constraints.remove(c)
-    return targets
 
 
 def untie(daz_rig):
@@ -755,16 +757,30 @@ def untie(daz_rig):
         let_go(daz_rig)
 
 
-def _clear_deleted(daz_rig):
-    """Remove what is left in the file of a Rigify rig that `daz_rig` had: the rig and its metarig deleted in the 3D
-    viewport (each keeps the other), or the hidden metarig of a rig that was deleted for good."""
+@contextlib.contextmanager
+def _in_place_of_deleted(daz_rig):
+    """The `with` block makes a Rigify rig for `daz_rig`: what is left in the file of one it had then goes, and the new one
+    has its names. That is the rig and its metarig deleted in the 3D viewport (each keeps the other), or the hidden metarig
+    of a rig that was deleted for good. A block that fails leaves all of it, and the figure bound to it, as it was."""
     data = bpy.data
-    gone = [o for o in let_go(daz_rig) if not o.users_scene and rig_pair.rigged_figure(o) is None]
+    others = {rig_pair.followed(o) for o in data.objects if o.type == "ARMATURE" and o != daz_rig and o.users_scene}
+    gone = [o for o in {c.target for _pb, c in _held(daz_rig) if c.target is not None}
+            if not o.users_scene and o not in others]
     metas = [a for a in data.armatures if getattr(a, "rigify_target_rig", None) in gone]
     objects = gone + [o for o in data.objects if o.type == "ARMATURE" and (o.data in metas or (
         o.get(METARIG) == daz_rig.name and o.data.rigify_target_rig is None and o.name in bpy.context.view_layer.objects
         and o.hide_get()))]
     armatures = {*metas, *(o.data for o in objects)}
+    names = [(b, b.name) for b in (*objects, *armatures)]
+    for b, name in names:
+        b.name = f"{name} deleted"
+    try:
+        yield
+    except Exception:
+        for b, name in names:
+            b.rename(name, mode="ALWAYS")  # what is half-made may have the name
+        raise
+    let_go(daz_rig)
     for o in objects:
         data.objects.remove(o)
     for a in armatures:

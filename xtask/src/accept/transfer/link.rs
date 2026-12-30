@@ -48,6 +48,8 @@ fn quick_after(log: &Log) -> Checks {
     let lines = log.with(&["Send to Blender: Blender imported "]);
     let mut c = Checks::default();
     c.check("quiet_sends_logged", lines.len() == 2);
+    let standard: Vec<bool> = lines.iter().map(|l| l.contains("This went with the standard settings.")).collect();
+    c.check("the_first_says_it_went_with_the_standard_settings", standard == [true, false]); // plan item 134
     no_dialogs(&mut c, log, &lines);
     c
 }
@@ -217,11 +219,15 @@ mod tests {
     #[test]
     fn quiet_sends_are_two_lines_and_no_box() {
         let line = "INFO Send to Blender: Blender imported 1 figure";
-        assert!(quick_after(&log(&[line, "x", line])).failed().is_empty());
-        assert_eq!(quick_after(&log(&[line])).failed(), ["quiet_sends_logged"]);
-        let shown = [line, line, "MessageBox::information :: Send to Blender : Exported to"];
+        let first = &format!("{line}. This went with the standard settings. To change them: File > Send To");
+        let standard = "the_first_says_it_went_with_the_standard_settings";
+        assert!(quick_after(&log(&[first, "x", line])).failed().is_empty());
+        assert_eq!(quick_after(&log(&[line, line])).failed(), [standard]);
+        assert_eq!(quick_after(&log(&[first, first])).failed(), [standard]);
+        assert_eq!(quick_after(&log(&[first])).failed(), ["quiet_sends_logged", standard]);
+        let shown = [first, line, "MessageBox::information :: Send to Blender : Exported to"];
         assert_eq!(quick_after(&log(&shown)).failed(), ["no_report_box"]);
-        let dialog = [line, line, "Dialog displayed while -noPrompt is used"];
+        let dialog = [first, line, "Dialog displayed while -noPrompt is used"];
         assert_eq!(quick_after(&log(&dialog)).failed(), ["no_dialog_window"]);
     }
 

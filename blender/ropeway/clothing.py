@@ -82,6 +82,11 @@ def is_figure(obj):
         return False
 
 
+def figures(context):
+    """The armatures in the scene of the figures clothing can be fitted to."""
+    return [o for o in context.scene.objects if o.type == "ARMATURE" and is_figure(o)]
+
+
 def default_figure(context, obj):
     """The figure the clothing is probably for: a selected one, the one whose armature deforms or holds it, or the
     only one in the scene. None when that is not clear."""
@@ -93,7 +98,7 @@ def default_figure(context, obj):
     for rig in rigs:
         if rig.type == "ARMATURE" and is_figure(rig):
             return rig
-    found = [o for o in context.scene.objects if o.type == "ARMATURE" and is_figure(o)]
+    found = figures(context)
     return found[0] if len(found) == 1 else None
 
 
@@ -231,9 +236,6 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
         raise ClothingError(f"there is no weight projection {projection!r}")
     content_dir, package_dir = exporter.check_folders(content_dir, package_dir)
     fig_mesh, arm = figure_of(figure)
-    active = context.view_layer.objects.active
-    if active is not None and active.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
     check_rest(context, arm, fig_mesh)
     warnings = []
     if face_groups == "blender" and projection != "figure":
@@ -285,7 +287,8 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
 
 def export_clothing(context, obj, figure, content_dir, package_dir, **options):
     """Write the prop and the package. Returns a report dict."""
-    files, manifest, warnings = plan_clothing(context, obj, figure, content_dir, package_dir, **options)
+    with exporter.edits_in_mesh(context):
+        files, manifest, warnings = plan_clothing(context, obj, figure, content_dir, package_dir, **options)
     exporter.write_export(files, manifest, package_dir)
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings,
             "owner": sent.owner(figure_of(figure)[1])}

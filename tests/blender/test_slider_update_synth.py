@@ -187,7 +187,7 @@ def main():
         arm, cube, shirt = figure(importer)
         del cube["dbb_formulas"]
         before = state(arm, cube, shirt)
-        ok, msg = refused(importer, update_both, "Send the whole figure from Daz Studio once")
+        ok, msg = refused(importer, update_both, "an older version of Ropeway imported it")
         info["refused_old"] = msg
         checks["refused_without_kept_formulas"] = ok and state(arm, cube, shirt) == before
 

@@ -38,7 +38,7 @@
     });
 
     step("dialog", function () {
-        const d = dialog.build(dbb, new DzAppSettings("DazBlenderBridge/SendToBlenderShown"), undefined);
+        const d = dialog.build(dbb, new DzAppSettings("DazBlenderBridge/SendToBlenderShown"));
         const heights = [];
         d.dlg.show();
         settle();

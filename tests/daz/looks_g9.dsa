@@ -65,7 +65,7 @@
     }
     function sent(name, change) {
         step("send_" + name, function () {
-            const d = dialog.build(dbb, settings, undefined);
+            const d = dialog.build(dbb, settings);
             change(d.widgets);
             settle();
             d.widgets.folder.text = dir + "/pkg-" + name;

@@ -124,9 +124,14 @@ def show_message(text, warnings=(), notes=(), asks=None, at_rest=None, failed=Fa
         print(f"Ropeway: {line}")
 
 
+def no_message():
+    """No message until the next; how it stands with what was sent to Daz Studio is still shown."""
+    _state.update(last="", warnings=[], notes=[], asks=None, at_rest=None, failed=False)
+
+
 def dismiss():
     """The user has read it: no message until the next. Daz Studio's answer to what was sent is one."""
-    _state.update(last="", warnings=[], notes=[], asks=None, at_rest=None, failed=False)
+    no_message()
     if _sent:
         _sent["state"] = None
 
@@ -156,13 +161,28 @@ def default_look(context):
             "match_colors": bool(getattr(addon and addon.preferences, "match_colors", True))}
 
 
+def unfinished(e):
+    """The warning for an import that is in the scene, when something that follows it failed with `e`."""
+    return f"It is in the scene, but not all that follows an import was done: {type(e).__name__}: {e}"
+
+
+def _removed(names):
+    """What to say of the objects again.Question.remove names: (sentences for the message, warnings, notes)."""
+    figures, gone, changed, new = names
+    done = [f"{some(figures)}, which came in beside it, is deleted"]
+    if gone:
+        done.append(f"so are the cameras, lights and props that were there already: {some(gone)}")
+    return done, [f"Changed since they came in, so they stay: {some(changed)}"] if changed else [], \
+        [f"New in this package, so they stay: {some(new)}"] if new else []
+
+
 def import_request(request):
     """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). The scene's look:
     default_look; what else becomes of the scene: picture.after_import.
     `request` of an again.Question ("again"): the figures it is about are updated, and the ones that came in deleted.
     Returns what the reply says: (ok, message, warnings); the notes stay in Blender (last_notes)."""
     warnings, notes, question = [], [], request.get("again")
-    if question is not None and (not question.open() or question.changed()):
+    if question is not None and (not question.open() or question.changed(bpy.context)):
         message = f"{question.new} was changed since it came in, so nothing was done: both figures stay"
         show_message(message, failed=True)
         return False, message, []
@@ -180,10 +200,16 @@ def import_request(request):
                 **look, update_figure=bool(opts.get("update_figure", False)),
                 update_materials=bool(opts.get("update_materials", False)),
                 onto=question.onto() if question is not None else None)
-            done, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
-            if question is not None:
-                done.append(f"{some(question.remove(bpy.context))}, which came in beside it, is deleted")
-            question = again.ask(bpy.context, snapshot, folder, result)
+            done, more, beside = [], [], []
+            try:
+                done, more = picture.after_import(bpy.context, result, first, bool(opts.get("replace_scene", False)))
+                if question is not None:
+                    said, warned, beside = _removed(question.remove(bpy.context))
+                    done, more = [*done, *said], [*more, *warned]
+                question = again.ask(bpy.context, snapshot, folder, result)
+            except Exception as e:  # it is in the scene all the same, and one step takes it back
+                question = None
+                more.append(unfinished(e))
         tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
@@ -198,7 +224,7 @@ def import_request(request):
             result.get("update"), f"Blender imported {what}: {labels}")
         message = "; ".join([message, *done])
         warnings, notes = importer.two_kinds(result)
-        warnings += more
+        warnings, notes = warnings + more, notes + beside
     except rollback.Failed as e:
         ok, message = False, f"Blender could not import it: {e}"
         if not e.clean:  # what stayed can be undone
@@ -423,9 +449,18 @@ def _is_kept(root, rid):
 
 
 def _tell(rid, state, text, reply=None):
-    if _sent["request"]["id"] == rid:  # not about one before the last
+    last, said = _sent["request"]["id"] == rid, f"Send to Daz: {text}"  # not `last`: about one before the last
+    warnings = list(reply["warnings"]) if reply else []
+    if last:
         _sent.update(state=state, text=text, reply=reply)
-    show_message(f"Send to Daz: {text}", reply["warnings"] if reply else (), failed=state == "failed")
+    if asks() is None and at_rest() is None:
+        show_message(said, warnings, failed=state == "failed")
+        return state, text
+    # the sidebar waits for an answer: that stays, with what it is about; sent_status() is the line on the last send
+    _state["warnings"] += [*([said] if state == "failed" and not last else []), *warnings]
+    _state["notes"] += [said] if state != "failed" and not last else []
+    for line in (said, *warnings):
+        print(f"Ropeway: {line}")
     return state, text
 
 

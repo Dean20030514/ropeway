@@ -53,7 +53,7 @@
 
     function sent(name, drape) {
         step("export_" + name, function () {
-            const d = dialog.build(dbb, settings, undefined);
+            const d = dialog.build(dbb, settings);
             const w = d.widgets;
             w.folder.text = dir + "/pkg-" + name;
             w.animation.checked = false;
@@ -101,7 +101,7 @@
     // root plan item 109: the list the dialog has for them, and what it says beside it
     step("list", function () {
         settings.setBoolValue("simulation", true);
-        const d = dialog.build(dbb, settings, undefined);
+        const d = dialog.build(dbb, settings);
         const w = d.widgets;
         const looks = [];
         const texts = [];

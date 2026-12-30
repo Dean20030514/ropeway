@@ -3,15 +3,15 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept quick-dialog` (plan item 12.1, negative control), live: the one-click Send to Blender still shows its report
-//! or its dialog when it should. Two isolated Daz runs, one after the other.
+//! when it should, and Send to Blender... its dialog. Two isolated Daz runs, one after the other.
 //!
 //! `accept link --quick` proves the quiet way shows nothing: under -noPrompt a dialog window makes Daz quit and a
 //! message box is logged as "MessageBox::<kind> :: Send to Blender : <text>" (answered at once, the script goes on), so
 //! a finished run whose log has no such line showed neither. This shows both detectors fire: each case runs
-//! tests/daz/quick_send_dialog.dsa (Send to Blender.dsa with {quick: true}) through daz-run:
+//! Send to Blender.dsa (tests/daz/quick_send_dialog.dsa) through daz-run:
 //!   - "nobody": settings saved, nobody listens on the mailbox: the package is written, the report message box is
 //!     logged, no quiet status line, the script runs to the end (daz-run exit 0);
-//!   - "unsaved": no settings saved yet: the options dialog opens, Daz quits by itself ("displayed while -noPrompt is
+//!   - "dialog": not the one-click way: the options dialog opens, Daz quits by itself ("displayed while -noPrompt is
 //!     used"), no result.json, no done.json, nothing exported (daz-run exit 1).
 //!
 //! Per case also: before.json written, the instance was removed and the real profile is unchanged (or restored).
@@ -64,7 +64,7 @@ pub fn main(args: Vec<String>) -> u8 {
     let base = util::root().join("work").join("quick-dialog");
     fs::create_dir_all(&base).unwrap_or_else(|e| panic!("{}: {e}", base.display()));
     let mut failed: Vec<String> = Vec::new();
-    for case in ["nobody", "unsaved"] {
+    for case in ["nobody", "dialog"] {
         let job = base.join(format!("job-{case}.json"));
         fs::write(&job, json!({"case": case}).to_string()).unwrap_or_else(|e| panic!("{}: {e}", job.display()));
         let daz = daz_run("quick_send_dialog.dsa", "QuickDialog", &job, 300, &[]);
@@ -100,21 +100,21 @@ mod tests {
             s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             s.to_string()
         };
-        let (nobody, unsaved) = (TempDir::new("xtask-quick-").unwrap(), TempDir::new("xtask-quick-").unwrap());
+        let (nobody, dialog) = (TempDir::new("xtask-quick-").unwrap(), TempDir::new("xtask-quick-").unwrap());
         let run = nobody.path();
         put(run, "before.json", "{}");
         put(run, "result.json", "{}");
         put(run, "quick/Genesis 9/manifest.json", "{}");
         put(run, "daz-log.txt", "MessageBox::information :: Send to Blender : Exported to C:/x\n");
         put(run, "summary.json", &summary(json!({"doneSeen": true, "dazExitedByItself": false})));
-        let run = unsaved.path();
+        let run = dialog.path();
         put(run, "before.json", "{}");
         put(run, "daz-log.txt", "WARNING: Send to Blender displayed while -noPrompt is used\n");
         put(run, "summary.json", &summary(json!({"doneSeen": false, "dazExitedByItself": true})));
         assert_eq!(check_case(true, 0, Some(nobody.path())).failed(), Vec::<&str>::new());
-        assert_eq!(check_case(false, 1, Some(unsaved.path())).failed(), Vec::<&str>::new());
+        assert_eq!(check_case(false, 1, Some(dialog.path())).failed(), Vec::<&str>::new());
         assert_eq!(check_case(false, 0, Some(nobody.path())).failed().len(), 5);
-        assert_eq!(check_case(true, 1, Some(unsaved.path())).failed().len(), 5);
+        assert_eq!(check_case(true, 1, Some(dialog.path())).failed().len(), 5);
         assert!(!check_case(true, 0, None).failed().is_empty());
     }
 }

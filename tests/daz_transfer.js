@@ -1496,6 +1496,40 @@ const cases = {
         assert.ok(shown.length > 3 && shown.every((t) => t.endsWith(" (with the animation)")), shown.join("\n"));
         assert.deepEqual(scene.shown, []);
         assert.match(scene.status.join("\n"), /^Send to Blender \(with the animation\): Blender imported it\. Exported in /);
+        assert.doesNotMatch(scene.status.join("\n"), /standard settings/);
+    },
+    "one click without ever having seen the dialog: with what it starts with, and that is said"() {
+        const group = appSettings["DazBlenderBridge/SendToBlender"];
+        const [sends, root, build] = [link.sendPackage, link.root, dialog.build];
+        const to = [];
+        link.root = () => "";
+        dialog.build = () => { throw new Error("the dialog opened"); };
+        scene.selected = [node("Shirt")];
+        try {
+            appSettings["DazBlenderBridge/SendToBlender"] = {};
+            for (const answer of [IMPORTED, { state: "not_listening" }]) {
+                link.sendPackage = (_root, _to, manifest) => { to.push(manifest); return answer; };
+                run("Send to Blender.dsa", [{ quick: true, contentDirs: [] }]);
+            }
+            assert.deepEqual(appSettings["DazBlenderBridge/SendToBlender"], {}); // nobody chose anything yet
+        } finally {
+            [link.sendPackage, link.root, dialog.build] = [sends, root, build];
+            appSettings["DazBlenderBridge/SendToBlender"] = group;
+            fs.rmSync(TMP + "/documents/Ropeway", { recursive: true, force: true });
+        }
+        const documents = TMP + "/documents/Ropeway/Exports";
+        assert.deepEqual(to, [documents + "/Shirt/manifest.json", documents + "/Shirt (2)/manifest.json"]);
+        const said = "This went with the standard settings. To change them: File > Send To > Send to Blender...";
+        assert.ok(scene.status.join("\n").endsWith(". " + said), scene.status.join("\n"));
+        assert.equal(scene.shown.length, 1); // Blender was not listening: the report, with the same line
+        assert.ok(scene.shown[0].endsWith("\n\n" + said), scene.shown[0]);
+        // the same choices as the dialog's OK gives when it is opened for the first time
+        const groups = { sliderGroups: () => [{ key: "Pose Controls/Head" }], shapeGroups: () => [{ key: "Actor", morphs: 2 }],
+            sceneCameras: () => [{}], sceneLights: () => [{}], dforceItems: () => [], lastSent: () => null };
+        const once = new DzAppSettings("test" + (++made));
+        const quick = dialog.saved(groups, once, false);
+        const asked = dialog.build(groups, new DzAppSettings("test" + (++made))).accept();
+        assert.deepEqual(Object.keys(asked).filter((k) => JSON.stringify(asked[k]) !== JSON.stringify(quick[k])), []);
     },
     "one tick for the same picture in Blender"() {
         scene.selected = [node("Shirt")];

@@ -287,12 +287,13 @@ the content folders they name are still in `work`.
 ## Plan item 12.1, one-click Send to Blender
 
 - Run: `cargo xtask accept link --quick [--plugin]` (needs the DLL with `DbbQuickSendToBlenderAction` installed)
-- Exit: 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice
+- Exit: 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice; the first
+  round goes before anything was saved, and only its line says that it went with the standard settings (root plan item 134)
 
 ## Plan item 12.1, negative control
 
 - Run: `cargo xtask accept quick-dialog` (two isolated Daz runs)
-- Exit: 0 the report box is logged when nobody listens, the options dialog closes Daz when no settings are saved
+- Exit: 0 the report box is logged when nobody listens, the options dialog of `Send to Blender...` closes Daz (since root plan item 134 the one-click way opens none)
 
 ## Plan item 12.1, the one-click menu item
 
@@ -487,7 +488,7 @@ the content folders they name are still in `work`.
 ## Plan item 10.1, Blender side
 
 - Run: `cargo xtask blender-run --version all tests/blender/check_anim_g9.py -- --run work/daz-runs/<run>`
-- Exit: 0 every compared frame within 0.001 cm (vertices, bones) and 0.001 (values), timing and keys right, negative controls fail; the import without animation shows the current frame; writes `anim-check-<version>.json`
+- Exit: 0 every compared frame within 0.002 cm (vertices, bones; root plan item 140) and 0.001 (values), timing and keys right, negative controls fail; the import without animation shows the current frame; writes `anim-check-<version>.json`
 
 ## Plan item 10.2, Blender side
 
@@ -524,6 +525,18 @@ the content folders they name are still in `work`.
 
 - Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 12 checks, about two minutes)
 - Exit: 0 Load All loads what waits, each as an undo step, a garment sent again takes the older one's place and one undo swaps them back, an automatic load prefers the label. Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
+
+## Root plan item 132, what goes to Daz is what Blender shows
+
+- Run: `cargo xtask blender-run --version all tests/blender/make_as_shown.py -- --out work/as-shown`, then `cargo xtask daz-run transfer --script tests\daz\as_shown.dsa --instance AsShown --job work\as-shown\job.json --timeout 300` (generated data; 11 checks per Blender version);
+  a morph sent again with a wider range: `resend_morph.dsa` (plan item 39's section) with `"only": ["range"]` in the job. Generated data: `tests/blender/test_send_as_shown_synth.py`, `node tests/daz_transfer.js`
+- Exit: 0 an L-shaped floor has its area from whichever corner it starts, a camera copied in Blender comes in as another and moves alone, the slider has the wider range and its value at every frame
+
+## Root plan item 133, opacity in a picture's alpha, two files of one morph
+
+- Run: `cargo xtask blender-run --version all tests/blender/make_leaf.py -- --out work/leaf`, then `cargo xtask daz-run transfer --script tests\daz\leaf.dsa --instance Leaf --job work\leaf\job.json --timeout 600` (generated data; Iray renders);
+  `resend_morph.dsa` with `"only": ["elsewhere_first"]` and, in a run of its own, `["elsewhere_last"]`. Generated data: `tests/blender/test_props_synth.py`, `test_clothing_synth.py`
+- Exit: 0 Daz cuts the leaf out where Blender does, place by place, and the colour picture itself does not (the negative control)
 
 ## Plan item 75, a load that fails, Blender's warnings in Daz
 

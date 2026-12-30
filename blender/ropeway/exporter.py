@@ -193,6 +193,47 @@ def unsent_keys(mesh):
     return list(dict.fromkeys(out))
 
 
+def key_trouble(welded, key_name, names):
+    """Why the shape key `key_name` of the objects `welded` cannot go to Daz Studio along with those that are called `names`
+    there; "" when it can."""
+    name = safe_name(key_name)
+    if name in names:
+        return f"two shape keys become the Daz name {name!r}; rename one"
+    for o in welded:
+        other = sent.sculpts(o).get(name, {}).get("key", key_name)
+        if other != key_name and o.data.shape_keys and other in o.data.shape_keys.key_blocks:
+            return f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; rename one"
+    return ""
+
+
+def keys_at_once(mesh, active="", bake_detail=False):
+    """What a send without questions does with the shape keys of `mesh`: (the names of those that go: `active`, and those
+    Daz Studio does not have as they are now; a sentence on every reason why some stay). Muted ones stay, and so does one
+    that plan_export would refuse, for the pose to go nevertheless; `active` is the user's choice and is refused there."""
+    welded = welded_group(mesh)
+    names = [active] if active else []
+    names += [n for n in unsent_keys(mesh) if n != active]
+    shown = {kb.name for o in welded if o.data.shape_keys for kb in o.data.shape_keys.key_blocks if not kb.mute}
+    muted = [n for n in names if n not in shown]
+    left = [f"Not sent, as they are muted: {some(muted, 3)}"] if muted else []
+    going = []
+    for n in names:
+        why = "" if n in muted or n == active else key_trouble(welded, n, {safe_name(g) for g in going})
+        if why:
+            left.append(why)
+        elif n not in muted:
+            going.append(n)
+    others = [n for n in going if n != active]
+    if others:
+        try:
+            for o in welded:
+                check_mesh(o, bake_detail)
+        except dson.MorphMismatch as e:
+            going = [n for n in going if n == active]
+            left += [f"Not sent: {some(others, 3)}", str(e)]
+    return going, left
+
+
 def changed_shape_keys(mesh):
     """Names of the figure's shape keys whose value differs from what Daz had last (keys it never got count from 0).
     Correctives are left out: they follow the pose, in Daz too."""
@@ -759,7 +800,8 @@ def export_cameras(context, cameras, package_dir, **options):
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=None, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
                 report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None):
-    """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
+    """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest). What is changed
+    in Edit or Sculpt mode has to be in the mesh (edits_in_mesh).
     `group`: of the morphs' sliders in Daz Studio; None: the one each was last sent with, else DEFAULT_GROUP. `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
     waiting_files). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
     bake's report. With `animation` the pose preset holds every frame from `frame_start`
@@ -771,12 +813,6 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
     label = figure_label(mesh, arm)  # the pose and the shape are the figure's, also when something fitted is selected
     if arm is not None and arm.get("dbb_id") and sent.scales(arm) is None:
         raise ExportError_(f"{label}: {importer.OLDER}")
-    if shape_keys and getattr(mesh, "use_dynamic_topology_sculpting", False):  # only true in Sculpt mode
-        check_mesh(mesh)
-    # Edit and Sculpt mode keep their changes outside the mesh data until Object mode
-    active = context.view_layer.objects.active
-    if active is not None and active.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
     files, assets = [], []
     owner, waiting, named = sent.owner(arm or mesh), waiting or {}, []
     if report is not None:
@@ -802,20 +838,16 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
                 out.append((path, asset_id))
             return out
         for key_name in shape_keys:
+            why = key_trouble(welded, key_name, seen)
+            if why:
+                raise ExportError_(why)
             name = safe_name(key_name)
-            if name in seen:
-                raise ExportError_(f"two shape keys become the Daz name {name!r}; rename one")
             seen.add(name)
             morphs = welded_morphs(welded, key_name)
             if not morphs:
                 raise ExportError_(f"{mesh.name} has no shape key {key_name!r}")
             if not any(deltas for _o, deltas, _kb in morphs):
                 raise ExportError_(f"shape key {key_name!r} does not move any vertex: sculpt on it or pick another one")
-            for o in welded:
-                other = sent.sculpts(o).get(name, {}).get("key", key_name)
-                if other != key_name and o.data.shape_keys and other in o.data.shape_keys.key_blocks:
-                    raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "
-                                       "rename one")
             daz_label = {m["name"]: m["label"] for m in mesh.get("dbb_morphs", [])}.get(key_name, key_name)
             objects = [obj for obj, _deltas, _kb in morphs]
             for obj in objects:
@@ -944,16 +976,37 @@ def export_warnings(mesh, report, detail_how=None):
             *report.get("pose_warnings", []), *report.get("bake", {}).get("warnings", []), *report.get("camera_warnings", [])]
 
 
+@contextlib.contextmanager
+def edits_in_mesh(context):
+    """Edit and Sculpt mode keep their changes outside the mesh data: what is in one of them is in Object mode inside the
+    `with` block, and back in its own mode after it, also when it fails. Every other mode stays as it is."""
+    active = context.view_layer.objects.active
+    mode = active.mode if active is not None else "OBJECT"
+    if mode not in ("EDIT", "SCULPT"):
+        yield
+        return
+    bpy.ops.object.mode_set(mode="OBJECT")
+    try:
+        yield
+    finally:
+        context.view_layer.objects.active = active
+        bpy.ops.object.mode_set(mode=mode)
+
+
 def export_to_daz(context, obj, content_dir, package_dir, basis_name="", **options):
     """Write the assets and the package. `basis_name`: what is sculpted on the Basis goes too, as the shape key of that
     name it becomes in Blender (sculpts.BasisToKey; an export that fails leaves the Basis as it was). Returns a report
     dict."""
-    report = {}
     mesh, _ = figure_parts(obj)
+    if (basis_name or options.get("shape_keys")) and getattr(mesh, "use_dynamic_topology_sculpting", False):
+        check_mesh(mesh)  # it says so in Sculpt mode only
+    with edits_in_mesh(context):
+        return _export_to_daz(context, obj, mesh, content_dir, package_dir, basis_name, options)
+
+
+def _export_to_daz(context, obj, mesh, content_dir, package_dir, basis_name, options):
+    report = {}
     group = welded_group(mesh) if basis_name else []
-    active = context.view_layer.objects.active
-    if group and active is not None and active.mode != "OBJECT":  # the mesh data has no edits before that
-        bpy.ops.object.mode_set(mode="OBJECT")
     for o in group:
         if o.data.shape_keys and basis_name in o.data.shape_keys.key_blocks:
             raise ExportError_(f"{o.name} has a shape key {basis_name!r} already; give the sculpt on the Basis another "

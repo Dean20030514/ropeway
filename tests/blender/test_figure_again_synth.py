@@ -10,6 +10,10 @@
 - No question where the two cannot be told apart, once the new one was changed or something else was imported, or when it
   wears what the old one does not have.
 - Clothing for a figure that is posed: one click sends it with the figure shown at rest, and the figure is shown as before.
+- (root plan item 134) What came in beside the figure, cameras, lights and props: Update the Old One takes away what the
+  scene had before too, and gives the scene its camera and picture size back; one that was changed stays and is named, and so
+  does one that is new. A changed weight, modifier setting or UV map counts as a change of the figure. A late answer of Daz
+  Studio takes no question away, and what fails after an import leaves the import and one undo step.
 
 Run: cargo xtask blender-run --version all tests/blender/test_figure_again_synth.py
 No Daz content involved: the shape figure with its sleeve and mouth, the stick person with its shirt and the cube figure
@@ -24,6 +28,7 @@ import sys
 import tempfile
 import traceback
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -298,7 +303,25 @@ def not_asked(tmp, checks, info):
         nodes = body.material_slots[0].material.node_tree.nodes
         next(n for n in nodes if n.type == "BSDF_PRINCIPLED").inputs["Roughness"].default_value += 0.2
 
-    for do in (vertex, key, node):
+    def weight(body):
+        group = body.data.vertices[2].groups[0]
+        group.weight = group.weight * 0.5
+
+    def modifier_setting(body):
+        mod = next(m for m in body.modifiers if m.type == "ARMATURE")
+        mod.use_deform_preserve_volume = not mod.use_deform_preserve_volume
+
+    def face(body):
+        body.data.polygons[1].material_index += 1
+
+    def in_edit_mode(body):
+        bpy.context.view_layer.objects.active = body
+        bpy.ops.object.mode_set(mode="EDIT")
+        bm = bmesh.from_edit_mesh(body.data)
+        bm.verts.ensure_lookup_table()
+        bm.verts[2].co.z += 0.003
+
+    for do in (vertex, key, node, weight, modifier_setting, face, in_edit_mode):
         fresh()
         _ok, _m, _w, old = send(tmp, shape())
         was = rest_of(old)
@@ -339,6 +362,142 @@ def not_asked(tmp, checks, info):
     send(tmp, synth.person_package())
     checks["wears_less"] = asked() is True and click(UPDATE) == "FINISHED" and len(rigs()) == 1 and \
         any(o.get("dbb_name") == "PersonShirt" for o in bpy.data.objects)
+
+
+def lit(extra=False):
+    """The cube figure with a crate of its own, two cameras and four lights; with `extra` a fifth one."""
+    manifest, objects = synth.add_cube_lights(*synth.add_cube_cameras(*synth.cube_figure_package(sliders=True)))
+    objects["Crate"] = dict(synth.box_prop(), id="Crate", name="Crate", label="Crate", parent=None)
+    manifest["objects"].append({"id": "Crate", "type": "prop", "file": "objects/Crate.json", "label": "Crate"})
+    if extra:
+        bulb = next(r for r in manifest["lights"] if r["name"] == "Bulb")
+        manifest["lights"].append(dict(bulb, id="Extra", name="Extra", label="Extra"))
+    return manifest, objects
+
+
+def beside(tmp, checks, info):
+    """The cameras, lights and props that came with the second figure."""
+    link = module("link")
+
+    def view():
+        s = bpy.context.scene
+        return s.camera and s.camera.name, s.render.resolution_x, s.render.resolution_y
+
+    def twice(extra=False):
+        fresh()
+        send(tmp, lit())
+        s = bpy.context.scene
+        s.camera = bpy.data.objects.new("Mine", bpy.data.cameras.new("Mine"))
+        s.collection.objects.link(s.camera)
+        s.render.resolution_x, s.render.resolution_y = 640, 360
+        was = sorted(o.name for o in s.objects), view()
+        send(tmp, lit(extra), set_camera=True)
+        return was, sorted({o.name for o in s.objects} - set(was[0]))
+
+    was, new = twice()
+    info["beside"] = {"was": was, "new": new, "view": view()}
+    checks["they_came_in_too"] = asked() is True and view() != was[1] and \
+        all(any(n.startswith(k) for n in new) for k in ("Crate", "Shot", "Panel", "Bulb", "Sun"))
+    done = click(UPDATE)
+    now = sorted(o.name for o in bpy.context.scene.objects), view()
+    info["beside"].update(done=done, now=now, message=link.last_message(), warnings=link.last_warnings(),
+                          notes=link.last_notes())
+    checks["all_that_was_there_twice_is_gone"] = done == "FINISHED" and now[0] == was[0]
+    checks["camera_and_size_go_back"] = now[1] == was[1]
+    checks["their_names_are_said"] = "were there already" in link.last_message() and "Crate" in link.last_message() \
+        and not any("they stay" in t for t in (*link.last_warnings(), *link.last_notes()))
+
+    # what was changed stays, one that is new as well, and both are named
+    was, new = twice(extra=True)
+    named = {k: next(n for n in new if n.startswith(k)) for k in ("Crate", "Panel", "Bulb", "Sun", "Shot", "Extra")}
+    objects = bpy.data.objects
+    objects[named["Bulb"]].location.x += 0.5
+    objects[named["Sun"]].data.energy *= 2.0
+    objects[named["Crate"]].data.vertices[0].co.x += 0.1
+    bpy.context.view_layer.update()
+    still = asked()
+    done = click(UPDATE)
+    left = sorted({o.name for o in bpy.context.scene.objects} - set(was[0]))
+    info["changed_beside"] = {"left": left, "warnings": link.last_warnings(), "notes": link.last_notes(), "view": view()}
+    checks["the_question_stays"] = still is True and done == "FINISHED"
+    checks["changed_ones_stay"] = left == sorted(named[k] for k in ("Bulb", "Sun", "Crate", "Extra"))
+    checks["changed_ones_are_named"] = any("Changed since they came in" in w and all(
+        named[k] in w for k in ("Bulb", "Sun", "Crate")) and named["Extra"] not in w for w in link.last_warnings())
+    checks["new_ones_are_named"] = any("New in this package" in n and named["Extra"] in n for n in link.last_notes())
+    checks["camera_goes_back_all_the_same"] = view() == was[1]
+
+    # the camera that came in was moved: it stays, and the scene goes on looking through it
+    was, new = twice()
+    shot = next(n for n in new if n.startswith("Shot"))
+    came = view()
+    bpy.data.objects[shot].location.x += 0.5
+    click(UPDATE)
+    checks["a_moved_camera_stays_in_use"] = came[0] == shot and view() == came
+
+
+def answered_late(tmp, checks, info):
+    """Daz Studio's answer to an earlier send while the sidebar asks something."""
+    fresh()
+    link, mailbox = module("link"), module("dbb_format.mailbox")
+    kept, root = os.environ["ROPEWAY_MAILBOX"], os.path.join(tmp, "mailbox-late")
+    os.environ["ROPEWAY_MAILBOX"] = root
+    folder = os.path.join(tmp, "late")
+    package.write_package(folder, synth.blender_to_daz_manifest(), {})
+    daz = {"app": "DAZ Studio", "app_version": "6.26.2026.30901", "plugin_version": "0.0.0-test"}
+
+    def answer(ok=True, warnings=()):
+        rid = link.last_sent()["request"]["id"]
+        listener = mailbox.Listener(root, "daz", daz, pid=424243, importer=lambda _r: (
+            ok, "Daz Studio loaded it" if ok else "no figure matches X", list(warnings)))
+        listener.start()
+        aside = os.path.join(root, "unsent", "daz", rid + ".json")
+        if os.path.isfile(aside):
+            os.replace(aside, mailbox.request_path(root, "daz", rid))
+        listener.tick()
+        listener.stop()
+        return link.poll_sent()
+
+    send(tmp, shape())
+    link.send_to_daz(root, os.path.join(folder, "manifest.json"))
+    send(tmp, shape(random.Random(4)))
+    before, warned = asked(), link.last_warnings()
+    said = answer(warnings=["planted warning of Daz"])
+    info["late"] = {"said": said, "panel": panel().labels, "before": warned, "after": link.last_warnings()}
+    checks["the_question_outlives_an_answer"] = before is True and said[0] == "loaded" and asked() is True
+    checks["and_what_it_is_about"] = set(warned) < set(link.last_warnings())
+    checks["the_answer_is_shown_too"] = any("Daz Studio loaded it" in t for t in panel().labels) and \
+        any("planted warning" in w for w in link.last_warnings())
+    click(KEEP)
+    link.send_to_daz(root, os.path.join(folder, "manifest.json"))
+    answer(ok=False)
+    checks["without_a_question_it_is_the_message"] = "no figure matches X" in link.last_message()
+    os.environ["ROPEWAY_MAILBOX"] = kept
+
+
+def wrapped_up(tmp, checks, info):
+    """Something fails after the import itself."""
+    link, again, tools = module("link"), module("again"), module("ai.tools")
+    real, pushed = (again.ask, tools.push_undo), []
+
+    def planted(*_a, **_k):
+        raise ValueError("planted")
+
+    fresh()
+    path = write(tmp, shape())
+    again.ask = planted
+    link.tools.push_undo = pushed.append
+    try:
+        ok, message, warnings = link.import_request({"manifest": path, "options": {}})
+        info["wrap_up"] = [ok, message, warnings, list(pushed)]
+        checks["the_import_counts"] = ok and "imported" in message and len(rigs()) == 1
+        checks["one_undo_step"] = len(pushed) == 1
+        checks["what_failed_is_said"] = any("ValueError: planted" in w and "It is in the scene" in w for w in warnings)
+        fresh()
+        done = click_import(path)
+        checks["by_hand_the_same"] = done == "FINISHED" and len(rigs()) == 1 and \
+            "ValueError: planted" in link.last_message()
+    finally:
+        again.ask, link.tools.push_undo = real
 
 
 def by_hand(tmp, checks, info):
@@ -411,6 +570,14 @@ def at_rest(tmp, checks, info):
     checks["button_gone"] = AT_REST not in panel().buttons
     checks["active_as_before"] = bpy.context.view_layer.objects.active == rig
 
+    # written, not sent: how it stands with an earlier package is still shown (root plan item 134)
+    bpy.context.view_layer.objects.active = shirt
+    link.send_to_daz(os.environ["ROPEWAY_MAILBOX"], manifest)
+    earlier = link.sent_status()
+    refused = export(send=False)
+    checks["earlier_send_still_shown"] = "is posed" in refused and click(AT_REST) == "FINISHED" and \
+        earlier is not None and link.sent_status() == earlier and AT_REST not in panel().buttons
+
     # also when the export fails there
     bpy.context.view_layer.objects.active = shirt
     export()
@@ -439,7 +606,8 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
-        for step in (undone, updated, key_value, kept, refused, not_asked, by_hand, at_rest):
+        for step in (undone, updated, key_value, kept, refused, not_asked, beside, answered_late, wrapped_up, by_hand,
+                     at_rest):
             try:
                 step(tmp, checks, info)
             except Exception:

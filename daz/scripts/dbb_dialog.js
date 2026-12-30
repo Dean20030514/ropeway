@@ -5,8 +5,10 @@
 
 // The options dialog of Send to Blender and the settings it keeps (root plan item 80). CommonJS module:
 // const dialog = require("./dbb_dialog.js");
-// - dialog.saved(dbb, settings, poseOnly): the options the one-click items send with, null before the first OK
-// - dialog.build(dbb, settings, startPoseOnly): { dlg, widgets, accept() }: show dlg.exec(); accept() keeps the
+// - dialog.saved(dbb, settings, poseOnly): the options the one-click items send with: the dialog's last ones, or
+//   those it starts with
+// - dialog.hasSaved(settings): whether it was accepted before
+// - dialog.build(dbb, settings): { dlg, widgets, accept() }: show dlg.exec(); accept() keeps the
 //   settings and gives the options (tests set `widgets` and call accept() without showing anything)
 // - dialog.along(dbb, options): what a one-click send takes along that was ticked in the dialog some time ago, "" when
 //   nothing of that kind: "the animation; every camera"
@@ -81,13 +83,17 @@ function hasSaved(settings) {
     return savedParent(settings) !== "";
 }
 
+// the folder the packages go into
+function exportsFolder(settings) {
+    return savedParent(settings) || App.getDocumentsPath() + "/Ropeway/Exports";
+}
+
+// What the one-click send goes with: what the dialog was accepted with last, before that what it starts with (root plan
+// item 134; until then the dialog opened).
 function saved(dbb, settings, poseOnly) {
-    if (!hasSaved(settings)) {
-        return null;
-    }
     const off = savedKeys(settings, "slidersOff");
     const animation = settings.getBoolValue("animation", false);
-    return { folder: freeFolder(savedParent(settings), poseOnly ? "pose" : ""),
+    return { folder: freeFolder(exportsFolder(settings), poseOnly ? "pose" : ""),
         morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
         hd: settings.getBoolValue("hd", false),
         sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
@@ -115,7 +121,7 @@ function along(dbb, options) {
     return list.join("; "); // the Chinese pack translates what "; " separates piece by piece
 }
 
-function build(dbb, settings, startPoseOnly) {
+function build(dbb, settings) {
     const dlg = new DzBasicDialog();
     dlg.caption = "Send to Blender";
     const outer = dlg.getWidget ? dlg.getWidget() : null;
@@ -131,7 +137,7 @@ function build(dbb, settings, startPoseOnly) {
     }
 
     // ---- what to send
-    const poseStart = startPoseOnly === undefined ? settings.getBoolValue("poseOnly", false) : startPoseOnly;
+    const poseStart = settings.getBoolValue("poseOnly", false);
     const whatBox = new DzGroupBox(dlg);
     whatBox.title = "What to send";
     const whatGrid = new DzGridLayout(whatBox);
@@ -294,9 +300,9 @@ function build(dbb, settings, startPoseOnly) {
     const folderLabel = put(new DzLabel(more));
     folderLabel.text = "Package folder (overwritten if it already holds a package):";
     const folderEdit = put(new DzLineEdit(more));
-    const remembered = savedParent(settings);
+    const parent = exportsFolder(settings);
     function suggested(kind) {
-        return freeFolder(remembered || App.getDocumentsPath() + "/Ropeway/Exports", kind);
+        return freeFolder(parent, kind);
     }
     folderEdit.text = suggested(kindNow());
     const browse = put(new DzPushButton(more));

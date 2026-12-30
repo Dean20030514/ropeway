@@ -199,9 +199,11 @@
         step("send" + k, function () {
             const t = Date.now();
             if (job.quick) {
-                // what the dialog saves when accepted; no pose control group adjustable, as in the other rounds
+                // the first round goes before the dialog was ever accepted (root plan item 134: it goes nevertheless, and
+                // says so), the second with what the dialog saves then; no pose control group adjustable, as in the
+                // other rounds
                 const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
-                st.setStringValue("folderParent", dir + "/quick-" + k);
+                if (k > 0) { st.setStringValue("folderParent", dir + "/quick-" + k); }
                 st.setStringValue("morphs", "");
                 st.setBoolValue("activeMorphs", false);
                 st.setBoolValue("hd", false);
@@ -211,7 +213,8 @@
                 st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
                 const s = new DzScript();
                 if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
-                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: contentDirs }]));
+                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: contentDirs,
+                    exports: dir + "/quick-" + k }]));
                 rec.folder = dir + "/quick-" + k + "/" + String(fig.getLabel());
                 rec.exported = new DzFile(rec.folder + "/manifest.json").exists();
             } else if (k === 0) {

@@ -32,8 +32,8 @@
 // (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
 // Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
 // { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
-// and, with poseOnly: true, its "Send Pose to Blender" (plan item 14.2): the settings the dialog saved last time, no
-// dialog (the dialog only when none were saved yet), and it sends as the dialog would; a pose goes to the folder's
+// and, with poseOnly: true, its "Send Pose to Blender" (plan item 14.2): the settings the dialog saved last time, or
+// those it starts with (said then), no dialog, and it sends as the dialog would; a pose goes to the folder's
 // " Pose" sibling, so the whole package stays as it was. What goes along that cannot be seen (the animation, every
 // camera) is in the progress window and the status line.
 // The report dialog is left out when the export and Blender's import went through without a warning
@@ -48,8 +48,8 @@
     const TITLE = "Send to Blender";
 
     // The dialog's options, null when the user closed it.
-    function ask(startPoseOnly) {
-        const d = dialog.build(dbb, settings, startPoseOnly);
+    function ask() {
+        const d = dialog.build(dbb, settings);
         return d.dlg.exec() ? d.accept() : null;
     }
 
@@ -117,7 +117,7 @@
         return "dForce took " + simulation.seconds + " s; its result stays in this scene (Clear Simulation Data removes it)";
     }
 
-    function report(r, opts) {
+    function report(r, opts, more) {
         if (!r.ok) {
             MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
             return;
@@ -168,6 +168,9 @@
         if (r.notes.length) {
             text += "\n\nNotes:\n" + link.warningLines(r.notes);
         }
+        if (more) {
+            text += "\n\n" + more;
+        }
         MessageBox.information(text, TITLE, "&OK");
     }
 
@@ -178,26 +181,30 @@
     const quickPose = quick && arg.poseOnly === true;
     // nothing selected: only the scene's cameras and lights can go, when the one-click send's saved settings (or the
     // dialog) say so
-    const asks = !quick || !dialog.hasSaved(settings);
-    const sceneAll = (dbb.sceneCameras().length && (asks || settings.getBoolValue("allCameras", false)))
-        || (dbb.sceneLights().length && (asks || settings.getBoolValue("allLights", false)));
+    const standard = quick && !dialog.hasSaved(settings)
+        ? "This went with the standard settings. To change them: File > Send To > Send to Blender..." : "";
+    const sceneAll = (dbb.sceneCameras().length && (!quick || settings.getBoolValue("allCameras", false)))
+        || (dbb.sceneLights().length && (!quick || settings.getBoolValue("allLights", false)));
     if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !sceneAll)) {
         MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a group, a camera or a light first.",
             TITLE, "&OK");
         return;
     }
-    const opts = preset || (asks ? ask(quick ? quickPose : undefined) : dialog.saved(dbb, settings, quickPose));
+    const opts = preset || (quick ? dialog.saved(dbb, settings, quickPose) : ask());
     if (!opts) {
         return;
     }
     if (quick && arg.mailbox) {
         opts.mailbox = arg.mailbox;
     }
+    if (quick && arg.exports) {
+        opts.folder = arg.exports + opts.folder.slice(opts.folder.lastIndexOf("/")); // tests: not the user's documents folder
+    }
     if (quick && arg.contentDirs) {
         opts.contentDirs = arg.contentDirs; // tests: their own folders instead of Daz's content directories
     }
     let result;
-    const along = asks ? "" : dialog.along(dbb, opts);
+    const along = quick ? dialog.along(dbb, opts) : "";
     const progress = !preset && App.showPrompts() ? dialog.openProgress(along) : null; // not for another script or -noPrompt
     setBusyCursor();
     try {
@@ -232,8 +239,9 @@
         result.notes.forEach(function (n) { print(TITLE + ": " + n); }); // for the log
         App.statusLine(TITLE + (along ? " (with " + along + ")" : "") + ": " + link.replyText(result.link.reply) + ". Exported in "
             + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
-            + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : ""), true);
+            + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : "")
+            + (standard ? ". " + standard : ""), true);
         return;
     }
-    report(result, opts);
+    report(result, opts, standard);
 })();

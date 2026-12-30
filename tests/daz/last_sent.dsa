@@ -81,7 +81,7 @@
         return groups;
     });
     step("whole", function () { // one group ticked alone
-        const w = dialog.build(dbb, settings, undefined);
+        const w = dialog.build(dbb, settings);
         w.widgets.poseGroups.forEach(function (g) { g.box.checked = g.key === MINE; });
         settle();
         const options = w.accept();
@@ -121,7 +121,7 @@
         return moved;
     });
     function update(kind) { // the dialog with that choice, accepted untouched
-        const w = dialog.build(dbb, settings, undefined);
+        const w = dialog.build(dbb, settings);
         w.widgets[kind].checked = true;
         settle();
         const shown = w.widgets.poseGroups.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; });
@@ -132,7 +132,7 @@
     }
     function checkUpdates(when) {
         // another choice in the meantime, as for another figure: everything but the group it was sent with
-        const w = dialog.build(dbb, settings, undefined);
+        const w = dialog.build(dbb, settings);
         w.widgets.poseGroups.forEach(function (g) { g.box.checked = g.key !== MINE; });
         settle();
         w.accept();
@@ -146,7 +146,7 @@
         c[when + "_quick_pose"] = quick.asSent && restOf(one.folder) === restOf(right.folder);
         c[when + "_pose"] = pose.asSent && pose.rest === restOf(right.folder) && same(pose.shown, [MINE]);
         c[when + "_shape"] = shape.asSent && same(shape.shown, [MINE]) && same(shape.sliders, [MINE]);
-        const back = dialog.build(dbb, settings, undefined);
+        const back = dialog.build(dbb, settings);
         settle();
         c[when + "_own_choice_kept"] = same(back.widgets.poseGroups.map(function (g) { return g.box.checked; }),
             groups.map(function (k) { return k !== MINE; }));

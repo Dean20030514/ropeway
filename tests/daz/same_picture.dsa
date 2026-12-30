@@ -72,7 +72,7 @@
         Scene.selectAllNodes(false);
         ["Floor", "Tall", "Low"].forEach(function (n) { Scene.findNode(n).select(true); });
         const before = nodes();
-        const d = dialog.build(dbb, settings, undefined);
+        const d = dialog.build(dbb, settings);
         d.widgets.picture.checked = true;
         for (let i = 0; i < 5; i++) { processEvents(); }
         const off = [d.widgets.cameras, d.widgets.lights, d.widgets.look].map(function (b) { return b.enabled; });

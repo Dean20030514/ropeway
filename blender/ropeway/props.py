@@ -108,9 +108,6 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
         raise PropError("Choose a package folder")
     else:
         content_dir, package_dir = "", os.path.abspath(package_dir)
-    active = context.view_layer.objects.active
-    if active is not None and active.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
     warnings += [f"{o.name} went to Daz as a prop before: this is another one, the one there stays as it is"
                  for o in sent_before(meshes)]
     stamp, taken, files, assets = time.strftime("%Y%m%d-%H%M%S"), set(), {}, []
@@ -180,7 +177,8 @@ def note_sent(objects):
 
 def export_props(context, objects, content_dir, package_dir, **options):
     """Write the props and the package. Returns a report dict."""
-    files, manifest, warnings = plan_props(context, objects, content_dir, package_dir, **options)
+    with exporter.edits_in_mesh(context):
+        files, manifest, warnings = plan_props(context, objects, content_dir, package_dir, **options)
     exporter.write_export(files, manifest, package_dir)
     note_sent(objects)
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings}

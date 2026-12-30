@@ -23,13 +23,17 @@ And root plan item 109:
 
 11. the import dialog asks first whether the package comes in as new or updates figures; what does not matter is off;
 12. the export dialogs keep their folders folded away, but for one that cannot be used, which is shown with why;
-13. one-click Send to Daz names the other sculpted keys that Daz Studio does not have as they are.
+13. (root plan item 134 now) one-click Send to Daz sends every sculpted key that Daz Studio does not have as it is, and
+    names those that stay: muted ones, one that would replace another, all of them on a mesh Daz cannot take a morph for;
+14. the clothing dialog asks for the figure only when there are several, and lists figures only;
+15. after a send, a refused one too, the mesh is in Sculpt or Edit mode again, and pose mode is never left.
 
 Run: cargo xtask blender-run --version all tests/blender/test_send_details_synth.py
 No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
+import json
 import os
 import sys
 import tempfile
@@ -246,10 +250,10 @@ def refused_or_asked(tmp, checks, info):
 
 
 PER_OBJECT = {"dbb_to_daz": ("content_dir", "package_dir", "shape_key", "pose_name", "export_pose", "bake_detail",
-                             "frame_start", "frame_end"),
+                             "group", "frame_start", "frame_end"),
               "dbb_clothing_to_daz": ("content_dir", "package_dir", "figure"),
               "dbb_cameras_to_daz": ("package_dir", "frame_start", "frame_end")}
-REMEMBERED = {"dbb_to_daz": ("group", "animation", "scene_range", "map_size", "send", "cameras"),
+REMEMBERED = {"dbb_to_daz": ("animation", "scene_range", "map_size", "send", "cameras"),
               "dbb_clothing_to_daz": ("projection", "save_asset", "smoothing", "content_type", "send"),
               "dbb_cameras_to_daz": ("animation", "scene_range", "send")}
 
@@ -296,7 +300,7 @@ def dialog_of(op, **values):
             for p in rna.properties:
                 if p.identifier != "rna_type":
                     setattr(self, p.identifier, values.get(p.identifier, getattr(p, "default", "")))
-            self.keys, self.reports = Items(), []
+            self.keys, self.figures, self.reports = Items(), Items(), []
             self.properties = types.SimpleNamespace(is_property_set=lambda k: k in values)
 
         def report(self, kind, text):
@@ -339,8 +343,9 @@ class Drawn(Layout):
         if part is not None:
             self.off.append(name)
 
-    def prop_search(self, _data, name, *_a, **_k):
+    def prop_search(self, _data, name, _where, items, *_a, **_k):
         self.shown.append(name)
+        self.shown.append(f"from {items}")
 
     def template_list(self, _kind, _id, _data, name, *_a, **_k):
         self.shown.append(name)
@@ -422,7 +427,7 @@ def clothing_folded(tmp, checks, info):
     info["clothing_dialog"] = closed, opened
     checks["clothing_advanced_is_folded"] = "closed at first" in closed and not folded & set(closed)
     checks["clothing_advanced_has_it_all"] = folded <= set(opened) and len(closed) + len(folded) == len(opened) \
-        and {"figure", "content_type", "content_dir", "save_asset", "send"} <= set(closed)
+        and {"content_type", "content_dir", "save_asset", "send"} <= set(closed)
 
 
 def import_dialog(_tmp, checks, info):
@@ -511,40 +516,167 @@ def folders_folded(tmp, checks, info):
     checks["props_need_it_only_to_be_saved"] = "content_dir" not in shown and "content_dir" in drawn(cls, dialog)
 
 
-def keys_not_sent(tmp, checks, info):
+def one_click(obj, key=None):
+    """Send to Daz clicked with `obj` active, and its shape key `key`: ({"level", "text"} of what it says at the end, the
+    morphs and other assets of the package, {} when none was written)."""
+    daz, link = module("daz"), module("link")
+    said, sent, real = [], {}, (daz._say, link.send_to_daz)
+    daz._say = lambda _op, level, text, _warnings=(): said.append({"level": level, "text": text})
+
+    def send(_root, manifest, **_k):
+        with open(manifest, encoding="utf-8") as f:
+            for a in json.load(f)["assets"]:
+                sent.setdefault(a["type"], []).append(a["name"])
+        return "pending", "It waits."
+    link.send_to_daz = send
+    bpy.context.view_layer.objects.active = obj
+    if key is not None:
+        obj.active_shape_key_index = obj.data.shape_keys.key_blocks.find(key)
+    try:
+        bpy.ops.export_scene.dbb_send_to_daz()
+    except RuntimeError:
+        pass  # an error it reported
+    finally:
+        daz._say, link.send_to_daz = real
+    return said[-1] if said else {}, sent
+
+
+def cube_to_send(tmp, name):
     importer = fresh()
-    r = imported(importer, os.path.join(tmp, "cube-one-click"), synth.cube_figure_package())
-    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    r = imported(importer, os.path.join(tmp, f"cube-{name}"), synth.cube_figure_package())
+    content = os.path.join(tmp, f"content-{name}")
+    os.makedirs(content)
+    bpy.context.preferences.addons[_ext.MODULE].preferences.content_dir = content
+    return bpy.data.objects[r["objects"]["CubeFigure"]["object"]], bpy.data.objects[r["armatures"]["CubeFigure"]]
+
+
+def keys_at_once(tmp, checks, info):
+    mesh, _arm = cube_to_send(tmp, "one-click")
     for i, name in enumerate(("Smile", "Frown", "Blink")):
         mesh.shape_key_add(name=name, from_mix=False).points[8].co.z += 0.01 * (i + 1)
-    bpy.context.view_layer.objects.active = mesh
-    content = os.path.join(tmp, "content-one-click")
-    os.makedirs(content)
-    daz, link = module("daz"), module("link")
-    bpy.context.preferences.addons[_ext.MODULE].preferences.content_dir = content
     keys = mesh.data.shape_keys.key_blocks
+    keys["Blink"].mute = True
+    seen = info["one_click"] = {}
 
-    def click(name):
-        said, real = [], (daz._say, link.send_to_daz)
-        daz._say = lambda _op, _level, text, _warnings=(): said.append(text)
-        link.send_to_daz = lambda _root, _manifest, **_k: ("pending", "It waits.")
-        mesh.active_shape_key_index = keys.find(name)
-        try:
-            Reports(daz.DBB_OT_send_to_daz).run()
-        finally:
-            daz._say, link.send_to_daz = real
-        return said
-
-    was = [click("Smile"), click("Frown"), click("Smile")]
+    def click(what, key):
+        said, sent = one_click(mesh, key)
+        seen[what] = said.get("text", ""), sorted(sent.get("morph", []))
+        return seen[what]
+    text, morphs = click("first", "Smile")
+    checks["all_that_are_new_go"] = morphs == ["Frown", "Smile"]
+    checks["says_what_went_and_what_stayed"] = "morph Smile, morph Frown" in text \
+        and "Not sent, as they are muted: Blink. It waits." in text
+    text, morphs = click("again", "Basis")
+    checks["what_daz_has_stays"] = morphs == [] and "pose" in text
+    checks["the_active_one_goes_again"] = click("active", "Smile")[1] == ["Smile"]
     keys["Frown"].points[3].co.x += 0.002
-    was.append(click("Smile"))
-    was += [click("Blink"), click("Frown"), click("Smile")]
-    info["one_click"] = was
-    rest = " (Send with Options... sends several shape keys). It waits."
-    ends = [t[-1].partition("one-click. ")[2] for t in was]
-    checks["one_click_names_what_stays"] = all(len(t) == 1 for t in was) and ends == [
-        "Not sent: Frown, Blink" + rest, "Not sent: Blink" + rest, "Not sent: Blink" + rest, "Not sent: Frown, Blink" + rest,
-        "Not sent: Frown" + rest, "It waits.", "It waits."]
+    checks["a_changed_one_goes"] = click("changed", "Basis")[1] == ["Frown"]
+    checks["muted_stays_when_active"] = click("muted", "Blink")[1] == []
+    keys["Blink"].mute = False
+    text, morphs = click("shown", "Basis")
+    checks["shown_again_it_goes"] = morphs == ["Blink"] and "Not sent" not in text
+    # two that become one name in Daz Studio: the first goes, the pose too, and the result says why the other does not
+    for name in ("A.b", "A b"):
+        mesh.shape_key_add(name=name, from_mix=False).points[2].co.y += 0.01
+    text, morphs = click("one_name", "Basis")
+    checks["one_name_does_not_stop_the_rest"] = len(morphs) == 1 and "both become" not in text and "rename one" in text
+    # a mesh with another vertex: no morph can go, the pose still does; the active key is refused as before
+    keys["Frown"].points[3].co.x += 0.002
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    bm.verts.new((0.0, 0.0, 0.0))
+    bm.to_mesh(mesh.data)
+    bm.free()
+    text, morphs = click("other_mesh", "Basis")
+    checks["the_pose_of_a_changed_mesh_goes"] = morphs == [] and "Wrote" in text and "Not sent: " in text \
+        and "vertices" in text
+    text, morphs = click("other_mesh_active", "Frown")
+    checks["the_active_one_is_refused"] = morphs == [] and "Wrote" not in text and "vertices" in text
+
+
+def modes_kept(tmp, checks, info):
+    mesh, arm = cube_to_send(tmp, "modes")
+    mesh.shape_key_add(name="Smile", from_mix=False)
+    keys = mesh.data.shape_keys.key_blocks
+    exporter = module("exporter")
+
+    def enter(obj, mode):
+        for o in bpy.context.view_layer.objects.selected:
+            o.select_set(False)
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        bpy.ops.object.mode_set(mode=mode)
+    seen = info["modes"] = {}
+    for n, mode in enumerate(("SCULPT", "EDIT")):
+        keys["Smile"].points[8].co.z += 0.01
+        mesh.active_shape_key_index = keys.find("Smile")
+        enter(mesh, mode)
+        if mode == "EDIT":  # a change that is only in Edit mode's own mesh
+            bm = bmesh.from_edit_mesh(mesh.data)
+            bm.verts.ensure_lookup_table()
+            bm.verts[3].co.x += 0.02
+            bmesh.update_edit_mesh(mesh.data)
+        said, sent = one_click(mesh)
+        seen[mode] = [said.get("text"), sent, mesh.mode]
+        checks[f"{mode.lower()}_goes_and_stays"] = sent.get("morph") == ["Smile"] and mesh.mode == mode
+        # refused half-way: back in the mode as well
+        real, exporter.plan_export = exporter.plan_export, lambda *_a, **_k: (_ for _ in ()).throw(OSError("planted"))
+        try:
+            said, sent = one_click(mesh)
+        finally:
+            exporter.plan_export = real
+        seen[f"{mode} refused"] = [said.get("text"), sent, mesh.mode]
+        checks[f"{mode.lower()}_stays_when_refused"] = "planted" in said.get("text", "") and not sent and mesh.mode == mode
+        bpy.ops.object.mode_set(mode="OBJECT")
+    checks["the_edit_went"] = abs(keys["Smile"].points[3].co.x - keys["Basis"].points[3].co.x - 0.02) < 1e-6 \
+        and exporter.unsent_keys(mesh) == []
+    # the sculpt on the Basis becomes a key: one undo step, made in Object mode, and the mode as it was
+    mesh.active_shape_key_index = 0
+    for points in (keys["Basis"].points, mesh.data.vertices, keys["Smile"].points):
+        points[5].co.z += 0.03
+    enter(mesh, "SCULPT")
+    said, sent = one_click(mesh)
+    seen["basis"] = [said.get("text"), sent, mesh.mode, [k.name for k in keys]]
+    checks["basis_sculpt_goes_and_stays"] = len(sent.get("morph", [])) == 1 and mesh.mode == "SCULPT" and keys[-1].name == sent["morph"][0]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # posing: the mode is not touched at all
+    enter(arm, "POSE")
+    left = []
+    told = lambda scene, *_a: left.append(arm.mode)  # noqa: E731
+    bpy.app.handlers.depsgraph_update_post.append(told)
+    try:
+        said, sent = one_click(arm)
+    finally:
+        bpy.app.handlers.depsgraph_update_post.remove(told)
+    seen["POSE"] = [said.get("text"), sent, arm.mode, left[:5]]
+    checks["pose_mode_is_not_left"] = "pose" in sent and arm.mode == "POSE" and set(left) <= {"POSE"}
+
+
+def figure_asked(tmp, checks, info):
+    importer = fresh()
+    me = bpy.data.meshes.new("Scarf")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    scarf = bpy.data.objects.new("Scarf", me)
+    bpy.context.scene.collection.objects.link(scarf)
+    seen = info["figure_asked"] = []
+
+    def shown():
+        bpy.context.view_layer.objects.active = scarf
+        cls, op = dialog_of("DBB_OT_export_clothing", kind="clothing")
+        names = drawn(cls, op)
+        seen.append([names, op.figure, [i.name for i in op.figures], op.layout.labels])
+        return seen[-1]
+    names, _figure, _list, labels = shown()
+    checks["none_is_said"] = "figure" not in names and any("No figure from Daz Studio" in t for t in labels)
+    made = [imported(importer, os.path.join(tmp, f"asked-{n}"), p) for n, p in enumerate(
+        (synth.cube_figure_package(shirt=True), synth.person_package()))][0]
+    arm = made["armatures"]["CubeFigure"]
+    person = next(o.name for o in bpy.data.objects if o.type == "ARMATURE" and o.name != arm)
+    names, _figure, among, _labels = shown()
+    checks["several_are_a_list_of_figures"] = "from figures" in names and sorted(among) == sorted([arm, person])
+    bpy.data.objects.remove(bpy.data.objects[person])
+    names, figure, among, labels = shown()
+    checks["one_is_not_asked"] = "figure" not in names and figure == arm and among == [arm] and f"For {arm}" in labels
 
 
 def second_figure(tmp, checks, info):
@@ -656,7 +788,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for step in (warnings_shown, rigify_selected, daz_key_active, refused_or_asked, not_remembered, window_with_a_view,
                      shared_mesh_material, several_keys, clothing_folded, second_figure, import_dialog, folders_folded,
-                     keys_not_sent):
+                     keys_at_once, modes_kept, figure_asked):
             try:
                 step(tmp, checks, info)
             except Exception:

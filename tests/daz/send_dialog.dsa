@@ -65,7 +65,7 @@
     });
 
     step("dialog", function () {
-        const d = dialog.build(dbb, settings, undefined);
+        const d = dialog.build(dbb, settings);
         const w = d.widgets;
         const looks = {};
         function look(name) {
@@ -160,7 +160,7 @@
     step("shape", function () {
         const mail = dir + "/shape-mail";
         function send(update) { // the dialog accepted as a user leaves it, then Send to Blender with what it gives
-            const d = dialog.build(dbb, settings, undefined);
+            const d = dialog.build(dbb, settings);
             if (update) { d.widgets.shape.checked = true; }
             settle();
             const o = d.accept();

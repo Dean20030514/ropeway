@@ -133,9 +133,10 @@ TRANSLATIONS = {
     "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)":
         "让 DAZ Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
     "Send to Daz": "发送到 DAZ",
-    ("Export the active shape key and the pose (a mesh made in Blender: as clothing or a prop; cameras: as cameras) "
-     "to Daz Studio and ask it to load them"):
-        "把当前形态键和姿势（Blender 里做的网格则作为服装或道具，相机则作为相机）导出到 DAZ Studio 并让它载入",
+    ("Export the shape keys Daz Studio does not have as they are now (muted ones stay here) and the pose, and ask it to "
+     "load them. A mesh made in Blender goes as clothing or a prop, cameras as cameras"):
+        "把 DAZ Studio 里还没有或已经改过的形态键（静音的不发）和姿势导出，并让它载入。"
+        "Blender 里做的网格作为服装或道具发送，相机作为相机发送",
     "Selected Cameras": "选中的相机",
     "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them":
         "同时发送选中的相机：DAZ Studio 更新同名的相机，没有就新建",
@@ -662,6 +663,15 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
         except rollback.Failed as e:  # said in the UI instead of a traceback
             _say(self, "ERROR", str(e))
             return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
+        try:
+            self._came_in(context, snapshot, folder, result, first)
+        except Exception as e:  # it is in the scene all the same: FINISHED, so one step takes it back
+            link.show_message(link.unfinished(e), failed=True)
+            _say(self, "WARNING", link.unfinished(e))
+        return {"FINISHED"}
+
+    def _came_in(self, context, snapshot, folder, result, first):
+        """What follows an import, and what is said of it."""
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
             for name in result.get("armatures", {}).values():
                 if name in bpy.data.objects:
@@ -681,7 +691,6 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
         warnings, notes = importer.two_kinds(result)
         link.show_message(done, warnings, notes, asks=asks)
         _say_import(self, True, done, warnings, notes)
-        return {"FINISHED"}
 
 
 def _import_request(op, request):
@@ -739,6 +748,10 @@ class DBB_KeyToSend(bpy.types.PropertyGroup):
     """A shape key in the list of Export to Daz: its name, and whether it goes"""
 
     send: BoolProperty(name="Send", description="Write this shape key as a Daz morph")
+
+
+class DBB_FigureToDress(bpy.types.PropertyGroup):
+    """A figure the clothing can be for, in the list of Export Clothing: the name of its armature"""
 
 
 class DBB_UL_keys_to_send(bpy.types.UIList):
@@ -924,13 +937,14 @@ def _send(op, export, package_dir, send, content_dir, note="", refused=str):
     before = sent.marks(bpy.data.objects)
     package_dir = bpy.path.abspath(package_dir).rstrip("\\/")
     try:
-        result = export(link.free_folder(package_dir) if package_dir else "")
+        with exporter.edits_in_mesh(bpy.context):  # an undo step `export` adds is one in Object mode
+            result = export(link.free_folder(package_dir) if package_dir else "")
     except Exception as e:  # every refusal is a message, not a traceback
         _say(op, "ERROR", refused(e))
         return {"CANCELLED"}
-    names = ", ".join([WRITTEN[a["type"]].format(a["target_label"] if a["type"] == "prop" else a["name"])
-                       for a in result["assets"]]
-                      + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])])
+    names = some([WRITTEN[a["type"]].format(a["target_label"] if a["type"] == "prop" else a["name"])
+                  for a in result["assets"]]
+                 + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])], 12)
     if result["assets"] and content_dir is not None:
         names = f"{names} into {content_dir}"
     manifest = os.path.join(result["package"], "manifest.json")
@@ -1018,6 +1032,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     figure: StringProperty(
         name="Daz Figure", description="The Daz figure the clothing is for (an imported figure at its rest pose)",
         options={"SKIP_SAVE"})
+    figures: CollectionProperty(type=DBB_FigureToDress, options={"SKIP_SAVE", "HIDDEN"})
     projection: EnumProperty(name="Weight Projection", default="figure", items=list(clothing.PROJECTIONS),
                              description="Where Daz takes the clothing's bone weights from")
     save_asset: BoolProperty(
@@ -1052,6 +1067,9 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         obj = context.active_object
         fig = clothing.default_figure(context, obj)
         self.start_from({"figure": fig.name if fig is not None else ""})
+        if not self.figures:
+            for o in clothing.figures(context):
+                self.figures.add().name = o.name
         prefs = _prefs(context)
         fig = bpy.data.objects.get(self.figure)
         defaults = None
@@ -1069,7 +1087,12 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
             self.draw_props(context, layout)
             return
         self.draw_folders(layout)
-        layout.prop_search(self, "figure", context.scene, "objects")
+        if len(self.figures) > 1:
+            layout.prop_search(self, "figure", self, "figures")
+        elif self.figures and self.figure:  # nothing to choose
+            draw_text(layout, context, f"For {self.figure}", "ARMATURE_DATA")
+        else:
+            draw_text(layout, context, "No figure from Daz Studio is in this scene: send it as a prop", "ERROR")
         layout.prop(self, "content_type")
         layout.prop(self, "save_asset")
         layout.prop(self, "send")
@@ -1140,7 +1163,7 @@ class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
             shown.pose_position = was
             context.view_layer.update()
         if "FINISHED" in done and link.at_rest() is chosen:  # written, not sent: the refusal is no news any more
-            link.dismiss()
+            link.no_message()
         return done
 
 
@@ -1225,7 +1248,7 @@ def _run(op, export, *how, **options):
 
 
 class DBB_OT_send_to_daz(bpy.types.Operator):
-    """Export the active shape key and the pose (a mesh made in Blender: as clothing or a prop; cameras: as cameras) to Daz Studio and ask it to load them"""
+    """Export the shape keys Daz Studio does not have as they are now (muted ones stay here) and the pose, and ask it to load them. A mesh made in Blender goes as clothing or a prop, cameras as cameras"""
 
     bl_idname = "export_scene.dbb_send_to_daz"
     bl_label = "Send to Daz"
@@ -1253,13 +1276,13 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return _run(self, bpy.ops.export_scene.dbb_to_daz, "INVOKE_DEFAULT", True)
         if d["left_out"]:
             _say(self, "INFO", d["left_out"])
-        more = [k for k in exporter.unsent_keys(exporter.figure_parts(context.active_object)[0]) if k != d["shape_key"]]
-        note = f"Not sent: {some(more, 3)} (Send with Options... sends several shape keys)" if more else ""
+        keys, left = exporter.keys_at_once(exporter.figure_parts(context.active_object)[0], d["shape_key"],
+                                           d["bake_detail"])
         return _run(
             self, bpy.ops.export_scene.dbb_to_daz, "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"],
-            shape_key=d["shape_key"], export_pose=d["export_pose"], pose_name=d["pose_name"],
+            keys=[{"name": k, "send": True} for k in keys], export_pose=d["export_pose"], pose_name=d["pose_name"],
             bake_detail=d["bake_detail"], animation=False, basis=bool(d["basis_name"]), basis_name=d["basis_name"],
-            send=True, note=note)
+            send=True, note="; ".join(left))
 
 
 def _options_dialog(context):
@@ -2060,7 +2083,7 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_engine.bl_idname, text="Daz Figure for Unity or Unreal (.fbx)")
 
 
-CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
+CLASSES = (DBB_KeyToSend, DBB_FigureToDress, DBB_UL_keys_to_send,
            DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_old, DBB_OT_keep_both,
            DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_clothing_at_rest,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_dismiss, DBB_OT_use_cycles,

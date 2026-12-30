@@ -212,6 +212,48 @@ def added_again(tmp, checks, info):
     info["added_again_cm"] = err
 
 
+def failed(tmp, checks, info):
+    """Rigify fails while the figure still follows a rig that was deleted in the 3D viewport: everything is as it was (root
+    plan item 134). Then it works, and the new rig has the deleted one's names."""
+    p = Person(write(tmp, "failed", synth.genesis_person_package("genesis9")))
+    p.pose(3)
+    rig = p.add()
+    named = sorted((o.name, o.data.name) for o in bpy.data.objects if o.type == "ARMATURE")
+    meta = p.rr.metarig_of(rig)
+    activate(rig)
+    meta.hide_set(False)
+    meta.select_set(True)
+    bpy.ops.object.delete()
+    bpy.context.view_layer.update()
+
+    def state():
+        return [(pb.name, c.name, c.target and c.target.name, c.subtarget) for pb in p.arm.pose.bones for c in pb.constraints
+                if c.name.startswith(p.rr.CONSTRAINT)], \
+            sorted((o.name, o.data.name) for o in bpy.data.objects if o.type == "ARMATURE"), p.shown((1,))
+    was, real = state(), p.rr.generate
+
+    def planted(context, made):
+        real(context, made)
+        raise p.rr.RigifyError("planted")
+
+    p.rr.generate = planted
+    activate(p.mesh)
+    try:
+        bpy.ops.object.dbb_add_rigify()
+        said = ""
+    except RuntimeError as e:
+        said = str(e)
+    finally:
+        p.rr.generate = real
+    now = state()
+    info["failed"] = {"said": said, "bound": len(was[0]), "armatures": [was[1], now[1]], "off_cm": off(now[2], was[2])}
+    checks["failed_says_why"] = "planted" in said
+    checks["failed_leaves_the_binding"] = len(was[0]) > 20 and now[0] == was[0] and off(now[2], was[2]) < TOL_CM
+    checks["failed_leaves_the_names"] = now[1] == was[1] and set(was[1]) < set(named)  # the metarig is deleted
+    p.add()
+    checks["then_the_names_are_the_new_ones"] = state()[1] == named
+
+
 def deleted(tmp, checks, info):
     """The rig deleted in the 3D viewport. Rigify's metarig points at its rig, a real user, so X takes the rig out of the
     scene but not out of the file, where the constraints go on reading it."""
@@ -432,7 +474,7 @@ def scales(tmp, checks, info):
 def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(prefix="dbb-again-") as tmp:
-        for part in (again, added_again, deleted, out_of_reach, copied_alone, names, not_taken_over, scales):
+        for part in (again, added_again, deleted, failed, out_of_reach, copied_alone, names, not_taken_over, scales):
             try:
                 part(tmp, checks, info)
             except Exception as e:  # noqa: BLE001  (the other parts still say what they find)

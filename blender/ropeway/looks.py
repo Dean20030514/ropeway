@@ -61,6 +61,11 @@ def _settings(struct, deep=True):
     return out
 
 
+def settings(struct):
+    """The settings of a modifier or a data-block, as plain values."""
+    return _settings(struct)
+
+
 def state(mat):
     """What the material `mat` is made of, as plain values: its settings and its nodes, each with its type, settings and
     inputs: identifier -> a value, or {"from": [index of a node, identifier of its output]}."""

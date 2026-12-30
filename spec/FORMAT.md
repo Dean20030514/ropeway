@@ -186,11 +186,11 @@ Block before anything else, so the record tables, the rules and every program af
 - Setting every `shape` Morph's shape key to its `value` and every `corrective` and `expression` one to its control's
   value less its `base` in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before
   skinning.
-- Blender keeps 63 bytes of a shape key's name (UTF-8). A reader gives a longer `Morph.name` the first 54 bytes, less a
-  character they cut in two, then `~` and the first 8 digits of the SHA-1 of the whole name, wherever a package names the
-  morph (`morphs`, `sculpts`, `AnimatedChannel.morph`; `package::read_package`, `sliders::property_name`; root plan item
-  145). The same morph has the same name in every package, two that start alike have two, and what drives the shape key
-  finds it.
+- Blender keeps 63 bytes of a shape key's name (UTF-8). In the place of a longer `Morph.name` a reader has its first 54
+  bytes, less a character they cut in two, then `~` and the first 8 digits of the SHA-1 of the whole name, and so for
+  `AnimatedChannel.morph` (`package::read_package`, `sliders::property_name`; root plan item 145). The same morph has the
+  same name in every package, two that start alike have two, and what drives the shape key finds it. A morph that
+  `Object.sculpts` lists keeps its name: Blender knows by it which of the user's shape keys it is (see "Sculpts").
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 

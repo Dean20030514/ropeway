@@ -186,8 +186,9 @@ fn curve(keys: &F::F<Vec<F::Key>>, interpolation: &F::F<Interp>) -> Result<Value
 
 // ------------------------------------------------------------------ names and pictures
 
-/// What Unreal puts `_` in the place of when it imports a name (its InterchangeHelper and NameTypes, 5.9)
-const UNREAL_REPLACES: &str = " \"',/.:|&!~@#(){}[]=;^%$`\n\r\t";
+/// What Unreal puts `_` in the place of when it imports a name (its InterchangeHelper and NameTypes, 5.9); the last five
+/// when it makes the material's asset (InterchangeTaskImportObject)
+const UNREAL_REPLACES: &str = " \"',/.:|&!~@#(){}[]=;^%$`\n\r\t\\*?<>";
 
 /// What a file for the engine calls the `n`th thing of the name `name`: with a number from the second on, cut to `room`
 /// bytes of UTF-8 with it, and for Unreal without the characters it replaces
@@ -835,7 +836,8 @@ mod tests {
         assert_eq!(name_in_file("Smile Full Face", 2, true, 63), "Smile_Full_Face_2");
         assert_eq!(name_in_file("a\"b'c,d/e.f:g|h&i!j~k@l#m(n)o{p}q[r]s=t;u^v%w$x`y\tz-1_\u{7b11}", 1, true, 63),
                    "a_b_c_d_e_f_g_h_i_j_k_l_m_n_o_p_q_r_s_t_u_v_w_x_y_z-1_\u{7b11}");
-        assert_eq!(name_in_file("a.b:c", 1, false, 63), "a.b:c");
+        assert_eq!(name_in_file(r"a\b*c?d<e>f", 1, true, 63), "a_b_c_d_e_f");
+        assert_eq!(name_in_file("a.b:c?", 1, false, 63), "a.b:c?");
         // 63 bytes: 21 characters of three; with a number one fewer, as " 2" takes two bytes
         let long = "\u{7b11}".repeat(30);
         assert_eq!(name_in_file(&long, 1, false, 63), "\u{7b11}".repeat(21));

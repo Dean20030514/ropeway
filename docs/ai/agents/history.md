@@ -131,6 +131,7 @@
 - **第 142 项** 一键发送不再把 Genesis 9 名字里带 `-` 的 13 个自带表情当成雕刻送回去。全文 `archive/plan-142.md`
 - **第 143 项** 互传的 8 处：连发两次时的位置、「Load All」各归各的人物、换衣服时保住挂在上面的东西、道具的文件名、复制品、同名物体、改名后的形态键、动态拓扑的提示。全文 `archive/plan-143.md`
 - **第 144 项** AI 工具：中途失败时真的退回原样（曲线、旋转、没打关键帧的数值），驱动器或动画占着的属性不再报成功，贴图按实际用途判断颜色还是数据。全文 `archive/plan-144.md`
+- **第 145 项** 引擎导出：带顶点组的修正形态照权重导出，同名材质分得开，叫 root 的骨骼改名；嵌套太深的 JSON 报错而不是让 Blender 退出；超过 63 字节的形变名照样能动。全文 `archive/plan-145.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

@@ -1,7 +1,7 @@
 # A figure for a game engine (version 1)
 
 What **File > Export > Daz Figure for Unity or Unreal** writes (`blender/ropeway/engine.py`, `crates/dbb-format/src/engine.rs`,
-root plan items 114, 115, 119 and 139): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
+root plan items 114, 115, 119, 139 and 145): an FBX file and, next to it, `<name>.correctives.json`, which says what drives the corrective
 shapes, and with pictures (2K unless told otherwise) `<name>.materials.json` and the folder `Textures`.
 `tests/blender/_engine.py` reads both the way described here, without the extension's code.
 
@@ -14,7 +14,7 @@ of the same name wrote and this one did not (for the other engine, without pictu
 material in the engine may still use it: the pictures the old `<name>.materials.json` lists, and that file itself when the new
 export has none. Deleted is only what bears a name as below in the folder `Textures`; whatever else the list says, a picture
 that another `*.materials.json` of the folder lists and one that an image in Blender shows stay. When one of these files
-cannot be read, nothing is deleted.
+cannot be read, nothing is deleted, and the report names that file where something would have been.
 
 ## The FBX file
 
@@ -22,7 +22,8 @@ cannot be read, nothing is deleted.
 - One armature object, `root`, holds everything. For Unity it is not turned and the data below it is Y up; for Unreal it
   is turned -90 degrees about X and the data below it is Z up.
 - Bones: Daz's, with Daz's names and parents, at rest, with no scale of their own; none of Ropeway's helper bones and no
-  `_end` bones. A bone's Y axis runs along it.
+  `_end` bones. A bone's Y axis runs along it. A bone called `root`, in whatever case, has a number (`root_2`), as the
+  armature is a node of that name: an engine and the script find a bone by its name. The JSON file has that name too.
 - The figure's shape is the one it has now, its shape sliders included. The pose is left out, and so are the values of the
   ARKit names and of the face and pose sliders (named in the report); in an animation, the bones they turn have them. A
   figure mirrored by a negative scale is refused.
@@ -61,8 +62,10 @@ cannot be read, nothing is deleted.
     others start from, is taken in whatever case.
   - Blender keeps 63 bytes of a name (UTF-8): a longer one is cut between two characters, with room for its number.
   - For Unreal, `_` stands for each character it replaces itself (a space, a tab, a line's end and
-    ``" ' , / . : | & ! ~ @ # ( ) { } [ ] = ; ^ % $ ` ``), a number comes after a `_` too, and names are told apart after that.
+    ``" ' , / . : | & ! ~ @ # ( ) { } [ ] = ; ^ % $ ` \ * ? < >``), a number comes after a `_` too, and names are told apart after that.
     The JSON files have the names of the FBX file.
+  - A corrective whose shape key has a vertex group moves each vertex by what it does times the vertex's weight there, as in
+    Blender; the file itself has no such weights (every value of `FullWeights` is 100).
   - An ARKit shape is what the figure shows with that name at 1, at rest: what the jaw, eye and lid bones it turns do to the
     skin is in it as a straight move. Halfway, `jawOpen` is therefore not quite where the turned jaw would be.
   - Shape sliders that scale or shift neighbouring bones differently leave the vertices between those bones off by a little
@@ -87,8 +90,11 @@ each of a few things. Blender's Cycles paints them (`blender/ropeway/engine_text
   file or another `*.materials.json` of the folder has that name, in whatever case. Unity looks for a model's pictures in a
   folder of this name.
 - A material of the file has the user's name, with a number where the file has that name already (the same material on another
-  mesh, painted or not). Unreal takes two materials for one whose names differ in case only, or in `.` and `_`: these count as
-  the same name. For Unreal the names are as those of the shapes above, of up to 255 bytes.
+  mesh, painted or not). Names that differ in case only count as the same, and for Unreal, where the names are as those of the
+  shapes above and of up to 255 bytes, so do those that differ in `.` and `_`. This holds without pictures too. An engine
+  would have to tell such materials apart itself: Unreal 5.9 calls the second `<name>_ncl_1`, which `<name>.materials.json`
+  does not say, and versions before the end of 2025 gave both the same one (from its source code, not tried).
+- Unreal uses a material of the same name that is in the folder already, not the file's: two figures go into a folder each.
 - A node that names no UV map reads the one that is rendered, as in Blender, in a group too.
 
 | Picture | Unity | Unreal |

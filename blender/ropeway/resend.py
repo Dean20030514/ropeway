@@ -334,7 +334,7 @@ def _put_keys(obj, rec, sums):
         if change in ("added", "rewritten"):
             kb, _made, entry = importer.put_shape_key(obj, mo, basis)
         if change == "added" and name in theirs:
-            sent.put_sculpt(obj, name, name, mo["value"], True)
+            sent.put_sculpt(obj, name, kb.name, mo["value"], True)  # Blender may have cut the name of its key
         if was is not None and mo["kind"] == "shape" and kb.path_from_id("value") not in driven:
             if abs(kb.value - float(was.get("value") or 0.0)) <= SAME:
                 kb.value = float(mo["value"])

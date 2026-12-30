@@ -245,11 +245,12 @@ def add_shape_keys(obj, rec, rest=None):
         return
     basis = arrays.blender_points(rest if rest is not None else rec["mesh"]["vertices"], double=True)
     obj.shape_key_add(name="Basis", from_mix=False)
-    obj["dbb_morphs"] = [put_shape_key(obj, mo, basis)[2] for mo in morphs]
+    put = {mo["name"]: put_shape_key(obj, mo, basis) for mo in morphs}
+    obj["dbb_morphs"] = [entry for _kb, _made, entry in put.values()]
     values = {mo["name"]: mo["value"] for mo in morphs}
     for s in rec.get("sculpts") or []:
-        if s["name"] in values:
-            sent.put_sculpt(obj, s["name"], s["name"], values[s["name"]], True)
+        if s["name"] in values:  # Blender may have cut the name of its key
+            sent.put_sculpt(obj, s["name"], put[s["name"]][0].name, values[s["name"]], True)
 
 
 # why a figure without the notes every import makes now (sent.py, store_formulas) is neither updated nor sent back

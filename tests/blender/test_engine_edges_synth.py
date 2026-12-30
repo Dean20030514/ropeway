@@ -19,6 +19,8 @@ tidy, each case in a scene of its own.
   this one does not, and names in its list that are not ours; faces and meshes whose material shows nothing; what pictures
   cannot have, pictures without a file, UV maps left out, keys on the body's shape; names of shapes, meshes and materials as
   both engines take them; nodes that name no UV map; one control id with two formulas.
+- Plan item 145, read back from the files: correctives whose shape key has a vertex group; names of materials that are one
+  for an engine, without pictures; a bone called `root`; a list of pictures that cannot be read, 20,000 levels deep too.
 
 Run: cargo xtask blender-run --version all tests/blender/test_engine_edges_synth.py
 No Daz content involved (crates/dbb-synth).
@@ -53,16 +55,17 @@ def case(f):
 
 
 class Cube:
-    """The cube figure with a geograft and a shirt, in an empty scene"""
+    """The cube figure with a geograft and a shirt, in an empty scene; `change`: what to make of the package's JSON"""
 
-    def __init__(self, tmp, name):
+    def __init__(self, tmp, name, change=str):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.importer = _ext.install()
         self.engine = importlib.import_module(_ext.MODULE + ".engine")
         self.importer.arkit.TABLES["Genesis9"] = TABLE
         self.folder = os.path.join(tmp, name)
         source = os.path.join(self.folder, "package")
-        package.write_package(source, *synth.cube_figure_package(sliders=True, graft=True, shirt=True))
+        whole = synth.cube_figure_package(sliders=True, graft=True, shirt=True)
+        package.write_package(source, *json.loads(change(json.dumps(whole))))
         r = self.importer.import_package(source, bpy.context)
         self.rig = bpy.data.objects[r["armatures"]["CubeFigure"]]
         self.body, self.cap, self.shirt = (bpy.data.objects[r["objects"][i]["object"]]
@@ -74,8 +77,8 @@ class Cube:
         self.rig.update_tag()
         bpy.context.view_layer.update()
 
-    def key(self):
-        pb = self.rig.pose.bones["upper"]
+    def key(self, bone="upper"):
+        pb = self.rig.pose.bones[bone]
         for f, a in ((1, 5), (4, 60)):
             pb.rotation_euler[0] = math.radians(a)
             pb.keyframe_insert("rotation_euler", frame=f)
@@ -225,6 +228,28 @@ def mesh_called_root(c, info):
     names = [m["name"] for m in r["meshes"]] if isinstance(r, dict) else []
     info["names"] = names
     return {"exports": len(names) == 2, "scene": same and c.shirt.name == "root"}
+
+
+@case
+def bone_called_root(c, info):
+    """The armature is a node of that name already: an engine finds its bones by their names"""
+    c = Cube(c.folder, "renamed", lambda text: text.replace('"upper"', '"root"').replace('"upper:', '"root:'))
+    c.key("root")
+    out = {"means something": "dbb_center" in c.rig.data.bones["root"]}
+    for target in ("UNITY", "UNREAL"):
+        r, same = c.quiet(info, target=target, animation=True)
+        file, data = E.File(r["path"]), E.load(r["correctives"])
+        listed = {b["name"] for b in data["bones"]}
+        read = {i["bone"] for x in data["controls"] for i in x["inputs"] if "bone" in i}
+        skin = {bone for bone, *_ in file.meshes[c.body.name]["skin"]}
+        turns = {round(v, 1) for a in "XYZ" for v in file.curves.get(("root_2", "Lcl Rotation", a), {}).values()}
+        info[target] = [file.bones, sorted(listed), sorted(read), sorted(skin), sorted(turns)]
+        out[f"{target}: a node of its own"] = file.bones == {"lower": "root", "root_2": "lower", "tip": "root_2",
+                                                             "flap": "root_2"} and file.nodes["root"]["parent"] is None
+        out[f"{target}: it has its skin and its keys"] = "root_2" in skin and "root" not in skin and len(turns) > 2
+        out[f"{target}: the same in both files"] = "root_2" in read and read <= listed <= set(file.bones)
+        out[f"{target}: scene"] = same
+    return out
 
 
 # ------------------------------------------------------------------ what Blender shows
@@ -709,8 +734,23 @@ def nothing_deleted_in_doubt(c, info):
     write(c, "Other.materials.json", "{")  # nobody knows what it lists
     r2, same2 = c.quiet(info)
     info["files"] = sorted(files(c))
+    os.remove(os.path.join(c.folder, "Other.materials.json"))
+    write(c, "cube.materials.json", "[" * 20000)  # as deep as this it ended Blender before plan item 145
+    r3, same3 = c.quiet(info)
+    left = sorted(files(c))
+    c.path = os.path.join(c.folder, "another.fbx")
+    r4 = c.export()  # there is no earlier one of its name
+
+    def why(r):
+        return [w for w in r["warnings"] if "earlier export" in w]
+
+    info["said"] = [why(r2), why(r3), why(r4)]
+    text = "Nothing of the earlier export was deleted, as this cannot be read: "
     return {"a failed export": isinstance(r, c.engine.EngineError) and failed == before,
-            "a list that cannot be read": r2["removed"] == [] and set(before) <= set(info["files"]), "scene": same and same2}
+            "a list that cannot be read": r2["removed"] == [] and set(before) <= set(info["files"]),
+            "its own list nested too deep": r3["removed"] == [] and set(before) <= set(left),
+            "said": info["said"] == [[text + "Other.materials.json"], [text + "cube.materials.json"], []],
+            "scene": same and same2 and same3}
 
 
 def whole(file, mesh):
@@ -917,6 +957,73 @@ def mesh_named_as_its_shapes_begin(c, info):
         out[f"{target}: nothing to take off"] = bool(over["shirt"]) and not [
             s for x in file.meshes.values() for s in x["shapes"] if s.lower().startswith(x["deformer"].lower())]
         out[f"{target}: the others as they are"] = over[c.body.name] == c.body.name
+        out[f"{target}: scene"] = same
+    return out
+
+
+@case
+def correctives_with_a_vertex_group(c, info):
+    """Blender draws such a shape key times the weights of its group. ShirtFix moves the points 12 and 13 of the shirt's flap
+    by 2 cm: the first not at all, the second in full. BendFix moves the body's ring at half its height by 1 cm, and the
+    tip of the geograft, which has no such group: the ring by half"""
+    for o, key, weights in ((c.shirt, "ShirtFix", {12: 0.0, 13: 1.0}), (c.body, "BendFix", dict.fromkeys((4, 5, 6, 7), 0.5))):
+        group = o.vertex_groups.new(name="where it is drawn")
+        for v, w in weights.items():
+            group.add([v], w, "REPLACE")
+        o.data.shape_keys.key_blocks[key].vertex_group = group.name
+    c.update()
+
+    def at(o, v, up=0.0):  # where the point stands in Daz Studio's axes, in cm
+        x, y, z = o.data.shape_keys.key_blocks["Basis"].points[v].co
+        return 100.0 * x, 100.0 * z + up, -100.0 * y
+
+    def rows(its):  # those that move: Blender's exporter lists the points beside them too, whose normals change
+        its = (tuple(round(float(x), 3) for x in (*place, *move)) for place, move in its)
+        return sorted(row for row in its if any(row[3:]))
+
+    want = {"ShirtFix": [(at(c.shirt, 13), (0.0, 0.0, 2.0))],
+            "BendFix": [*((at(c.body, v), (0.0, 0.0, 0.5)) for v in (4, 5, 6, 7)),
+                        (at(c.cap, 4, up=2.5), (0.0, 0.0, 1.0))]}  # half of the 5 cm Stretch moves it by
+    out = {}
+    for target, axes in (("UNITY", lambda p: p), ("UNREAL", lambda p: (p[0], -p[2], p[1]))):  # Unreal's data is Z up
+        r, same = c.quiet(info, target=target)
+        file, got = E.File(r["path"]), {}
+        for o, key in ((c.shirt, "ShirtFix"), (c.body, "BendFix")):
+            m = file.meshes[o.name]
+            index, moves = m["shapes"][key]
+            got[key] = rows((m["verts"][v], move) for v, move in zip(index, moves))
+        channels = [e for e in E._child(E.parse_fbx.parse(r["path"])[0], b"Objects").elems
+                    if e.id == b"Deformer" and e.props[2] == b"BlendShapeChannel"]
+        full = {float(w) for e in channels for w in E._array(e, b"FullWeights")}
+        info[target] = [got, sorted(full)]
+        for key, its in want.items():
+            its = rows((axes(place), axes(move)) for place, move in its)
+            out[f"{target}: {key}"] = len(got[key]) == len(its) and float(np.abs(np.subtract(got[key], its)).max()) < 2e-3
+        out[f"{target}: the weights are in the shapes, not beside them"] = full == {100.0}
+        out[f"{target}: scene"] = same
+    return out
+
+
+@case
+def materials_as_in_blender(c, info):
+    """Without pictures: names that are one when an engine has replaced what it does not take, or but for their case"""
+    c.body.hide_set(True)
+    mats = [m.surface(m.shader()) for m in map(E.Made, ("Hide.001", "Hide_001", "hide.001", "Eye? <L>"))]
+    put_on(c.shirt, *mats)
+    c.held("Cup").data.materials[0] = mats[1]
+    want = {"UNITY": ["Hide.001", "Hide_001 2", "hide.001 3", "Eye? <L>"],
+            "UNREAL": ["Hide_001", "Hide_001_2", "hide_001_3", "Eye___L_"]}
+    out = {}
+    for target, names in want.items():
+        r, same = c.quiet(info, target=target)
+        file = E.File(r["path"])
+        shirt, cup = (file.meshes[n] for n in (c.shirt.name, "Cup"))
+        got = [shirt["materials"][slot] for slot in shirt["slots"]]
+        info[target] = [got, cup["materials"], r["materials"]]
+        with open(r["path"], "rb") as f:
+            out[f"{target}: no name of our own"] = re.search(rb"ropeway \d", f.read()) is None
+        out[f"{target}: each face has its own"] = len(got) == 11 and got == [names[i % 4] for i in range(11)]
+        out[f"{target}: one on two meshes is one"] = cup["materials"] == [names[1]] and r["materials"] == 4
         out[f"{target}: scene"] = same
     return out
 

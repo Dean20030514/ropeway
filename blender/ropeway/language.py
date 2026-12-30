@@ -845,6 +845,7 @@ MESSAGES = {
     ("Deleted, as the earlier export of this name wrote them and this one did not; a material in the engine may still use "
      "them: {}"):
         "删掉了上次导出留下、这次没有再写的文件（引擎里的材质可能还在用）：{0}",
+    "Nothing of the earlier export was deleted, as this cannot be read: {}": "先前导出留下的文件一个也没有删，因为这个读不懂：{0}",
 
     # ---- ... its pictures (engine_textures.py)
     "Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences":

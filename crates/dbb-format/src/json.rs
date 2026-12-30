@@ -7,12 +7,17 @@
 //! a key given twice keeps its first place and its last value) and fails with its messages; `dumps` writes the bytes
 //! `json.dumps(ensure_ascii=True, allow_nan=False)` wrote, compact or with `indent=2`.
 //!
-//! Differences (known limitations): an integer beyond 64 bits and a `\u` escape of a lone surrogate, which Python
-//! read, are refused here.
+//! Differences (known limitations): an integer beyond 64 bits, a `\u` escape of a lone surrogate and arrays and objects
+//! in each other beyond [`DEPTH`], which Python read, are refused here.
 
 use crate::num;
 use crate::value::{Dict, Value};
 use crate::{Error, Result};
+
+/// How many arrays and objects may be open in each other. The reader, and whatever goes through what it gives, calls
+/// itself once for each: 20,000 of them overflow the stack, which ends Blender (root plan item 145). Daz Studio's own files
+/// need 13 at most (3,854 of Genesis 9's, 2026-12-29), our packages 10; the server's reader, serde_json, stops here too.
+pub const DEPTH: usize = 128;
 
 /// `json.JSONDecodeError`'s text: "<msg>: line L column C (char P)", P counted in characters
 fn decode_error(text: &str, msg: &str, byte_pos: usize) -> String {
@@ -30,6 +35,8 @@ struct Parser<'a> {
     text: &'a str,
     b: &'a [u8],
     i: usize,
+    /// how many arrays and objects are open
+    depth: usize,
     /// `parse_constant` for NaN, Infinity and -Infinity: the message of the ValueError it raises (None: they are
     /// floats, as `json.loads` without it reads them)
     constant: Option<&'a dyn Fn(&str) -> String>,
@@ -60,13 +67,15 @@ impl<'a> Parser<'a> {
                 self.i += 1;
                 Ok(Value::Str(self.string(start)?))
             }
-            b'{' => {
+            b'{' | b'[' => {
+                if self.depth == DEPTH {
+                    return self.err(&format!("Nested more than {DEPTH} levels deep"), start);
+                }
                 self.i += 1;
-                self.object()
-            }
-            b'[' => {
-                self.i += 1;
-                self.array()
+                self.depth += 1;
+                let v = if c == b'{' { self.object() } else { self.array() };
+                self.depth -= 1;
+                v
             }
             b'n' if self.b[self.i..].starts_with(b"null") => {
                 self.i += 4;
@@ -301,7 +310,7 @@ pub fn loads_any(text: &str) -> std::result::Result<Value, String> {
 }
 
 fn parse(text: &str, constant: Option<&dyn Fn(&str) -> String>) -> std::result::Result<Value, String> {
-    let mut p = Parser { text, b: text.as_bytes(), i: 0, constant };
+    let mut p = Parser { text, b: text.as_bytes(), i: 0, depth: 0, constant };
     if text.starts_with('\u{feff}') {
         return p.err("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0);
     }
@@ -520,6 +529,23 @@ mod tests {
                           ("{\"a\"", "Expecting ':' delimiter: line 1 column 5 (char 4)"), ("[1 2]", "Expecting ',' delimiter: line 1 column 4 (char 3)")] {
             assert_eq!(parse(s).unwrap_err(), want, "{s}");
         }
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error() {
+        let nested = |open: &str, n: usize, close: &str| format!("{}1{}", open.repeat(n), close.repeat(n));
+        // 128 are read; the bracket of the 129th is the one that is named, whatever comes after it
+        for (open, close, char) in [("[", "]", 128), ("{\"a\":", "}", 640), ("[{\"a\":", "}]", 384)] {
+            let levels = open.matches(['[', '{']).count();
+            assert!(parse(&nested(open, 128 / levels, close)).is_ok(), "{open}");
+            let want = format!("Nested more than 128 levels deep: line 1 column {} (char {char})", char + 1);
+            for n in [128 / levels + 1, 20_000] {
+                assert_eq!(parse(&nested(open, n, close)).unwrap_err(), want, "{open} {n}");
+                assert_eq!(loads_any(&open.repeat(n)).unwrap_err(), want, "{open} {n}, never closed");
+            }
+        }
+        // those beside each other do not count
+        assert!(parse(&format!("[{}1]", "[[]],{},".repeat(500))).is_ok());
     }
 
     #[test]

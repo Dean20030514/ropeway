@@ -728,6 +728,13 @@ the content folders they name are still in `work`.
   then `cargo xtask blender-run --version all tests/blender/check_daz_names_g9.py -- --run work/daz-runs/<export run>`
 - Exit: 0 of 340 morphs from Daz none goes, 13 of them with characters our files cannot have; one of these at 1 and a new key beside it: just the new key goes; by our file name alone those 13 would have gone (negative control)
 
+## Plan item 145, the engine export and bad files
+
+- Run: generated data: `cargo test -p dbb-format`, `tests/test_names.py`, `cargo xtask blender-run --version all` with
+  `tests/blender/test_engine_edges_synth.py`, `test_long_names_synth.py` and `test_groups_synth.py`
+- Exit: 0 a corrective at half weight moves half as far; four clashing material names stay four; files 20,000 levels deep
+  are an error; long shape names move as short ones do. No engine was tried
+
 ## Job files
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],

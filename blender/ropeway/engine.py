@@ -21,7 +21,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import arkit_bake, capture, collide, engine_textures, exporter, hair, hidden, importer, rig_pair, rigify_rig
+from . import arkit_bake, capture, collide, engine_textures, exporter, hair, hidden, importer, rig_pair, rigify_rig, sent
 from .dbb_format import engine
 from .dbb_format.formula import FormulaError
 from .dbb_format.pose import rotation_mode
@@ -203,6 +203,13 @@ class _Skeleton:
         bones = [b for b in rig.data.bones if "dbb_center" in b]
         self.names = [b.name for b in bones]
         self.at = {n: i for i, n in enumerate(self.names)}
+        self.called, taken = [], {ROOT, *(n.lower() for n in self.names)}  # in the file, where the armature is ROOT
+        for n in self.names:
+            own, k = n, 2
+            while own.lower() == ROOT or own != n and own.lower() in taken:
+                own, k = f"{n}_{k}", k + 1
+            taken.add(own.lower())
+            self.called.append(own)
         parents = []
         for b in bones:
             up = b.parent
@@ -723,14 +730,14 @@ def _make_armature(context, copies, skeleton, y_up):
     size = sum(skeleton.scale[i][i] for i in range(3)) / 3.0 * CM
 
     def add(edit_bones):
-        for i, name in enumerate(skeleton.names):
+        for i, name in enumerate(skeleton.called):
             eb = edit_bones.new(name)
             eb.head, eb.tail = (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)
             eb.matrix = Matrix([flat[16 * i + 4 * r:16 * i + 4 * r + 4] for r in range(4)])
             eb.length = max(skeleton.lengths[i] * size, 0.01)
         for i, up in enumerate(skeleton.parents):
             if up >= 0:
-                edit_bones[skeleton.names[i]].parent = edit_bones[skeleton.names[up]]
+                edit_bones[skeleton.called[i]].parent = edit_bones[skeleton.called[up]]
 
     context.scene.collection.objects.link(arm)  # Blender edits bones in the window's scene only
     try:
@@ -780,7 +787,7 @@ def _make_mesh(copies, arm, name, joined, base, shapes, held, skeleton, y_up):
             if v >= 0:
                 g = groups.get(b)
                 if g is None:
-                    g = groups[b] = me_of.vertex_groups.new(name=skeleton.names[b])
+                    g = groups[b] = me_of.vertex_groups.new(name=skeleton.called[b])
                 g.add([v], weight, "REPLACE")
     me_of.modifiers.new("Armature", "ARMATURE").object = arm
     me_of.parent = arm
@@ -952,6 +959,10 @@ def _export(context, rig, path, target, others, animation, textures, after):
             painter.paint(m.name, j, j.points(base))
         warnings += painter.warnings()
         painting = time.monotonic() - t
+    else:
+        own = engine_textures.Materials(copies, target)
+        for j in joined:
+            j.materials = [mat and own.unpainted(mat, copies.name_of(mat)) for mat in j.materials]
     with _selection_kept(context):
         arm = _make_armature(context, copies, skeleton, y_up)
     for m, j, its in zip(meshes, joined, shapes):
@@ -974,21 +985,25 @@ def _export(context, rig, path, target, others, animation, textures, after):
                 values = sampled["correctives"][source["object"], source["name"]] if entry else sampled["values"][source]
                 _key(o.data.shape_keys, f'key_blocks["{bpy.utils.escape_identifier(key)}"].value', sampled["frames"], values, 0.0)
     if sampled:
-        _key_armature(arm, sampled, skeleton.names, arm.rotation_quaternion.to_matrix().to_4x4())
+        _key_armature(arm, sampled, skeleton.called, arm.rotation_quaternion.to_matrix().to_4x4())
         copies.scene.render.fps, copies.scene.render.fps_base = context.scene.render.fps, context.scene.render.fps_base
         copies.scene.frame_start, copies.scene.frame_end = first, last
         copies.scene.frame_set(first - 1)
     if painter is not None:
         painter.write_companion()
-    orders, at = skeleton.orders, skeleton.at
+    orders, at, called = skeleton.orders, skeleton.at, skeleton.called
+    used = [dict(c, inputs=[dict(i, bone=called[at[i["bone"]]]) if "bone" in i else i for i in c["inputs"]])
+            for c in _used(controls, {e["control"] for e in entries})]
     files.write_json(companion(path), {
         "format": "ropeway-engine-correctives", "version": 1, "fbx": os.path.basename(path), "engine": target.lower(),
-        "bones": [{"name": b, "order": orders[at[b]], "start": [round(x, 9) for x in
-                                                                 skeleton.starts[4 * at[b]:4 * at[b] + 4]]} for b in read],
-        "controls": _used(controls, {e["control"] for e in entries}), "shapes": entries})
+        "bones": [{"name": called[at[b]], "order": orders[at[b]],
+                   "start": [round(x, 9) for x in skeleton.starts[4 * at[b]:4 * at[b] + 4]]} for b in read],
+        "controls": used, "shapes": entries})
     _write_fbx(context, copies.scene, files.part(path), animation)
     files.keep()
-    removed = earlier.clear(files)
+    removed, left = earlier.clear(files)
+    if left:
+        warnings.append(f"Nothing of the earlier export was deleted, as this cannot be read: {some(earlier.unread)}")
     if removed:
         warnings.append("Deleted, as the earlier export of this name wrote them and this one did not; a material in the engine "
                         f"may still use them: {some(removed)}")

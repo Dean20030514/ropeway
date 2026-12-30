@@ -194,6 +194,10 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
 
     rows, copied, templates = [], [], {}
 
+    def hang(obj, name, world, parent, above):
+        if not _put(obj, world, parent, above):
+            report.warn(f"{name}: skewed in Daz Studio, not in Blender")
+
     def copies(key, name, label, move, shift, parent, above):
         """Linked copies of what the instance draws, `move` (a world matrix) away, the points of each first moved by the
         matrix `shift` (or None); the target's copy comes first."""
@@ -215,8 +219,7 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
             world = move @ worlds[rid] @ shift if shift else move @ worlds[rid]
             if up is None:
                 obj.parent = None
-                if not _put(obj, world, parent, above):
-                    report.warn(f"{name}: skewed in Daz Studio, not in Blender")
+                hang(obj, name, world, parent, above)
             elif src.parent == object_of(up) and not shift:
                 obj.parent = new[up]  # as the original hangs on its parent, its own keys included
                 obj.matrix_parent_inverse = src.matrix_parent_inverse.copy()  # a new parent resets it
@@ -241,7 +244,7 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
         obj.instance_type = "COLLECTION"
         obj.instance_collection = colls[key]
         colls[key].instance_offset = target.translation  # so that the empty is where the instance is
-        _put(obj, world @ target.inverted_safe() @ Matrix.Translation(target.translation), parent, above)
+        hang(obj, name, world @ target.inverted_safe() @ Matrix.Translation(target.translation), parent, above)
         return [obj]
 
     context.view_layer.update()
@@ -249,10 +252,9 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
         key, label = (rec["target"], rec["single"]), records[rec["target"]]["label"]
         group, bone = in_group.get(rec["id"]), rec.get("parent_bone")
         parent = above = None
-        if rec["parent"] and not bone:
-            parent = holder_of(rec["parent"])
-            above = held[rec["id"]]
-        elif group is not None and not rec["parent"]:
+        if rec["parent"]:
+            parent, above = holder_of(rec["parent"]), held[rec["id"]]
+        elif group is not None:
             parent, above = empties[group], worlds[group]
         items = rec.get("items")
         if items is None:
@@ -261,11 +263,13 @@ def add_instances(context, manifest, objects, made, rigs, empties, grafts, colle
             world = _matrix(rec["world_matrix"])
             its = [_empty(rec["label"], collection)]
             its[0]["dbb_instance_of"] = label
-            _put(its[0], world, parent, above)
+            hang(its[0], rec["label"], world, parent, above)
             for item in items:
                 its += show(key, item, label, its[0], world)
-        if bone:
-            cameras.place(its[0], rec, holder_of, report, its[0].matrix_basis.copy(), held[rec["id"]])
+        if bone:  # as it hangs on the figure so far, relative to the bone already; a new parent resets that
+            as_hung = its[0].matrix_parent_inverse.copy(), its[0].matrix_basis.copy()
+            cameras.place(its[0], rec, holder_of, report, above, above)
+            its[0].matrix_parent_inverse, its[0].matrix_basis = as_hung
         rows.append((rec, its))
         report.instances[rec["id"]] = {"object": its[0].name, "of": label, "count": 1 if items is None else len(items),
                                        "collection": colls[key].name if key in colls else None}

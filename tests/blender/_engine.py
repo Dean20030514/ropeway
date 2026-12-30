@@ -10,6 +10,7 @@ compare that with the figure as Blender shows it."""
 import json
 import math
 import os
+import re
 import struct
 import zlib
 
@@ -652,8 +653,9 @@ def check_file(engine, importer, rig, parts, target, options, folder, checks, in
     checks[f"{tag}: root's turn"] = max(map(abs, turns)) < 1e-4 if target == "UNITY" else abs(turns[0] + 90.0) < 1e-4
     checks[f"{tag}: no scale, no custom properties"] = all(
         max(abs(s - 1.0) for s in d["local"][2]) < 1e-5 and not d["custom"] for d in file.nodes.values())
+    named = (lambda n: n) if target == "UNITY" else lambda n: re.sub(r"""[ "',/.:|&!~@#(){}\[\]=;^%$`\n\r\t\\*?<>]""", "_", n)
     checks[f"{tag}: materials"] = all(
-        set(file.meshes[m]["materials"]) == {s.material.name for o in its for s in o.material_slots if not invisible(
+        set(file.meshes[m]["materials"]) == {named(s.material.name) for o in its for s in o.material_slots if not invisible(
             s.material) and any(p.material_index == s.slot_index for p in o.data.polygons)} for m, its in parts.items())
     checks[f"{tag}: report"] = [m["name"] for m in r["meshes"]] == list(file.meshes) and all(
         m["triangles"] == sum(len(f) - 2 for f in file.meshes[m["name"]]["faces"]) and

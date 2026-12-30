@@ -77,7 +77,7 @@ def read_manifest(folder):
     try:
         with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
-    except (OSError, UnicodeDecodeError, ValueError) as e:
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:  # the last: nested too deep
         raise invalid(f"the manifest.json in {folder!r} cannot be read: {e}") from None
     if not isinstance(manifest, dict) or manifest.get("format") != schema.FORMAT:
         raise invalid(f"the manifest.json in {folder!r} is not a Ropeway exchange package")

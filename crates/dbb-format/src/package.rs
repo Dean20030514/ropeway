@@ -8,7 +8,7 @@
 
 use crate::num::Num;
 use crate::value::{Dict, Value, str_list_repr};
-use crate::{Error, Result, arrays, hd, join_path, json, pointcache, schema, strands};
+use crate::{Error, Result, arrays, hd, join_path, json, pointcache, schema, sliders, strands};
 
 /// A package read: its manifest and its Object records (id -> Object, in manifest order)
 #[derive(Clone, Debug)]
@@ -283,7 +283,30 @@ fn file_size(path: &str) -> Result<Option<u64>> {
     Ok(Some(std::fs::metadata(p).map_err(|e| crate::io_error(e, path))?.len()))
 }
 
-/// Read and validate a package. Unknown fields are allowed unless `strict`.
+/// Gives the morphs of an Object the names their shape keys can have: Blender cuts a longer one, and neither a driver nor
+/// an update would find the key again. One name gives the same in every record and every package, so what is fitted to a
+/// figure still has the figure's names. The user's own sculpts keep theirs, by which Blender knows them.
+fn name_shape_keys(obj: &mut Value) {
+    fn fit(records: Option<&mut Value>, field: &str, but: &[String]) {
+        let Some(Value::List(records)) = records else { return };
+        for rec in records {
+            if let Some(Value::Str(name)) = rec.as_dict_mut().and_then(|d| d.get_mut(field))
+                && !but.contains(name)
+            {
+                *name = sliders::property_name(name);
+            }
+        }
+    }
+    let Some(obj) = obj.as_dict_mut() else { return };
+    let sculpts = obj.get("sculpts").and_then(Value::as_list).map_or(&[][..], Vec::as_slice);
+    let but: Vec<String> = sculpts.iter().filter_map(|s| s.get("name")?.as_str().map(str::to_string)).collect();
+    fit(obj.get_mut("morphs"), "name", &but);
+    let channels = obj.get_mut("animation").and_then(Value::as_dict_mut).and_then(|a| a.get_mut("channels"));
+    fit(channels, "morph", &but);
+}
+
+/// Read and validate a package. Unknown fields are allowed unless `strict`. A morph whose name is too long for a shape
+/// key has the name of its key (spec/FORMAT.md "Shapes and morphs").
 pub fn read_package(folder: &str, strict: bool) -> Result<Package> {
     let manifest = load_json(&join_path(folder, &["manifest.json"]))?;
     if manifest.get("format").and_then(Value::as_str) != Some(schema::FORMAT) {
@@ -359,6 +382,9 @@ pub fn read_package(folder: &str, strict: bool) -> Result<Package> {
     if !errors.is_empty() {
         return Err(error(format!("{folder}: invalid package"), errors));
     }
+    for (_, obj) in &mut objects.0 {
+        name_shape_keys(obj);
+    }
     Ok(Package { manifest, objects })
 }
 
@@ -402,5 +428,7 @@ mod tests {
         assert_eq!(e, "p: not valid UTF-8 JSON: NaN is not allowed in exchange packages");
         let e = parse_json(b"[\xff]", "p").unwrap_err().to_string();
         assert_eq!(e, "p: not valid UTF-8 JSON: 'utf-8' codec can't decode byte 0xff in position 1: invalid start byte");
+        let e = parse_json("[".repeat(20_000).as_bytes(), "p").unwrap_err().to_string();
+        assert_eq!(e, "p: not valid UTF-8 JSON: Nested more than 128 levels deep: line 1 column 129 (char 128)");
     }
 }

@@ -386,6 +386,62 @@ fn reader_accepts_raw_utf8() {
     assert_eq!(pkg.objects.get("Hat").and_then(|o| o.get("label")).and_then(Value::as_str), Some("帽子"));
 }
 
+/// Root plan item 145: Blender cuts a shape key's name at 63 bytes, so a longer one becomes the name of its key when the
+/// package is read, the same in the figure, in the shirt fitted to it and in the animation. A sculpt keeps its name.
+#[test]
+fn names_fit_shape_keys() {
+    let (_tmp, dir) = set_up("names_fit_shape_keys");
+    let side = |end| format!("corrective of a very long name, as some products have it, for the shoulder on the {end}");
+    let laugh = |end: &str| "笑".repeat(30) + end;
+    // the key's name: at most 54 bytes, no character cut in two, and what hashlib.sha1 of the whole name starts with
+    let names = [
+        ("Stretch", side("left"), "corrective of a very long name, as some products have ~2abf0205"),
+        ("BendFix", side("right"), "corrective of a very long name, as some products have ~87e0b238"),
+        ("Grin", laugh("左"), "笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑~eddc1fbb"),
+        ("Squint", laugh("右"), "笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑笑~2b4399ab"),
+    ];
+    let mut root = sample("package", "animated");
+    let whole = |v: &mut Value| {
+        let (_, name, _) = names.iter().find(|n| v.as_str() == Some(n.0)).unwrap_or_else(|| panic!("{}", v.repr()));
+        *v = Value::str(name.as_str());
+    };
+    for records in ["CubeFigure/morphs", "CubeShirt/morphs"] {
+        for morph in list(&mut root, &format!("objects/{records}")) {
+            if get(morph, "name").as_str() != Some("ShirtFix") {
+                whole(at(morph, "name"));
+            }
+        }
+    }
+    for channel in list(&mut root, "objects/CubeFigure/animation/channels") {
+        if channel.get("morph").is_some() {
+            whole(at(channel, "morph"));
+        }
+    }
+    let [stretch, bend, grin, squint] = names.each_ref().map(|n| n.2);
+    for (own, sculpts) in [(stretch, vec![]), (names[0].1.as_str(), vec![names[0].1.as_str()])] {
+        let value = get(&root, "objects/CubeFigure/morphs/0/value").clone();
+        let mut listed = Vec::new();
+        for name in &sculpts {
+            let mut sculpt = j(r#"{"name": "", "value": 0}"#);
+            set(&mut sculpt, "name", Value::str(*name));
+            set(&mut sculpt, "value", value.clone());
+            listed.push(sculpt);
+        }
+        set(&mut root, "objects/CubeFigure/sculpts", Value::List(listed));
+        write_root(&dir, &root).unwrap_or_else(|e| panic!("{e}"));
+        let pkg = P::read_package(&dir, true).unwrap_or_else(|e| panic!("{e}"));
+        let read = Value::Dict(pkg.objects);
+        let named = |records: &str, field: &str| -> Vec<String> {
+            let found = get(&read, records).items();
+            found.iter().filter_map(|r| r.get(field)).map(|n| n.as_str().expect("a name").to_string()).collect()
+        };
+        assert_eq!(named("CubeFigure/morphs", "name"), [own, bend, grin, squint]);
+        assert_eq!(named("CubeShirt/morphs", "name"), [stretch, bend, "ShirtFix"]);
+        assert_eq!(named("CubeFigure/sculpts", "name"), sculpts);
+        assert_eq!(named("CubeFigure/animation/channels", "morph"), [own]);
+    }
+}
+
 #[test]
 fn unknown_fields_allowed_unless_strict() {
     let (_tmp, dir) = set_up("unknown_fields_allowed_unless_strict");

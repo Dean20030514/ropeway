@@ -134,15 +134,16 @@ def companion(path):
 class Earlier:
     """The pictures that earlier exports into the folder of the FBX file `path` wrote, as their .materials.json files list
     them: `own`, those of the export this one replaces (None: there is none), and `others`, those of all the other files,
-    in small letters"""
+    in small letters; `unread`: what cannot be read of it, which may list any"""
 
     def __init__(self, path):
-        self.companion, self.own, self.others, self.known = companion(path), None, set(), True
+        self.companion, self.own, self.others, self.unread = companion(path), None, set(), []
         folder = os.path.dirname(path)
         try:
             names = os.listdir(folder)
         except OSError:
-            names, self.known = [], False
+            names = []
+            self.unread.append(os.path.basename(folder))
         for name in names:
             if not name.lower().endswith(".materials.json"):
                 continue
@@ -151,7 +152,7 @@ class Earlier:
                 with open(file, encoding="utf-8") as f:
                     listed = engine.listed_pictures(f.read())
             except (OSError, ValueError):
-                self.known = False  # it may list any
+                self.unread.append(name)
                 continue
             if _same(file) == _same(self.companion):
                 self.own = listed
@@ -159,21 +160,22 @@ class Earlier:
                 self.others.update(n.lower() for n in listed or ())
 
     def clear(self, files):
-        """Delete what the replaced export wrote and this one, whose Files are `files`, did not; the names. What another
-        file lists stays, and what a picture in Blender shows."""
-        if self.own is None or not self.known:
-            return []
+        """Delete what the replaced export wrote and this one, whose Files are `files`, did not: (the names, whether it left
+        some because of `unread`). What another file lists stays, and what a picture in Blender shows."""
         kept = {_same(path) for _part, path in files.parts} | {_same(_file(i)) for i in bpy.data.images}
         folder, gone = os.path.join(os.path.dirname(self.companion), FOLDER), []
-        for path in [*(os.path.join(folder, n) for n in dict.fromkeys(self.own) if n.lower() not in self.others),
-                     self.companion]:
-            if _same(path) not in kept and os.path.isfile(path):
-                try:
-                    os.remove(path)
-                except OSError:
-                    continue
-                gone.append(os.path.basename(path))
-        return gone
+        old = [os.path.join(folder, n) for n in dict.fromkeys(self.own or ()) if n.lower() not in self.others]
+        old = [path for path in [*old, self.companion] if _same(path) not in kept and os.path.isfile(path)]
+        if self.unread:
+            mine = os.path.normcase(os.path.basename(self.companion)) in map(os.path.normcase, self.unread)
+            return [], mine or self.own is not None and bool(old)
+        for path in old if self.own is not None else ():
+            try:
+                os.remove(path)
+            except OSError:
+                continue
+            gone.append(os.path.basename(path))
+        return gone, False
 
 
 def _file(image):
@@ -534,18 +536,46 @@ class _Set:
         return self.color is None if what == "color" else self.mask is None or self.opacity is None
 
 
-class Painter:
-    """Paints the materials of the meshes of a file. `copies` (engine._Copies): holds the new materials and takes them away
-    again; `files`: the Files the pictures go to; `others`: the pictures of other exports in the folder (Earlier). `remove`
-    takes away what it needed."""
+class Materials:
+    """The materials of a file, each under a name no other has: `copies` (engine._Copies) holds them and takes them away
+    again"""
+
+    def __init__(self, copies, target):
+        self.copies, self.target = copies, target
+        self.called, self.kept = set(), {}  # the names of the file's materials; {a material that is not painted: its copy}
+
+    def free_material(self, name):
+        """What the file calls one more material of the name `name`. Unreal has `_` for a dot, and takes two materials whose
+        names are then the same for one or, as 5.9 does, gives the second a name of its own making."""
+        n = 1
+        while True:
+            out = engine.name_in_file(name, n, self.target == "UNREAL", NAME_BYTES)
+            if out.replace(".", "_").lower() not in self.called:
+                self.called.add(out.replace(".", "_").lower())
+                return out
+            n += 1
+
+    def unpainted(self, mat, name):
+        """What the file has for the user's material `mat`, whose name is `name`, where it is not painted: a copy, as the
+        name may be that of another one of the file by now"""
+        if mat is not None and mat not in self.kept:
+            copy = self.kept[mat] = mat.copy()
+            self.copies.data.append((bpy.data.materials, copy))
+            copy.name = self.copies.named(bpy.data.materials, self.free_material(name))
+        return self.kept.get(mat)
+
+
+class Painter(Materials):
+    """Paints the materials of the meshes of a file. `files`: the Files the pictures go to; `others`: the pictures of other
+    exports in the folder (Earlier). `remove` takes away what it needed."""
 
     def __init__(self, copies, files, target, size, path, others):
-        self.copies, self.files, self.target, self.limit, self.path = copies, files, target, size, path
+        super().__init__(copies, target)
+        self.files, self.limit, self.path = files, size, path
         self.others = others
         self.stem = os.path.splitext(os.path.basename(path))[0]
         self.folder = os.path.join(os.path.dirname(path), FOLDER)
         self.records, self.taken, self.data = [], set(), []
-        self.called, self.kept = set(), {}  # the names of the file's materials; {a material that is not painted: its copy}
         self.largest = (0, 0)
         self.unread, self.unplaced, self.stepped, self.glowing, self.misread = [], [], [], [], {}
         files.folder(self.folder)
@@ -757,26 +787,9 @@ class Painter:
         self.taken.add(out.lower())
         return out
 
-    def free_material(self, name):
-        """What the file calls one more material of the name `name`. Unreal has `_` for a dot, and takes two materials whose
-        names are then the same for one."""
-        n = 1
-        while True:
-            out = engine.name_in_file(name, n, self.target == "UNREAL", NAME_BYTES)
-            if out.replace(".", "_").lower() not in self.called:
-                self.called.add(out.replace(".", "_").lower())
-                return out
-            n += 1
-
     def unpainted(self, mat, name):
-        """What the file has for the user's material `mat`, whose name is `name`, where it is not painted: a copy, as the
-        name may be that of a painted one by now"""
-        if mat is not None and mat not in self.kept:
-            copy = self.kept[mat] = mat.copy()
-            self.copies.data.append((bpy.data.materials, copy))
-            copy.name = self.copies.named(bpy.data.materials, self.free_material(name))
-            self.largest = max(self.largest, largest([mat]), key=_area)
-        return self.kept.get(mat)
+        self.largest = max(self.largest, largest([mat]), key=_area)
+        return super().unpainted(mat, name)
 
     def material(self, mesh, s, names):
         """The new material of the set `s`, with links to its colour and normal in the file: the ones both engines follow"""

@@ -11,6 +11,8 @@
   selected is shown at its instances only; `single` leaves out what is below; hidden things are hidden there too;
 - an instance of a figure shows it with its pose, clothing and what it holds, also after the pose changes, not what is
   hidden; alone with `single`; a pose update still finds the figure, and new clothing is worn at the instance too;
+- a skewed instance on a bone is where Daz has it, a copy, a figure and one with items; one on nothing cannot be: its
+  warning is the only one (root plan item 145);
 - a figure in a group goes back to Daz Studio with the same channels wherever its group is;
 - moves: a member's keys and those below an instance's target play, the target's own do not;
 - import_daz_package names a group and an instance once each, not the objects that draw it;
@@ -235,6 +237,15 @@ def main():
     instance(objs, "Body", fi["Body"], "CubeFigure", single=True)
     instance(objs, "Off", fi["Off"], "CubeFigure", single=True, shift=[0.0, 6.0, 1.0])
     instance(objs, "OnBone", fi["OnBone"], "Held", parent="CubeFigure", parent_bone="upper")
+    on_the_bone = {"parent": "CubeFigure", "parent_bone": "upper"}
+    for k, rid in enumerate(("SkewCopy", "SkewFigure", "SkewItems", "Leaning")):
+        fi[rid] = times(at(30, 20 * k, 40, scale=(1.5, 1.0, 1.0)), at(turn=40, axis=2))
+    leaves = [times(fi["SkewItems"], at(7 * k, 0, 0, 10 * k)) for k in range(2)]
+    instance(objs, "SkewCopy", fi["SkewCopy"], "Held", **on_the_bone)
+    instance(objs, "SkewFigure", fi["SkewFigure"], "CubeFigure", **{**on_the_bone, "single": True})
+    instance(objs, "SkewItems", fi["SkewItems"], "Held", **on_the_bone, items=[
+        {"label": f"Leaf {k}", "world_matrix": m} for k, m in enumerate(leaves)])
+    instance(objs, "Leaning", fi["Leaning"], "CubeFigure", single=True)
     importer, r = fresh(objs, subdivision=False)
     info["figure_warnings"] = r["warnings"]
     originals = [obj(r, k) for k in ("CubeFigure", "CubeShirt", "Held")]
@@ -252,6 +263,13 @@ def main():
     on_bone = obj(r, "OnBone")
     info["on_the_bone"] = off(on_bone, moved(fi["OnBone"], points))
     checks["an_instance_on_a_bone"] = info["on_the_bone"] < TOL_CM and on_bone.parent_bone == "upper"
+    hanging = sorted(obj(r, "SkewItems").children, key=lambda o: o.name)
+    info["skewed_on_the_bone"] = [off(obj(r, "SkewCopy"), moved(fi["SkewCopy"], points)), figure_off("SkewFigure", originals[:1]),
+                                  *(off(o, moved(m, points)) for o, m in zip(hanging, leaves))]
+    checks["skewed_instances_on_a_bone"] = len(hanging) == 2 and max(info["skewed_on_the_bone"]) < TOL_CM and all(
+        obj(r, rid).parent_bone == "upper" for rid in ("SkewCopy", "SkewFigure", "SkewItems"))
+    checks["a_skew_that_is_lost_is_said"] = [w for w in r["warnings"] if "skewed" in w] == [
+        "Leaning: skewed in Daz Studio, not in Blender"]
     twin = obj(r, "Twin")
 
     def hung(report, rids):  # how they hang on what holds them, whatever the figure does now

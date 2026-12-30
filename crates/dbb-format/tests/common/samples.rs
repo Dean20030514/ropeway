@@ -210,6 +210,7 @@ fn package() -> Result<Value> {
     };
     Ok(dict! {
         "cube" => cube_package(PLAIN)?,
+        "animated" => cube_package(DRESSED)?,
         "box_prop" => cube::box_prop(),
         "persons" => [
             root(person::person_package(false, None)?), root(person::person_package(true, None)?),

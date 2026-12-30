@@ -14,13 +14,13 @@ use crate::value::{Dict, Value};
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 
-/// a Blender ID property name holds at most 63 bytes
+/// the name of a Blender ID property, and of a shape key, holds at most 63 bytes
 pub const NAME_BYTES: usize = 63;
 /// degrees or cm: a channel value this close to another is the same (Blender's float32 matrices: ~1e-5)
 pub const SAME: f64 = 1e-4;
 
-/// `name` (a control id) as a Blender property name: unchanged when it fits, else cut and made unique with a hash of
-/// the whole name.
+/// `name` (a control id, a morph's name) as the name of a Blender property or shape key: unchanged when it fits, else cut
+/// and made unique with a hash of the whole name.
 pub fn property_name(name: &str) -> String {
     let raw = name.as_bytes();
     if raw.len() <= NAME_BYTES {

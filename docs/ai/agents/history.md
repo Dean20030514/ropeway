@@ -105,7 +105,7 @@
 - **第 116 项** DAZ 里动了、但带不过来的，发送时说清楚（2026-12-29，`3f540d9`；只提醒，已答复 BF）。现在：`daz/scripts/dbb_export.js`。全文 `archive/plan-116.md`
 - **第 117 项** 带 Rigify 控制骨架的人物：第二次搬动画、删掉再加、改名和复制、改缩放都对（2026-12-29，`6e1ac3b`）。控制骨架和人物顺着约束互找，只在场景里的才算。现在：`blender/ropeway/rig_pair.py`、`rigify_rig.py`。全文 `archive/plan-117.md`
 - **第 118 项** DAZ 没开或场景不对时，Blender 发来的包不丢，由 Load from Blender 再给；同名人物不覆盖、不认错（2026-12-29，`01e7330`；并入审5）。现在：`spec/MAILBOX.md` M14、M19、M20，`blender/ropeway/daz.py`，`daz/scripts/dbb_link.js`。全文 `archive/plan-118.md`
-- **第 119 项** 导出给 Unity、Unreal：场景一定复原，文件和看到的一样，带不出去的都点名（2026-12-29，`09dd85d`；审7）。形态键在文件里从 0 开始（以前是 100%）。现在：`spec/ENGINE.md`、`blender/ropeway/engine.py`、`engine_textures.py`、`arkit_bake.py`。全文 `archive/plan-119.md`
+- **第 119 项** 导出给 Unity、Unreal：场景一定复原，文件和看到的一样，带不出去的都点名（2026-12-29，`09dd85d`；审7）。形态键在文件里从 0 开始（以前是 100%）。现在：`spec/ENGINE.md`、`blender/ropeway/engine.py`、`engine_textures.py`、`measure.py`。全文 `archive/plan-119.md`
 - **第 120 项** 删掉从 Ferry、DazBlenderMCP 换过来的代码：安装程序不再找旧产品，环境变量只剩一个名字，`accept install` 只剩 fresh、window；净删约 1,100 行全文 `archive/plan-120.md`
 - **第 121 项** AI 存姿势、挂到手上：写明是哪个人物，PowerPose 的表情不再丢，可以不带表情，旧文件先挪开再换；锁着、限着的道具不再悄悄跳开；从一只手直接换到另一只手留在原地全文 `archive/plan-121.md`
 - **第 122 项** 一个勾出图像 DAZ：灯光、相机、环境、曝光和正在看的视角一起带；第一次发到新建的 Blender 文件时藏起自带的方块、灯和相机；渲染引擎不是 Cycles 时给一个按钮全文 `archive/plan-122.md`
@@ -137,6 +137,7 @@
 - **第 148 项** 对 AI 说“把我的改动送回 DAZ”，一次调用就够：什么都不点名时送侧栏按钮会送的，不写内容目录时存到按钮用的那个，结果写明送了什么、留下什么。全文 `archive/plan-148.md`
 - **第 149 项** 道具再发一次，换掉 DAZ 里旧的那个：按包里和节点上的记号认，正好一个才换；DAZ 里的位置、父级、名字和挂着的东西留下，形状和材质用 Blender 的。现在：`spec/FORMAT.md`“Props”。全文 `archive/plan-149.md`
 - **第 150 项** DAZ 对话框里少三个勾：全部相机、全部灯光、用这个场景的光都归「Same picture in Blender」，或选中再送；以前记住的设置不再起作用。现在：`daz/scripts/dbb_dialog.js`。全文 `archive/plan-150.md`
+- **第 151 项** 去掉「烘焙 ARKit 形态键」按钮：别的软件用导出给 Unity 的 FBX，里面有这 52 个；引擎导出的测试把它们读回来逐个比。改了 Ferry 9.3d。现在：`blender/ropeway/measure.py`、《参考》4.3。全文 `archive/plan-151.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`
@@ -241,7 +242,7 @@
   - **Ferry 9.3a** 名字层（2026-12-06，`5d96d81`）。现在：`spec/FORMAT.md`“ARKit names”、`crates/dbb-format/src/arkit.rs`
   - **Ferry 9.3b** 导入面捕录制（2026-12-06，`910000d`）。现在：`crates/dbb-format/src/facecap.rs`
   - **Ferry 9.3c** iFacialMocap 实时驱动（2026-12-06，`b316273`）。现在：`blender/ropeway/live.py`
-  - **Ferry 9.3d** 烘出 52 个 ARKit 形态键（2026-12-06，`0d147da`）。现在：`blender/ropeway/arkit_bake.py`
+  - **Ferry 9.3d** 烘出 52 个 ARKit 形态键（2026-12-06，`0d147da`）。第 151 项去掉了按钮：导出给 Unity 的 FBX 里有这 52 个
 - **Ferry 10** 动画双向，全文 `archive/ferry-10.md`：
   - **Ferry 10.1** DAZ → Blender 逐帧（2026-12-07，`ee1dab9`）。现在：`spec/FORMAT.md`“Animation”、`blender/ropeway/animation.py`
   - **Ferry 10.2** Blender → DAZ 逐帧（2026-12-07，`205002e`）。现在：`platform-facts.md`“Daz: animation from Blender”

@@ -239,7 +239,6 @@ MESSAGES = {
     "{}: {#} ARKit names keyed from {#} rows, frames {#} to {#}":
         "{0}：{1} 个 ARKit 名字已按 {2} 行录制打好关键帧，第 {3} 到 {4} 帧",
     "{*}; head on {}": "{0}；头部转动写在 {1} 上",
-    "{}: {#} meshes with {#} ARKit shape keys on {} ({#} s)": "{0}：{1} 个网格，各有 {2} 个 ARKit 形态键，骨架是 {3}（{4} 秒）",
     "{}: {#} frames, {#} fps": "{0}：收到 {1} 帧，{2} 帧/秒",
     "Stop Recording ({#})": "停止录制（{0}）",
     "Shape locked: {} was made at this shape": "体形已锁定：{0} 是按这个体形生成的",
@@ -770,7 +769,7 @@ MESSAGES = {
     "{#} frames: Daz's formulas keep a bone up to {#} degrees from the motion":
         "有 {0} 帧：DAZ 的公式让某根骨骼和动作最多差 {1} 度",
 
-    # ---- face capture (capture.py, facecap.rs, arkit_bake.py)
+    # ---- face capture (capture.py, facecap.rs)
     "{} has no ARKit names (send its face slider groups from Daz)": "{0} 没有 ARKit 名字（请从 DAZ 发送它的面部滑块组）",
     "{#} columns are not ARKit names, left out: {}": "{0} 列不是 ARKit 名字，已略过：{1}",
     "{#} names have no slider on {}, left out: {}": "{0} 个名字在 {1} 上没有滑块，已略过：{2}",
@@ -795,7 +794,6 @@ MESSAGES = {
     "no k lines (the frames)": "没有 k 行（各帧的数据）",
     "lines {} have fewer values than the bs line names": "第 {0} 行的数值比 bs 行的名字少",
     "neutral row {#} outside the {#} rows": "中性帧所在的第 {0} 行超出了文件的 {1} 行",
-    "{} deforms no mesh": "{0} 没有带动任何网格",
     "{}: its modifiers change the vertex count ({#} -> {#})": "{0}：它的修改器改变了顶点数（{1} -> {2}）",
 
     # ---- a figure for a game engine (engine.py)

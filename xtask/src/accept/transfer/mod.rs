@@ -68,7 +68,7 @@ pub const USAGE: &str = "usage: cargo xtask accept <name> [options]: content bet
       what a Daz run left (work\\daz-runs\\<run>), also as daz-run --then-check <check>:
       load-g9 | link-g9 | jcm | load-graft | undo-clothing [--baseline <run>] | undo-timeline | probe
       | hd-order [--negative] | erc [--negative] | shape-g9 | apply-g9 | light-fit [--json <file>]
-      | sliders-g9 | arkit-g9 | arkit-bake-g9 | anim-to-daz-g9 [<its plugin run>] | retarget-to-daz [<another run> ...]
+      | sliders-g9 | arkit-g9 | anim-to-daz-g9 [<its plugin run>] | retarget-to-daz [<another run> ...]
       | uvsets | export-uvsets | scale";
 
 pub fn main(args: &[String]) -> u8 {
@@ -113,7 +113,6 @@ fn check(name: &str) -> Option<fn(Vec<String>) -> u8> {
         "light-fit" => light_fit::main,
         "sliders-g9" => sliders::sliders,
         "arkit-g9" => sliders::arkit_names,
-        "arkit-bake-g9" => sliders::arkit_bake,
         "anim-to-daz-g9" => anim::animated,
         "retarget-to-daz" => anim::retargeted,
         "uvsets" => uvsets::probed,

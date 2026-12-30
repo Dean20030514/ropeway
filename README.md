@@ -49,7 +49,7 @@ Genesis 9、8.1、8、3 的男女人物都支持，个别功能在 8 和 3 上�
 
 - 导入 Live Link Face 的 CSV 和 Face Cap 的 TXT，写成 ARKit 滑块的关键帧。
 - 实时接收 iFacialMocap（局域网 UDP），可录成关键帧。
-- 把 ARKit 名字烘成同名的形态键，方便导出 FBX 给别的软件用。
+- 52 个 ARKit 形态键随导出的 FBX 给别的软件用（见《参考》4.3 节）。
 
 **导出到 Unity、Unreal**
 

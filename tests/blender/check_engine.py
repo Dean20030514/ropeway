@@ -27,9 +27,9 @@ import _engine as E  # noqa: E402
 import _ext  # noqa: E402
 
 
-def parts_of(rig, bake):
+def parts_of(rig, measure):
     """{mesh of the file: [the objects it is made of]}: what the armature deforms, geografts with their figure's mesh"""
-    members = [o for o in bake.members(rig) if o.data.polygons and o.visible_get() and not o.hide_render]
+    members = [o for o in measure.members(rig) if o.data.polygons and o.visible_get() and not o.hide_render]
     out = {}
     for o in members:
         top = o
@@ -50,7 +50,7 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         importer = _ext.install()
         engine = importlib.import_module(_ext.MODULE + ".engine")
-        bake = importlib.import_module(_ext.MODULE + ".arkit_bake")
+        measure = importlib.import_module(_ext.MODULE + ".measure")
         name = "-".join(os.path.normpath(folder).split(os.sep)[-2:])
         report = importer.import_package(os.path.abspath(folder), bpy.context)
         for update in updates:
@@ -58,7 +58,7 @@ def main():
         for rig_name in sorted(set(report["armatures"].values())):
             rig = bpy.data.objects[rig_name]
             rig.name = f"{name} {rig.name}"
-            parts = parts_of(rig, bake)
+            parts = parts_of(rig, measure)
             rng = random.Random(114)
             own = [pb for pb in rig.pose.bones if "dbb_center" in pb.bone]
 

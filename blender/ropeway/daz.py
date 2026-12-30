@@ -19,7 +19,6 @@ File > Import > Motion for Daz Figure: a Mixamo (FBX, BVH) or other BVH motion k
 The Motion panel: its bones the name tables did not match, and Apply Motion.
 The Daz Sliders panel: the figure's Daz sliders, and iFacialMocap live on the ARKit names, recorded as keys on request
 (live.py).
-Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 File > Export > Daz Figure for Unity or Unreal: an FBX file, what drives its correctives (engine.py) and its pictures
 (engine_textures.py).
 """
@@ -34,7 +33,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import again, arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
+from . import again, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
     rigify_rig, rollback, sculpts, sent, shapes
 from .ai import tools
 from .dbb_format import dson, ifacialmocap, mailbox, retarget
@@ -321,11 +320,6 @@ TRANSLATIONS = {
         "从现在起保留收到的每一帧，停止录制时从当前帧起写成关键帧",
     "Stop Recording": "停止录制",
     "Write the frames recorded as keys on the ARKit names": "把录到的帧写成 ARKit 名字的关键帧",
-    "Bake ARKit Shape Keys (Daz)": "烘焙 ARKit 形态键 (DAZ)",
-    "Bake ARKit Shape Keys...": "烘焙 ARKit 形态键...",
-    ("Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
-     "FBX; the figure stays as it is"):
-        "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
     "Export Daz Figure for Unity or Unreal": "导出 DAZ 人物给 Unity 或 Unreal",
     "Daz Figure for Unity or Unreal (.fbx)": "给 Unity 或 Unreal 的 DAZ 人物 (.fbx)",
     "Export for Unity or Unreal...": "导出给 Unity 或 Unreal...",
@@ -1644,29 +1638,6 @@ class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
-class DBB_OT_bake_arkit(bpy.types.Operator):
-    """Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and FBX; the figure stays as it is"""  # noqa: E501
-
-    bl_idname = "object.dbb_bake_arkit"
-    bl_label = "Bake ARKit Shape Keys (Daz)"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        rig = importer.slider_rig(context.active_object)
-        return rig is not None and bool(importer.arkit_layer(rig)["names"]) and context.mode == "OBJECT"
-
-    def execute(self, context):
-        try:
-            r = arkit_bake.bake(context, importer.slider_rig(context.active_object))
-        except ValueError as e:
-            _say(self, "ERROR", str(e))
-            return {"CANCELLED"}
-        _say(self, "INFO", f"{r['collection']}: {len(r['objects'])} meshes with {len(r['names'])} ARKit shape keys on "
-                           f"{r['armature']} ({r['seconds']:g} s)")
-        return {"FINISHED"}
-
-
 class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
     """The figure as it is now, without its pose, as an FBX file with its shape keys, and beside it a .json file that says which bones drive the correctives; the figure stays as it is"""  # noqa: E501
 
@@ -1914,9 +1885,7 @@ class DBB_PT_face_capture(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        col = layout.column(align=True)
-        col.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
-        col.operator(DBB_OT_bake_arkit.bl_idname, text="Bake ARKit Shape Keys...", icon="SHAPEKEY_DATA")
+        layout.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
         draw_live(layout.box(), context)
 
 
@@ -2113,7 +2082,6 @@ def menu_func_object(self, context):
         return
     self.layout.operator(DBB_OT_add_rigify.bl_idname)
     self.layout.operator(DBB_OT_rigify_transfer.bl_idname)
-    self.layout.operator(DBB_OT_bake_arkit.bl_idname)
 
 
 def menu_func_import(self, context):
@@ -2135,7 +2103,7 @@ CLASSES = (DBB_KeyToSend, DBB_FigureToDress, DBB_UL_keys_to_send,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_dismiss, DBB_OT_use_cycles,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
-           DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_export_engine, DBB_OT_face_live_start,
+           DBB_OT_import_face_capture, DBB_OT_export_engine, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, motion.DBB_MotionBone,
            DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders,
            DBB_PT_face_capture, DBB_PT_motion)

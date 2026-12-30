@@ -622,6 +622,64 @@ def alike(file, mesh, rest):
     return same
 
 
+def read_back(path):
+    """The file at `path` as Blender's own importer gives it (root plan item 151: that is how the ARKit shape keys get into
+    Blender itself, for other programs): {mesh: (its shape keys but Basis, {"" and each of them: the vertices with that key at
+    1 and the others at 0})}, in the file's space"""
+    d, layer = bpy.data, bpy.context.view_layer
+    kept = [(c, set(c)) for c in (d.objects, d.meshes, d.armatures, d.actions, d.materials, d.images)]
+    active, selected = layer.objects.active, [o for o in layer.objects if o.select_get()]
+    mine = list(bpy.data.objects)
+    names = [o.name for o in mine]
+    for i, o in enumerate(mine):
+        o.name = f"~{i}"  # else the file's meshes get other names than they have there
+    bpy.ops.wm.fbx_import(filepath=path)
+    new = [o for o in bpy.data.objects if o not in mine]
+    to = Matrix.Diagonal((100.0, 100.0, 100.0, 1.0)) @ Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+    out = {}
+    for o in (o for o in new if o.type == "MESH"):
+        keys = list(o.data.shape_keys.key_blocks)[1:] if o.data.shape_keys else []
+        shown = {}
+        with Shown(o.find_armature(), [o]) as figure:
+            for name in ("", *(k.name for k in keys)):
+                for k in keys:
+                    k.value = float(k.name == name)
+                figure.update()
+                shown[name] = figure.verts(to)[o.name]
+        out[o.name] = [k.name for k in keys], shown
+    for collection, before in kept:
+        for data in set(collection) - before:
+            collection.remove(data)
+    for o, name in zip(mine, names):
+        o.name = name
+    for o in selected:
+        o.select_set(True)
+    layer.objects.active = active
+    return out
+
+
+def check_read_back(tag, path, rest, moves, checks, info):
+    """What Blender's importer makes of the file against the figure: `rest` {mesh: vertices}, `moves` {ARKit name: {mesh:
+    how far the name moves them}}, a mesh that stays where it is left out"""
+    back = read_back(path)
+    checks[f"{tag}: read back: meshes"] = set(back) == set(rest)
+    if not checks[f"{tag}: read back: meshes"]:
+        info[f"{tag}: read back: meshes"] = [sorted(back), sorted(rest)]
+        return
+    checks[f"{tag}: read back: names"] = all({n for n in moves if m in moves[n]} <= set(keys) for m, (keys, _) in back.items())
+    found = [(n, m) for n in moves for m in moves[n] if n in back[m][1]]
+    move = {(n, m): back[m][1][n] - back[m][1][""] for n, m in found}
+    errors = {"rest": max(off(back[m][1][""], rest[m]) for m in rest)}
+    for n, m in found:
+        errors[n] = max(errors.get(n, 0.0), off(move[n, m], moves[n][m]))
+    # how far each key is from every other name's shape, at the least: 0 where a figure has one shape for two names
+    others = [max(off(move[k], moves[n][k[1]]) if k[1] in moves[n] else off(move[k], 0.0) for k in found if k[0] == other)
+              for n in moves for other in moves if other != n and any(k[0] == other for k in found)]
+    info[f"{tag}: read back, cm"] = {"names": len(errors) - 1, "worst": round(max(errors.values()), 6),
+                                     "another name's, least": round(min(others, default=0.0), 6)}
+    checks[f"{tag}: read back: as the figure"] = max(errors.values()) < TOL_CM
+
+
 def check_file(engine, importer, rig, parts, target, options, folder, checks, info, poser):
     """Export `rig` for `target` and compare the files with the figure. `parts` {mesh: [its objects]}; `poser(i)` puts the
     i-th random pose on the figure"""
@@ -679,7 +737,7 @@ def check_file(engine, importer, rig, parts, target, options, folder, checks, in
         checks[f"{tag}: bound at rest"] = bound < TOL_CM
 
         # what each ARKit name moves; the shape keys there are
-        shapes = {m: set() for m in parts}
+        shapes, moves = {m: set() for m in parts}, {n: {} for n in names}
         for n in names:
             shown.rest({**zero, n: 1.0})
             now = shown.verts(to)
@@ -687,6 +745,7 @@ def check_file(engine, importer, rig, parts, target, options, folder, checks, in
                 moved = pick(now, where[m]) - pick(rest, where[m])
                 if np.abs(moved).max() > 1e-3:
                     shapes[m].add(n)
+                    moves[n][m] = moved
                     if n in file.meshes[m]["shapes"]:
                         errors[n] = max(errors.get(n, 0.0),
                                         off(file.skinned(m, file.placed(), {n: 1.0}) - got[m], moved))
@@ -728,6 +787,7 @@ def check_file(engine, importer, rig, parts, target, options, folder, checks, in
         checks[f"{tag}: values"] = worst["values"] < VALUE_TOL
     info[f"{tag}: errors, cm"] = {k: round(v, 6) for k, v in errors.items()}
     checks[f"{tag}: as the figure"] = max(errors.values()) < TOL_CM
+    check_read_back(tag, path, {m: pick(rest, where[m]) for m in parts}, moves, checks, info)
     return r, file, data
 
 

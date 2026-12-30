@@ -34,7 +34,7 @@ from dbb_format import package  # noqa: E402
 
 DAZ = {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": "0.5.0"}
 SEND, OPTIONS = "export_scene.dbb_send_to_daz", "export_scene.dbb_to_daz"
-FACE = {"import_anim.dbb_face_capture", "object.dbb_bake_arkit", "anim.dbb_face_live_start"}
+FACE = {"import_anim.dbb_face_capture", "anim.dbb_face_live_start"}
 # the ARKit names the cube figure has, where the real tables name Genesis 9's sliders (test_arkit_synth.py)
 ARKIT = {"jawLeft": (("Smile", 1.0),), "jawOpen": (("Happy", 1.0),)}
 FIGURE = {"export_scene.dbb_engine", "object.dbb_toggle_limits"}
@@ -257,7 +257,7 @@ def cannot_go(tmp, checks, info):
         layout = Layout()
         daz.menu_func_object(types.SimpleNamespace(layout=layout), bpy.context)
         menu[name] = len(layout.buttons)
-    checks["object_menu"] = menu == {"figure": 3, "own": 0, "none": 0}
+    checks["object_menu"] = menu == {"figure": 2, "own": 0, "none": 0}
     texts = []
     for func in (daz.menu_func_import, daz.menu_func_export):
         layout = Layout()

@@ -6,13 +6,15 @@
 
 Run: cargo xtask blender-run --version all tests/blender/test_engine_synth.py
 No Daz content involved. Two figures (crates/dbb-synth): the cube figure with a geograft, a shirt, a shell, sliders and
-three ARKit names, scaled, moved, animated and with a hand-made pose its keys do not have; and the shape figure, whose
+the 52 ARKit names, each with a shape of its own, scaled, moved, animated and with a hand-made pose its keys do not have; and the shape figure, whose
 shape sliders move, turn and scale its bones, dialled away from the shape sent. `_engine.py` reads the files as an engine
 does and never calls the extension. Checked for both engines:
   - the scene is exactly what it was, also when Blender's exporter fails, and a file that was there is still there;
   - the tree: the armature object `root` (turned by nothing for Unity), Daz's bones only and their parents, no scale, the
     meshes and their materials; geografts in their figure's mesh, without the faces they hide; no shell;
   - the shape keys: the ARKit names and the correctives, no other; each moves what it moves on the figure;
+  - the file read by Blender's own importer: every ARKit name is there and moves what it moves on the figure (what 《参考》
+    4.3 has the user do for other programs);
   - the figure at rest, and in random poses with the correctives the JSON file gives, against the figure in Blender
     without Preserve Volume; the JSON file's values against the figure's shape keys; every frame of the animation.
 Negative controls: Blender's own export with its defaults keeps no shape key; a scene in metres makes the file 100 times
@@ -33,14 +35,27 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _engine as E  # noqa: E402
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
-from dbb_format import package, sliders  # noqa: E402
+from dbb_format import arkit, package, sliders  # noqa: E402
 
 TABLE = {"jawLeft": (("Smile", 1.0),), "jawRight": (("Smile", -1.0),), "jawOpen": (("Happy", 1.0),)}
+# the other names, each by a weight of its own on one of four sliders more (`face_sliders`)
+TABLE.update({n: ((f"Face{i % 4}", 0.02 * (i + 1)),) for i, n in enumerate(n for n in arkit.NAMES if n not in TABLE)})
 LAST = 4
+
+
+def face_sliders(fig):
+    """The sliders Face0 to Face3 for the figure `fig`: each turns `upper` by 20 degrees about Z, as Smile does"""
+    controls = {c["id"]: c for c in fig["controls"]}
+    turn = controls["upper:ZRotate"]
+    for i in range(4):
+        new = {**controls["CubeFigure:Smile"], "id": f"CubeFigure:Face{i}", "label": f"Face{i}", "value": 0.0, "inputs": []}
+        fig["controls"].insert(0, new)
+        turn["inputs"].append({**turn["inputs"][0], "source": {"control": new["id"]}})
 
 
 def cube(importer, engine, folder, checks, info):
     manifest, objects = synth.cube_figure_package(sliders=True, graft=True, shirt=True, shell=True)
+    face_sliders(objects["CubeFigure"])
     package.write_package(os.path.join(folder, "cube"), manifest, objects)
     report = importer.import_package(os.path.join(folder, "cube"), bpy.context)
     rig = bpy.data.objects[report["armatures"]["CubeFigure"]]
@@ -80,6 +95,9 @@ def cube(importer, engine, folder, checks, info):
 
     for target in ("UNITY", "UNREAL"):
         r, file, data = E.check_file(engine, importer, rig, parts, target, {}, folder, checks, info, poser)
+        back = info[f"{rig.name} {target}: read back, cm"]
+        checks[f"cube {target}: 52 names, read back"] = back["names"] == 52
+        checks[f"cube {target}: negative: another name's shape"] = back["another name's, least"] > 10 * E.TOL_CM
         info[f"cube {target}"] = {k: r[k] for k in ("shape_keys", "materials", "bones", "warnings")}
         checks[f"cube {target}: the shell and the reset sliders are reported"] = any(
             "Cube Paint" in w for w in r["warnings"]) and any("Happy" in w for w in r["warnings"])

@@ -34,18 +34,10 @@
 //!     (roundtrip).
 //!
 //! Writes arkit-check.json into the run.
-//!
-//! `accept daz-check arkit-bake-g9 <run>` (plan item 9.3d), files of tests/blender/check_arkit_bake_g9.py: the baked
-//! ARKit shape keys. Each record is Genesis 9 at rest with the sliders' own values the name gives (arkit.own_values),
-//! and each entry's vertices are the bake's copies with that key at 1 (the others 0; "bake-neutral": the Basis).
-//! Besides: all 52 names and the Basis are there, in each file; negative controls fail (the eyeBlinkLeft key against
-//! eyeBlinkRight's record, the Basis against jawOpen's); the Blender side's own checks in the file passed. Writes
-//! arkit-bake-check.json into the run.
 
 use super::evaluated::{Compared, Skeleton, all_hold, compare, failed, listed, mark, measured, problems, size, skeletons};
 use super::{file_stem, items, num, read, run_folder, text};
 use crate::live::{at, truthy, write_json};
-use dbb_format::arkit;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -346,51 +338,6 @@ fn check_arkit(run: &Path, file: &File, info: &Value) -> (Value, bool) {
         check("negatives_fail", negatives_fail(&rows, 2));
     }
     file.report(checks, worst.into(), json!({"signs": signs}), &rows, &problems, "")
-}
-
-// ---------------------------------------------------------------- arkit-bake-g9
-
-pub fn arkit_bake(args: Vec<String>) -> u8 {
-    main_of(args, "arkit-bake-check.json", check_bake)
-}
-
-fn check_bake(run: &Path, file: &File, info: &Value) -> (Value, bool) {
-    let mut problems = problems(&file.data, info);
-    let (mut rows, mut worst) = (Vec::new(), (0.0, Value::Null));
-    for entry in file.combos() {
-        let (label, record) = (text(at(entry, "label")), text(at(entry, "daz")));
-        let path = run.join(format!("ds-{}", file.base)).join(format!("{record}.json"));
-        if !path.is_file() {
-            problems.push(format!("{label}: no Daz record {record}"));
-            continue;
-        }
-        let (c, expect) = (file.compare(entry, &read(path)), text(at(entry, "expect")));
-        let passed = if expect == "pass" {
-            if c.geo() > worst.0 {
-                worst = (c.geo(), json!(label));
-            }
-            c.within(TOL, f64::INFINITY)
-        } else {
-            c.missing.is_empty() && c.vertex() > NEGATIVE
-        };
-        println!("{} {label:30} {} {}", file.base, mark(passed), measured(&c, expect, false));
-        rows.push(json!({"label": label, "daz": record, "expect": expect, "passed": passed, "vertex_cm": c.vertex_cm,
-            "bone_cm": c.bone_cm, "bone_where": c.bone_where, "value": c.value, "value_where": c.value_where,
-            "missing": c.missing(10)}));
-    }
-    let passing: BTreeSet<String> =
-        rows.iter().filter(|r| r["expect"] == "pass").map(|r| text(&r["label"]).to_string()).collect();
-    let mut wanted: BTreeSet<String> = arkit::NAMES.iter().map(|n| format!("bake-{n}")).collect();
-    wanted.insert("bake-neutral".into());
-    let checks = Map::from_iter([
-        ("all_pass".to_string(), json!(failed(&rows).is_empty() && problems.is_empty())),
-        ("basis_and_52_names".to_string(), json!(passing == wanted)),
-        ("negatives_fail".to_string(), json!(negatives_fail(&rows, 2))),
-        ("blender_checks".to_string(), json!(all_hold(&file.data["checks"]))),
-    ]);
-    let sums = &at(&file.data, "info")["sums_max_cm"];
-    file.report(checks, json!([worst.0, worst.1]), json!({"sums_max_cm": sums}), &rows, &problems,
-        &format!(" sums_max_cm={sums}"))
 }
 
 #[cfg(test)]

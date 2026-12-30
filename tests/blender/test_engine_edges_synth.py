@@ -6,7 +6,7 @@
 tidy, each case in a scene of its own.
 
 - The scene ends as it was: an NLA strip being tweaked, Pose Mode, a picture that cannot be deleted, no folder for the
-  pictures, a mesh called `root`; Bake ARKit Shape Keys (arkit_bake.py) leaves it so too.
+  pictures, a mesh called `root`; all of the user's own at once, and the same shapes in the file.
 - The file has what Blender shows: hidden parts shown again, a geograft's holes without the geograft, the correctives of
   clothes on a hidden body, mirrored props and figures, a shape key shown alone, a slider with a driver, bones turned in
   another order, muted correctives, the animation of an armature at rest.
@@ -155,24 +155,14 @@ def pose_mode(c, info):
 
 
 @case
-def baked(c, info):
-    """Bake ARKit Shape Keys, with a strip being tweaked, in Pose Mode and with the armature at rest, a pose by hand"""
-    want = importlib.import_module(_ext.MODULE + ".arkit_bake")
-
+def worked_on(c, info):
+    """A strip being tweaked, Pose Mode, the armature at rest and a name set by hand, all at once: the same shapes"""
     def shapes():
-        r = want.bake(bpy.context, c.rig)
-        out = {n: [[tuple(p.co) for p in k.points] for k in bpy.data.objects[o].data.shape_keys.key_blocks]
-               for n, o in r["objects"].items()}
-        coll = bpy.data.collections[r["collection"]]
-        for o in list(coll.objects):
-            data, kind = o.data, o.type
-            bpy.data.objects.remove(o)
-            (bpy.data.meshes if kind == "MESH" else bpy.data.armatures).remove(data)
-        bpy.data.collections.remove(coll)
-        bpy.context.view_layer.update()
-        return out
+        r, same = c.quiet(info)
+        meshes = E.File(c.path).meshes if isinstance(r, dict) else {}
+        return {(m, n): (list(where), moves) for m, d in meshes.items() for n, (where, moves) in d["shapes"].items()}, same
 
-    plain = shapes()
+    plain, _ = shapes()
     c.key()
     ad = c.rig.animation_data
     track = ad.nla_tracks.new()
@@ -185,12 +175,10 @@ def baked(c, info):
     c.rig["jawLeft"] = 0.3
     bpy.context.view_layer.objects.active = c.rig
     bpy.ops.object.mode_set(mode="POSE")
-    before = E.snapshot(bpy.context)
-    got = shapes()
-    differs = E.changed(before, E.snapshot(bpy.context))
-    info["changed"] = differs[:6]
-    return {"scene": not differs and bpy.context.mode == "POSE", "as at rest": all(
-        E.off(np.array(plain[n]), np.array(got[n])) < 1e-6 for n in plain)}
+    got, same = shapes()
+    return {"scene": same and bpy.context.mode == "POSE" and ad.use_tweak_mode, "has shapes": len(plain) >= 3,
+            "as at rest": plain.keys() == got.keys() and all(
+                plain[k][0] == got[k][0] and E.off(np.array(plain[k][1]), np.array(got[k][1])) < 1e-4 for k in plain)}
 
 
 @case

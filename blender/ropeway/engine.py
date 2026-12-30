@@ -21,7 +21,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import arkit_bake, capture, collide, engine_textures, exporter, hair, hidden, importer, rig_pair, rigify_rig, sent
+from . import capture, collide, engine_textures, exporter, hair, hidden, importer, measure, rig_pair, rigify_rig, sent
 from .dbb_format import engine
 from .dbb_format.formula import FormulaError
 from .dbb_format.pose import rotation_mode
@@ -87,7 +87,7 @@ def _reshaping(o):
 
 def _sources(context, rig, bones):
     """(the meshes of the file, warnings about what is not in it)"""
-    members = arkit_bake.members(rig)
+    members = measure.members(rig)
     here, scene = context.view_layer.objects, set(context.scene.objects)
 
     def shown(o):
@@ -196,7 +196,7 @@ def _is_identity(m, eps=1e-7):
 
 
 class _Skeleton:
-    """Daz's bones of `rig`: in the armature (`rest`), and as `arkit_bake.at_rest` stands them (`posed`, with the figure's scale)"""
+    """Daz's bones of `rig`: in the armature (`rest`), and as `measure.at_rest` stands them (`posed`, with the figure's scale)"""
 
     def __init__(self, rig, scale):
         self.scale = scale
@@ -299,7 +299,7 @@ def _chains(rig, objs):
     """{object name: its kept formulas and those of the figures it is fitted to} of those of `objs` that have some. A figure
     that is not among them counts: what it wears follows it all the same."""
     kept = {}
-    for o in arkit_bake.members(rig):
+    for o in measure.members(rig):
         k = importer.kept_formulas(o)
         if k is not None:
             kept[o.name] = dict(k, id=k.get("id") or o.get("dbb_id"))
@@ -598,7 +598,7 @@ def _sample(context, rig, objs, skeleton, props, fixed, correctives, first, last
     out = {"frames": list(frames), "moves": [], "values": {k: [] for k in props}, "object": [],
            "correctives": {(s["object"], s["name"]): [] for s in correctives}}
     keyed = [o for o in objs if o.data.shape_keys is not None]
-    with arkit_bake.alone(context, rig, keyed, lambda m: False) as stage:
+    with measure.alone(context, rig, keyed, lambda m: False) as stage:
         if props:
             for f in frames:
                 stage.scene.frame_set(f)
@@ -847,7 +847,7 @@ def export(context, rig, path, target="UNITY", others=False, animation=False, te
     if rig.matrix_world.determinant() < 0.0:
         raise EngineError(f"{rig.name} is mirrored by a negative scale, which no engine's skeleton can have: make its scale "
                           "positive first")
-    with arkit_bake.object_mode(context), contextlib.ExitStack() as after:  # whatever fails, all of it is undone
+    with measure.object_mode(context), contextlib.ExitStack() as after:  # whatever fails, all of it is undone
         after.callback(context.view_layer.update)
         return _export(context, rig, path, target, others, animation, textures, after)
 
@@ -892,7 +892,7 @@ def _export(context, rig, path, target, others, animation, textures, after):
     carried = {m.parts[0] for m in meshes if m.bone is not None}
     limit, turning, made = MAX_BONES[target], [], []
     after.callback(lambda: [collection.remove(data) for collection, data in reversed(made)])
-    with arkit_bake.at_rest(context, rig, objs, [*names.values(), *face.values()],
+    with measure.at_rest(context, rig, objs, [*names.values(), *face.values()],
                             lambda m: m.type == "ARMATURE" or m.id_data in carried and _reshapes(m)) as stage:
         _take_shapes(meshes, stage, made)
         objs = [o for m in meshes for o in m.parts]

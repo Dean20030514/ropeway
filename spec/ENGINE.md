@@ -68,6 +68,8 @@ cannot be read, nothing is deleted, and the report names that file where somethi
     Blender; the file itself has no such weights (every value of `FullWeights` is 100).
   - An ARKit shape is what the figure shows with that name at 1, at rest: what the jaw, eye and lid bones it turns do to the
     skin is in it as a straight move. Halfway, `jawOpen` is therefore not quite where the turned jaw would be.
+  - Blender's own importer gives a file for Unity back with a shape key per ARKit name, each with its shape: how other
+    programs that look for these names get them (root plan item 151; `check_read_back` in `tests/blender/_engine.py`).
   - Shape sliders that scale or shift neighbouring bones differently leave the vertices between those bones off by a little
     once a shape and a pose act together (0.23 cm at most on the generated figure made to provoke it).
 - Animation, if asked for: the scene's frame range, or its preview range while that is on, one key per frame, for `root`, the

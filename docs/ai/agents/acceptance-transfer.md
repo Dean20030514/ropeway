@@ -455,16 +455,6 @@ the content folders they name are still in `work`.
 - Run: `cargo xtask blender-run --version all tests/blender/check_facecap_g9.py -- --run work/daz-runs/<9.1 export run>`
 - Exit: 0 head relative to the chest within 0.5 degrees of the recording for both file kinds, axes and signs right on the body mesh, head off leaves the bones alone, negative controls fail; writes `facecap-<5.2|5.3>.json` into the export run
 
-## Plan item 9.3d, Blender side
-
-- Run: `cargo xtask blender-run --version all tests/blender/check_arkit_bake_g9.py -- --run work/daz-runs/<9.1 export run>`
-- Exit: 0 Basis and 52 keys within 0.001 cm of the figure (also after the user set sliders, posed, keyed), the figure unchanged, FBX export and import keep every name, a posed Rigify rig changes nothing; writes `arkit-bake-<5.2|5.3>.json` and the vertex files into the export run
-
-## Plan item 9.3d, Daz check
-
-- Run: `daz-run transfer --script tests\daz\sliders_g9.dsa --instance Sliders --job <job.json> --timeout 1800 --then-check arkit-bake-g9`, job `{"mode": "check", "combos": [<both arkit-bake files>]}`
-- Exit: 0 Basis and every key within 0.001 cm of Daz with the sliders the name gives, negative controls fail
-
 ## HD vertex order (plan item 8.3)
 
 - Run: `daz-run transfer --script tests\daz\probe_hd2.dsa --instance Hd --timeout 900`, then `cargo xtask accept daz-check hd-order work/daz-runs/<run> [--negative]`

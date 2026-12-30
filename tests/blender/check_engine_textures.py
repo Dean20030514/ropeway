@@ -134,12 +134,12 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         importer = _ext.install()
         engine = importlib.import_module(_ext.MODULE + ".engine")
-        bake = importlib.import_module(_ext.MODULE + ".arkit_bake")
+        measure = importlib.import_module(_ext.MODULE + ".measure")
         name = "-".join(os.path.normpath(folder).split(os.sep)[-2:])
         report = importer.import_package(os.path.abspath(folder), bpy.context)
         scene = bpy.context.scene
         rig = bpy.data.objects[sorted(report["armatures"].values())[0]]
-        objs = [o for o in bake.members(rig) if o.data.polygons and o.visible_get() and not o.hide_render]
+        objs = [o for o in measure.members(rig) if o.data.polygons and o.visible_get() and not o.hide_render]
         with E.Shown(rig, objs) as shown:
             shown.rest()
             files = {}

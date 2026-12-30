@@ -2,21 +2,14 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""52 ARKit shape keys baked from a figure's ARKit names (plan item 9.3d; spec/FORMAT.md "ARKit names").
-
-For tools and engines that drive mesh shape keys by ARKit name (face capture apps, game engines through FBX): copies
-of the meshes the figure's armature deforms (the figure, its eyes, mouth, lashes, brows, tear, clothing), each with a
-Basis and one shape key per ARKit name, on a plain copy of the armature (Daz bones only, at rest, no constraints, no
-drivers, no custom properties). The keys hold what the figure shows with that name at 1, measured at Daz's rest pose
-(the user's bone pose cleared, the constraints of Rigify and the user muted, the animation set aside, every name at 0
-but the one): the morphs it dials and what the jaw, eye and lid bones it turns do to the skin. The Basis is the figure as
-shaped now (its sliders at their values) at rest. The copies carry no drivers, no modifier but the Armature one, and none
-of the extension's custom properties; the original objects end exactly as they were.
+"""A figure on its own, to measure what it shows (engine.py; plan item 9.3d): `members` the meshes its armature deforms,
+`alone` a scene of just these and the armature, `at_rest` the same at Daz's rest pose (the user's bone pose cleared, the
+constraints of Rigify and the user muted, the animation set aside, the names asked for at 0, whatever drives them). The
+figure and the user's scene end exactly as they were.
 """
 
 import contextlib
 import json
-import time
 
 import bpy
 import numpy as np
@@ -24,7 +17,6 @@ from mathutils import Matrix
 
 from . import importer, rigify_rig
 
-SUFFIX = " ARKit"
 CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_angle", "scale")
 
 
@@ -219,106 +211,3 @@ def object_mode(context):
         if mode != "OBJECT":
             context.view_layer.objects.active = o
             bpy.ops.object.mode_set(mode=mode)
-
-
-def _strip(idblock):
-    for k in list(idblock.keys()):
-        del idblock[k]
-
-
-def _plain_armature(context, rig, collection):
-    """A copy of `rig` with the Daz bones only, at rest: no constraints, drivers, slider helpers or custom properties."""
-    data = rig.data.copy()
-    arm = rig.copy()
-    arm.data = data
-    arm.name = data.name = rig.name + SUFFIX
-    arm.animation_data_clear()
-    data.animation_data_clear()
-    arm.parent = None
-    collection.objects.link(arm)
-    arm.matrix_world = rig.matrix_world.copy()
-    _strip(arm)
-    _strip(data)
-    for pb in arm.pose.bones:
-        for c in list(pb.constraints):
-            pb.constraints.remove(c)
-        _strip(pb)
-        pb.matrix_basis = Matrix.Identity(4)
-    helpers = [b.name for b in data.bones if "dbb_center" not in b]  # Daz bones carry their Daz frame
-    if helpers:
-        def remove(edit_bones):
-            for name in helpers:
-                edit_bones.remove(edit_bones[name])
-
-        importer._edit_bones(context, arm, remove)
-    for b in data.bones:
-        _strip(b)
-    coll = data.collections.get(importer.SLIDER_HELPERS)
-    if coll is not None:
-        data.collections.remove(coll)
-    return arm
-
-
-def _copy(o, arm, base, keys, names, collection):
-    data = o.data.copy()
-    c = o.copy()
-    c.data = data
-    c.name = data.name = o.name + SUFFIX
-    c.animation_data_clear()
-    data.animation_data_clear()
-    collection.objects.link(c)
-    if data.shape_keys is not None:
-        c.shape_key_clear()
-    data.vertices.foreach_set("co", base)
-    data.update()
-    c.shape_key_add(name="Basis", from_mix=False)
-    for n in names:
-        kb = c.shape_key_add(name=n, from_mix=False)
-        kb.points.foreach_set("co", keys[n][o.name])
-        kb.slider_min, kb.slider_max, kb.value = 0.0, 1.0, 0.0
-    for m in list(c.modifiers):
-        if m.type == "ARMATURE":
-            m.object = arm
-        else:
-            c.modifiers.remove(m)
-    c.constraints.clear()
-    c.parent = arm
-    c.matrix_parent_inverse = Matrix.Identity(4)
-    c.matrix_basis = Matrix.Identity(4)
-    _strip(c)
-    _strip(data)
-    return c
-
-
-def bake(context, rig):
-    """Copies of the meshes `rig` deforms with the 52 ARKit shape keys, on a plain armature, in a new collection
-    "<rig> ARKit". Returns {"collection", "armature", "objects": {original: copy}, "names", "seconds"}; refusals raise
-    ValueError."""
-    t = time.monotonic()
-    names = importer.arkit_layer(rig)["names"]
-    if not names:
-        raise ValueError(f"{rig.name} has no ARKit names (send its face slider groups from Daz)")
-    objs = members(rig)
-    if not objs:
-        raise ValueError(f"{rig.name} deforms no mesh")
-    keys = {}
-    with object_mode(context):
-        view_layer = context.view_layer
-        active, selected = view_layer.objects.active, [o for o in view_layer.objects if o.select_get()]
-        with at_rest(context, rig, objs, names) as stage:
-            base = stage.positions(objs)
-            for n in names:
-                rig[n] = 1.0
-                rig.update_tag()
-                keys[n] = stage.positions(objs)
-                rig[n] = 0.0
-            rig.update_tag()
-        collection = bpy.data.collections.new(rig.name + SUFFIX)
-        context.scene.collection.children.link(collection)
-        arm = _plain_armature(context, rig, collection)
-        copies = {o.name: _copy(o, arm, base[o.name], keys, names, collection).name for o in objs}
-        for o in view_layer.objects:
-            o.select_set(o in selected)
-        view_layer.objects.active = active
-    return {"collection": collection.name, "armature": arm.name, "objects": copies, "names": list(names),
-            "seconds": round(time.monotonic() - t, 2)}

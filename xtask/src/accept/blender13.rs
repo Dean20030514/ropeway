@@ -8,10 +8,11 @@
 //!
 //! window:     each version in turn, never two at once, with a window opened behind other windows, running
 //!             tests/blender/item4b_scene.py. run_blender_python (switched on by the scene script's test timer, as
-//!             the user would) adds an armature "Rig" with a bone "hand.L" and a mesh "Face" with shape keys;
-//!             set_keyframes then keys, at 24 fps over frames 1 to 48 with the current frame 10, linear: the Cube's
-//!             location and hide_render, the bone's rotation_quaternion and one rotation_euler item, the shape key
-//!             "Smile" and the camera's lens (below its limit). Read back through bpy: each data-block's own action
+//!             the user would) adds an armature "Rig" with a bone "hand.L" (quaternions) and a bone "l_forearm" (Euler
+//!             angles, as Daz Studio's bones come) and a mesh "Face" with shape keys; set_keyframes then keys, at 24 fps
+//!             over frames 1 to 48 with the current frame 10, linear: the Cube's location and hide_render, the first
+//!             bone's rotation_quaternion and one rotation_euler item of the second, the shape key "Smile" and the
+//!             camera's lens (below its limit). Read back through bpy: each data-block's own action
 //!             and slot, the F-curves' keys and interpolation, the values at the current frame. get_object_details
 //!             reports the animation; remove deletes keys, and an F-curve left without any; one undo takes each call
 //!             back; a call that fails part-way changes nothing and pushes no undo step; bad items are refused; Pose
@@ -33,7 +34,7 @@ use crate::live::{at, contains, get, is_error, nth, py_eq, py_str, round, truthy
 use serde_json::{Map, Value, json};
 
 const QUAT: &str = r#"pose.bones["hand.L"].rotation_quaternion"#;
-const EULER: &str = r#"pose.bones["hand.L"].rotation_euler"#;
+const EULER: &str = r#"pose.bones["l_forearm"].rotation_euler"#;
 const SMILE: &str = r#"data.shape_keys.key_blocks["Smile"].value"#;
 
 const SETUP_FACE: &str = r#"
@@ -52,7 +53,11 @@ C.view_layer.objects.active = _rig
 bpy.ops.object.mode_set(mode="EDIT")
 _b = _rig.data.edit_bones.new("hand.L")
 _b.head, _b.tail = (0, 0, 0), (0, 0, 1)
+_b = _rig.data.edit_bones.new("l_forearm")
+_b.head, _b.tail = (1, 0, 0), (1, 0, 1)
 bpy.ops.object.mode_set(mode="OBJECT")
+_rig.pose.bones["hand.L"].rotation_mode = "QUATERNION"
+_rig.pose.bones["l_forearm"].rotation_mode = "XYZ"
 C.view_layer.objects.active = D.objects["Cube"]
 "#;
 
@@ -335,13 +340,20 @@ fn failures(t: &mut Tester) {
         (json!({"timeline": {"fps": 24, "range": [9, 3]}}), "timeline.range"),
         (json!({"timeline": {"fps": 24}, "keys": [{"object": "No Such", "path": "location", "remove": [0, 1]}]}),
             "no object named"),
+        (json!({"keys": [{"object": "Rig", "path": r#"pose.bones["hand.L"].rotation_euler"#, "frames": [1],
+            "values": [[0, 0, 0.5]]}]}), "use rotation_quaternion"),
+        (json!({"keys": [{"object": "Rig", "path": r#"pose.bones["l_forearm"].rotation_quaternion"#, "frames": [1],
+            "values": [[1, 0, 0, 0]]}]}), "use rotation_euler"),
+        (json!({"keys": [{"object": "Rig", "path": r#"pose.bones["forearm.L"].location"#, "frames": [1],
+            "values": [[0, 0, 0]]}]}), "use 'l_forearm' instead"),
     ];
     let results: Vec<(bool, String)> = cases.into_iter().map(|(a, w)| t.refused("set_keyframes", a, &[w])).collect();
     let after = anim(t);
     let failed: Vec<&String> = results.iter().filter(|(ok, _)| !ok).map(|(_, t)| t).take(4).collect();
     let ok = results.iter().all(|(ok, _)| *ok) && same_anim(&now, &after) && py_eq(at(&now, "frame"), at(&after, "frame"));
-    t.check("set_keyframes refuses parent and hide, a frame twice, a property twice, wrong lengths, reversed ranges \
-        and unknown objects; nothing changes (rules B19, B6)", ok, json!(failed));
+    t.check("set_keyframes refuses parent and hide, a frame twice, a property twice, wrong lengths, reversed ranges, \
+        unknown objects and bones, and a rotation the bone's mode does not use; nothing changes (rules B19, B3, B6)", ok,
+        json!(failed));
 }
 
 fn modes(t: &mut Tester) {

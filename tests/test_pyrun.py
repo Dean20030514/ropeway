@@ -62,6 +62,32 @@ class PyRunTest(unittest.TestCase):
         value, _ = run("x = []\nx.append(x)\nx")  # a cycle ends at the depth limit
         self.assertIsInstance(value, list)
 
+    def test_numpy_values(self):
+        # rule B5: numpy's arrays and numbers, which Blender's foreach_get fills and mathutils gives, come as data, not
+        # as their text. numpy is not here: a stand-in with its tolist()
+        class Array:
+            def __init__(self, items):
+                self.items = items
+
+            def tolist(self):
+                return self.items
+
+            def __str__(self):
+                return "[1. 2.]"
+        self.assertEqual(run("a", a=Array([[1.0, 2.0], [3.0, 4.0]]))[0], [[1.0, 2.0], [3.0, 4.0]])
+        self.assertEqual(run("{'mean': a}", a=Array(2.5))[0], {"mean": 2.5})  # a numpy number's gives one number
+        value = run("a", a=Array(list(range(1500))))[0]  # cut as a list is
+        self.assertEqual((len(value), value[-1]), (pyrun.MAX_ITEMS + 1, "... 500 more"))
+        same = Array(None)
+        same.items = same  # what gives itself back is its text
+        self.assertEqual(run("a", a=same)[0], "[1. 2.]")
+        self.assertEqual(run("a", a=Array)[0][:7], "<class ")  # the class has the method too
+
+        class Broken(Array):
+            def tolist(self):
+                raise ValueError("no buffer")
+        self.assertEqual(run("a", a=Broken(1))[0], "[1. 2.]")
+
     def test_describe_hook(self):
         # rule B5: Blender's types are described by the Blender side's function
         class Obj:

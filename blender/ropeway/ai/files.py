@@ -399,17 +399,20 @@ def delete_objects(call):
     unused = []
     for data in {o.data for o in doomed if o.data is not None}:
         users = sum(1 for o in doomed if o.data == data)
-        if data.users - int(data.use_fake_user) <= users:
+        if data.users <= users and not data.use_fake_user:  # saving the file keeps what has a fake user
             unused.append(f"{type(data).__name__} {data.name}")
     affected = []
     for obj in bpy.data.objects:
         if obj.as_pointer() in gone:
             continue
-        for kind, owners in (("modifier", obj.modifiers), ("constraint", obj.constraints)):
-            for owner in owners:
-                names = pointers_to(owner, gone)
-                if names:
-                    affected.append({"object": obj.name, kind: owner.name, "points_at": names})
+        found = [({"modifier": m.name}, m) for m in obj.modifiers]
+        found += [({"constraint": c.name}, c) for c in obj.constraints]
+        if obj.pose is not None:
+            found += [({"bone": b.name, "constraint": c.name}, c) for b in obj.pose.bones for c in b.constraints]
+        for row, owner in found:
+            names = pointers_to(owner, gone)
+            if names:
+                affected.append({"object": obj.name, **row, "points_at": names})
     others = sorted({s.name for o in doomed for s in o.users_scene if s != scene})
     rows = [{"name": o.name, "type": o.type, "parent": o.parent.name if o.parent else None} for o in doomed]
     lists = {"children_kept": [c.name for c in kept_children], "data_left_unused": sorted(unused), "affected": affected}

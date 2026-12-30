@@ -701,8 +701,9 @@ Python on Blender's main thread. B1 to B23 are checked live (`cargo xtask accept
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
 `cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16 and S24, `cargo xtask accept blender
 13` B19 and B3's animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22, `cargo xtask accept blender
-102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); B20 to B22 also by
-`tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
+102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); what takes effect and what is
+refused in B3, B7, B8, B10, B18, B19 and B21 also by `tests/blender/test_ai_edit_synth.py` and, against stand-ins,
+`tests/test_ai_edit.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
@@ -734,7 +735,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   would unregister the timer.
 - **B3 Reading the scene.** `get_scene_summary` lists the current scene's objects in tree order (roots in scene
   order, then each one's children). `get_object_details` finds `object` by exact name, then by a unique
-  case-insensitive match; none or several give `invalid_arguments` listing up to 10 candidates. Names are given whole
+  case-insensitive match; none or several give `invalid_arguments`. A name that is not there (of an object, a material,
+  a node, a property, or in the brackets of a path: a bone, a shape key, a modifier) is answered with up to 10 to use
+  instead: those of the same words, a side counting as `l` or `r` before or after them (`hand.L` and `LeftHand` mean
+  `l_hand`), then those that hold it, then those spelled like it. An armature's details name its `bones` (up to
+  `max_items`, with `bones_total`). Names are given whole
   (Blender keeps them under 256 bytes) because tools take them back; other text from the file (custom properties,
   text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total; a custom property's
   value is cut so at every level, its lists and objects at `max_items` entries with a last one saying how many more,
@@ -766,8 +771,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   setting lives in memory only. While off, it answers `disabled` without running anything (the server's message as
   in D5). When on, the code runs in a fresh namespace holding `bpy`, `C` (`bpy.context`) and `D` (`bpy.data`), inside
   the context override of B2, with what it writes to `sys.stdout` collected. The result is the value of its last
-  expression (as JSON when it converts, Blender data-blocks as `{type, name}`, vectors and matrices as lists, else its
-  text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
+  expression (as JSON when it converts, Blender data-blocks as `{type, name}`, vectors, matrices and numpy's arrays as
+  lists, numpy's numbers as numbers, else its text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
   `Ropeway script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
   Code that loads a file (`read_homefile`, `read_factory_settings`, `open_mainfile`, `revert_mainfile`) replaces the
@@ -792,7 +797,9 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   taken Blender adds a suffix and the result says so. It goes into `collection` (default: the active one), at
   `location` (default: the 3D cursor) with `rotation_degrees` (XYZ Euler); with `parent` it keeps that world position.
   `aim_at` turns a camera, light or empty so its -Z axis looks at the centre of the object's world bounding box, Y up
-  (refused for meshes and with `rotation_degrees`). The new object becomes the only selected and the active object,
+  (refused for meshes and with `rotation_degrees`); the box is measured as B10 says, with a note when it is not that of
+  the object's own geometry. A camera made in a scene that has none becomes the scene camera, said in a note. The new
+  object becomes the only selected and the active object,
   unless its collection is excluded from the view layer (said in a note). The result gives its name, type, data,
   collections, parent, world location and rotation in degrees, dimensions, world bounding box and its light or camera
   settings.
@@ -801,21 +808,29 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   it, with an optional `[i]`. Booleans, integers, floats and enums (an identifier; sets of flags are refused) and
   arrays of them can be set; strings (`name`: use `rename_items`), pointers, collections, matrices, custom properties
   (but a figure's sliders, B23) and read-only or deprecated properties are refused. An array takes a list of its length, or one item through
-  `[i]`. Blender itself checks an enum's identifier when it is set (items may depend on the context: `render.engine`
+  `[i]`. A value that would not take effect is refused, not annotated, and the refusal names what to change instead
+  (root plan item 137: Blender takes such a value without a word): a rotation that the object's or bone's
+  `rotation_mode`, as the changes before it leave it, does not use (`QUATERNION` uses `rotation_quaternion`,
+  `AXIS_ANGLE` `rotation_axis_angle`, every other `rotation_euler`; their `delta_` forms alike); a property a driver
+  sets, on any item written (its expression and what it reads are given); and one that an animation puts back at the
+  next change of frame, held by an F-curve of its action or of an NLA strip that plays (`set_keyframes` changes it).
+  What the user muted holds nothing. Blender itself checks an enum's identifier when it is set (items may depend on the context: `render.engine`
   lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
   transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). All changes are checked
   first, then applied in order; one that Blender refuses takes back those before it. Each change reports `before`,
   `after`, the property's `unit`, `after_degrees` for rotations, `requested`, `clamped`, `min` and `max` when Blender's
   limits changed the value, and `shared` when the data it changed (a mesh, a light) has other users, who change too.
 - **B9 Renaming.** `rename_items` finds `from` by exact name among the file's own data-blocks of `kind` (default
-  `object`). A name not found (with up to 10 similar names), a linked block, a name given twice as `from` or as `to`,
+  `object`). A name not found (with those to use instead, B3), a linked block, a name given twice as `from` or as `to`,
   a name too long for Blender, or one another block of that kind already has is refused before anything is renamed;
   swaps and chains through a name in use are not supported. `dry_run` reports `would_rename` or `unchanged` for each
   and changes nothing. Otherwise each block is renamed with `ID.rename(mode='NEVER')`; a name Blender changed anyway
   takes back the whole call. Only the names change: scripts, drivers and paths that name the old names stay as they
   are.
-- **B10 Materials and framing.** `set_material` reuses the file's own material named `material` or creates one (in
-  Blender 5 it comes with a Principled BSDF and an output) and sets inputs of the Principled BSDF on the active
+- **B10 Materials and framing.** `set_material` reuses the material named `material`, found by exact name, else by a
+  unique case-insensitive match (the file's own before a linked one; several that differ only in capitals are
+  `invalid_arguments` with their names), or creates one (in Blender 5 it comes with a Principled BSDF and an output) and
+  sets inputs of the Principled BSDF on the active
   output's Surface: `base_color` and `emission_color` (linear `[r, g, b]`, or `#rrggbb` as sRGB, converted), `metallic`,
   `roughness`, `alpha` (also as a fourth item of `base_color`) and `emission_strength` (set to 1, with a note, when an
   emission colour comes with a strength of 0). The material's viewport display colour, metallic and roughness follow.
@@ -827,6 +842,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   a light or empty with mode `aim` only) so its -Z axis looks at the centre of the world bounding box of `objects`
   (default: the selected ones), and with mode `frame` (default for a camera) moves it with `camera_fit_coords` so that
   box, grown by `margin`, fills its view at the render's aspect ratio (an orthographic camera gets its scale).
+  An armature, which has no geometry and gives a figure its name, is measured by the shown geometry among its children as
+  evaluated (posed, with modifiers), without any by its posed, shown bones. Anything else without a size (an empty, a
+  mesh without vertices) counts as its origin, and mode `frame` refuses objects that together have no size: Blender's
+  fit answers one point with a place that shows nothing. The result gives the `centre` and `size` of the box and, in
+  `measured`, how each object was measured that was not measured by its own geometry.
   `set_scene_camera` (default: true for a camera) makes it the scene camera, and then the largest 3D viewport (in
   background mode the one B4 draws) looks through it, outside the undo step.
 - **B11 Rendering.** `render_image` renders the scene with `render.render()` in a context that holds the window alone
@@ -855,7 +875,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   for the saved file's or the packed images' size plus 512 MB (else `failed`), and images with unsaved changes render
   as they are on disk, said in a note. `<Blender> -b <copy> --python renderchild.py` (the extension's) renders it with
   the user's saved preferences and add-ons (background Blender never listens by itself, B1), `TEMP` and `TMP` in the
-  results folder, and saves the file. It reads only the saved preferences, so this session's Cycles compute device
+  results folder, and saves the file. Whether it runs the scripts and Python drivers a file brings goes on its command
+  line, `--enable-autoexec` when the open session runs them, else `--disable-autoexec`: the user may have allowed them for
+  this file only, and rigs with Python drivers would render unposed without. Blender 5.3 says it (`bpy.app.autoexec`); in
+  5.2 a blocked one means no, then the same two options of the open Blender's own command line, the preference, or a
+  Python driver that ran decides. It reads only the saved preferences, so this session's Cycles compute device
   type and the devices in use, saved or not, go on its command line as JSON and it sets them before rendering; it never
   saves them (background Blender does not write the preferences when it ends; measured on 5.2.6 and 5.3.1,
   2026-12-18), and a type it cannot set leaves the saved ones, said in a note. Its picture has the pixels of the same
@@ -1052,8 +1076,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   all their children, in Object Mode (B6); linked objects are `invalid_arguments`. Every call needs confirmation
   (S16): the preview lists what goes (name, type, parent; up to 50) and its number, the children that stay (without
   `include_children`: they lose their parent and keep their place in the world), data the deleted objects alone used
-  (Blender drops it when the file is saved), other objects whose modifiers or constraints point at them, whether the
-  scene camera goes, other scenes the objects are in, and a note that undoing a deletion can crash Blender 5.2 and
+  (Blender drops it when the file is saved, unless it has a fake user: then it is not listed), other objects whose
+  modifiers or constraints point at them, a bone's constraints included (`bone`), whether the scene camera goes, other scenes the objects are in, and a note that undoing a deletion can crash Blender 5.2 and
   5.3 in a reopened file (Blender bug #167406, not fixed in 5.2.6 or 5.3.1), so save first. Of a list longer than 50,
   `<its name>_total` gives the number. The fingerprint holds the
   file, the scene, and the names and `session_uid` of the objects that go and the children that stay. Confirmed, it
@@ -1062,7 +1086,9 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
 - **B19 Keyframes.** `set_keyframes` (B6, in Object or Pose Mode) names each property of `keys` as B8 resolves it
   (`object`, none: the scene; a `path` with an optional `[i]`). It must be animatable (`is_animatable`: `parent` and
   `hide` are not, `hide_viewport` and `hide_render` are), and its data-block and that one's action editable; one
-  property named twice is `invalid_arguments`. `remove` [first, last] deletes its F-curves' keys in that range of
+  property named twice is `invalid_arguments` (two items of an array, `location[0]` and `location[2]`, are two). Keys
+  that would show nowhere are refused as B8 says: a rotation the mode does not use, a property a driver sets; `remove`
+  still takes such keys away. `remove` [first, last] deletes its F-curves' keys in that range of
   frames, and an F-curve left without keys; then each of `values` (checked as B8 checks a value: a list for a whole
   array, one value for `[i]`) is set and keyed at its frame of `frames` (lists of the same length, each frame once)
   with `keyframe_insert` on the property's own struct, which makes the data-block's action, slot and F-curve when
@@ -1071,7 +1097,9 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   preference for new keys, Bezier in a factory setup). `timeline` is applied first: `render.fps` (with `fps_base` 1),
   `frame_start` and `frame_end` in an order that does not make Blender push one to the other, `frame_current`; keys
   stay on their frames when the rate changes. At most 1,000 keys in one call, frames 0 to 1,048,574. Afterwards
-  `frame_set` evaluates the scene at the current frame; one undo takes it all back, the current frame included
+  `frame_set` evaluates the scene at the current frame, when the call changed that frame, removed keys or keyed another
+  one: this drops what the user changed and has not keyed on anything animated, which `notes` says. Otherwise the scene
+  shows the keys already and the frame is left alone; one undo takes it all back, the current frame included
   (measured in 5.2.5 and 5.3.0). When a step fails, the keys, F-curves, new actions, values and
   the timeline are put back and no undo step is pushed. The result gives per item `removed`; `keyed` (`frame`;
   `before` and `after`, the value at that frame from its F-curves, else the property's own; `requested` when Blender's
@@ -1085,7 +1113,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `apply` (`modifier`). Before anything changes, every change is checked against the stack as the changes before it
   leave it: an unknown op, a key the op does not take or a missing one, an unknown type or modifier, a name in use,
   removed earlier in the call or held by the copy an earlier apply keeps, and an index past the end are
-  `invalid_arguments`. A setting names an RNA property of the modifier and is checked as B8 checks a value (booleans,
+  `invalid_arguments`. A setting names an RNA property of the modifier and is checked by B8's checker, but stricter in
+  its limits and with more kinds (booleans,
   numbers within the hard limits, enum identifiers or a list of them for a set of flags, strings that are not paths,
   arrays); a pointer to an object takes its name (found as B3
   says) or null; the name, other pointers and read-only, deprecated or path properties are `invalid_arguments`; the
@@ -1114,7 +1143,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   has two of that name; `muted`, and `valid` false when so) and the totals. With `ops` (1 to 64; B6, Object Mode) it
   patches the node tree: `add` (`node`, the new node's name; `type`, one of the 45 `bl_idname`s in the extension's
   `shader.NODES`: BSDFs, textures, colour, vector and converter nodes, inputs and the Material Output; no groups,
-  scripts or IES), `remove` (`node`), `set_input` (`node`, `socket`, `value`, checked as B8 checks a value, a colour
+  scripts or IES), `remove` (`node`), `set_input` (`node`, `socket`, `value`, checked as B20 checks a setting, a colour
   also as B10's colours; a shader input or one fed by a link is `invalid_arguments`), `set_property` (`node`,
   `property`, `value`, checked as B20 checks a setting; `image` takes an absolute path without `..` of an existing
   file, loaded with `check_existing`, or null; a Script node's settings are refused), and `link` and `unlink` (`from`,
@@ -1125,7 +1154,14 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   tried (images are loaded first, and removed again when the call fails). Every op is then tried on a copy of the
   material (`Material.copy`, which keeps the node names), which is removed afterwards; when one fails there the call is
   `invalid_arguments` naming it and the material is untouched. Only then are the ops made on the material itself;
-  removed nodes stay, unlinked, until all of them worked, so a failure there still takes everything back. A material
+  removed nodes stay, unlinked, until all of them worked, so a failure there still takes everything back. Then the images
+  the call set or linked are read as what they feed (Blender reads a new image as colour, which bends the numbers of a
+  roughness or normal map): where a texture's Color goes into values, vectors or a Normal Map node only, its image
+  becomes data (`colorspace_settings.is_data`). The colour space belongs to the image, so when another node reads that
+  image as colour, or it is linked from a library, the texture gets a second image of the same file, read as data; an
+  image that is data already and is set for a colour gets one read as colour the same way. A texture that feeds both, an
+  image with unsaved changes, and one that is data and is only linked to a colour are left as they are. Each of these is
+  said in a note. A material
   linked from a library or a library override is `invalid_arguments`; one in slots of several objects only with
   `allow_shared` true (they all change, said in a note). One undo step named `Ropeway edit_shader`. The result
   gives each op's outcome (`before` and `after` for sets, `requested` when the socket's limits changed the value,

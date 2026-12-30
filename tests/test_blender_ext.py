@@ -9,6 +9,7 @@ run on stand-ins for Blender's objects. What needs Blender itself is checked liv
 import ast
 import contextlib
 import copy
+import difflib
 import hashlib
 import inspect
 import itertools
@@ -890,8 +891,10 @@ UIDS = itertools.count(1)
 class Prop:
     """A bpy.types.Property."""
 
-    def __init__(self, identifier, kind, readonly=False, low=-1e9, high=1e9, flag=False, array=False, points_at=None):
+    def __init__(self, identifier, kind, readonly=False, low=-1e9, high=1e9, flag=False, array=False, points_at=None,
+                 unit="NONE"):
         self.identifier, self.type, self.is_readonly, self.is_deprecated = identifier, kind, readonly, False
+        self.unit, self.is_animatable = unit, not readonly
         self.hard_min, self.hard_max, self.is_enum_flag, self.is_array = low, high, flag, array
         self.subtype, self.length_max = "NONE", 64 if kind == "STRING" else 0
         self.fixed_type = types.SimpleNamespace(identifier=points_at) if points_at else None
@@ -921,9 +924,31 @@ class FakeID(FakeStruct):
     """bpy.types.ID"""
 
 
+class ColorSpace:
+    """An image's colorspace_settings: `is_data` True picks the data space; False does nothing, as in Blender."""
+
+    def __init__(self, name="sRGB"):
+        self.name = name
+
+    @property
+    def is_data(self):
+        return self.name == "Non-Color"
+
+    @is_data.setter
+    def is_data(self, value):
+        if value:
+            self.name = "Non-Color"
+
+
 class FakeImage(FakeID):
     def __init__(self, path):
         self.name, self.filepath, self.users = os.path.basename(path), path, 0
+        self.library, self.is_dirty, self.colorspace_settings, self.blocks = None, False, ColorSpace(), None
+
+    def copy(self):
+        twin = FakeImage(self.filepath)
+        twin.name, twin.colorspace_settings.name = self.name, self.colorspace_settings.name
+        return self.blocks.put(twin)
 
 
 class Blocks(list):
@@ -942,10 +967,12 @@ class Blocks(list):
 
     def load(self, path, check_existing=False):  # bpy.data.images
         found = next((i for i in self if i.filepath == path), None) if check_existing else None
-        if found is None:
-            found = FakeImage(path)
-            self.append(found)
-        return found
+        return found or self.put(FakeImage(path))
+
+    def put(self, image):
+        image.name, image.blocks = blender_unique(image.name, {i.name for i in self}), self
+        self.append(image)
+        return image
 
 
 MODIFIER_NAMES = {"SUBSURF": "Subdivision Surface", "MIRROR": "Mirror", "DISPLACE": "Displace", "OCEAN": "Ocean",
@@ -1072,6 +1099,8 @@ NODE_KINDS = {  # bl_idname: (default name, inputs, outputs, own properties and 
     "ShaderNodeTexImage": ("Image Texture", [("Vector", "VECTOR", [0.0, 0.0, 0.0])],
                            [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0]), ("Alpha", "VALUE", 1.0)],
                            {"image": (Prop("image", "POINTER", points_at="Image"), None)}),
+    "ShaderNodeNormalMap": ("Normal Map", [("Strength", "VALUE", 1.0), ("Color", "RGBA", [0.5, 0.5, 1.0, 1.0])],
+                            [("Normal", "VECTOR", [0.0, 0.0, 0.0])], {}),
     "ShaderNodeScript": ("Script", [], [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0])],
                          {"bytecode": (Prop("bytecode", "STRING"), "")}),
 }
@@ -1145,7 +1174,7 @@ class FakeTree:
 
 class FakeMaterial(FakeID):
     def __init__(self, world, name, tree):
-        self.world, self.name, self.node_tree = world, name, tree
+        self.world, self.name, self.node_tree, self.users = world, name, tree, 1
         self.library = self.override_library = None
 
     def copy(self):  # Material.copy(): the node tree with its names; images are shared, not copied
@@ -1166,19 +1195,21 @@ def run_module(name, namespace, texts):
 
 
 class World:
-    """Stand-ins for Blender (bpy, a scene, objects, materials) with the extension's tools, edit, files, modifiers
-    and shader modules run on them, so that set_modifiers and edit_shader can be called without Blender."""
+    """Stand-ins for Blender (bpy, a scene, objects, materials) with the extension's tools, values, edit, anim, files,
+    modifiers and shader modules run on them, so that the tools can be called without Blender (set_properties,
+    set_keyframes, create_object and frame_camera: test_ai_edit.py). `mathutils`, and `channelbag` and `anim_utils`
+    for the animation, only where a test needs them."""
 
-    def __init__(self, texts=None):
+    def __init__(self, texts=None, **given):
         self.current, self.failing = None, set()  # the object of temp_override; modifiers modifier_apply refuses
         self.data = types.SimpleNamespace(objects=Blocks(), materials=Blocks(), images=Blocks(), meshes=Blocks(),
-                                          filepath="")
+                                          worlds=Blocks(), lights=Blocks(), node_groups=Blocks(), filepath="")
         self.scene = types.SimpleNamespace(name="Scene", objects=Blocks())
         self.layer = types.SimpleNamespace(name="ViewLayer", objects=Blocks(), update=lambda: None)
         enum = [types.SimpleNamespace(identifier=k, name=n) for k, n in MODIFIER_NAMES.items()]
         rna = types.SimpleNamespace
         self.bpy = types.SimpleNamespace(
-            types=rna(ID=FakeID, bpy_struct=FakeStruct, Image=FakeImage,
+            types=rna(ID=FakeID, Object=FakeObject, bpy_struct=FakeStruct, Image=FakeImage,
                       Node=rna(bl_rna=rna(properties=Props(NODE_COMMON))),
                       Modifier=rna(bl_rna=rna(properties={"type": rna(enum_items=enum)}))),
             data=self.data, app=rna(background=True), path=rna(abspath=lambda p: p),
@@ -1186,15 +1217,18 @@ class World:
                         window_manager=rna(windows=[])),
             ops=rna(object=rna(modifier_apply=self.modifier_apply, modifier_copy=self.modifier_copy)))
         base = {"bpy": self.bpy, "ToolError": ToolError, "os": os, "re": re, "json": json, "time": time, "math": math,
-                "hashlib": hashlib, "contextlib": contextlib, "shutil": shutil, "tempfile": tempfile}
+                "hashlib": hashlib, "contextlib": contextlib, "shutil": shutil, "tempfile": tempfile,
+                "difflib": difflib, "calls": calls, **given}
         texts = texts or {}
-        self.tools = run_module("tools.py", dict(base, pyrun=pyrun, image=image, text=text), texts)
-        self.edit = run_module("edit.py", dict(base, tools=self.tools), texts)
-        self.files = run_module("files.py", dict(base, tools=self.tools, edit=self.edit), texts)
-        self.modifiers = run_module("modifiers.py", dict(base, tools=self.tools, edit=self.edit, files=self.files),
-                                    texts)
-        self.shader = run_module("shader.py", dict(base, tools=self.tools, edit=self.edit, modifiers=self.modifiers),
-                                 texts)
+        self.sliders = types.SimpleNamespace(resolve=lambda where, owner, path: None, hint=lambda owner, path: "",
+                                             Slider=type("Slider", (), {}))  # no figure from Daz Studio here (B23)
+        self.tools = base["tools"] = run_module("tools.py", dict(base, pyrun=pyrun, image=image, text=text), texts)
+        self.values = base["values"] = run_module("values.py", dict(base), texts)
+        self.edit = base["edit"] = run_module("edit.py", dict(base, sliders=self.sliders), texts)
+        self.anim = run_module("anim.py", dict(base, sliders=self.sliders), texts)
+        self.files = base["files"] = run_module("files.py", dict(base), texts)
+        self.modifiers = base["modifiers"] = run_module("modifiers.py", dict(base), texts)
+        self.shader = run_module("shader.py", dict(base), texts)
 
     def override(self, **kw):
         self.current = kw.get("object")
@@ -1577,6 +1611,117 @@ class ShaderToolTest(unittest.TestCase):
         self.assertEqual(out["notes"], ["nothing is linked to Surface of 'Material Output': the material renders black"])
         self.assertNotIn("Principled BSDF", [n.name for n in tree.nodes])
 
+    def picture(self, name="skin.png"):
+        folder = tempfile.mkdtemp(prefix="dbmcp-shader-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, name)
+        with open(path, "wb") as f:
+            f.write(b"png")
+        return path
+
+    @staticmethod
+    def texture(name, path, *to):
+        """Ops for an image texture whose Color feeds the inputs `to`."""
+        return [{"op": "add", "node": name, "type": "ShaderNodeTexImage"},
+                {"op": "set_property", "node": name, "property": "image", "value": path},
+                *({"op": "link", "from": [name, "Color"], "to": list(plug)} for plug in to)]
+
+    @staticmethod
+    def spaces(world, material=0):
+        """{image texture node: (its image, the image's colour space)} of a material."""
+        return {n.name: (n.image.name, n.image.colorspace_settings.name)
+                for n in world.data.materials[material].node_tree.nodes if getattr(n, "image", None) is not None}
+
+    def test_images_of_values_are_data(self):
+        # rule B21: Blender reads a new image as sRGB colour, which bends the numbers of a roughness or normal map: an
+        # image whose Color feeds a value, a vector or a Normal Map node is data (Non-Color), one that feeds a colour
+        # stays colour
+        world = World()
+        world.material()
+        rough, normal, base = self.picture("rough.png"), self.picture("normal.png"), self.picture("base.png")
+        out = self.call(world, [
+            {"op": "add", "node": "N", "type": "ShaderNodeNormalMap"},
+            *self.texture("Rough", rough, ("Principled BSDF", "Roughness")),
+            *self.texture("Bumps", normal, ("N", "Color")),
+            *self.texture("Base", base, ("Principled BSDF", "Base Color"))])
+        self.assertEqual(self.spaces(world), {"Rough": ("rough.png", "Non-Color"), "Bumps": ("normal.png", "Non-Color"),
+                                              "Base": ("base.png", "sRGB")})
+        self.assertEqual(out["notes"], ["'rough.png' is read as data (Non-Color): 'Rough' feeds values",
+                                        "'normal.png' is read as data (Non-Color): 'Bumps' feeds values"])
+        self.assertEqual(out["ops"][2]["after"], {"image": "rough.png", "file": rough})
+        # the order of the ops does not matter, nor whether the node was there before the call
+        world = World()
+        world.material()
+        self.call(world, self.texture("Rough", rough))
+        self.assertEqual(self.spaces(world), {"Rough": ("rough.png", "sRGB")})
+        self.call(world, [{"op": "link", "from": ["Rough", "Color"], "to": ["Principled BSDF", "Roughness"]}])
+        self.assertEqual(self.spaces(world), {"Rough": ("rough.png", "Non-Color")})
+
+    def test_an_image_read_both_ways(self):
+        # rule B21: the colour space belongs to the image, not to the node: an image other nodes read as colour stays
+        # as it is, and the data is read from a second one of the same file
+        world = World()
+        world.material("Skin", users=0)
+        world.material("Lips", users=0)
+        path = self.picture()
+        self.call(world, self.texture("Tex", path, ("Principled BSDF", "Base Color")), material="Lips")
+        out = self.call(world, self.texture("Rough", path, ("Principled BSDF", "Roughness")))
+        self.assertEqual((self.spaces(world, 1), self.spaces(world, 0)),
+                         ({"Tex": ("skin.png", "sRGB")}, {"Rough": ("skin.png.001", "Non-Color")}))
+        self.assertEqual(out["notes"], ["'Rough' feeds values and reads 'skin.png' as data (Non-Color) from an image "
+                                        "of its own, 'skin.png.001'"])
+        # the second image serves the next data input too, and a colour input of the file gets the one read as colour
+        self.call(world, self.texture("Metal", path, ("Principled BSDF", "Metallic")))
+        self.assertEqual(self.spaces(world, 0)["Metal"], ("skin.png.001", "Non-Color"))
+        self.assertEqual(len(world.data.images), 2)
+        # an image that is data already, set for a colour
+        world = World()
+        world.material()
+        self.call(world, self.texture("Rough", path, ("Principled BSDF", "Roughness")))
+        self.call(world, self.texture("Base", path, ("Principled BSDF", "Base Color")))
+        self.assertEqual(self.spaces(world), {"Rough": ("skin.png", "Non-Color"), "Base": ("skin.png.001", "sRGB")})
+        # relinked only: the image may be data on purpose, so it stays and the reply says how to read it as colour
+        out = self.call(world, [{"op": "unlink", "from": ["Rough", "Color"]},
+                                {"op": "link", "from": ["Rough", "Color"], "to": ["Principled BSDF", "Base Color"]}])
+        self.assertEqual(self.spaces(world)["Rough"], ("skin.png", "Non-Color"))
+        self.assertEqual(out["notes"], ["'Rough' feeds colours, but 'skin.png' is read as data (Non-Color): set its "
+                                        "image again to read the file as colour"])
+        # one node that feeds both reads one way: said, not guessed
+        world = World()
+        world.material()
+        out = self.call(world, self.texture("Tex", path, ("Principled BSDF", "Base Color"),
+                                            ("Principled BSDF", "Roughness")))
+        self.assertEqual(self.spaces(world), {"Tex": ("skin.png", "sRGB")})
+        self.assertEqual(out["notes"], ["'Tex' feeds colours and values, and 'skin.png' is read as colour for both: give "
+                                        "each an image texture of its own"])
+        # unsaved painting would be lost with a new colour space
+        world = World()
+        world.material()
+        self.call(world, self.texture("Rough", path))
+        world.data.images[0].is_dirty = True
+        out = self.call(world, [{"op": "link", "from": ["Rough", "Color"], "to": ["Principled BSDF", "Roughness"]}])
+        self.assertEqual(self.spaces(world), {"Rough": ("skin.png", "sRGB")})
+        self.assertEqual(out["notes"], ["'Rough' feeds values, but 'skin.png' has unsaved changes and is still read as "
+                                        "colour: save it and link again"])
+
+    def test_images_of_a_failed_call(self):
+        # rule B21: a call that fails leaves the images as they were too
+        done = "        notes = patch.read_images(made)\n"
+        self.assertIn(done, source("shader.py"))
+        world = World({"shader.py": source("shader.py").replace(done, done + "        raise RuntimeError('planted')\n")})
+        world.material()
+        tree, path, rough = world.data.materials[0].node_tree, self.picture(), self.picture("rough.png")
+        user = tree.nodes.new("ShaderNodeTexImage")  # an image the file has already
+        user.image = world.data.images.load(rough)
+        with self.assertRaises(ToolError) as caught:
+            self.call(world, [*self.texture("Base", path, ("Principled BSDF", "Base Color")),
+                              *self.texture("Metal", path, ("Principled BSDF", "Metallic")),
+                              *self.texture("Rough", rough, ("Principled BSDF", "Roughness"))])
+        self.assertIn("planted; it was put back", caught.exception.message)
+        self.assertEqual(self.spaces(world), {"Image Texture": ("rough.png", "sRGB")})
+        self.assertEqual([i.name for i in world.data.images], ["rough.png"])
+        self.assertIn("skin.png.001", [i.name for i in world.data.images.removed])
+
     def test_shared_and_linked_materials(self):
         # rule B21: a material of several objects changes only with allow_shared; one linked from a library never;
         # either can be read
@@ -1744,19 +1889,35 @@ class RenderChildTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="dbmcp-render-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def module(self, render_text=None, child_text=None, cycles=None, **constants):
+    def module(self, render_text=None, child_text=None, cycles=None, app=None, trusting=False, drivers=(),
+               **constants):
         """render.py's functions, run with python in Blender's place; `child_text` replaces renderchild.py; `cycles`,
-        this session's Cycles preferences (none: no Cycles add-on)."""
+        this session's Cycles preferences (none: no Cycles add-on). What says whether the session runs a file's
+        scripts: `app` adds to bpy.app, `trusting` is the preference, `drivers` those in use. Blender's own switches
+        are left out of the command, which python would refuse, and kept in ns["switches"]."""
         addons = {} if cycles is None else {"cycles": types.SimpleNamespace(preferences=cycles)}
+        app = dict({"autoexec_fail": False, "autoexec_fail_quiet": False, "autoexec_override": None}, **(app or {}))
+        used = types.SimpleNamespace(animation_data=types.SimpleNamespace(drivers=drivers))
         ns = {"os": os, "time": time, "json": json, "shutil": shutil, "subprocess": subprocess,
               "__file__": os.path.join(EXT, "render.py"),
-              "bpy": types.SimpleNamespace(app=types.SimpleNamespace(binary_path=sys.executable),
-                                           context=types.SimpleNamespace(
-                                               preferences=types.SimpleNamespace(addons=addons))),
+              "bpy": types.SimpleNamespace(
+                  app=types.SimpleNamespace(binary_path=sys.executable, **app),
+                  context=types.SimpleNamespace(
+                      preferences=types.SimpleNamespace(
+                          addons=addons, filepaths=types.SimpleNamespace(use_scripts_auto_execute=trusting)),
+                      evaluated_depsgraph_get=lambda: types.SimpleNamespace(
+                          ids=[types.SimpleNamespace(), types.SimpleNamespace(animation_data=None), used]))),
               "tools": types.SimpleNamespace(invalid=lambda m: ToolError("invalid_arguments", m)),
               "ToolError": ToolError, "image": image}
         run_module("render.py", ns, {"render.py": render_text} if render_text else {})
         ns.update(dict(STOP_GRACE_S=STOPPED_S), **constants)
+        supervise, ns["switches"] = ns["supervise"], []
+
+        def run_python(command, *rest):
+            head = command[:command.index("--python-exit-code")]
+            ns["switches"] += [x for x in head if x.endswith("-autoexec")]
+            return supervise([x for x in command if x not in ns["switches"]], *rest)
+        ns["supervise"] = run_python
         if child_text is not None:
             ns["CHILD"] = os.path.join(self.tmp, f"renderchild-{len(os.listdir(self.tmp))}.py")
             with open(ns["CHILD"], "w", encoding="utf-8") as f:
@@ -1837,6 +1998,29 @@ class RenderChildTest(unittest.TestCase):
         got = self.render(self.module(), render_s=0.6)
         self.assertEqual((got.stopped, got.file, got.notes), (False, "full", []))
         self.assert_clean(got)
+
+    def test_scripts_run_as_in_the_open_session(self):
+        # rule B11: the child loads a copy from another folder and reads the saved preferences, so a rig whose drivers
+        # the user allowed for this session only would render unposed: the child is told what holds here, and never
+        # allowed what the session blocks. Blender 5.3 says it (bpy.app.autoexec); on 5.2 it follows from the rest
+        def driver(kind="SCRIPTED", simple=False, mute=False):
+            return types.SimpleNamespace(mute=mute, driver=types.SimpleNamespace(type=kind, is_simple_expression=simple,
+                                                                                 is_valid=True))
+        yes, no = ["--enable-autoexec"], ["--disable-autoexec"]
+        for want, given in ((yes, dict(app={"autoexec": True})),
+                            (no, dict(app={"autoexec": False}, trusting=True)),
+                            (no, dict()),
+                            (yes, dict(trusting=True)),
+                            (no, dict(trusting=True, app={"autoexec_fail": True})),
+                            (no, dict(trusting=True, app={"autoexec_fail_quiet": True})),
+                            (yes, dict(app={"autoexec_override": True})),
+                            (no, dict(app={"autoexec_override": False}, trusting=True)),
+                            (yes, dict(drivers=[driver(simple=True), driver()])),  # it ran, and nothing was blocked
+                            (no, dict(drivers=[driver("AVERAGE"), driver(simple=True), driver(mute=True)])),
+                            (no, dict(drivers=[driver()], app={"autoexec_fail": True}))):
+            ns = self.module(**given)
+            got = self.render(ns, render_s=0.1)
+            self.assertEqual((ns["switches"], got.file), (want, "full"), given)
 
     def test_a_stop_saves_what_was_rendered(self):
         # rules B11 and M17: the marker, 0.5 s into the render, makes the child raise one SIGINT; the render stops at

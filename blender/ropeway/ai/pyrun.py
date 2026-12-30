@@ -47,7 +47,8 @@ def clip(text, limit=MAX_TEXT):
 
 def to_data(value, describe=None, depth=0):
     """`value` as JSON data: plain values as they are, lists and dicts item by item (at most MAX_ITEMS each, nested at
-    most MAX_DEPTH), what `describe` knows as it says, anything else as its text."""
+    most MAX_DEPTH), numpy's arrays and numbers as theirs, what `describe` knows as it says, anything else as its
+    text."""
     if value is None or isinstance(value, (bool, int, str)):
         return value
     if isinstance(value, float):
@@ -72,6 +73,13 @@ def to_data(value, describe=None, depth=0):
         if len(items) > MAX_ITEMS:
             out.append(f"... {len(items) - MAX_ITEMS} more")
         return out
+    if hasattr(value, "tolist") and not isinstance(value, type):
+        try:
+            data = value.tolist()
+        except Exception:  # not numpy's after all: its text says what it is
+            data = value
+        if data is not value:
+            return to_data(data, describe, depth + 1)
     return clip(str(value), 200)
 
 

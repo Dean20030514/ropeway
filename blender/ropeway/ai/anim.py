@@ -15,7 +15,7 @@ so a failed call leaves the file as it was and pushes no undo step (B6).
 
 import bpy
 
-from . import ToolError, edit, sliders, tools
+from . import ToolError, edit, sliders, tools, values
 from ..rigify_rig import channelbag
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
@@ -89,13 +89,11 @@ def resolve(where, owner, path):
         return slider.rig, slider.path, None, slider, 0
     head, name, index = edit.split_path(owner, path)
     struct = edit.struct_at(where, owner, head)
-    prop = struct.bl_rna.properties.get(name)
-    if prop is None or name == "rna_type":
-        raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}{sliders.hint(struct, path)}")
+    prop = values.find_property(where, struct, name, sliders.hint(struct, path))
     if not prop.is_animatable:
         raise invalid(f"{where}: {name!r} cannot be animated")
     keyable(struct.id_data)
-    length = len(getattr(struct, name)) if getattr(prop, "is_array", False) else 0
+    length = values.length(struct, prop)
     if index is not None and (not length or index >= length):
         raise invalid(f"{where}: {name!r} " + (f"has {length} items" if length else "is not an array"))
     return struct, name, index, prop, length
@@ -134,17 +132,19 @@ class Item:
         else:
             self.fpath = self.struct.path_from_id(self.name)  # the F-curve's path, relative to its data-block
         self.indexes = [self.index] if self.index is not None else list(range(self.length)) if self.length else [0]
-        frames, values = item.get("frames", []), item.get("values", [])
-        if len(frames) != len(values):
+        frames, asked = item.get("frames", []), item.get("values", [])
+        if len(frames) != len(asked):
             raise invalid(f"{where}: frames and values must be lists of the same length")
         if not frames and item.get("remove") is None:
             raise invalid(f"{where}: give frames and values, remove, or both")
         self.frames = frame_list(where, frames)
         self.remove = frame_pair(f"{where}.remove", item["remove"]) if item.get("remove") is not None else None
+        if frames and not self.slider:  # keys that show nowhere can still be removed
+            values.check_effect(where, self.struct, self.name, self.indexes)
         # each value as set_properties checks it (B8): type, array length, read-only
-        self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v, self.slider)
-                        for i, v in enumerate(values)]
-        self.values = values
+        self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v, self.slider, keying=True)
+                        for i, v in enumerate(asked)]
+        self.values = asked
 
     def curves(self):
         return [fc for fc in (find_curve(self.idb, self.fpath, i) for i in self.indexes) if fc is not None]
@@ -205,7 +205,9 @@ class Undo:
         render = self.scene.render
         render.fps, render.fps_base = self.timeline[0], self.timeline[1]
         set_range(self.scene, self.timeline[2], self.timeline[3])
-        self.scene.frame_current = self.timeline[4]
+        if self.scene.frame_current != self.timeline[4]:
+            self.scene.frame_set(self.timeline[4])
+        bpy.context.view_layer.update()
 
 
 def set_range(scene, first, last):
@@ -239,7 +241,7 @@ def apply_timeline(scene, t):
         scene.render.fps, scene.render.fps_base = t["fps"], 1.0
     if t.get("range") is not None:
         set_range(scene, *t["range"])
-    if t.get("frame") is not None:
+    if t.get("frame") not in (None, scene.frame_current):  # setting it to what it is evaluates the frame too
         scene.frame_current = t["frame"]
 
 
@@ -301,10 +303,11 @@ def set_keyframes(call):
         where = f"keys[{i}]"
         owner = find_object(scene, it["object"]) if it.get("object") is not None else scene
         item = Item(where, owner, it)
-        key = (item.idb.as_pointer(), item.fpath)
-        if key in seen:
-            raise invalid(f"{where}: the same property as {seen[key]}")
-        seen[key] = where
+        for index in item.indexes:
+            key = (item.idb.as_pointer(), item.fpath, index)
+            if key in seen:
+                raise invalid(f"{where}: the same property as {seen[key]}")
+            seen[key] = where
         items.append(item)
     total = sum(len(item.frames) for item in items)
     if total > MAX_KEYS:
@@ -338,10 +341,15 @@ def set_keyframes(call):
             if action is not None and action.users > 1:
                 row["shared"] = f"action {action.name!r} has {action.users} users: they all change"
             out["keys"].append(row)
-        scene.frame_set(scene.frame_current)  # what the scene shows follows the keys
+        now = scene.frame_current
+        if now != before["frame"] or any(item.remove or any(f != now for f in item.frames) for item in items):
+            scene.frame_set(now)  # what the scene shows follows the keys
+            out["notes"] = [f"frame {now} was set again to show the keys: what was changed but not keyed on anything "
+                            "animated went back to its animation"]
+        else:  # the keys are at the frame shown, whose values the properties already have
+            bpy.context.view_layer.update()
     except Exception:
         undo.restore()
-        scene.frame_set(scene.frame_current)
         raise
     if timeline:
         out["timeline"] = {"before": before, "after": timeline_now(scene)}

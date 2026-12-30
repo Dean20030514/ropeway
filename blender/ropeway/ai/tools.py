@@ -11,8 +11,10 @@ model is told so in the tool descriptions, and it is cut in length here.
 """
 
 import contextlib
+import difflib
 import json
 import os
+import re
 import time
 
 import bpy
@@ -26,6 +28,9 @@ MAX_PATH = 500
 MAX_VALUE = 1000  # B3: characters of JSON one custom property's list or object is given in, at most
 GEOMETRY = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES", "GREASEPENCIL", "LATTICE"}
 UNDO_NAME = "Ropeway script"
+MAX_NEAR = 10  # B3: names a refusal proposes
+WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\da-zA-Z_]+")  # of a name: LeftHand, l_hand, hand.L, lHand
+SIDES = {"l": "l", "left": "l", "r": "r", "right": "r"}
 
 
 def _listen():
@@ -47,6 +52,31 @@ def vec(v):
 
 def invalid(message):
     return ToolError("invalid_arguments", message)
+
+
+def _parts(name):
+    """A name's side ("l", "r" or "") and its other words run together: hand.L, LeftHand and l_hand are one."""
+    words = [w.casefold() for w in WORDS.findall(name)]
+    return "".join(SIDES[w] for w in words if w in SIDES), "".join(w for w in words if w not in SIDES)
+
+
+def near_names(name, names):
+    """Up to MAX_NEAR of `names` that `name` could mean: those with the same words, those that hold it, then those
+    spelled like it."""
+    name, names = str(name), list(names)
+    same = [n for n in names if _parts(n) == _parts(name) and _parts(name)[1]]
+    holding = [n for n in names if name.casefold() in n.casefold()]
+    folded = {n.casefold(): n for n in names}
+    alike = [folded[k] for k in difflib.get_close_matches(name.casefold(), folded, 5, 0.7)]
+    return list(dict.fromkeys(same + holding + alike))[:MAX_NEAR]
+
+
+def instead(name, names):
+    """The end of a refusal of a name that is not among `names`: what to use instead, or ""."""
+    near = near_names(name, names)
+    if not near:
+        return ""
+    return f": use {near[0]!r} instead" if len(near) == 1 else f": use one of these instead: {', '.join(map(repr, near))}"
 
 
 def op_of(where, item, ops, keys, required):
@@ -230,14 +260,28 @@ def find_object(scene, name):
         if len(loose) == 1:
             return loose[0]
         if not loose:
-            near = [o.name for o in scene.objects if folded in o.name.casefold()][:10]
             where = "" if name not in bpy.data.objects else " (it exists in the file, but not in this scene)"
             raise invalid(f"no object named {name!r} in scene {scene.name!r}{where}"
-                          + (f"; similar: {', '.join(near)}" if near else ""))
+                          + instead(name, (o.name for o in scene.objects)))
         exact = loose
     listed = ", ".join(o.name + (f" (library {clip(o.library.filepath, MAX_PATH)})" if o.library else "")
                        for o in exact[:10])
     raise invalid(f"{len(exact)} objects match {name!r}: {listed}")
+
+
+def find_material(name, required=True):
+    """B10, B21: the material named `name`: exact, else a unique case-insensitive match; the file's own before a
+    linked one. Without one None, or when it is `required` a refusal."""
+    found = [m for m in bpy.data.materials if m.name == name]
+    if not found:
+        found = [m for m in bpy.data.materials if m.name.casefold() == name.casefold()]
+    if len(found) > 1:
+        found = [m for m in found if m.library is None] or found
+    if len(found) > 1:
+        raise invalid(f"{len(found)} materials match {name!r}: {', '.join(m.name for m in found[:10])}")
+    if not found and required:
+        raise invalid(f"no material named {name!r}" + instead(name, (m.name for m in bpy.data.materials)))
+    return found[0] if found else None
 
 
 def first_n(items, limit):
@@ -246,14 +290,35 @@ def first_n(items, limit):
 
 
 def corners(obj):
-    """World corners of the object's bounding box, or its origin when it has no geometry."""
-    if obj.type in GEOMETRY:
-        return [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
-    return [obj.matrix_world.translation.copy()]
+    """World corners of the object's bounding box, an armature's the one of its posed, shown bones; [] when there is
+    nothing to measure (Blender then gives -1 throughout)."""
+    if obj.type not in GEOMETRY and obj.type != "ARMATURE" or all(x == -1.0 for c in obj.bound_box for x in c):
+        return []
+    return [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
+
+
+def measure(obj):
+    """What a camera looks at for `obj` (B7, B10): world points, and how it was measured when not by its own geometry.
+    A figure's armature carries its name and has no size of its own: the shown geometry on it counts, as evaluated."""
+    if obj.type == "ARMATURE":
+        parts = [o for o in obj.children_recursive if o.type in GEOMETRY and o.visible_get()]
+        graph = bpy.context.evaluated_depsgraph_get()
+        found = {o.name: corners(o.evaluated_get(graph)) for o in parts}
+        named = [n for n, points in found.items() if points]
+        if named:
+            more = f" and {len(named) - MAX_NEAR} more" if len(named) > MAX_NEAR else ""
+            return [p for n in named for p in found[n]], f"the geometry on it: {', '.join(named[:MAX_NEAR])}{more}"
+    points = corners(obj)
+    if points:
+        return points, "its bones" if obj.type == "ARMATURE" else None
+    return [obj.matrix_world.translation.copy()], "its origin: it has no size"
 
 
 def bounding_box(obj):
+    """The world box of an object with geometry; None when it has none (a mesh without vertices)."""
     cs = corners(obj)
+    if not cs:
+        return None
     return {"min": [num(min(c[i] for c in cs)) for i in range(3)],
             "max": [num(max(c[i] for c in cs)) for i in range(3)]}
 
@@ -315,7 +380,8 @@ def _data_details(obj, limit):
                         "shape_keys": shape_keys, "shape_keys_total": shape_total,
                         "vertex_groups": groups, "vertex_groups_total": groups_total}
     if obj.type == "ARMATURE":
-        return "armature", {"bones": len(data.bones), "pose_position": data.pose_position,
+        bones, bones_total = first_n((b.name for b in data.bones), limit)
+        return "armature", {"bones": bones, "bones_total": bones_total, "pose_position": data.pose_position,
                             "display_type": data.display_type}
     if obj.type == "CAMERA":
         dof = data.dof

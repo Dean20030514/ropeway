@@ -18,7 +18,7 @@ import bmesh
 import bpy
 import mathutils
 
-from . import ToolError, sliders, tools
+from . import ToolError, sliders, tools, values
 from ..dbb_format import calls
 
 num, vec, clip, find_object, invalid = tools.num, tools.vec, tools.clip, tools.find_object, tools.invalid
@@ -31,10 +31,10 @@ KINDS = tuple(MESHES) + ("empty", "camera") + tuple(LIGHTS)  # = spec/tools-blen
 RENAME_KINDS = {"object": "objects", "mesh": "meshes", "curve": "curves", "armature": "armatures",
                 "camera": "cameras", "light": "lights", "material": "materials", "collection": "collections",
                 "image": "images", "node_group": "node_groups", "action": "actions", "world": "worlds"}
-SETTABLE = {"BOOLEAN", "INT", "FLOAT", "ENUM"}
 SOCKETS = {"base_color": "Base Color", "metallic": "Metallic", "roughness": "Roughness", "alpha": "Alpha",
            "emission_color": "Emission Color", "emission_strength": "Emission Strength"}
 MATERIAL_TYPES = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES"}
+KEY = re.compile(r"""\[("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\]""")  # a name in a property path: ["l_hand"]
 
 
 def need_object_mode():
@@ -71,10 +71,11 @@ def find_collection(scene, name):
     raise invalid(f"no collection named {name!r} in scene {scene.name!r}; its collections: {names}")
 
 
-def centre(obj):
-    """World centre of the object's bounding box, or its origin when it has no geometry."""
-    cs = tools.corners(obj)
-    return sum(cs, mathutils.Vector()) / len(cs)
+def middle(points):
+    """The middle of the world box of `points`, and the box's size."""
+    low = mathutils.Vector([min(p[i] for p in points) for i in range(3)])
+    high = mathutils.Vector([max(p[i] for p in points) for i in range(3)])
+    return (low + high) / 2.0, high - low
 
 
 def aim(obj, point):
@@ -158,10 +159,16 @@ def create_object(call):
         raise invalid("size is only for meshes and empties")
     size = float(a.get("size", 2.0))
     location = mathutils.Vector(a["location"]) if "location" in a else scene.cursor.location.copy()
-    if target is not None and (centre(target) - location).length < 1e-6:
-        raise invalid(f"the new object would be at the centre of {target.name!r}, which it should aim at")
+    notes = []
+    if target is not None:
+        points, measured = tools.measure(target)
+        look_at = middle(points)[0]
+        if (look_at - location).length < 1e-6:
+            raise invalid(f"the new object would be at the centre of {target.name!r}, which it should aim at")
+        if measured:
+            notes.append(f"{target.name!r} was measured by {measured}")
 
-    made = []
+    made, old_camera = [], scene.camera
     try:
         if kind in MESHES:
             data = build_mesh(kind, name, size)
@@ -193,9 +200,11 @@ def create_object(call):
             obj.matrix_parent_inverse = parent.matrix_world.inverted()  # location stays a world position
         layer.update()
         if target is not None:
-            aim(obj, centre(target))
+            aim(obj, look_at)
             layer.update()
-        notes = []
+        if kind == "camera" and old_camera is None:
+            scene.camera = obj
+            notes.append("the scene had no camera: this is its camera now")
         if obj.name in layer.objects:
             for other in layer.objects:
                 if other.select_get():
@@ -206,6 +215,7 @@ def create_object(call):
             notes.append(f"collection {collection.name!r} is excluded from view layer {layer.name!r}: the object "
                          "is not shown")
     except Exception:
+        scene.camera = old_camera
         for block in reversed(made):  # take back what was made: the call changes nothing when it fails
             if isinstance(block, bpy.types.Object):
                 bpy.data.objects.remove(block)
@@ -235,12 +245,26 @@ def split_path(owner, path):
         raise invalid(f"{e}{sliders.hint(owner, path)}") from None
 
 
+def missing_name(owner, head):
+    """The end of the refusal of a path that leads nowhere: the first name in brackets that its collection does not
+    have (a bone, a shape key, a modifier), and those to use instead (B3); "" when it is something else."""
+    for m in KEY.finditer(head):
+        key, collection = re.sub(r"\\(.)", r"\1", m[1][1:-1]), head[:m.start()]
+        try:
+            names = list(owner.path_resolve(collection).keys())
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            return ""
+        if key not in names:
+            return f"; {collection} has no {key!r}{tools.instead(key, names)}"
+    return ""
+
+
 def struct_at(where, owner, head):
     """The struct a property path's head names (B8, B19): `owner` itself when there is none."""
     try:
         struct = owner.path_resolve(head) if head else owner
     except (ValueError, TypeError, KeyError, IndexError):
-        raise invalid(f"{where}: {head!r} is not found") from None
+        raise invalid(f"{where}: {head!r} is not found{missing_name(owner, head)}") from None
     if not isinstance(struct, bpy.types.bpy_struct):
         raise invalid(f"{where}: {head!r} is a value, not something with properties")
     return struct
@@ -269,9 +293,11 @@ def anim_curve(slider):
 
 
 class Change:
-    """One checked change of set_properties: reads, applies and takes back its value."""
+    """One checked change of set_properties: reads, applies and takes back its value. `modes`: the rotation modes the
+    changes before it set, by the pointer of the object or bone. A value of set_keyframes (`keying`) is one too:
+    anim.Item looks once for all of an item's values whether they would take effect."""
 
-    def __init__(self, where, owner, path, value, slider=None):
+    def __init__(self, where, owner, path, value, slider=None, keying=False, modes=None):
         self.where, self.owner, self.path, self.value = where, owner, path, value
         self.special = path if isinstance(owner, bpy.types.Object) and path in ("parent", "hide") else None
         self.prop = self.struct = self.name = self.index = None
@@ -286,6 +312,8 @@ class Change:
             sliders.check(self.slider, where, value)
         else:
             self._check_rna()
+            if not keying:
+                self._check_effect({} if modes is None else modes)
         self.old = self.read_all()
 
     def fail(self, message):
@@ -311,56 +339,28 @@ class Change:
             p = p.parent
 
     def _check_rna(self):
-        head, name, index = split_path(self.owner, self.path)
+        head, name, self.index = split_path(self.owner, self.path)
         struct = struct_at(self.where, self.owner, head)
-        prop = struct.bl_rna.properties.get(name)
-        if prop is None or name == "rna_type":
-            near = [p.identifier for p in struct.bl_rna.properties
-                    if name.casefold() in p.identifier.casefold() and p.identifier != "rna_type"][:10]
-            raise self.fail(f"{type(struct).__name__} has no property {name!r}"
-                            + (f"; similar: {', '.join(near)}" if near else "") + sliders.hint(struct, self.path))
-        if prop.type not in SETTABLE:
-            hint = " (names: use rename_items)" if name == "name" else ""
-            raise self.fail(f"{name!r} is a {prop.type.lower()} property: only booleans, numbers, enums and their "
-                            f"arrays can be set{hint}")
-        if prop.type == "ENUM" and prop.is_enum_flag:
-            raise self.fail(f"{name!r} is a set of flags: not supported")
-        if prop.is_readonly or struct.is_property_readonly(name) or getattr(prop, "is_deprecated", False):
-            raise self.fail(f"{name!r} is read-only")
+        prop = values.settable(self.where, struct, name, sliders.hint(struct, self.path),
+                               "names are changed with rename_items")
         owner_id = struct.id_data
         editable(owner_id, f"{type(owner_id).__name__} {getattr(owner_id, 'name', '')!r}")
-        current = getattr(struct, name)
-        length = len(current) if getattr(prop, "is_array", False) else 0
-        if length and any(len(x) if hasattr(x, "__len__") else 0 for x in current):
-            raise self.fail(f"{name!r} is a matrix: not supported")
-        self.struct, self.name, self.prop, self.length = struct, name, prop, length
-        if index is not None:
-            if not length:
-                raise self.fail(f"{name!r} is not an array")
-            if index >= length:
-                raise self.fail(f"{name!r} has {length} items: index {index} is out of range")
-            self.index = index
-            self._check_scalar(self.value)
-        elif length:
-            if not isinstance(self.value, list) or len(self.value) != length:
-                raise self.fail(f"{name!r} takes a list of {length} values (or set one item as {name}[i])")
-            for v in self.value:
-                self._check_scalar(v)
-        else:
-            self._check_scalar(self.value)
-
-    def _check_scalar(self, v):
-        kind = self.prop.type
-        if kind == "BOOLEAN" and not isinstance(v, bool):
-            raise self.fail("takes true or false")
-        if kind == "INT" and (isinstance(v, bool) or not isinstance(v, int)):
-            raise self.fail("takes a whole number")
-        if kind == "FLOAT" and (isinstance(v, bool) or not isinstance(v, (int, float))):
-            raise self.fail("takes a number")
-        if kind == "ENUM" and not isinstance(v, str):
-            raise self.fail("takes an identifier string")
+        values.check_value(self.where, struct, prop, self.value, self.index, b8=True)
+        self.struct, self.name, self.prop, self.length = struct, name, prop, values.length(struct, prop)
         # Blender checks an enum's value when it is set, against items that may depend on the context
         # (render.engine lists only BLENDER_EEVEE statically, measured 2026-12-06); its error lists the valid ones
+
+    def _check_effect(self, modes):
+        """B8: refuses a value that would show nowhere or not stay."""
+        pointer = self.struct.as_pointer()
+        indexes = [self.index] if self.index is not None else range(self.length or 1)
+        values.check_effect(self.where, self.struct, self.name, indexes, modes.get(pointer))
+        held = values.held_by(self.struct, self.name, indexes)
+        if held:
+            raise self.fail(f"{self.path} is animated ({held}): the next change of frame would put the animation's "
+                            f"value back, so use set_keyframes (the current frame is {bpy.context.scene.frame_current})")
+        if self.name == "rotation_mode":
+            modes[pointer] = self.value
 
     def read_all(self):
         if self.special == "hide":
@@ -436,11 +436,11 @@ class Change:
 def set_properties(call):
     need_object_mode()
     scene = bpy.context.scene
-    changes = []
+    changes, modes = [], {}
     for i, ch in enumerate(call.arguments["changes"]):
         where = f"changes[{i}]"
         owner = find_object(scene, ch["object"]) if ch.get("object") is not None else scene
-        changes.append(Change(where, owner, ch["path"], ch["value"]))
+        changes.append(Change(where, owner, ch["path"], ch["value"], modes=modes))
     applied, out = [], []
     try:
         for ch in changes:
@@ -477,8 +477,7 @@ def rename_items(call):
         if not mine:
             if any(b.name == old for b in blocks):
                 raise invalid(f"{where}: {kind} {old!r} is linked from another file: it cannot be renamed here")
-            near = [b.name for b in blocks if old.casefold() in b.name.casefold()][:10]
-            raise invalid(f"{where}: no {kind} named {old!r}" + (f"; similar: {', '.join(near)}" if near else ""))
+            raise invalid(f"{where}: no {kind} named {old!r}{tools.instead(old, (b.name for b in blocks))}")
         if limit and len(new.encode("utf-8")) >= limit:
             raise invalid(f"{where}: {new!r} is longer than Blender's names allow ({limit - 1} bytes)")
         if (kind, old) in seen_from:
@@ -639,10 +638,8 @@ def set_material(call):
     a = call.arguments
     need_object_mode()
     scene = bpy.context.scene
-    name = a["material"]
-    mine = [m for m in bpy.data.materials if m.name == name and m.library is None]
-    linked = [m for m in bpy.data.materials if m.name == name and m.library is not None]
-    material = mine[0] if mine else (linked[0] if linked else None)
+    material = tools.find_material(a["material"], required=False)
+    name = material.name if material is not None else a["material"]
     settings = material_settings(a)
     if settings and material is not None:
         editable(material, f"material {name!r}")
@@ -726,10 +723,16 @@ def frame_camera(call):
     targets = [t for t in targets if t != cam]
     if not targets:
         raise invalid("nothing to frame: name objects, or select some in Blender")
-    points = [p for t in targets for p in tools.corners(t)]
-    low = mathutils.Vector([min(p[i] for p in points) for i in range(3)])
-    high = mathutils.Vector([max(p[i] for p in points) for i in range(3)])
-    mid = (low + high) / 2.0
+    points, measured = [], {}
+    for t in targets:
+        found, how = tools.measure(t)
+        points += found
+        if how:
+            measured[t.name] = how
+    mid, size = middle(points)
+    if mode == "frame" and size.length < 1e-6:  # Blender's fit answers one point with a place that shows nothing
+        raise invalid(f"{', '.join(repr(t.name) for t in targets[:10])} has no size to frame: name objects with "
+                      "geometry, or give mode aim to turn the camera to it")
     if (mid - cam.matrix_world.translation).length < 1e-6:
         raise invalid(f"{cam.name!r} is at the centre of what it should look at")
     set_scene = a.get("set_scene_camera", cam.type == "CAMERA")
@@ -769,10 +772,13 @@ def frame_camera(call):
             found[1].spaces.active.region_3d.view_perspective = "CAMERA"
             viewed = True
     out = {"camera": cam.name, "mode": mode, "objects": [t.name for t in targets][:50], "centre": vec(mid),
-           "before": before, "after": {"location": vec(cam.matrix_world.translation),
-                                       "rotation_degrees": degrees(cam.matrix_world.to_euler()),
-                                       "scene_camera": scene.camera.name if scene.camera else None},
+           "size": vec(size), "before": before,
+           "after": {"location": vec(cam.matrix_world.translation),
+                     "rotation_degrees": degrees(cam.matrix_world.to_euler()),
+                     "scene_camera": scene.camera.name if scene.camera else None},
            "viewport_looks_through": viewed}
+    if measured:
+        out["measured"] = measured
     if cam.type == "CAMERA" and cam.data.type == "ORTHO":
         out["ortho_scale"] = num(cam.data.ortho_scale)
     return done("frame_camera", out)

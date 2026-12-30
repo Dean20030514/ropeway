@@ -16,15 +16,14 @@ Applying is Blender's own modifier_apply: it writes that one modifier's result, 
 modifiers above it, into the mesh and removes the modifier. Blender refuses it for a mesh with shape keys (every
 figure from Daz Studio has them) and for a shared mesh, so this tool refuses those first, saying why. A call with an
 apply is confirmed first (rule S16): without `_confirmed` it answers a preview and changes nothing.
-
-The checks of a property's value (`settable`, `check_value`) serve edit_shader (rule B21) too.
 """
 
 import bpy
 
-from . import ToolError, edit, files, tools
+from . import ToolError, edit, files, tools, values
 
-num, clip, invalid = tools.num, tools.clip, tools.invalid
+clip, invalid = tools.clip, tools.invalid
+plain, raw, assign = values.plain, values.raw, values.assign
 
 OPS = ("add", "set", "remove", "move", "apply")  # = spec/tools-blender.json
 MAX_CHANGES = 32  # = spec/tools-blender.json
@@ -33,121 +32,19 @@ KEYS = {"add": ("type", "modifier", "settings", "index"), "set": ("modifier", "s
 REQUIRED = {"add": ("type",), "set": ("modifier", "settings"), "remove": ("modifier",),
             "move": ("modifier", "index"), "apply": ("modifier",)}
 NOT_HERE = ("PARTICLE_SYSTEM",)  # made in the Particles tab, and converted rather than applied
-VALUE_TYPES = ("BOOLEAN", "INT", "FLOAT", "ENUM", "STRING")
-PATH_SUBTYPES = ("FILE_PATH", "DIR_PATH", "FILE_NAME", "BYTE_STRING", "PASSWORD")
+
 MAX_NAME = 63  # bytes: Blender keeps names in 64 with the terminating zero
 UI_ONLY = ("rna_type", "show_expanded", "is_active")  # left out of the fingerprint: clicking a panel changes them
 APPLY_NOTE = ("Applying writes each modifier's result into the mesh and removes the modifier; one undo takes the "
               "whole call back (background Blender has no undo).")
 
 
-# ---------------------------------------------------------------- values of properties (B20, B21)
-
-def plain(value, exact=False):
-    """A property's value as JSON data: data-blocks by name, sets of flags sorted, arrays as lists, numbers rounded
-    and text cut as B3 does (not when `exact`, for fingerprints)."""
-    if value is None or isinstance(value, (bool, int)):
-        return value
-    if isinstance(value, float):
-        return value if exact else num(value)
-    if isinstance(value, str):
-        return value if exact else clip(value)
-    if isinstance(value, bpy.types.ID):
-        return value.name
-    if isinstance(value, (set, frozenset)):
-        return sorted(value)
-    if isinstance(value, bpy.types.bpy_struct):
-        return None  # settings of their own (a texture mapping): not shown
-    try:
-        return [plain(x, exact) for x in value]
-    except TypeError:
-        return clip(str(value))
-
-
-def raw(struct, name):
-    """A property's value as it can be set back: arrays and sets copied."""
-    value = getattr(struct, name)
-    if isinstance(value, (set, frozenset)):
-        return set(value)
-    if value is None or isinstance(value, (bool, int, float, str, bpy.types.ID)):
-        return value
-    return list(value)
-
-
-def settable(where, struct, name):
-    """The RNA property `name` of `struct` when it may be set: it exists, is not the name changes find things by,
-    and is neither read-only nor deprecated (B20, B21, as B8)."""
-    prop = struct.bl_rna.properties.get(name) if isinstance(name, str) else None
-    if prop is None or name == "rna_type":
-        near = [p.identifier for p in struct.bl_rna.properties
-                if str(name).casefold() in p.identifier.casefold() and p.identifier != "rna_type"][:10]
-        raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}"
-                      + (f"; similar: {', '.join(near)}" if near else ""))
-    if name == "name":
-        raise invalid(f"{where}: the name is how changes find it: not set here")
-    if prop.is_readonly or struct.is_property_readonly(name) or getattr(prop, "is_deprecated", False):
-        raise invalid(f"{where}: {name!r} is read-only")
-    return prop
-
-
-def check_value(where, struct, prop, value):
-    """`value` for `prop` of `struct`, checked as B8 checks one: booleans, numbers within the hard limits, enum
-    identifiers (a list of them for a set of flags; Blender checks the identifiers when it is set), strings that are
-    not paths, and arrays of these. Returns what to assign."""
-    name, kind = prop.identifier, prop.type
-    if kind not in VALUE_TYPES:
-        raise invalid(f"{where}: {name!r} is a {kind.lower()} property: not set here")
-    if kind == "STRING" and prop.subtype in PATH_SUBTYPES:
-        raise invalid(f"{where}: {name!r} is a path: not set here")
-    if kind == "ENUM" and prop.is_enum_flag:
-        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            raise invalid(f"{where}: {name!r} is a set of flags: give a list of identifiers")
-        return set(value)
-    length = len(getattr(struct, name)) if getattr(prop, "is_array", False) else 0
-    if not length:
-        return _scalar(where, prop, value)
-    if any(hasattr(x, "__len__") for x in getattr(struct, name)):
-        raise invalid(f"{where}: {name!r} is a matrix: not set here")
-    if not isinstance(value, list) or len(value) != length:
-        raise invalid(f"{where}: {name!r} takes a list of {length} values")
-    return [_scalar(where, prop, v) for v in value]
-
-
-def _scalar(where, prop, v):
-    name, kind = prop.identifier, prop.type
-    if kind == "BOOLEAN":
-        if not isinstance(v, bool):
-            raise invalid(f"{where}: {name!r} takes true or false")
-    elif kind in ("INT", "FLOAT"):
-        whole = kind == "INT"
-        if isinstance(v, bool) or not isinstance(v, int if whole else (int, float)):
-            raise invalid(f"{where}: {name!r} takes {'a whole number' if whole else 'a number'}")
-        if not prop.hard_min <= v <= prop.hard_max:
-            low, high = (prop.hard_min, prop.hard_max) if whole else (num(prop.hard_min), num(prop.hard_max))
-            raise invalid(f"{where}: {name!r} must be from {low} to {high}")
-    elif not isinstance(v, str):
-        raise invalid(f"{where}: {name!r} takes {'an identifier' if kind == 'ENUM' else 'a string'}")
-    elif kind == "STRING" and prop.length_max and len(v.encode("utf-8")) >= prop.length_max:
-        raise invalid(f"{where}: {name!r} takes at most {prop.length_max - 1} bytes")
-    return v
-
-
-def assign(where, struct, name, value):
-    """Set the property; what Blender refuses is invalid_arguments with Blender's message."""
-    try:
-        setattr(struct, name, value)
-    except (TypeError, ValueError, AttributeError, RuntimeError) as e:
-        raise invalid(f"{where}: {e}") from None
-    if isinstance(value, bpy.types.ID) and getattr(struct, name) != value:
-        raise invalid(f"{where}: Blender did not take {value.name!r} for {name!r} (another kind of object?)")
-
-
 def modifier_setting(where, md, name, value, obj, scene):
     """B20: a setting of modifier `md` on `obj`: a value as check_value takes it, or for a pointer to an object that
     object's name (found as B3 says; null clears it). Other pointers are refused."""
-    prop = settable(where, md, name)
+    prop = values.settable(where, md, name)
     if prop.type != "POINTER":
-        return check_value(where, md, prop, value)
+        return values.check_value(where, md, prop, value)
     kind = getattr(prop.fixed_type, "identifier", "")
     if kind != "Object":
         raise invalid(f"{where}: {name!r} points at a {kind or 'struct'}: only objects can be set here, by name")
@@ -298,7 +195,7 @@ def settings_of(md):
     (`execution_time` changes with every evaluation) and the panel's own state are left out."""
     out = {}
     for p in md.bl_rna.properties:
-        if p.identifier in UI_ONLY or p.is_readonly or p.type not in VALUE_TYPES + ("POINTER",):
+        if p.identifier in UI_ONLY or p.is_readonly or p.type not in values.VALUE_TYPES + ("POINTER",):
             continue
         value = getattr(md, p.identifier, None)
         if p.type == "POINTER" and value is not None and not isinstance(value, bpy.types.ID):

@@ -210,6 +210,24 @@ def cycles_devices():
     return {"type": prefs.compute_device_type, "use": sorted(d.id for d in prefs.devices if d.use)}
 
 
+def scripts_allowed():
+    """B11: whether this session runs the scripts and Python drivers a file brings: Blender 5.3 says it. 5.2 does not
+    say when the user allowed them for the open file only: then a Python driver in use that was not blocked shows it,
+    else the command line or the preference decides."""
+    app = bpy.app
+    if hasattr(app, "autoexec"):
+        return app.autoexec
+    if app.autoexec_fail or app.autoexec_fail_quiet:
+        return False
+    if app.autoexec_override is not None:
+        return app.autoexec_override
+    if bpy.context.preferences.filepaths.use_scripts_auto_execute:
+        return True
+    data = [getattr(i, "animation_data", None) for i in bpy.context.evaluated_depsgraph_get().ids]
+    return any(d.driver.type == "SCRIPTED" and not d.driver.is_simple_expression and d.driver.is_valid and not d.mute
+               for ad in data if ad is not None for d in ad.drivers)
+
+
 def render_in_child(call, copy, path, max_seconds, notes):
     """B11: render the saved copy in a child Blender (renderchild.py), which stops when asked (M17). Returns
     (stopped, seconds)."""
@@ -218,7 +236,9 @@ def render_in_child(call, copy, path, max_seconds, notes):
     tmp = os.path.join(folder, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = dict(os.environ, TEMP=tmp, TMP=tmp)  # its temporary files stay in the results folder (M14 removes them)
-    command = [bpy.app.binary_path, "-b", copy, "--python-exit-code", "9", "--python", CHILD, "--", path, record_path]
+    scripts = "--enable-autoexec" if scripts_allowed() else "--disable-autoexec"
+    command = [bpy.app.binary_path, "-b", scripts, copy, "--python-exit-code", "9", "--python", CHILD, "--", path,
+               record_path]
     devices = cycles_devices()
     if devices is not None:
         command.append(json.dumps(devices, separators=(",", ":")))

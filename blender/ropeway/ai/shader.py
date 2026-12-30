@@ -16,7 +16,7 @@ import os
 
 import bpy
 
-from . import ToolError, edit, modifiers, tools
+from . import ToolError, edit, modifiers, tools, values
 
 vec, clip, invalid = tools.vec, tools.clip, tools.invalid
 
@@ -46,6 +46,7 @@ NODES = (
 )
 NO_PROPERTIES = ("ShaderNodeScript",)  # an OSL script's code (bytecode is a plain string) is not set here
 CLOSURES = ("SHADER", "CLOSURE")
+COLOR = "Color"  # an image texture's output that the image's colour space applies to (Alpha is a plain number)
 MAX_NODES = 200  # listed
 MAX_LINKS = 500
 NO_VALUE = object()
@@ -67,14 +68,14 @@ def socket_key(socket, sockets):
 def socket_value(socket):
     if socket.bl_rna.properties.get("default_value") is None:  # shader sockets take links only
         return NO_VALUE
-    return modifiers.plain(socket.default_value)
+    return values.plain(socket.default_value)
 
 
 def shown(node, name):
     value = getattr(node, name)
     if isinstance(value, bpy.types.Image):
         return {"image": value.name, "file": clip(bpy.path.abspath(value.filepath), tools.MAX_PATH)}
-    return modifiers.plain(value)
+    return values.plain(value)
 
 
 def node_properties(node):
@@ -84,7 +85,7 @@ def node_properties(node):
     for p in node.bl_rna.properties:
         if p.identifier in common:
             continue
-        if p.type in modifiers.VALUE_TYPES:
+        if p.type in values.VALUE_TYPES:
             out[p.identifier] = shown(node, p.identifier)
         elif p.type == "POINTER":
             value = getattr(node, p.identifier)
@@ -150,21 +151,6 @@ def listing(material, users):
 
 # ---------------------------------------------------------------- finding (B21)
 
-def find_material(name):
-    """The material named `name` (exact, else a unique case-insensitive match); the file's own before a linked one."""
-    found = [m for m in bpy.data.materials if m.name == name]
-    if not found:
-        found = [m for m in bpy.data.materials if m.name.casefold() == name.casefold()]
-    if len(found) > 1:
-        found = [m for m in found if m.library is None] or found
-    if len(found) == 1:
-        return found[0]
-    if not found:
-        near = [m.name for m in bpy.data.materials if name.casefold() in m.name.casefold()][:10]
-        raise invalid(f"no material named {name!r}" + (f"; similar: {', '.join(near)}" if near else ""))
-    raise invalid(f"{len(found)} materials match {name!r}: {', '.join(m.name for m in found[:10])}")
-
-
 def material_users(material):
     """The objects with `material` in a slot."""
     return [o.name for o in bpy.data.objects if any(s.material == material for s in o.material_slots)]
@@ -182,8 +168,7 @@ def find_node(tree, name, where, pending):
         return loose[0]
     if any(n.name == name for n in pending):
         raise invalid(f"{where}: node {name!r} is removed earlier in this call")
-    near = [n.name for n in nodes if str(name).casefold() in n.name.casefold()][:10]
-    raise invalid(f"{where}: no node named {name!r}" + (f"; similar: {', '.join(near)}" if near else ""))
+    raise invalid(f"{where}: no node named {name!r}" + tools.instead(name, (n.name for n in nodes)))
 
 
 def find_socket(node, key, outputs, where):
@@ -257,6 +242,29 @@ def load_images(paths):
     return images, made
 
 
+# ---------------------------------------------------------------- images as data or as colour (B21)
+
+def feeds(node):
+    """What the image's colours of `node` go into: {True} values (numbers, vectors, a normal map), {False} colours,
+    both or neither."""
+    return {k.to_node.bl_idname == "ShaderNodeNormalMap" or k.to_socket.type not in ("RGBA", *CLOSURES)
+            for s in node.outputs if s.name == COLOR for k in s.links}
+
+
+def colour_elsewhere(image, node):
+    """Whether another node of the file reads `image` as colour."""
+    owners = [*bpy.data.materials, *bpy.data.worlds, *bpy.data.lights]
+    trees = [o.node_tree for o in owners if o.node_tree is not None] + list(bpy.data.node_groups)
+    return any(n != node and getattr(n, "image", None) == image and False in feeds(n) for t in trees for n in t.nodes)
+
+
+def twin_of(image, data):
+    """An image of the same file that is read as data, or as colour: one there is, else None."""
+    path = bpy.path.abspath(image.filepath)
+    return next((i for i in bpy.data.images if path and i != image and i.library is None
+                 and bpy.path.abspath(i.filepath) == path and i.colorspace_settings.is_data == data), None)
+
+
 # ---------------------------------------------------------------- patching (B21)
 
 class Patch:
@@ -267,6 +275,7 @@ class Patch:
         self.journal = []  # what takes each change back, in the order they were made
         self.pending = []  # removed nodes, unlinked: removed for good when every op worked
         self.added = 0
+        self.fed = {}  # {pointer: (node, whether its image is set)} of the nodes whose image an op set or linked
 
     def run(self, ops):
         out = []
@@ -336,9 +345,9 @@ class Patch:
         if socket.is_linked:
             raise invalid(f"{where}: {key!r} of {node.name!r} is fed by a link (unlink it first)")
         value = input_value(where, socket, prop, op["value"])
-        before, old = socket_value(socket), modifiers.raw(socket, "default_value")
+        before, old = socket_value(socket), values.raw(socket, "default_value")
         self.journal.append(lambda s=socket, v=old: setattr(s, "default_value", v))
-        modifiers.assign(where, socket, "default_value", value)
+        values.assign(where, socket, "default_value", value)
         out = {"op": "set_input", "node": node.name, "socket": key, "before": before, "after": socket_value(socket)}
         if edit.clamped(prop, value, out["after"]):  # the socket's own limits
             out["requested"] = op["value"]
@@ -348,16 +357,18 @@ class Patch:
         node, name, value = self.node(op["node"], where), op["property"], op["value"]
         if node.bl_idname in NO_PROPERTIES:
             raise invalid(f"{where}: {node.name!r} is a {node.bl_idname}: its settings are not set here")
-        prop = modifiers.settable(where, node, name)
+        prop = values.settable(where, node, name)
         if prop.type == "POINTER":
             if name != "image" or getattr(prop.fixed_type, "identifier", "") != "Image":
                 raise invalid(f"{where}: {name!r} points at data: only a texture's image (from a file) is set here")
             new = None if value is None else self.images[i]
         else:
-            new = modifiers.check_value(where, node, prop, value)
-        before, old = shown(node, name), modifiers.raw(node, name)
+            new = values.check_value(where, node, prop, value)
+        before, old = shown(node, name), values.raw(node, name)
         self.journal.append(lambda n=node, k=name, v=old: setattr(n, k, v))
-        modifiers.assign(where, node, name, new)
+        values.assign(where, node, name, new)
+        if name == "image":
+            self.fed[node.as_pointer()] = node, True
         return {"op": "set_property", "node": node.name, "property": name, "before": before,
                 "after": shown(node, name)}
 
@@ -370,7 +381,7 @@ class Patch:
         into = find_socket(target, to_key, False, f"{where}.to")
         if out.type in CLOSURES and into.type not in CLOSURES:
             raise invalid(f"{where}: {out.name!r} is a shader output: it links to shader inputs only")
-        if self.feeds(target, source):
+        if self.reaches(target, source):
             raise invalid(f"{where}: {target.name!r} already feeds {source.name!r}: the link would make a loop")
         row = {"op": "link", "from": [source.name, socket_key(out, source.outputs)],
                "to": [target.name, socket_key(into, target.inputs)]}
@@ -381,13 +392,15 @@ class Patch:
             replaced.append(link_row(link)["from"])
             self.unlink(link)
         self.tree.links.new(out, into)
+        if out.name == COLOR:
+            self.fed.setdefault(source.as_pointer(), (source, False))
         self.journal.append(lambda e=(source, out.identifier, target, into.identifier): self.drop(*e))
         if replaced:
             row["replaced"] = replaced
         return row
 
-    def feeds(self, node, target):
-        """Whether `node` reaches `target` through links."""
+    def reaches(self, node, target):
+        """Whether `node` feeds `target` through links."""
         seen, todo = set(), [node]
         while todo:
             current = todo.pop()
@@ -416,6 +429,46 @@ class Patch:
             self.unlink(link)
         return {"op": "unlink", "removed": removed}
 
+    def read_images(self, made):
+        """B21: the images this call set or linked are read as what they feed, values as data and colours as colour;
+        returns what to say about it. The colour space belongs to the image: where another node reads the same image
+        as colour, the data comes from a second image of the file (new ones go into `made`)."""
+        notes = []
+        for node, is_set in self.fed.values():
+            image, use = getattr(node, "image", None), feeds(node)
+            if image is None or node in self.pending or not use:
+                continue
+            name, space = image.name, image.colorspace_settings
+            data = use == {True}
+            if len(use) == 2:
+                notes.append(f"{node.name!r} feeds colours and values, and {name!r} is read as "
+                             f"{'data (Non-Color)' if space.is_data else 'colour'} for both: give each an image texture "
+                             "of its own")
+            elif data == space.is_data:
+                continue
+            elif not data and not is_set:  # data on purpose, perhaps
+                notes.append(f"{node.name!r} feeds colours, but {name!r} is read as data (Non-Color): set its image "
+                             "again to read the file as colour")
+            elif data and image.is_dirty:  # a new colour space reads the file again
+                notes.append(f"{node.name!r} feeds values, but {name!r} has unsaved changes and is still read as "
+                             "colour: save it and link again")
+            elif data and image.library is None and not colour_elsewhere(image, node):
+                self.journal.append(lambda s=space, old=space.name: setattr(s, "name", old))
+                space.is_data = True
+                notes.append(f"{name!r} is read as data (Non-Color): {node.name!r} feeds values")
+            else:
+                other = twin_of(image, data)
+                if other is None:
+                    other = image.copy() if data else bpy.data.images.load(bpy.path.abspath(image.filepath))
+                    made.append(other)
+                    if data:
+                        other.colorspace_settings.is_data = True
+                self.journal.append(lambda n=node, old=image: setattr(n, "image", old))
+                node.image = other
+                notes.append(f"{node.name!r} feeds {'values' if data else 'colours'} and reads {name!r} as "
+                             f"{'data (Non-Color)' if data else 'colour'} from an image of its own, {other.name!r}")
+        return notes
+
     def take_back(self):
         problems = []
         for undo in reversed(self.journal):
@@ -436,7 +489,7 @@ def input_value(where, socket, prop, value):
     """An input's value: a colour as [r, g, b(, a)] linear or '#rrggbb' sRGB (alpha 1 unless given), else as
     check_value takes it."""
     if socket.type != "RGBA":
-        return modifiers.check_value(where, socket, prop, value)
+        return values.check_value(where, socket, prop, value)
     numbers = isinstance(value, list) and len(value) in (3, 4) and all(
         isinstance(x, (int, float)) and not isinstance(x, bool) for x in value)
     if not (numbers or isinstance(value, str)):
@@ -447,7 +500,7 @@ def input_value(where, socket, prop, value):
 
 def edit_shader(call):
     a = call.arguments
-    material = find_material(a["material"])
+    material = tools.find_material(a["material"])
     if material.node_tree is None:
         raise invalid(f"material {material.name!r} has no shader nodes")
     users = material_users(material)
@@ -478,6 +531,7 @@ def edit_shader(call):
     patch = Patch(material.node_tree, images)
     try:
         results = patch.run(ops)
+        notes = patch.read_images(made)
     except Exception as e:  # it worked on the copy: not expected
         problems = patch.take_back()
         for image in made:
@@ -490,7 +544,6 @@ def edit_shader(call):
     patch.commit()
     tree = material.node_tree
     out = {"material": material.name, "ops": results, "nodes_total": len(tree.nodes), "links_total": len(tree.links)}
-    notes = []
     if len(users) > 1:
         notes.append(f"used by {len(users)} objects, which all changed: {', '.join(users[:10])}")
     note = surface_note(tree)

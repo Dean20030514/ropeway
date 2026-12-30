@@ -108,7 +108,7 @@ fn pose(c: &mut DazCheck) -> Step {
     let (asked, r) = c.client().asks("save_pose", &args);
     let (message, _) = asked.unwrap_or_default();
     c.check("over a file, save_pose asks the user of a client that shows forms (rule S24)",
-        message.contains("Held up.duf") && message.contains("Genesis9") && r.get("content").is_none(), json!(message));
+        message.contains("Held up.duf") && message.contains("“Genesis 9”（编号 ") && r.get("content").is_none(), json!(message));
     let preview = c.called("save_pose", args.clone(), 120.0);
     let token = get(&preview.d(), "confirm");
     let unchanged = fs::read_to_string(&file).unwrap_or_default() == text;

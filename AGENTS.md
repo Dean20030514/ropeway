@@ -208,7 +208,7 @@ one at a time (below).
   takes commands. It installs everything by default; the second menu entry leaves the AI clients out, and `--skip` any
   part. One read-only check, `status`; `diagnose` is another name for it.
 - 2026-12-24 (plan item 74): the user's real Daz, Blender 5.2/5.3 and AI clients have Ropeway 0.5.0, since 2026-12-29
-  the build of `6875345` (items up to 116); every later change there is asked for each time.
+  the build of `5c7e083` (items up to 129); every later change there is asked for each time.
 
 ## Read on demand
 

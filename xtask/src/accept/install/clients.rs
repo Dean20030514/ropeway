@@ -55,7 +55,6 @@ pub const DSH: &str = r"# Cordis patch rows
 pub const DSH_WITHOUT_DAZ: &str = "# Cordis patch rows
 - id: ui-skin
   name: dsh-claude-style
-
 ";
 
 /// Claude desktop's configuration: other settings and servers the installer keeps.

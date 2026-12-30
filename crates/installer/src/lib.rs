@@ -144,7 +144,7 @@ pub const HELP: &str = "Ropeway 的安装、卸载和检查。双击发布包里
   --blender blender.exe     只处理这个 blender.exe（可写多次）
   --daz-dir 文件夹          DAZ Studio 6 的安装文件夹（默认从注册表读）
   --package 文件夹          发布包文件夹（默认：ropeway.exe 所在的文件夹）
-  --yes                     不问，直接做
+  --yes                     不问，直接做；不是在窗口里运行的卸载必须写它
   -h, --help                显示这段说明
 ";
 
@@ -270,12 +270,18 @@ fn missing_package(args: &Args, package: &Path) -> Option<String> {
     ))
 }
 
-/// Asks before the first change, when someone can answer; false: leave everything as it is.
+/// Asks before the first change; false: leave everything as it is. Where nobody can answer (a script runs it), an
+/// install goes on and an uninstall wants --yes.
 fn go_ahead(env: &Env, args: &Args, report: &mut Report) -> bool {
     if args.yes {
         return true;
     }
-    let answer = env.world.ask(report.out, "继续吗？[Y/n] ").unwrap_or_default();
+    let Some(answer) = env.world.ask(report.out, "继续吗？[Y/n] ") else {
+        if args.action == Action::Uninstall {
+            report.say("这里没有窗口可以问你要不要继续：确定要卸载就加上 --yes 再运行一次。没有做任何改动。");
+        }
+        return args.action != Action::Uninstall;
+    };
     let yes = ["", "y", "yes", "是"].contains(&answer.trim().to_lowercase().as_str());
     if !yes {
         report.say("没有做任何改动。");
@@ -444,8 +450,22 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
             || args.has("plugin") && daz::plugin_to_remove(env)
     });
     let mut record = env.read_record();
-    for client in here {
-        report.step(&format!("从 {} 移除登记", client.label()), client.uninstall(env));
+    let mut registered = env::listed(&record, "clients");
+    for client in &here {
+        if report.step(&format!("从 {} 移除登记", client.label()), client.uninstall(env)) {
+            registered.retain(|key| key != client.key());
+        }
+    }
+    for client in args.clients().iter().filter(|c| !here.contains(c) && registered.iter().any(|key| key == c.key())) {
+        let how = match client {
+            Client::Claude => "运行 claude mcp remove daz -s user 和 claude mcp remove blender -s user",
+            _ => "手动把它配置里的 daz 和 blender 删掉",
+        };
+        let what = format!("{}：以前登记过，现在找不到它，那里的登记没有动。还在用它的话，{how}", client.label());
+        report.add(Kind::Note, what, &[]);
+    }
+    if record.contains_key("clients") {
+        record.insert("clients".into(), json!(registered));
     }
     if args.has("scripts") {
         report.step("DAZ 脚本", daz::uninstall_scripts(env, &mut record));
@@ -478,7 +498,7 @@ fn finish(report: &mut Report, args: &Args) -> i32 {
     let what = if args.action == Action::Uninstall { "卸载" } else { "安装" };
     let (failed, skipped) = (report.count(Kind::Fail), report.count(Kind::Skip));
     let line = if failed > 0 {
-        format!("{what}有 {failed} 步没有完成，见上面的 ✗。")
+        format!("{what}有 {failed} 步没有完成（{}），原因见上面的 ✗；处理后再运行一次。", report.failed.join("、"))
     } else if skipped > 0 {
         format!("{what}完成，有 {skipped} 步跳过，见上面的 –；处理后再运行一次。")
     } else if args.action == Action::Install {

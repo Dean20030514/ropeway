@@ -123,7 +123,8 @@ fn check_client(env: &Env, report: &mut Report, client: Client, wanted: bool) {
         }
     };
     if !wanted {
-        if found.iter().any(|(_, servers)| NAMES.iter().any(|n| servers.get(*n).is_some_and(is_ours))) {
+        let mut servers = found.iter().filter_map(|(_, servers)| servers.as_ref().ok());
+        if servers.any(|servers| NAMES.iter().any(|n| servers.get(*n).is_some_and(is_ours))) {
             report.fail(
                 format!("{}：登记着 AI 服务器，但它没有安装", client.label()),
                 format!("{INSTALL}；不用 AI 助手就选“卸载”，再选“只装 DAZ Studio 和 Blender 之间的互传”"),
@@ -135,6 +136,16 @@ fn check_client(env: &Env, report: &mut Report, client: Client, wanted: bool) {
         report.fail(format!("{}：没有配置文件，没有登记", client.label()), INSTALL);
     }
     for (path, servers) in &found {
+        let servers = match servers {
+            Ok(servers) => servers,
+            Err(why) => {
+                report.fail(
+                    format!("{}（{}）：{}", client.label(), show(path), why.text()),
+                    format!("改好这个文件后，{INSTALL}；照安装程序给的几行手动登记过的话不用管"),
+                );
+                continue;
+            }
+        };
         let several = found.len() > 1;
         let place =
             if several { format!("{}（{}）", client.label(), show(path)) } else { client.label().to_string() };

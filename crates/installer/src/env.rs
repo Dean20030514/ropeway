@@ -336,6 +336,53 @@ pub fn written(path: &Path) -> Option<SystemTime> {
     meta.modified().ok().max(meta.created().ok())
 }
 
+/// Does `act` on files, again for about a second while Windows says that something has one of them open: a virus
+/// scanner does for a moment after a file was written.
+fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    const BUSY: [i32; 3] = [5, 32, 33]; // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    for _ in 0..10 {
+        match act() {
+            Err(e) if cfg!(windows) && e.raw_os_error().is_some_and(|code| BUSY.contains(&code)) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+    act()
+}
+
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(from, to))
+}
+
+/// Removes a file or a folder; Ok when it is not there.
+fn remove(path: &Path) -> io::Result<()> {
+    patiently(|| if path.is_dir() { fs::remove_dir_all(path) } else { remove_if_there(path) })
+}
+
+/// Puts a new file or folder in the place of `dst`, which is never missing or half written for longer than two renames
+/// take: `make` writes it as `new` beside it, then the old one gets the name `old` and the new one its own. When a step
+/// fails the old one is back. Whether it could not be deleted afterwards: a program runs from it.
+pub fn replace(dst: &Path, new: &Path, old: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<bool> {
+    let place = || {
+        remove(new)?;
+        make(new)?;
+        if dst.exists() {
+            remove(old)?;
+            rename(dst, old)?;
+        }
+        rename(new, dst)
+    };
+    if let Err(e) = place() {
+        if !dst.exists() && old.exists() {
+            rename(old, dst)?;
+        }
+        let _ = remove(new);
+        return Err(e);
+    }
+    Ok(remove(old).is_err())
+}
+
 /// Python's shutil.copyfile: the contents only (not the times or attributes, as fs::copy would on Windows).
 pub fn copyfile(src: &Path, dst: &Path) -> io::Result<()> {
     let mut from = fs::File::open(src)?;
@@ -458,6 +505,93 @@ mod tests {
         assert_eq!(listed(&record, "missing"), Vec::<String>::new());
         add_listed(&mut record, "clients", ["dsh".to_string(), "codex".to_string()]);
         assert_eq!(listed(&record, "clients"), ["claude", "codex", "dsh"]);
+    }
+
+    /// A folder with `dst`, and the names a [`replace`] uses beside it; what the folder holds: (name, text).
+    fn place(label: &str) -> (PathBuf, [PathBuf; 3], impl Fn() -> Vec<(String, String)>) {
+        let folder = crate::tests::temp(label);
+        let names = ["dst", "new", "old"].map(|name| folder.join(name));
+        let there = folder.clone();
+        let look = move || {
+            let mut found: Vec<(String, String)> = fs::read_dir(&there)
+                .unwrap()
+                .map(|e| e.unwrap())
+                .map(|e| (e.file_name().into_string().unwrap(), fs::read_to_string(e.path()).unwrap_or_default()))
+                .collect();
+            found.sort();
+            found
+        };
+        (folder, names, look)
+    }
+
+    fn holds(name: &str, text: &str) -> Vec<(String, String)> {
+        vec![(name.to_string(), text.to_string())]
+    }
+
+    #[test]
+    fn a_replaced_file_is_the_old_or_the_new_one() {
+        let (folder, [dst, new, old], look) = place("replace");
+        let full = || io::Error::from(io::ErrorKind::StorageFull);
+        let half = |path: &Path| fs::write(path, "ha").and(Err(full()));
+        // nothing there yet: a failed copy leaves nothing
+        assert_eq!(replace(&dst, &new, &old, half).unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(look(), []);
+        assert!(!replace(&dst, &new, &old, |path| fs::write(path, "1")).unwrap());
+        assert_eq!(look(), holds("dst", "1"));
+        assert!(replace(&dst, &new, &old, half).is_err());
+        assert_eq!(look(), holds("dst", "1"));
+        // the new one is gone when it is to get its name (a virus scanner took it): the old one comes back
+        assert!(replace(&dst, &new, &old, |path| fs::write(path, "2").and_then(|()| fs::remove_file(path))).is_err());
+        assert_eq!(look(), holds("dst", "1"));
+        // what a run left that ended between the two renames
+        fs::rename(&dst, &old).unwrap();
+        fs::write(&new, "ha").unwrap();
+        assert!(replace(&dst, &new, &old, half).is_err());
+        assert_eq!(look(), holds("dst", "1"));
+        fs::rename(&dst, &old).unwrap();
+        assert!(!replace(&dst, &new, &old, |path| fs::write(path, "2")).unwrap());
+        assert_eq!(look(), holds("dst", "2"));
+        // folders too
+        fs::remove_file(&dst).unwrap();
+        for part in ["a", "b"] {
+            let make = |to: &Path| fs::create_dir(to).and_then(|()| fs::write(to.join(part), ""));
+            assert!(!replace(&dst, &new, &old, make).unwrap());
+            assert!(look().len() == 1 && fs::read_dir(&dst).unwrap().count() == 1 && dst.join(part).is_file());
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// What a virus scanner does with a file that was just written, for a moment and for good.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (folder, [dst, new, old], look) = place("held");
+        fs::write(&dst, "1").unwrap();
+        for (held_ms, done) in [(300, true), (5000, false)] {
+            let release = std::cell::RefCell::new(None);
+            let result = replace(&dst, &new, &old, |path| {
+                fs::write(path, "2")?;
+                let held = fs::File::options().read(true).share_mode(0).open(path)?;
+                let (word, wait) = std::sync::mpsc::channel::<()>();
+                let holder = std::thread::spawn(move || {
+                    let _ = wait.recv_timeout(Duration::from_millis(held_ms));
+                    drop(held);
+                });
+                *release.borrow_mut() = Some((word, holder));
+                Ok(())
+            });
+            let (word, holder) = release.take().unwrap();
+            drop(word);
+            holder.join().unwrap();
+            assert_eq!(result.is_ok(), done, "{result:?}");
+            assert_eq!(fs::read_to_string(&dst).unwrap(), if done { "2" } else { "1" });
+            assert!(!old.exists());
+            fs::write(&dst, "1").unwrap();
+        }
+        fs::remove_file(new).unwrap(); // still held when it was to go
+        assert_eq!(look(), holds("dst", "1"));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[cfg(windows)]

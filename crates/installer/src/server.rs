@@ -5,11 +5,12 @@
 //! The server's files: this program copied to `%USERPROFILE%\.ropeway\server`, where the AI clients start it, and the
 //! package's other files beside it, so that a double click on it installs again (a new Blender version, a repair).
 
-use crate::env::{Env, aside, copyfile, inside, read_json, remove_program_folder, same_bytes, same_file, show};
+use crate::env::{Env, aside, copyfile, inside, read_json, remove_program_folder, replace, same_bytes, same_file, show};
 use crate::report::{At, Step, refused, skipped};
 use crate::{EXE, FOLDERS, NAME_EXE, mailbox};
 use serde_json::Value;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -21,15 +22,13 @@ pub fn install(env: &Env) -> Step<Vec<String>> {
     fs::create_dir_all(&folder).at(&folder)?;
     let mut notes = vec![show(&dst)];
     if !same_bytes(&dst, &env.exe) {
-        if dst.exists() && fs::remove_file(&dst).is_err() {
-            let moved = aside(&folder, "ropeway-old");
-            fs::rename(&dst, &moved).at(&dst)?;
+        let (new, old) = (aside(&folder, "ropeway-new"), aside(&folder, "ropeway-old"));
+        if replace(&dst, &new, &old, |new| fs::copy(&env.exe, new).map(drop)).at(&dst)? {
             notes.push(format!(
                 "旧的 {EXE} 还有 AI 客户端在用，改名为 {}；重开客户端后再安装时删掉",
-                moved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                old.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
             ));
         }
-        fs::copy(&env.exe, &dst).at(&dst)?;
     }
     for item in fs::read_dir(&folder).at(&folder)?.filter_map(Result::ok) {
         let path = item.path();
@@ -47,9 +46,9 @@ pub fn install(env: &Env) -> Step<Vec<String>> {
     Ok(notes)
 }
 
-/// Keeps what this install came with: the program and the package's folders, exactly as in `package`, with nothing of a
-/// release before. The program goes there without the AI side too; only the record's `exe` says that the server is
-/// installed.
+/// Keeps what this install came with: the program and the package's folders, each exactly as in `package`, with nothing
+/// of a release before. A folder the package does not have (the program was started on its own) stays as it is here.
+/// The program goes there without the AI side too; only the record's `exe` says that the server is installed.
 pub fn keep(env: &Env, package: &Path) -> Step<Vec<String>> {
     let (folder, exe) = (env.server_dir(), env.installed_exe());
     if !same_bytes(&exe, &env.exe) {
@@ -58,22 +57,21 @@ pub fn keep(env: &Env, package: &Path) -> Step<Vec<String>> {
     if !same_file(package, &folder) {
         for name in FOLDERS.map(|(_, name)| name) {
             let (from, to) = (package.join(name), folder.join(name));
-            if to.exists() {
-                fs::remove_dir_all(&to).at(&to)?;
-            }
             if from.is_dir() {
-                copy_folder(&from, &to)?;
+                let [new, old] = ["new", "old"].map(|which| folder.join(format!("ropeway-{which}-{name}")));
+                replace(&to, &new, &old, |new| copy_folder(&from, new)).at(&to)?;
             }
         }
     }
     Ok(vec![format!("以后装了新版 Blender 或者要修复，双击 {} 选 1，不用再找发布包", show(&exe))])
 }
 
-fn copy_folder(from: &Path, to: &Path) -> Step<()> {
-    fs::create_dir_all(to).at(to)?;
-    for item in fs::read_dir(from).at(from)?.filter_map(Result::ok) {
+fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for item in fs::read_dir(from)? {
+        let item = item?;
         let (path, copy) = (item.path(), to.join(item.file_name()));
-        if path.is_dir() { copy_folder(&path, &copy)? } else { copyfile(&path, &copy).at(&copy)? }
+        if path.is_dir() { copy_folder(&path, &copy)? } else { copyfile(&path, &copy)? }
     }
     Ok(())
 }

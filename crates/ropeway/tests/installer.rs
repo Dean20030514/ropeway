@@ -25,8 +25,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const BEGIN: &str = "# >>> Ropeway: written by its installer, removed by its uninstaller";
-const END: &str = "# <<< Ropeway";
 const DLL: &str = "dsp_Ropeway.dll";
 const NAMES: [&str; 2] = ["daz", "blender"];
 const HOME_PREFIX: &str = "ropeway 安装 ";
@@ -199,7 +197,6 @@ const DSH: &str = r"# Cordis patch rows
 const DSH_WITHOUT_DAZ: &str = "# Cordis patch rows
 - id: ui-skin
   name: dsh-claude-style
-
 ";
 
 /// Claude desktop's configuration: other settings and servers the installer keeps.
@@ -502,7 +499,11 @@ fn the_program_installs_itself_from_its_package() {
         assert!(out.contains("检查：只读，不改任何东西。"), "{name} {out}");
         assert!(out.contains("与发布包里的相同"), "{name} {out}"); // the package is the folder of the exe that ran
     }
+    // nobody can be asked here: an uninstall wants --yes (root plan item 135)
     let (code, out) = t.run(&["uninstall", "--content-dir", ps(&t.home), "--daz-plugins", ps(&t.home)]);
+    assert!(code == 1 && out.contains("--yes") && out.contains("没有做任何改动。"), "{out}");
+    assert!(installed.is_file());
+    let (code, out) = t.run(&["uninstall", "--yes", "--content-dir", ps(&t.home), "--daz-plugins", ps(&t.home)]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("卸载完成。"), "{out}");
     assert!(!installed.exists());
@@ -684,15 +685,14 @@ fn install_registers_everywhere_and_uninstall_takes_it_away() {
     clients.sort();
     assert_eq!(clients, ["claude", "claude-desktop", "codex", "cursor", "dsh"]);
     let today = today();
-    // Codex: the old daz tables go and the installer's block follows the rest, byte for byte (tests/test_installer.py
-    // read it with tomllib: command, args and the two timeouts of each server)
-    let mut block = vec![BEGIN.to_string()];
+    // Codex: the old daz tables go and ours follow the rest, byte for byte (tests/test_installer.py read it with
+    // tomllib: command, args and the two timeouts of each server)
+    let mut block = Vec::new();
     for name in NAMES {
         block.extend([format!("[mcp_servers.{name}]"), format!("command = {}", toml_string(ps(&t.installed))),
             format!("args = [\"serve\", \"--app\", \"{name}\"]"), "startup_timeout_sec = 30".into(),
             "tool_timeout_sec = 120".into()]);
     }
-    block.push(END.to_string());
     assert_eq!(read(&t.codex), format!("{CODEX_WITHOUT_DAZ}\n{}\n", block.join("\n")));
     let cursor = parse(&read(&t.cursor))["mcpServers"].clone();
     let claude = parse(&read(&t.claude.join(".claude.json")))["mcpServers"].clone();
@@ -1081,12 +1081,11 @@ fn pstring(path: &Path) -> String {
     ps(path).to_string()
 }
 
-fn no_codex_block(s: &mut Setup) {
+fn no_codex_tables(s: &mut Setup) {
     let path = s.path("codex");
     let text = read(&path);
-    let before = text.split(BEGIN).next().unwrap().trim_end_matches('\n');
-    let after = text.split(END).nth(1).expect("the block's end").trim_start_matches('\n');
-    s.replace(&path, &text, &format!("{before}{after}"));
+    let ours = text.find("[mcp_servers.daz]").expect("our tables, the only ones here");
+    s.replace(&path, &text[ours..], "");
 }
 
 fn append_byte(path: &Path) {
@@ -1109,7 +1108,7 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             "（用这个发布包）"),
         ("no server installed", change(|s| fs::remove_dir_all(&s.server).unwrap()), "AI 服务器：没有安装", INSTALL),
         ("the installed server does not run", change(|s| write(&s.installed, "not a program")), "运行不了", "智能应用控制"),
-        ("Codex has no registration", change(no_codex_block), "Codex：daz 没有登记", INSTALL),
+        ("Codex has no registration", change(no_codex_tables), "Codex：daz 没有登记", INSTALL),
         ("Cursor's daz is another program", change(move |s| s.edit_json("cursor", |v| {
             v.insert("daz".into(), uvx());
         })), "Cursor（Grok Build）：daz 登记的是别的程序（uvx）", "会换成 Ropeway 的"),

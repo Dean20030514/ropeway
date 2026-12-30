@@ -14,16 +14,37 @@ pub enum Problem {
     Refused(String),
     /// Left for later: the user has to do something first, such as close Daz Studio or Blender.
     Skipped(String),
+    /// Some of its parts: why the others were not done, and the notes of those that were.
+    Partly { failed: Vec<String>, done: Vec<String> },
 }
-pub use Problem::{Refused, Skipped};
+pub use Problem::{Partly, Refused, Skipped};
 
 pub type Step<T> = Result<T, Problem>;
 
 impl Problem {
-    pub fn text(self) -> String {
+    pub fn text(&self) -> String {
         match self {
-            Refused(text) | Skipped(text) => text,
+            Refused(text) | Skipped(text) => text.clone(),
+            Partly { failed, .. } => failed.join("；"),
         }
+    }
+}
+
+/// The outcome of a step with several parts, all of them tried: the notes of all, or what went wrong with some. Parts
+/// that all wait for the user make all of it wait.
+pub fn together(parts: impl IntoIterator<Item = Step<Vec<String>>>) -> Step<Vec<String>> {
+    let (mut done, mut problems) = (Vec::new(), Vec::new());
+    for part in parts {
+        match part {
+            Ok(notes) => done.extend(notes),
+            Err(problem) => problems.push(problem),
+        }
+    }
+    let waiting = problems.iter().all(|p| matches!(p, Skipped(_)));
+    match problems.len() {
+        0 => Ok(done),
+        n if done.is_empty() && (n == 1 || waiting) => Err(problems.remove(0)),
+        _ => Err(Partly { failed: problems.iter().map(Problem::text).collect(), done }),
     }
 }
 
@@ -68,11 +89,13 @@ pub enum Kind {
 pub struct Report<'o> {
     pub out: &'o mut dyn Write,
     kinds: Vec<Kind>,
+    /// What failed: the titles up to the colon.
+    pub failed: Vec<String>,
 }
 
 impl<'o> Report<'o> {
     pub fn new(out: &'o mut dyn Write) -> Report<'o> {
-        Report { out, kinds: Vec::new() }
+        Report { out, kinds: Vec::new(), failed: Vec::new() }
     }
 
     pub fn say(&mut self, line: &str) {
@@ -93,6 +116,9 @@ impl<'o> Report<'o> {
             self.say(&format!("    {note}"));
         }
         self.kinds.push(kind);
+        if kind == Kind::Fail {
+            self.failed.extend(title.as_ref().split('：').next().map(String::from));
+        }
     }
 
     /// Whether the step was done.
@@ -108,6 +134,12 @@ impl<'o> Report<'o> {
             }
             Err(Refused(why)) => {
                 self.add(Kind::Fail, format!("{title}：没有完成。{why}"), &[]);
+                false
+            }
+            Err(Partly { failed, done }) => {
+                let notes = failed.iter().map(|why| format!("没有完成：{why}"));
+                let notes: Vec<String> = notes.chain(done.iter().map(|note| format!("完成了：{note}"))).collect();
+                self.add(Kind::Fail, format!("{title}：没有全部完成"), &notes);
                 false
             }
         }

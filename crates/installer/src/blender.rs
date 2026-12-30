@@ -6,7 +6,7 @@
 //! and saves the user's preferences.
 
 use crate::env::{Env, add_listed, listed, show};
-use crate::report::{At, Kind, Refused, Report, Step, refused, skipped};
+use crate::report::{At, Kind, Refused, Report, Step, refused, skipped, together};
 use crate::text;
 use crate::world::{Ran, STATE, STORE_BLENDER};
 use serde_json::{Map, Value};
@@ -236,11 +236,7 @@ pub fn install(env: &Env, package: &Path, blenders: &Blenders, record: &mut Map<
         return skipped("没有找到 Blender 5.2 或更新的版本；装好 Blender 后再运行一次（或用 --blender 指定）");
     }
     env.blender_closed()?;
-    let mut notes = Vec::new();
-    for (v, exe) in blenders {
-        notes.push(install_one(env, &zip, *v, exe, record)?);
-    }
-    Ok(notes)
+    together(blenders.iter().map(|(v, exe)| Ok(vec![install_one(env, &zip, *v, exe, record)?])))
 }
 
 fn install_one(env: &Env, zip: &Path, v: Version, exe: &Path, record: &mut Map<String, Value>) -> Step<String> {
@@ -266,32 +262,40 @@ pub fn to_remove(env: &Env, blenders: &Blenders) -> bool {
         && blenders.iter().any(|(v, exe)| state(env, *v, exe).is_ok_and(|now| now.something()))
 }
 
-/// Removes our extension from the Blenders that have it.
+/// Removes our extension from the Blenders that have it. The record keeps those it could not be removed from.
 pub fn uninstall(env: &Env, blenders: &Blenders, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     env.blender_redirected()?;
-    let mut notes = Vec::new();
-    for (v, exe) in blenders {
-        let mut now = state(env, *v, exe)?;
-        if !now.something() {
-            continue;
-        }
-        env.blender_closed()?;
-        if now.installed {
-            let r = extension(env, *v, exe, &["remove", &format!("user_default.{EXT_ID}")])?;
-            now = state(env, *v, exe)?;
-            if now.installed {
-                return refused(format!("{} 的扩展没删掉：{}", label(*v), r.tail(600)));
-            }
-            notes.push(format!("{}：已删除", label(*v)));
-        }
-        if now.has_user_data() {
-            // the extension's own user data, if Blender left it
-            let user_data = Path::new(&now.user_data);
-            fs::remove_dir_all(user_data).at(user_data)?;
-            notes.push(format!("{}：删除扩展的用户数据 {}", label(*v), now.user_data));
-        }
-    }
+    let mut left = Vec::new();
+    let one = |(v, exe): &(Version, PathBuf)| uninstall_one(env, *v, exe).inspect_err(|_| left.push(show(exe)));
+    let done = together(blenders.iter().map(one));
     record.shift_remove("blenders");
+    if !left.is_empty() {
+        add_listed(record, "blenders", left);
+    }
+    done
+}
+
+fn uninstall_one(env: &Env, v: Version, exe: &Path) -> Step<Vec<String>> {
+    let mut notes = Vec::new();
+    let mut now = state(env, v, exe)?;
+    if !now.something() {
+        return Ok(notes);
+    }
+    env.blender_closed()?;
+    if now.installed {
+        let r = extension(env, v, exe, &["remove", &format!("user_default.{EXT_ID}")])?;
+        now = state(env, v, exe)?;
+        if now.installed {
+            return refused(format!("{} 的扩展没删掉：{}", label(v), r.tail(600)));
+        }
+        notes.push(format!("{}：已删除", label(v)));
+    }
+    if now.has_user_data() {
+        // the extension's own user data, if Blender left it
+        let user_data = Path::new(&now.user_data);
+        fs::remove_dir_all(user_data).at(user_data)?;
+        notes.push(format!("{}：删除扩展的用户数据 {}", label(v), now.user_data));
+    }
     Ok(notes)
 }
 

@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Daz Studio's settings (the user's real ones), read only.
@@ -206,7 +208,30 @@ pub fn sac_from(values: &[(String, win::RegValue)]) -> Option<u32> {
     })
 }
 
-/// Runs `program` with `args` and extra environment variables, at most `timeout` (then kills it); stdin from NUL.
+/// How long after a program's end its output is still waited for: one it started and left running holds it open.
+const LAST_WORDS: Duration = Duration::from_secs(3);
+
+/// Reads `stream` on a thread of its own: what has come so far, and a channel that closes at its end.
+fn reader(stream: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Vec<u8>>>, Receiver<()>) {
+    let (read, (open, closed)) = (Arc::new(Mutex::new(Vec::new())), mpsc::channel());
+    let into = read.clone();
+    std::thread::spawn(move || {
+        let _open = open;
+        let (Some(mut stream), mut chunk) = (stream, [0; 8192]) else { return };
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => return,
+                Ok(n) => into.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    });
+    (read, closed)
+}
+
+/// Runs `program` with `args` and extra environment variables, at most `timeout` (then kills it and what it started);
+/// stdin from NUL.
 pub fn run(program: &Path, args: &[String], envs: &[(String, String)], timeout: Duration) -> io::Result<Ran> {
     let mut child = Command::new(program)
         .args(args)
@@ -215,23 +240,17 @@ pub fn run(program: &Path, args: &[String], envs: &[(String, String)], timeout: 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let reader = |stream: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut s) = stream {
-                let _ = s.read_to_end(&mut bytes);
-            }
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
-    };
-    let out = reader(child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
-    let err = reader(child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let tree = win::ProcessTree::of(&child).ok(); // claude.cmd starts the program that does the work
+    let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
     let deadline = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if Instant::now() >= deadline {
+            if let Some(tree) = tree {
+                tree.kill();
+            }
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::new(
@@ -241,7 +260,12 @@ pub fn run(program: &Path, args: &[String], envs: &[(String, String)], timeout: 
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    Ok(Ran { code: status.code(), stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+    let last = Instant::now() + LAST_WORDS;
+    let said = |(read, closed): (Arc<Mutex<Vec<u8>>>, Receiver<()>)| {
+        let _ = closed.recv_timeout(last.saturating_duration_since(Instant::now()));
+        String::from_utf8_lossy(&read.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    };
+    Ok(Ran { code: status.code(), stdout: said(out), stderr: said(err) })
 }
 
 /// One argument quoted for a Windows command line, as programs built with Microsoft's C runtime (and Rust's) read it.
@@ -278,6 +302,38 @@ pub fn command_line(args: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs a command line of this system's shell.
+    fn shell(line: &str, timeout: Duration) -> io::Result<Ran> {
+        let (shell, how) = if cfg!(windows) { ("cmd", "/c") } else { ("sh", "-c") };
+        run(Path::new(shell), &[how.to_string(), line.to_string()], &[], timeout)
+    }
+
+    #[test]
+    fn a_program_left_running_does_not_hold_up_the_one_that_started_it() {
+        let line = if cfg!(windows) { "echo hi& start /b ping -n 20 127.0.0.1" } else { "echo hi; sleep 20 &" };
+        let start = Instant::now();
+        let ran = shell(line, Duration::from_secs(60)).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        assert!(ran.code == Some(0) && ran.stdout.starts_with("hi"), "{:?} {}", ran.code, ran.stdout);
+    }
+
+    /// What a program that takes too long has started ends with it: claude.cmd only starts the one that does the work.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_takes_too_long_ends_with_what_it_started() {
+        let folder = crate::tests::temp("too long");
+        let late = folder.join("late.cmd");
+        std::fs::write(&late, "@ping -n 4 127.0.0.1 >nul\r\n@echo late>\"%~dp0late.txt\"\r\n").unwrap();
+        let args = ["/c", "cmd", "/c", &crate::env::show(&late)].map(String::from);
+        let start = Instant::now();
+        let ran = run(Path::new("cmd"), &args, &[], Duration::from_secs(1));
+        assert_eq!(ran.err().map(|e| e.kind()), Some(io::ErrorKind::TimedOut));
+        assert!(start.elapsed() < Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!folder.join("late.txt").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn smart_app_control_from_the_registry() {

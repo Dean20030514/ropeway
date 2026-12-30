@@ -4,7 +4,7 @@
 
 //! Daz Studio's side: the DAZ Scripts in its first content directory and the plugin in its `plugins` folder.
 
-use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, show};
+use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, rename, replace, show};
 use crate::report::{At, Refused, Skipped, Step, refused, skipped};
 use crate::text::truthy;
 use serde_json::{Map, Value, json};
@@ -17,6 +17,7 @@ pub const DLL: &str = "dsp_Ropeway.dll";
 /// The hidden command this program starts itself with as administrator, for this DLL alone:
 /// `__plugins <folder> [<DLL to copy>]`.
 pub const AS_ADMIN: &str = "__plugins";
+const ERROR_SHARING_VIOLATION: i32 = 32;
 const ERROR_INVALID_PARAMETER: i32 = 87;
 
 /// Where the scripts go under a content directory: Scripts/Ropeway.
@@ -312,13 +313,19 @@ pub fn plugin_to_remove(env: &Env) -> bool {
     plugins(env).is_ok_and(|p| p.join(DLL).is_file())
 }
 
-/// In `plugins`: puts `src` there as our plugin, or takes ours away.
+/// In `plugins`: puts `src` there as our plugin, or takes ours away. One that a Daz Studio has loaded stays: Windows
+/// would let it be renamed, but not deleted.
 fn change(plugins: &Path, src: Option<&Path>) -> io::Result<()> {
     let dll = plugins.join(DLL);
-    match src {
-        Some(src) => copyfile(src, &dll),
-        None => remove_if_there(&dll),
+    let [new, old] = ["new", "old"].map(|which| plugins.join(format!("{DLL}.ropeway-{which}"))); // not loaded: no .dll
+    let Some(src) = src else {
+        return [&dll, &new, &old].into_iter().try_for_each(|file| remove_if_there(file));
+    };
+    if replace(&dll, &new, &old, |new| copyfile(src, new))? {
+        rename(&old, &dll)?;
+        return Err(io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION));
     }
+    Ok(())
 }
 
 /// `__plugins <folder> [<DLL to copy>]`, run as administrator: what [`change`] does, for our DLL alone. The exit code

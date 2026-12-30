@@ -81,13 +81,19 @@ pub struct Fake {
     pub desktop: Option<SystemTime>,
     /// the extension is enabled but did not load (its compiled module blocked)
     pub ext_blocked: Cell<bool>,
+    /// the version of a Blender that does not start
+    pub broken: Cell<Option<&'static str>>,
     /// Daz Studio's settings
     pub settings: RefCell<BTreeMap<String, String>>,
     /// the commands Blenders registered to open a .blend file, Steam's folder and the Store's Blender packages
     pub registered: RefCell<Vec<String>>,
     pub steam: RefCell<Option<PathBuf>>,
     pub store: RefCell<Vec<String>>,
+    /// Claude Code's CLI, given its arguments
+    pub claude: RefCell<Option<Cli>>,
 }
+
+type Cli = Box<dyn FnMut(&[String]) -> io::Result<Ran>>;
 
 impl Default for Fake {
     fn default() -> Fake {
@@ -105,10 +111,12 @@ impl Default for Fake {
             ci_events: RefCell::new(Ok(Vec::new())),
             desktop: None,
             ext_blocked: Cell::new(false),
+            broken: Cell::new(None),
             settings: RefCell::default(),
             registered: RefCell::default(),
             steam: RefCell::default(),
             store: RefCell::default(),
+            claude: RefCell::default(),
         }
     }
 }
@@ -255,6 +263,9 @@ impl World for Fake {
 
     fn run(&self, program: &Path, args: &[String], envs: &[(String, String)], _timeout: Duration) -> io::Result<Ran> {
         self.commands.borrow_mut().push([show(program)].into_iter().chain(args.iter().cloned()).collect());
+        if program.file_stem().is_some_and(|name| name == "claude") {
+            return self.claude.borrow_mut().as_mut().expect("a test with a claude gives its CLI")(args);
+        }
         let ran = |code: i32, stdout: String| Ok(Ran { code: Some(code), stdout, stderr: String::new() });
         if args == ["--version"] {
             return match fs::read_to_string(program).ok().and_then(|t| Some(t.strip_prefix("MZ ")?.to_string())) {
@@ -264,6 +275,9 @@ impl World for Fake {
         }
         let given = envs.iter().find(|(k, _)| k == "BLENDER_USER_RESOURCES").map(|(_, v)| PathBuf::from(v));
         let profile = given.clone().unwrap_or_else(|| self.real.join("blender-profile"));
+        if self.broken.get().is_some_and(|version| profile.ends_with(version)) {
+            return ran(1, "it crashed".into());
+        }
         if given.is_some() && !profile.is_dir() {
             self.real_prefs_loaded.borrow_mut().push(show(&profile));
         }
@@ -532,7 +546,7 @@ fn daz_started_during_the_plugin_step_skips_it() {
         c.world.elevation.set(Some(Ok(Some(5))));
         let (code, out) = run(&env, &["uninstall", "--yes", "--skip", PLUGIN_ONLY]);
         drop(held);
-        assert_eq!(fs::read(&dll).unwrap(), before);
+        assert_eq!((fs::read(&dll).unwrap(), files_under(&c.plugins())), (before, vec![DLL.to_string()]));
         if daz.is_some() {
             assert_eq!(code, 0, "{out}");
             assert!(out.contains("– DAZ 插件：跳过"), "{out}");
@@ -555,7 +569,7 @@ fn daz_started_during_the_plugin_step_skips_it() {
             let (code, out) = run(&env, &["install", "--yes", "--skip", PLUGIN_ONLY]);
             drop(held);
             set_readonly(&dll, false);
-            assert_eq!(fs::read(&dll).unwrap(), before);
+            assert_eq!((fs::read(&dll).unwrap(), files_under(&c.plugins())), (before, vec![DLL.to_string()]));
             if daz.is_some() {
                 assert_eq!(code, 0, "{out}");
                 assert!(out.contains("– DAZ 插件：跳过"), "{out}");
@@ -770,8 +784,8 @@ fn the_installed_program_installs_without_the_package() {
     }
 }
 
-/// What is kept is of the program beside it: the files of the release before go, all of them when this one was started
-/// without its package.
+/// What is kept is of the release installed last: the files of the one before go. A program started without its package
+/// brings none, so those that are here stay (root plan item 135).
 #[test]
 fn the_kept_files_are_the_installed_releases() {
     let c = Case::new();
@@ -786,7 +800,96 @@ fn the_kept_files_are_the_installed_releases() {
     env.exe = c.root().join("alone").join(EXE);
     write(&env.exe, "MZ ropeway 9.9.9");
     assert_eq!(run(&env, &["install", "--yes", "--skip", "scripts,plugin,blender"]).0, 0);
-    assert_eq!(files_under(&env.server_dir()), [EXE]);
+    assert_eq!(files_under(&env.server_dir()), files_under(&c.pkg));
+    assert_eq!(fs::read_to_string(env.installed_exe()).unwrap(), "MZ ropeway 9.9.9");
+}
+
+/// A copy that fails takes nothing away (root plan item 135).
+#[test]
+fn a_failed_copy_leaves_what_was_installed() {
+    let c = Case::new();
+    let mut env = c.env(&ALL);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    let installed = files_under(&env.data());
+    env.exe = c.root().join("taken away").join(EXE);
+    let (code, out) = run(&env, &["install", "--yes", "--skip", "scripts,plugin,blender"]);
+    assert!(code == 1 && out.contains("✗ AI 服务器：没有完成。"), "{out}");
+    assert_eq!(files_under(&env.data()), installed);
+    assert_eq!(fs::read(env.installed_exe()).unwrap(), fs::read(c.pkg.join(EXE)).unwrap());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_another_program_reads_is_no_hindrance_or_is_named() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const READ_AND_DELETE: u32 = 1 | 4; // what the others may do meanwhile: not write it
+    let c = Case::new();
+    let env = c.env(&ALL);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    write(&c.pkg.join("daz").join(DLL), "MZ newer");
+    let dll = c.plugins().join(DLL);
+    let read = fs::File::options().read(true).share_mode(READ_AND_DELETE).open(&dll).unwrap();
+    let (code, out) = run(&env, &["install", "--yes", "--skip", "scripts,blender"]);
+    assert_eq!((code, fs::read_to_string(&dll).unwrap().as_str()), (0, "MZ newer"), "{out}");
+    drop(read);
+    assert_eq!(files_under(&c.plugins()), [DLL]);
+    // a file of the package that cannot be read: the folder kept from the last install stays whole
+    let kept = files_under(&env.server_dir());
+    let zip = c.pkg.join("blender").join(format!("{EXT_ID}-{VERSION}.zip"));
+    let held = fs::File::options().read(true).share_mode(0).open(&zip).unwrap();
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert!(code == 1 && out.contains("✗ 安装文件：没有完成。") && out.contains("（安装文件），原因见上面的 ✗"), "{out}");
+    assert_eq!(files_under(&env.server_dir()), kept);
+    drop(held);
+}
+
+/// One Blender that does not start keeps neither the others nor the other parts from being done (root plan item 135).
+#[test]
+fn a_blender_that_does_not_start_does_not_keep_the_others_back() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    c.world.broken.set(Some("5.2"));
+    let (code, out) = run(&env, &INSTALL_IT);
+    assert_eq!((code, c.profile("5.3").enabled()), (1, vec![OURS.to_string()]), "{out}");
+    let at = out.find("✗ Blender 扩展：没有全部完成\n    没有完成：").unwrap_or_else(|| panic!("{out}"));
+    assert!(out[at..].contains("Blender 5.2") && out[at..].contains("\n    完成了：Blender 5.3：已安装并启用"), "{out}");
+    assert!(out.ends_with("安装有 1 步没有完成（Blender 扩展），原因见上面的 ✗；处理后再运行一次。\n"), "{out}");
+    c.world.broken.set(None);
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    // the record keeps the one it is still in, so that the next uninstall looks for it
+    c.world.broken.set(Some("5.2"));
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert_eq!((code, c.profile("5.3").enabled()), (1, vec![]), "{out}");
+    let blender = env.program_files.join("Blender Foundation").join("Blender 5.2").join("blender.exe");
+    assert_eq!(env.read_record()["blenders"], json!([show(&blender)]));
+    c.world.broken.set(None);
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
+    assert!(c.profile("5.2").enabled().is_empty() && !env.data().exists());
+}
+
+/// A client that cannot be found any more has our servers in its configuration still (root plan item 135).
+#[test]
+fn an_uninstall_names_the_clients_it_cannot_find() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let (codex, cursor) = (env.home.join(".codex"), env.home.join(".cursor"));
+    fs::create_dir_all(&codex).unwrap();
+    fs::create_dir_all(&cursor).unwrap();
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert_eq!(env.read_record()["clients"], json!(["codex", "cursor"]));
+    c.world.broken.set(Some("5.2")); // so that the record stays for another try
+    fs::rename(&codex, env.home.join("codex elsewhere")).unwrap();
+    let (code, out) = run(&env, &REMOVE_IT);
+    let missing = "! Codex：以前登记过，现在找不到它，那里的登记没有动。还在用它的话，手动把它配置里的 daz 和 blender 删掉\n";
+    assert!(code == 1 && out.contains(missing) && out.contains("✓ 从 Cursor"), "{out}");
+    // done with Cursor: that it is gone too is nothing to say
+    fs::remove_dir_all(&cursor).unwrap();
+    c.world.broken.set(None);
+    let (code, out) = run(&env, &["uninstall", "--yes", "--skip", "clients"]);
+    assert!(code == 0 && !out.contains("以前登记过"), "{out}");
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert!(code == 0 && out.contains(missing) && !out.contains("Cursor"), "{out}");
+    assert!(!env.data().exists());
 }
 
 // ---- upgrades -------------------------------------------------------------------------------------------------------
@@ -945,8 +1048,13 @@ fn no_at_the_prompt_changes_nothing() {
         assert_eq!(run(&env, &["install"]).0, 0);
         assert!(c.scripts().exists());
     }
-    // nobody to ask (a script runs it): it goes on, as the installers it replaced did
-    assert_eq!(run(&env, &["uninstall"]).0, 0);
+    // nobody to ask (a script runs it): an install goes on, an uninstall wants --yes (root plan item 135)
+    assert_eq!(run(&env, &["install"]).0, 0);
+    let before = files_under(c.root());
+    let (code, out) = run(&env, &["uninstall"]);
+    assert!(code == 1 && out.contains("--yes") && out.contains("没有做任何改动"), "{out}");
+    assert_eq!(files_under(c.root()), before);
+    assert_eq!(run(&env, &REMOVE_IT).0, 0);
     assert!(!env.data().exists());
 }
 
@@ -1033,7 +1141,7 @@ fn a_program_left_open_skips_its_steps() {
 fn nobody_is_asked_to_close_a_program_no_step_needs_closed() {
     let open = [DAZ_EXE, BLENDER_EXE];
     // nobody can answer (no console), or --yes says not to ask
-    for argv in [&["install"][..], &["uninstall"], &INSTALL_IT, &REMOVE_IT] {
+    for argv in [&["install"][..], &INSTALL_IT, &REMOVE_IT] {
         let c = Case::new();
         if argv[0] == "uninstall" {
             assert_eq!(run(&c.env(&ALL), &INSTALL_IT).0, 0);

@@ -5,7 +5,7 @@
 //! The extension `ropeway` in every Blender from 5.2 on: each step runs in a background Blender of its own, which loads
 //! and saves the user's preferences.
 
-use crate::env::{Env, add_listed, listed, show};
+use crate::env::{Env, add_listed, listed, same_file, same_path, show};
 use crate::report::{At, Refused, Step, refused, skipped, together};
 use crate::text;
 use crate::world::{Ran, STATE, STORE_BLENDER};
@@ -261,10 +261,12 @@ pub fn to_remove(env: &Env, blenders: &Blenders) -> bool {
         && blenders.iter().any(|(v, exe)| state(env, *v, exe).is_ok_and(|now| now.something()))
 }
 
-/// Removes our extension from the Blenders that have it. The record keeps those it could not be removed from.
+/// Removes our extension from the Blenders that have it. The record keeps those it could not be removed from, and those
+/// that are not among `blenders`: nothing was done there.
 pub fn uninstall(env: &Env, blenders: &Blenders, record: &mut Map<String, Value>) -> Step<Vec<String>> {
     env.blender_redirected()?;
-    let mut left = Vec::new();
+    let mut left = listed(record, "blenders");
+    left.retain(|path| !blenders.iter().any(|(_, exe)| same_file(Path::new(path), exe)));
     let one = |(v, exe): &(Version, PathBuf)| uninstall_one(env, *v, exe).inspect_err(|_| left.push(show(exe)));
     let done = together(blenders.iter().map(one));
     record.shift_remove("blenders");
@@ -296,6 +298,13 @@ fn uninstall_one(env: &Env, v: Version, exe: &Path) -> Step<Vec<String>> {
         notes.push(format!("{}：删除扩展的用户数据 {}", label(v), now.user_data));
     }
     Ok(notes)
+}
+
+/// The recorded Blenders that are not there now (moved, or on a drive that is not connected): of the ones `given`, else
+/// of all.
+pub fn missing(record: &Map<String, Value>, given: &[String]) -> Vec<String> {
+    let asked = |path: &String| given.is_empty() || given.iter().any(|g| same_path(g, path));
+    listed(record, "blenders").into_iter().filter(|path| asked(path) && !Path::new(path).is_file()).collect()
 }
 
 /// The Blenders our record names.

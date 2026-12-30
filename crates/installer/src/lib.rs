@@ -477,10 +477,15 @@ pub fn uninstall(env: &Env, args: &Args, report: &mut Report) -> i32 {
     }
     if args.has("blender") {
         report.step("Blender 扩展", blender::uninstall(env, &blenders, &mut record));
+        let how = "在它的 编辑 > 偏好设置 > 获取扩展 里卸载 Ropeway";
+        for path in blender::missing(&record, &args.blender) {
+            let what = format!("Blender（{path}）：以前装过扩展，现在找不到它，没有处理。还在用它的话，{how}");
+            report.add(Kind::Note, what, &[]);
+        }
         let store = blender::store(env, &args.blender);
         if !store.is_empty() {
-            let how = "自己装过扩展的话，在它的 编辑 > 偏好设置 > 获取扩展 里卸载 Ropeway";
-            report.add(Kind::Note, format!("微软商店版的 {store}：安装程序运行不了它。{how}"), &[]);
+            let what = format!("微软商店版的 {store}：安装程序运行不了它。自己装过扩展的话，{how}");
+            report.add(Kind::Note, what, &[]);
         }
     }
     if args.all_parts() && report.count(Kind::Fail) + report.count(Kind::Skip) == 0 {

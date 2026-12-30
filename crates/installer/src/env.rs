@@ -216,16 +216,13 @@ impl<'w> Env<'w> {
         read_json(&self.record_path())
     }
 
-    /// Writes the record through a .tmp file; an empty one is removed.
+    /// Writes the record; an empty one is removed.
     pub fn write_record(&self, record: &Map<String, Value>) -> Step<()> {
         let path = self.record_path();
         if record.is_empty() {
             return if path.is_file() { fs::remove_file(&path).at(&path) } else { Ok(()) };
         }
-        fs::create_dir_all(self.data()).at(&self.data())?;
-        let tmp = self.data().join("install.json.tmp");
-        fs::write(&tmp, text::pretty(&Value::Object(record.clone())) + "\n").at(&tmp)?;
-        fs::rename(&tmp, &path).at(&path)
+        write_whole(&path, &(text::pretty(&Value::Object(record.clone())) + "\n"))
     }
 }
 
@@ -323,6 +320,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether both files are there with the same contents.
 pub fn same_bytes(a: &Path, b: &Path) -> bool {
     matches!((fs::read(a), fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
@@ -353,6 +351,20 @@ fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
 
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     patiently(|| fs::rename(from, to))
+}
+
+/// Writes `text` into `path` through a temporary file beside it: whatever happens, `path` has the old text or the new
+/// one.
+pub fn write_whole(path: &Path, text: &str) -> Step<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).at(parent)?;
+    }
+    let tmp = PathBuf::from(format!("{}.ropeway-tmp", show(path)));
+    let written = fs::write(&tmp, text).and_then(|()| rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written.at(path)
 }
 
 /// Removes a file or a folder; Ok when it is not there.

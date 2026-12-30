@@ -96,32 +96,48 @@ fn linked(path: &Path) -> PathBuf {
     path
 }
 
-/// Write `new` over `old` (None: the file is new): back the old file up first, then replace it. Returns the backup.
-fn write_text(env: &Env, path: &Path, old: Option<&str>, new: &str, bom: bool) -> Step<Option<PathBuf>> {
-    if old == Some(new) {
-        return Ok(None);
-    }
-    let mut backup = None;
-    if old.is_some() {
-        let b = PathBuf::from(format!("{}.bak-{}-ropeway", show(path), env.today));
-        if !b.exists() {
-            // keep the day's first backup: it holds the state before any change
-            fs::copy(path, &b).at(&b)?;
+/// Saves `data` beside `config` as `first`, or as the next free one of `first`-2, `first`-3 and so on, unless one of
+/// them has it already. It may hold keys as `config` does, so it gets the same permissions.
+fn save(config: &Path, first: PathBuf, data: &[u8]) -> Step<PathBuf> {
+    let permissions = fs::metadata(config).at(config)?.permissions();
+    let name = show(&first);
+    let mut path = first;
+    for n in 2.. {
+        match fs::File::create_new(&path) {
+            Ok(mut file) => {
+                let written = file.set_permissions(permissions).and_then(|()| file.write_all(data));
+                if written.is_err() {
+                    let _ = fs::remove_file(&path); // half of a backup would be taken for the day's first one
+                }
+                written.at(&path)?;
+                break;
+            }
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e).at(&path),
+            Err(_) if fs::read(&path).is_ok_and(|there| there == data) => break,
+            Err(_) => path = PathBuf::from(format!("{name}-{n}")),
         }
-        backup = Some(b);
     }
-    let path = linked(path);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).at(parent)?;
+    Ok(path)
+}
+
+/// Writes `new` over `old` (None: the file is new), which is backed up first. Returns the backup: the day's first one,
+/// which holds the state before any change, or one that holds `old` when `new` `replaces` what is not ours.
+fn write_text(
+    env: &Env,
+    path: &Path,
+    old: Option<&str>,
+    new: &str,
+    bom: bool,
+    replaces: bool,
+) -> Step<Option<PathBuf>> {
+    let whole = |text: &str| format!("{}{text}", if bom { "\u{feff}" } else { "" });
+    let mut backup = None;
+    if let Some(old) = old {
+        let first = PathBuf::from(format!("{}.bak-{}-ropeway", show(path), env.today));
+        let enough = !replaces && first.exists();
+        backup = Some(if enough { first } else { save(path, first, whole(old).as_bytes())? });
     }
-    let tmp = PathBuf::from(format!("{}.ropeway-tmp", show(&path)));
-    let mut bytes = if bom { b"\xef\xbb\xbf".to_vec() } else { Vec::new() };
-    bytes.extend_from_slice(new.as_bytes());
-    let written = fs::write(&tmp, bytes).and_then(|()| env::rename(&tmp, &path));
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written.at(&path)?;
+    env::write_whole(&linked(path), &whole(new))?;
     Ok(backup)
 }
 
@@ -562,24 +578,24 @@ fn json_config(text: &str, file: &str) -> Step<(Map<String, Value>, Map<String, 
     refused(format!("{file} 的结构不是 {{\"mcpServers\": {{...}}}}"))
 }
 
-/// `text` with the given entries under mcpServers, `typed` with "type": "stdio"; with no entries, our own removed.
+/// `text` with the given entries under mcpServers, `typed` with "type": "stdio"; with no entries, our own removed. The
+/// text as it is when that changes no entry: a client lays its file out in its own way.
 fn servers_json(text: Option<&str>, entries: &Entries, file: &str, typed: bool) -> Step<String> {
-    let (mut data, mut servers) = json_config(text.unwrap_or_default(), file)?;
+    let text = text.unwrap_or_default();
+    let (mut data, before) = json_config(text, file)?;
+    let mut servers = before.clone();
     if entries.is_empty() {
-        let ours: Vec<&str> = NAMES.iter().copied().filter(|n| servers.get(*n).is_some_and(is_ours)).collect();
-        if ours.is_empty() {
-            return Ok(text.unwrap_or_default().to_string()); // nothing of ours: leave the file as it is
-        }
-        for name in ours {
-            servers.shift_remove(name);
-        }
-    } else {
-        for (name, e) in carry_over(entries, &servers, &JSON_KEYS) {
-            servers.insert(name, json_entry(&e, typed));
-        }
+        servers.retain(|name, server| !(NAMES.contains(&name.as_str()) && is_ours(server)));
+    }
+    for (name, e) in carry_over(entries, &before, &JSON_KEYS) {
+        servers.insert(name, json_entry(&e, typed));
+    }
+    if servers == before {
+        return Ok(text.to_string());
     }
     data.insert("mcpServers".to_string(), Value::Object(servers));
-    Ok(pretty(&Value::Object(data)) + "\n")
+    let end = if is_blank(text) || text.ends_with('\n') { "\n" } else { "" };
+    Ok(pretty(&Value::Object(data)) + end)
 }
 
 // dsh: $DSH_HOME/profiles/<profile>/cordis.patch.yml, a YAML list of Cordis patch rows
@@ -740,22 +756,56 @@ fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()
 }
 
-/// The settings beside a row's `serverName`, itself among them: (key, its lines in `row`).
-fn dsh_settings<'t>(row: &[&'t str]) -> Vec<(&'t str, Range<usize>)> {
-    let Some(at) = row.iter().position(|l| yaml_key(l) == Some("serverName")) else { return Vec::new() };
-    let own = indent(row[at]);
-    let beside = |i: &usize| !is_content(row[*i]) || indent(row[*i]) >= own;
-    let first = at - (0..at).rev().take_while(beside).count();
-    let end = at + (at..row.len()).take_while(beside).count();
+/// `line` from the column `own` on; a comment that starts further left from its start on.
+fn from_column(line: &str, own: usize) -> &str {
+    match line.get(..own) {
+        Some(before) if !before.contains('#') => &line[own..],
+        _ => line.trim_start(),
+    }
+}
+
+/// The settings of one mapping in a row: the column of their keys, and (key, its lines in the row).
+type Settings<'t> = (usize, Vec<(&'t str, Range<usize>)>);
+
+/// The settings in the lines `of` a row whose keys stand at the column `own`.
+fn yaml_settings<'t>(row: &[&'t str], own: usize, of: Range<usize>) -> Settings<'t> {
     let mut settings: Vec<(&str, Range<usize>)> = Vec::new();
-    for i in (first..end).filter(|i| is_content(row[*i])) {
-        if let Some(key) = yaml_key(row[i]).filter(|_| indent(row[i]) == own) {
+    for i in of.filter(|i| is_content(row[*i])) {
+        // a row's first line has its first setting after the `-`
+        let at_own = i == 0 || indent(row[i]) == own;
+        if let Some(key) = at_own.then(|| from_column(row[i], own)).and_then(yaml_key) {
             settings.push((key, i..i + 1));
         } else if let Some((_, lines)) = settings.last_mut() {
             lines.end = i + 1;
         }
     }
-    settings
+    (own, settings)
+}
+
+/// The settings beside a row's `serverName`, itself among them.
+fn dsh_settings<'t>(row: &[&'t str]) -> Settings<'t> {
+    let Some(at) = row.iter().position(|l| yaml_key(l) == Some("serverName")) else { return (0, Vec::new()) };
+    let own = indent(row[at]);
+    let beside = |i: &usize| !is_content(row[*i]) || indent(row[*i]) >= own;
+    let first = at - (0..at).rev().take_while(beside).count();
+    let end = at + (at..row.len()).take_while(beside).count();
+    yaml_settings(row, own, first..end)
+}
+
+/// A row's own settings: `id`, `name`, `config`, `disabled`, ... The first stands after the `-`, or below one alone.
+fn dsh_beside<'t>(row: &[&'t str]) -> Settings<'t> {
+    let Some(first) = row.first() else { return (0, Vec::new()) };
+    let after = indent(first) + 1;
+    let rest = first.get(after..).unwrap_or_default();
+    let below = || row[1..].iter().find(|l| is_content(l)).map_or(after, |l| indent(l));
+    let own = if is_content(rest) { after + indent(rest) } else { below() };
+    yaml_settings(row, own, 0..row.len())
+}
+
+/// The value of the setting `key` of a row.
+fn dsh_value(row: &[&str], (_, settings): &Settings<'_>, key: &str) -> Option<Value> {
+    let (_, of) = settings.iter().find(|(k, _)| *k == key)?;
+    Some(yaml_value(row[of.clone()].concat().split_once(':')?.1))
 }
 
 /// A server of dsh's patch list.
@@ -775,6 +825,13 @@ struct DshItem {
     rows: Vec<Range<usize>>,
     /// Whether an `- insert:` has other settings beside its rows.
     more: bool,
+}
+
+impl DshItem {
+    /// Whether it is an `- insert:`, not a row that changes another one.
+    fn inserts(&self) -> bool {
+        self.rows[0] != self.lines
+    }
 }
 
 struct DshList<'t> {
@@ -839,10 +896,7 @@ fn dsh_list(text: &str) -> Step<DshList<'_>> {
         for (row, range) in item.rows.iter().enumerate() {
             let row_lines = &lines[range.clone()];
             let settings = dsh_settings(row_lines);
-            let value = |key: &str| {
-                let (_, of) = settings.iter().find(|(k, _)| *k == key)?;
-                Some(yaml_value(row_lines[of.clone()].concat().split_once(':')?.1))
-            };
+            let value = |key: &str| dsh_value(row_lines, &settings, key);
             if let Some(Value::String(name)) = value("serverName") {
                 let entry = json!({"command": value("command"), "args": value("args").unwrap_or(json!([]))});
                 list.servers.push(DshServer { name, entry, item: at, row });
@@ -876,10 +930,24 @@ impl DshList<'_> {
         &self.lines[self.items[server.item].rows[server.row].clone()]
     }
 
-    /// The lines with content but for the servers' that `go`, and an item's that has only those.
-    fn others(&self, go: impl Fn(&DshServer) -> bool) -> Vec<&str> {
+    /// The items that only turn one of the rows `gone` on or off, as dsh's own switch does: an `id` and `disabled`.
+    fn switches(&self, gone: &[&DshServer]) -> Vec<usize> {
+        let id = |row: &[&str]| dsh_value(row, &dsh_beside(row), "id");
+        let ids: Vec<Value> = gone.iter().filter_map(|s| id(self.row(s))).collect();
+        let switches = |item: &DshItem| {
+            let row = &self.lines[item.lines.clone()];
+            let (_, settings) = dsh_beside(row);
+            settings.len() == 2
+                && settings.iter().any(|(key, _)| *key == "disabled")
+                && id(row).is_some_and(|id| ids.contains(&id))
+        };
+        self.items.iter().enumerate().filter(|(_, item)| switches(item)).map(|(at, _)| at).collect()
+    }
+
+    /// The lines with content but for the servers' that `go`, an item's that has only those, and the items' `off`.
+    fn others(&self, go: impl Fn(&DshServer) -> bool, off: &[usize]) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
-        for (at, item) in self.items.iter().enumerate() {
+        for (at, item) in self.items.iter().enumerate().filter(|(at, _)| !off.contains(at)) {
             let gone: Vec<&Range<usize>> =
                 self.servers.iter().filter(|s| s.item == at && go(s)).map(|s| &item.rows[s.row]).collect();
             if gone.len() < item.rows.len() || item.more {
@@ -891,11 +959,13 @@ impl DshList<'_> {
     }
 }
 
-/// The settings the installer writes for dsh; the others in an entry of ours are the user's.
+/// The settings the installer writes for dsh, in a row and in its `config`; the others in an entry of ours are the
+/// user's.
+const DSH_ROW_KEYS: [&str; 3] = ["id", "name", "config"];
 const DSH_KEYS: [&str; 6] = ["serverName", "transport", "command", "args", "toolLoading", "toolCallTimeoutMs"];
 
-/// The lines of the entry `e`, an item of its own; `old`: the lines of our earlier one, whose other settings (env, ...)
-/// stay.
+/// The lines of the entry `e`, an item of its own; `old`: the lines of our earlier one, whose other settings (env,
+/// disabled, ...) stay.
 fn dsh_lines(name: &str, e: &Entry, old: &[&str]) -> Vec<String> {
     let mut lines = vec![
         "- insert:".to_string(),
@@ -910,16 +980,29 @@ fn dsh_lines(name: &str, e: &Entry, old: &[&str]) -> Vec<String> {
         "        toolLoading: on-demand".to_string(),
         format!("        toolCallTimeoutMs: {}", TOOL_TIMEOUT_S * 1000),
     ];
-    for (_, of) in dsh_settings(old).into_iter().filter(|(key, _)| !DSH_KEYS.contains(key)) {
-        let own = indent(old[of.start]);
-        lines.extend(old[of].iter().map(|l| format!("        {}", no_end(l).get(own..).unwrap_or_default())));
-    }
+    let mut keep = |(own, settings): Settings<'_>, ours: &[&str], column: usize| {
+        for (_, of) in settings.into_iter().filter(|(key, _)| !ours.contains(key)) {
+            lines.extend(old[of].iter().map(|l| " ".repeat(column) + from_column(no_end(l), own)));
+        }
+    };
+    keep(dsh_settings(old), &DSH_KEYS, 8);
+    keep(dsh_beside(old), &DSH_ROW_KEYS, 6);
     lines
 }
 
-/// `text` with the given entries, each as an item at the end; the rows named like one go, and ours without an entry
-/// here (uninstall: all of ours). Another program's row goes with its item and the comment lines right above it, and is
-/// refused when the item has something else too. A file that has the entries as they are only loses the markers.
+/// What a row says of the settings the installer writes, however it is laid out: dsh writes the file anew.
+fn dsh_says(row: &[&str]) -> Vec<Option<Value>> {
+    let (beside, settings) = (dsh_beside(row), dsh_settings(row));
+    let config = DSH_KEYS.iter().map(|key| dsh_value(row, &settings, key));
+    ["id", "name"].iter().map(|key| dsh_value(row, &beside, key)).chain(config).collect()
+}
+
+/// `text` with the given entries. A row of ours stays where it is, and is written anew only when it says something
+/// else: dsh goes through the list from top to bottom, and an item that turns a server off counts only below its row.
+/// An entry without a row is an item at the end. The other rows named like an entry go, and ours without an entry here
+/// (uninstall: all of ours, with the items that turn them off). Another program's row goes with its item and the
+/// comment lines right above it, and is refused when the item has something else too. A file that has the entries as
+/// they are only loses the markers.
 pub fn dsh_text(text: Option<&str>, entries: &Entries) -> Step<String> {
     dsh_text_with(text, entries, without)
 }
@@ -932,59 +1015,76 @@ fn dsh_text_with(text: Option<&str>, entries: &Entries, cut: fn(&[&str], &[bool]
     let given = |name: &str| entries.iter().any(|(n, _)| n == name);
     let goes = |s: &DshServer| given(&s.name) || (NAMES.contains(&s.name.as_str()) && is_ours(&s.entry));
     let gone: Vec<&DshServer> = list.servers.iter().filter(|s| goes(s)).collect();
-    let mut block = Vec::new();
-    let mut same = gone.len() == entries.len();
+    let (mut stay, mut anew, mut block) = (Vec::new(), Vec::new(), Vec::new());
     for (name, e) in &entries {
-        let old = gone.iter().find(|s| s.name == *name && is_ours(&s.entry)).map(|s| list.row(s)).unwrap_or_default();
+        let ours: Vec<&DshServer> = gone.iter().copied().filter(|s| s.name == *name && is_ours(&s.entry)).collect();
+        let here = ours.iter().copied().find(|s| list.items[s.item].inserts());
+        let old = here.or(ours.first().copied()).map(|s| list.row(s)).unwrap_or_default();
         let lines = dsh_lines(name, e, old);
-        let own = old.first().map_or(0, |l| indent(l));
-        same &= old.iter().map(|l| no_end(l).get(own..)).eq(lines[1..].iter().map(|l| l.get(4..)));
-        block.extend(lines.into_iter().map(|l| " ".repeat(list.indent) + &l));
+        let Some(here) = here else {
+            block.extend(lines.into_iter().map(|l| " ".repeat(list.indent) + &l));
+            continue;
+        };
+        stay.push((here.item, here.row));
+        let row: Vec<&str> = lines[1..].iter().map(|l| &l[4..]).collect();
+        if dsh_says(&row) != dsh_says(old) {
+            let (dash, last) = (" ".repeat(indent(old[0])), old[old.len() - 1]);
+            let row: Vec<String> = row.iter().map(|l| format!("{dash}{l}")).collect();
+            let row = row.join(newline_of(text)) + &last[no_end(last).len()..];
+            anew.push((list.items[here.item].rows[here.row].clone(), row));
+        }
     }
+    let off = if entries.is_empty() { list.switches(&gone) } else { Vec::new() };
     let mut cuts = vec![false; list.lines.len()];
-    for (at, item) in list.items.iter().enumerate().filter(|_| !same) {
-        let of_item: Vec<&&DshServer> = gone.iter().filter(|s| s.item == at).collect();
-        let foreign = of_item.iter().any(|s| !is_ours(&s.entry));
-        if of_item.is_empty() {
+    off.iter().for_each(|at| cuts[list.items[*at].lines.clone()].fill(true));
+    for (at, item) in list.items.iter().enumerate() {
+        let of_item = gone.iter().copied().filter(|s| s.item == at);
+        let all = of_item.clone().count() == item.rows.len();
+        let going: Vec<&DshServer> = of_item.filter(|s| !stay.contains(&(at, s.row))).collect();
+        if going.is_empty() {
             continue;
         }
-        let all = of_item.len() == item.rows.len();
+        let foreign = going.iter().any(|s| !is_ours(&s.entry));
         let shared = if all { item.more } else { foreign };
         if shared {
             return refused(format!(
                 "cordis.patch.yml 第 {} 行起的一段同时登记了别的东西，没法只删 {}",
                 item.lines.start + 1,
-                of_item.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join("/")
+                going.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join("/")
             ));
         }
-        if !all {
-            of_item.iter().for_each(|s| cuts[item.rows[s.row].clone()].fill(true));
+        if going.len() < item.rows.len() {
+            going.iter().for_each(|s| cuts[item.rows[s.row].clone()].fill(true));
             continue;
         }
         let about = |l: &&&str| foreign && l.trim_start().starts_with('#') && !is_marker(l);
         let lead = list.lines[..item.lines.start].iter().rev().take_while(about).count();
         cuts[item.lines.start - lead..item.lines.end].fill(true);
     }
-    let mut new = cut(&list.lines, &cuts);
+    let mut lines = list.lines.clone();
+    anew.sort_by_key(|(of, _)| std::cmp::Reverse(of.start)); // the last first: the lines above keep their numbers
+    for (of, row) in &anew {
+        lines.splice(of.clone(), [row.as_str()]);
+        cuts.splice(of.clone(), [false]);
+    }
+    let mut new = cut(&lines, &cuts);
     if !entries.is_empty() && list.items.is_empty() {
         // no item can follow `[]`: only its comment stays
         let item = |l: &str| l.trim_start().strip_prefix("[]").map_or(l, |l| l.trim_start()).to_string();
         new = split_lines(&new).into_iter().map(item).collect();
     }
-    if !same {
-        new = append(&new, &block);
-    }
+    new = append(&new, &block);
     if new != text && !dsh_list(&new)?.is_list {
         new = ended(&new) + "[]" + newline_of(text);
     }
     let after = dsh_list(&new)?;
     let ours: Vec<&DshServer> = after.servers.iter().filter(|s| goes(s)).collect();
-    let as_given = |(s, (name, e)): (&&DshServer, &(String, Entry))| {
-        s.name == *name && command_of(&s.entry) == e.command && args_of(&s.entry) == e.args
+    let as_given = |(name, e): &(String, Entry)| {
+        ours.iter().any(|s| s.name == *name && command_of(&s.entry) == e.command && args_of(&s.entry) == e.args)
     };
-    if after.others(goes) != list.others(goes)
+    if after.others(goes, &[]) != list.others(goes, &off)
         || ours.len() != entries.len()
-        || !(same || ours.iter().zip(&entries).all(as_given))
+        || !entries.iter().all(as_given)
     {
         return refused("cordis.patch.yml 的写法超出了安装程序能安全修改的范围");
     }
@@ -1152,42 +1252,42 @@ impl Client {
             }
         }
         let paths = self.paths(env, true)?;
-        let mut notes = together(paths.iter().map(|path| Ok(vec![self.register(env, path, &entries, record)?])))?;
+        let mut notes = together(paths.iter().map(|path| self.register(env, path, &entries, record)))?;
         if self == Client::Cursor && entries.iter().any(|(_, e)| e.command.contains(' ')) {
             notes.push(
                 "提醒：ropeway.exe 的路径带空格，且没有 8.3 短路径；Cursor 若报找不到命令，请手动登记一个不带空格的路径"
                     .to_string(),
             );
         }
-        if self == Client::Desktop && env.world.desktop_started().is_some() {
-            notes.push(format!("Claude 桌面版开着：{DESKTOP_RESTART}后才会用上"));
-        }
         Ok(notes)
     }
 
-    /// Registers the entries in one configuration; what to say about it.
-    fn register(self, env: &Env, path: &Path, entries: &Entries, record: &mut Map<String, Value>) -> Step<String> {
+    /// Registers the entries in one configuration, which is left alone when it has them already; what to say about it.
+    fn register(self, env: &Env, path: &Path, entries: &Entries, record: &mut Map<String, Value>) -> Step<Vec<String>> {
         let read = read_text(path).and_then(|(text, bom)| Ok((self.transform(text.as_deref(), entries)?, text, bom)));
         let (new, text, bom) = read.map_err(|why| self.by_hand(path, entries, why))?;
+        let file = show(path);
+        if text.as_ref() == Some(&new) {
+            return Ok(vec![format!("{file}（登记没有变，没有动它）")]);
+        }
         let before = self.read_servers(text.as_deref().unwrap_or_default())?;
-        let backup = write_text(env, path, text.as_deref(), &new, bom)?;
-        if self == Client::Desktop && self.read_servers(&new)? != before {
+        let theirs = |name: &&str| before.get(*name).is_some_and(|s| !is_ours(s));
+        let replaced = entries.iter().map(|(n, _)| n.as_str()).filter(theirs).collect::<Vec<_>>().join(", ");
+        let backup = write_text(env, path, text.as_deref(), &new, bom, !replaced.is_empty())?;
+        let backup = backup.and_then(|b| Some(b.file_name()?.to_string_lossy().into_owned()));
+        let mut notes = vec![match backup {
+            Some(b) if replaced.is_empty() => format!("{file}，备份 {b}"),
+            Some(b) => format!("{file}（替换了原来的 {replaced}，原来的登记存在 {b}）"),
+            None => file,
+        }];
+        if self == Client::Desktop {
             let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
             record.insert(DESKTOP_REGISTERED.to_string(), json!(now.as_secs()));
+            if env.world.desktop_started().is_some() {
+                notes.push(format!("Claude 桌面版开着：{DESKTOP_RESTART}后才会用上"));
+            }
         }
-        let replaced: Vec<&str> = entries
-            .iter()
-            .map(|(n, _)| n.as_str())
-            .filter(|n| before.get(*n).is_some_and(|s| !is_ours(s)))
-            .collect();
-        let mut note = show(path);
-        if !replaced.is_empty() {
-            note += &format!("（替换了原来的 {}）", replaced.join(", "));
-        }
-        if let Some(b) = backup {
-            note += &format!("，备份 {}", b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-        }
-        Ok(note)
+        Ok(notes)
     }
 
     pub fn uninstall(self, env: &Env) -> Step<Vec<String>> {
@@ -1216,7 +1316,7 @@ impl Client {
         if nothing && fs::read_link(path).is_err() {
             fs::remove_file(path).at(path)?;
         } else {
-            write_text(env, path, Some(&text), &new, bom)?;
+            write_text(env, path, Some(&text), &new, bom, false)?;
         }
         Ok(vec![show(path)])
     }
@@ -1360,26 +1460,13 @@ fn claude_add(env: &Env, exe: &Path, name: &str, server: &Value) -> Step<()> {
     Ok(())
 }
 
-/// Saves the entry `old` whole beside Claude Code's configuration, in the same form. It holds the keys that file holds
-/// too: it gets the same permissions, and no message shows it.
+/// Saves the entry `old` whole beside Claude Code's configuration, in the same form. It may have keys in it: no message
+/// shows it.
 fn claude_save(env: &Env, name: &str, old: &Value) -> Step<PathBuf> {
     let text = pretty(&json!({"mcpServers": {name: old}})) + "\n";
     let config = claude_config(env);
-    let mut path = PathBuf::from(format!("{}.{name}.bak-{}-ropeway", show(&config), env.today));
-    let first = show(&path);
-    for n in 2.. {
-        match fs::File::create_new(&path) {
-            Ok(mut file) => {
-                let permissions = fs::metadata(&config).at(&config)?.permissions();
-                file.set_permissions(permissions).and_then(|()| file.write_all(text.as_bytes())).at(&path)?;
-                break;
-            }
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e).at(&path),
-            Err(_) if fs::read_to_string(&path).is_ok_and(|there| there == text) => break,
-            Err(_) => path = PathBuf::from(format!("{first}-{n}")),
-        }
-    }
-    Ok(path)
+    let first = PathBuf::from(format!("{}.{name}.bak-{}-ropeway", show(&config), env.today));
+    save(&config, first, text.as_bytes())
 }
 
 /// Registers `e` as `name` in place of the entry `old`. When that fails, `old` comes back.
@@ -1618,7 +1705,7 @@ model = \"gpt-6-mini\"
         let removed = cursor_text(Some(&data.to_string()), &none()).unwrap();
         assert_eq!(
             removed,
-            "{\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"x\"\n    }\n  },\n  \"theme\": \"dark\"\n}\n"
+            "{\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"x\"\n    }\n  },\n  \"theme\": \"dark\"\n}"
         );
     }
 
@@ -1742,8 +1829,8 @@ model = \"gpt-6-mini\"
             env.write_record(&record).unwrap();
             // the same registrations again: the app has them, whenever it started
             let mut again = Map::new();
-            Client::Desktop.install(env, &ours(), &mut again).unwrap();
-            assert!(again.is_empty(), "{again:?}");
+            let notes = Client::Desktop.install(env, &ours(), &mut again).unwrap();
+            assert_eq!((notes, again), (vec![format!("{}（登记没有变，没有动它）", show(&config))], Map::new()));
         });
         // the app's own later write of the file changes nothing
         for later in [Duration::ZERO, 2 * minute] {
@@ -1927,6 +2014,28 @@ model = \"gpt-6-mini\"
     fn dsh_refuses_an_item_that_also_registers_something_else() {
         let both = "- insert:\n    - id: a\n      config:\n        serverName: daz\n    - id: b\n      config:\n        serverName: other\n";
         assert!(matches!(dsh_text(Some(both), &ours()), Err(Refused(_))));
+    }
+
+    /// Our row stays when it is the other one in its item that goes, or that is rewritten (root plan item 146).
+    #[test]
+    fn dsh_changes_a_row_of_ours_in_its_place() {
+        let (daz, blender) = DSH_OURS.split_at(DSH_OURS.find("- insert:\n    - id: mcp-blender").unwrap());
+        let theirs = "    - id: blender-mcp\n      config:\n        serverName: blender\n        command: uvx\n";
+        assert_eq!(dsh_text(Some(&format!("{daz}{theirs}")), &ours()).unwrap(), format!("{daz}\n{blender}"));
+        // written by hand: a `-` alone, a comment further left than its setting
+        let old = r"- insert:
+    -
+      disabled: true
+      id: mcp-daz
+      config:
+        serverName: daz
+        command: 'D:\old\ropeway.exe'
+        env:
+# mine
+          K: v
+";
+        let new = dsh_text(Some(old), &ours()[..1].to_vec()).unwrap();
+        assert_eq!(new, format!("{daz}        env:\n        # mine\n          K: v\n      disabled: true\n"));
     }
 
     // ---- somebody else's entries beside ours (root plan item 135) ----
@@ -2116,7 +2225,12 @@ tool_timeout_sec = 120
             let mine: String = DSH_OURS.lines().map(|l| format!("{indent}{l}\n")).collect();
             let kept = others.strip_suffix("[]\n").unwrap_or(&others);
             let gap = if kept.is_empty() { "" } else { "\n" };
-            let installed = format!("{kept}{gap}{mine}");
+            // ours stays where it is, without an earlier release's markers; else it comes at the end
+            let installed: String = if old.contains(DSH_OURS) {
+                old.split_inclusive('\n').filter(|l| !is_marker(l)).collect()
+            } else {
+                format!("{kept}{gap}{mine}")
+            };
             wrong.extend(round(dsh_text, (what, &old, &others, &installed)));
             if !kept.is_empty() {
                 wrong.extend(round(dsh_text, (what, &crlf(&old), &crlf(&others), &crlf(&installed))));

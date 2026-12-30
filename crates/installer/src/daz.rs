@@ -4,7 +4,7 @@
 
 //! Daz Studio's side: the DAZ Scripts in its first content directory and the plugin in its `plugins` folder.
 
-use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, rename, replace, show};
+use crate::env::{Env, copyfile, inside, normcase, normpath, remove_if_there, rename, replace, same_bytes, show};
 use crate::report::{At, Refused, Skipped, Step, refused, skipped};
 use crate::text::truthy;
 use serde_json::{Map, Value, json};
@@ -32,11 +32,6 @@ pub fn package_plugin(package: &Path) -> PathBuf {
 
 fn sha256(path: &Path) -> Step<String> {
     sha256::file(path).at(path)
-}
-
-/// Whether both are there with the same contents.
-pub fn same(a: &Path, b: &Path) -> bool {
-    matches!((sha256::file(a), sha256::file(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 // ---- the scripts ----------------------------------------------------------------------------------------------------
@@ -305,7 +300,7 @@ pub fn plugins(env: &Env) -> Step<PathBuf> {
 /// Whether [`install_plugin`] will change a file (false when it cannot do anything).
 pub fn plugin_to_install(env: &Env, package: &Path) -> bool {
     let src = package_plugin(package);
-    src.is_file() && plugins(env).is_ok_and(|p| !same(&p.join(DLL), &src))
+    src.is_file() && plugins(env).is_ok_and(|p| !same_bytes(&p.join(DLL), &src))
 }
 
 /// Whether [`uninstall_plugin`] will remove a file (false when it cannot do anything).
@@ -368,7 +363,7 @@ fn change_checked(env: &Env, plugins: &Path, src: Option<&Path>) -> Step<()> {
             }
         }
     }
-    if src.map_or(!dll.is_file(), |src| same(src, &dll)) {
+    if src.map_or(!dll.is_file(), |src| same_bytes(src, &dll)) {
         return Ok(());
     }
     // a Daz Studio that started after the first look (while the UAC prompt was up, a sibling project's test instance
@@ -389,7 +384,7 @@ pub fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>
     let plugins = plugins(env)?;
     let dst = plugins.join(DLL);
     record.insert("plugin".into(), Value::from(show(&dst)));
-    if same(&dst, &src) {
+    if same_bytes(&dst, &src) {
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
     }
     change_checked(env, &plugins, Some(&src))?;

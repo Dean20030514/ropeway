@@ -892,6 +892,250 @@ fn an_uninstall_names_the_clients_it_cannot_find() {
     assert!(!env.data().exists());
 }
 
+/// `uninstall --blender` is about the ones it names, and one that is not there now is named, not forgotten (root plan
+/// item 146).
+#[test]
+fn an_uninstall_remembers_the_blenders_it_leaves() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let [first, second] = VERSIONS
+        .map(|v| show(&env.program_files.join("Blender Foundation").join(format!("Blender {v}")).join("blender.exe")));
+    let (here, elsewhere) = (c.root().join("portable"), c.root().join("moved"));
+    let portable = show(&blender_in(&here, "5.4"));
+    assert_eq!(run(&env, &INSTALL_IT).0, 0);
+    assert_eq!(run(&env, &["install", "--yes", "--blender", &portable]).0, 0);
+    assert_eq!(env.read_record()["blenders"], json!([portable, first, second]));
+    let only = |exe: &str| run(&env, &["uninstall", "--yes", "--skip", "server,scripts,plugin", "--blender", exe]);
+    let (code, out) = only(&first);
+    assert_eq!((code, c.profile("5.2").enabled()), (0, vec![]), "{out}");
+    assert_eq!((c.profile("5.3").enabled(), c.profile("5.4").enabled()), (vec![OURS.into()], vec![OURS.into()]));
+    assert_eq!(env.read_record()["blenders"], json!([portable, second]));
+    assert!(!out.contains("以前装过扩展"), "{out}");
+    // the portable one is not there: named by an uninstall of it, and by one of everything
+    fs::rename(&here, &elsewhere).unwrap();
+    let missing = format!(
+        "! Blender（{portable}）：以前装过扩展，现在找不到它，没有处理。还在用它的话，在它的 编辑 > 偏好设置 > 获取扩展 里卸载 \
+         Ropeway\n"
+    );
+    let (code, out) = only(&portable);
+    assert!(code == 0 && out.contains(&missing), "{out}");
+    c.world.broken.set(Some("5.3")); // so that the record stays for another try
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert!(code == 1 && out.contains(&missing), "{out}");
+    assert_eq!(env.read_record()["blenders"], json!([portable, second]));
+    // there again: the record leads to it
+    fs::rename(&elsewhere, &here).unwrap();
+    c.world.broken.set(None);
+    let (code, out) = run(&env, &REMOVE_IT);
+    assert!(code == 0 && !out.contains("以前装过扩展"), "{out}");
+    assert!(c.profile("5.3").enabled().is_empty() && c.profile("5.4").enabled().is_empty() && !env.data().exists());
+}
+
+// ---- the clients' configurations (root plan item 146) ---------------------------------------------------------------
+
+const REGISTER: [&str; 4] = ["install", "--yes", "--skip", "scripts,plugin,blender"];
+const UNREGISTER: [&str; 4] = ["uninstall", "--yes", "--skip", "scripts,plugin,blender"];
+
+/// The configurations the installer writes itself: Codex's, Claude desktop's, Cursor's and dsh's.
+fn configurations(env: &Env) -> [PathBuf; 4] {
+    let desktop = env.home.join("AppData").join("Roaming").join("Claude");
+    [
+        env.home.join(".codex").join("config.toml"),
+        desktop.join("claude_desktop_config.json"),
+        env.home.join(".cursor").join("mcp.json"),
+        env.home.join(".dsh").join("profiles").join("web").join("cordis.patch.yml"),
+    ]
+}
+
+#[test]
+fn another_programs_entry_is_saved_on_a_day_with_a_backup_too() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let files = configurations(&env);
+    let put = |texts: [&str; 4]| files.iter().zip(texts).for_each(|(path, text)| write(path, text));
+    let saved = |path: &Path, n: &str| PathBuf::from(format!("{}.bak-{}-ropeway{n}", show(path), env.today));
+    let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+    let before = ["model = \"gpt-6\"\n", "{\"theme\": \"dark\"}", "{}\n", "[]\n"];
+    put(before);
+    let (code, out) = run(&env, &REGISTER);
+    assert!(code == 0 && !out.contains("替换了原来的"), "{out}");
+    let servers = r#"{"mcpServers": {"blender": {"command": "uvx", "args": ["blender-mcp"], "env": {"KEY": "sk-1"}}}}"#;
+    let theirs = [
+        "[mcp_servers.blender]\ncommand = \"uvx\"\nargs = [\"blender-mcp\"]\nenv = { KEY = \"sk-1\" }\n",
+        servers,
+        servers,
+        "- insert:\n    - id: blender-mcp\n      config:\n        serverName: blender\n        command: uvx\n        \
+         env:\n          KEY: sk-1\n",
+    ];
+    for _ in 0..2 {
+        put(theirs); // the second time there is a copy of it already
+        let (code, out) = run(&env, &REGISTER);
+        assert_eq!(code, 0, "{out}");
+        for (i, path) in files.iter().enumerate() {
+            let copy = saved(path, "-2");
+            let said = format!("    {}（替换了原来的 blender，原来的登记存在 {}）\n", show(path), name(&copy));
+            assert!(out.contains(&said), "{said}{out}");
+            assert_eq!(fs::read_to_string(&copy).unwrap(), theirs[i]);
+            assert_eq!(fs::read_to_string(saved(path, "")).unwrap(), before[i]);
+            assert!(!fs::read_to_string(path).unwrap().contains("sk-1") && !saved(path, "-3").exists());
+        }
+    }
+    // an older one of ours is no loss: the day's first backup is enough
+    let (dsh, exe) = (&files[3], show(&env.installed_exe()));
+    let older = fs::read_to_string(dsh).unwrap().replace(&exe, r"D:\old\ropeway.exe");
+    assert!(!older.contains(&exe));
+    write(dsh, &older);
+    let (_, out) = run(&env, &REGISTER);
+    assert!(out.contains(&format!("    {}，备份 {}\n", show(dsh), name(&saved(dsh, "")))), "{out}");
+    assert!(fs::read_to_string(dsh).unwrap().contains(&exe) && !saved(dsh, "-3").exists());
+}
+
+/// The clients lay their files out in ways of their own.
+#[test]
+fn a_registration_that_is_there_leaves_the_file_alone() {
+    let mut c = Case::new();
+    c.world.desktop = Some(SystemTime::now());
+    let env = c.env(&ALL);
+    let files = configurations(&env);
+    files.iter().zip(["", "", "", "[]\n"]).for_each(|(path, text)| write(path, text));
+    let (code, out) = run(&env, &REGISTER);
+    assert!(code == 0 && out.contains("Claude 桌面版开着"), "{out}");
+    let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let laid_out = |path: &PathBuf| {
+        let text = fs::read_to_string(path).unwrap();
+        let new = if path.extension().is_some_and(|e| e == "json") {
+            serde_json::from_str::<Value>(&text).unwrap().to_string() // in one line, without a newline at its end
+        } else {
+            text.replace(r#"["serve", "--app", "daz"]"#, r#"[ "serve", "--app", "daz" ]"#)
+                .replace("['serve', '--app', 'daz']", "[ 'serve', '--app', 'daz' ]")
+        };
+        assert_ne!(new, text);
+        write(path, &new);
+        fs::File::options().write(true).open(path).unwrap().set_modified(long_ago).unwrap();
+        new
+    };
+    let texts = files.each_ref().map(laid_out);
+    let there = files_under(&env.home);
+    let (code, out) = run(&env, &REGISTER);
+    assert_eq!(code, 0, "{out}");
+    for (path, text) in files.iter().zip(texts) {
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
+        assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), long_ago, "{}", show(path));
+        assert!(out.contains(&format!("    {}（登记没有变，没有动它）\n", show(path))), "{out}");
+    }
+    assert_eq!(files_under(&env.home), there); // no backup
+    assert!(!out.contains("备份") && !out.contains("Claude 桌面版开着"), "{out}");
+}
+
+#[test]
+fn a_json_configuration_ends_as_it_did() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let [_, desktop, cursor, _] = configurations(&env);
+    for end in ["", "\n"] {
+        for path in [&desktop, &cursor] {
+            write(path, format!("{{\"mcpServers\": {{\"other\": {{\"command\": \"x\"}}}}}}{end}"));
+        }
+        for argv in [&REGISTER, &UNREGISTER] {
+            let (code, out) = run(&env, argv);
+            assert_eq!(code, 0, "{out}");
+            for path in [&desktop, &cursor] {
+                let text = fs::read_to_string(path).unwrap();
+                assert!(text.contains("\"other\"") && text.ends_with(&format!("\n}}{end}")), "{end:?}: {text:?}");
+            }
+        }
+    }
+}
+
+/// dsh's patch list with our servers in `exe`, their arguments as given: the Daz one switched off by dsh, with an item
+/// further down, and the Blender one by hand, in its own row. dsh goes through the list from top to bottom.
+fn dsh_patch(exe: &str, daz: &str, blender: &str) -> String {
+    format!(
+        r"# my plugins
+- id: ui-skin
+  name: dsh-claude-style
+- insert:
+    - id: mcp-daz
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: daz
+        transport: stdio
+        command: '{exe}'
+        args:{daz}
+        toolLoading: on-demand
+        toolCallTimeoutMs: 120000
+        env:
+          MINE: '1'
+- insert:
+    - id: mcp-blender
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: blender
+        transport: stdio
+        command: '{exe}'
+        args:{blender}
+        toolLoading: on-demand
+        toolCallTimeoutMs: 120000
+      disabled: true
+    - id: mcp-notes
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: notes
+        command: notes-mcp
+- id: mcp-daz
+  disabled: true
+- id: mcp-notes
+  disabled: true
+"
+    )
+}
+
+#[test]
+fn a_server_switched_off_in_dsh_stays_off() {
+    let c = Case::new();
+    let env = c.env(&ALL);
+    let [.., dsh] = configurations(&env);
+    let exe = show(&env.installed_exe());
+    // as dsh prints them when it writes the file anew
+    let daz = r"
+          [
+            'serve',
+            '--app',
+            'daz',
+            '--mailbox',
+            'D:\my mail'
+          ]";
+    let as_dsh_does = |exe: &str| dsh_patch(exe, daz, " [ 'serve', '--app', 'blender' ]");
+    // the same registrations: not a byte changes
+    write(&dsh, as_dsh_does(&exe));
+    let (code, out) = run(&env, &REGISTER);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(fs::read_to_string(&dsh).unwrap(), as_dsh_does(&exe));
+    // an older server's: each row changes where it stands, and what switches it off stays, there and below it
+    write(&dsh, as_dsh_does(r"D:\Ropeway 0.4\ropeway.exe"));
+    let (code, out) = run(&env, &REGISTER);
+    assert_eq!(code, 0, "{out}");
+    let daz = r" ['serve', '--app', 'daz', '--mailbox', 'D:\my mail']";
+    let updated = dsh_patch(&exe, daz, " ['serve', '--app', 'blender']");
+    assert_eq!(fs::read_to_string(&dsh).unwrap(), updated);
+    // uninstalled: what switches ours off goes with it, somebody else's switch does not
+    let (code, out) = run(&env, &UNREGISTER);
+    assert_eq!(code, 0, "{out}");
+    let left = "# my plugins
+- id: ui-skin
+  name: dsh-claude-style
+- insert:
+    - id: mcp-notes
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: notes
+        command: notes-mcp
+- id: mcp-notes
+  disabled: true
+";
+    assert_eq!(fs::read_to_string(&dsh).unwrap(), left);
+}
+
 // ---- upgrades -------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -1532,6 +1776,27 @@ fn a_record_is_read_as_it_was_written() {
         [("Send to Blender.dsa", "ab"), ("dbb_export.js", "cd")].map(|(a, b)| (a.into(), b.into()))
     );
     assert_eq!(blender::recorded(&env), ["C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"]);
+}
+
+/// A virus scanner has the record open for a moment after it was written (root plan item 146).
+#[cfg(windows)]
+#[test]
+fn the_record_is_written_once_a_scanner_lets_go_of_it() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (world, home) = (Fake::default(), Tmp(temp("record in use")));
+    let env = home_env(&world, &home.0);
+    let record = |version: &str| json!({"version": version}).as_object().unwrap().clone();
+    env.write_record(&record("1")).unwrap();
+    // the others may read it meanwhile, not replace it
+    let held = fs::File::options().read(true).share_mode(1).open(env.record_path()).unwrap();
+    let scanner = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(held);
+    });
+    env.write_record(&record("2")).unwrap();
+    scanner.join().unwrap();
+    assert_eq!(env.read_record(), record("2"));
+    assert_eq!(files_under(&env.data()), ["install.json"]);
 }
 
 #[test]

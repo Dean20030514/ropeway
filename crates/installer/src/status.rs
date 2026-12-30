@@ -335,7 +335,7 @@ fn check_plugin(env: &Env, found: &mut Found, package: &Path) -> Option<PathBuf>
         found.fail(format!("DAZ 插件：没有安装（{}）", show(&dst)), admin);
     } else if !src.is_file() {
         found.fine.push("DAZ 插件".into());
-    } else if daz::same(&dst, &src) {
+    } else if same_bytes(&dst, &src) {
         found.fine.push("DAZ 插件（与发布包里的相同）".into());
     } else {
         let what = format!("DAZ 插件：{} 与发布包里的不同（别的版本）", show(&dst));

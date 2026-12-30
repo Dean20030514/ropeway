@@ -183,7 +183,7 @@ a compaction, which drops it. In all four files paths are from the repository ro
 - 2026-12-23 (plan item 72): one release zip without any `.cmd`: `ropeway.exe` is double-clicked for a menu and also
   takes commands. It installs everything unless told otherwise; `status` (or `diagnose`) only reads.
 - 2026-12-24 (plan item 74): the user's real Daz, Blender 5.2/5.3 and AI clients have Ropeway 0.5.0, since 2026-12-29
-  the build of `5c7e083` (items up to 129).
+  the build of `c30faf4` (items up to 141).
 
 ## Read on demand
 

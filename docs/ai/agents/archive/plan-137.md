@@ -10,7 +10,7 @@
 - Blender 5.2 没有“只在这次会话里允许脚本”的标记，靠 Python 驱动器跑过没有来判断；判断不出时子进程不跑脚本。
 - 第 8 条：量过了，DAZ 自己会把 AI 改过的场景标成“未保存”，不用改（`tests/daz/ai_marks_scene.dsa`，九种改动和两种只读）。
 - 验收：`cargo xtask check`；`test_ai_edit_synth.py` 在 5.2 和 5.3 上；`accept blender 3`、`4b`、`11`、`13`、`22`、`46`、`102`。
-- 要等新 DLL 装进真实的 DAZ 才能测（隔离实例也从同一个 `plugins` 载入）：`accept daz 2`，里面有渲染时搜索、等待光标、弹着对话框三种情形。
+- 新 DLL 同一天夜里装进真实的 DAZ 以后，`accept daz 2` 通过：渲染时来的请求、等待光标、弹着对话框三种情形都测了（见 `real-setup.md`，第 130–141 项那次）。
 
 原来的范围和验收（从规划挪来）：
 

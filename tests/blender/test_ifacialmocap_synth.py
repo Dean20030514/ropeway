@@ -14,8 +14,10 @@ background mode) every 4 ms, as Blender's timer would, and stalls for 50 ms ever
   - each tick that read frames: the 52 properties equal the newest frame received, which is one the phone sent, in
     the order sent; frames received = frames sent;
   - two recordings (5-25 s; 35-53 s across the silence): as many keys per name as frames received meanwhile, the
-    first at the frame the recording started, the values of those frames in order, 0.4 frames apart (24 fps scene)
-    and the silence kept as a gap;
+    first at the frame the recording started, the values of those frames in order, never closer than 0.4 frames (24 fps
+    scene) and the silence kept as a gap;
+  - a recording with a clock and a socket of the test's own (root plan item 140: how busy the computer is does not
+    count), first with frames up to 3 ms late, then with stalls: every key 0.4 frames after the one before;
   - the silence and the end of the stream: a warning after 2 s, no exception, the start message sent again, and
     "again" when frames come back; a phone that never answers: a warning, no exception;
   - Stop Receiving: no timer, no thread, the port free again;
@@ -106,6 +108,69 @@ def keys(arm, name):
     co = [0.0] * (2 * len(fc.keyframe_points))
     fc.keyframe_points.foreach_get("co", co)
     return [(co[2 * i], co[2 * i + 1]) for i in range(len(fc.keyframe_points))]
+
+
+class Clock:
+    """`time` for live.py: the test says how late it is."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class Wire:
+    """The receiver's socket: `waiting` are the datagrams that have arrived."""
+
+    def __init__(self):
+        self.waiting = []
+
+    def recvfrom(self, _size):
+        if not self.waiting:
+            raise BlockingIOError
+        return self.waiting.pop(0), ("127.0.0.1", 0)
+
+    def sendto(self, data, _address):
+        return len(data)
+
+    def close(self):
+        pass
+
+
+def steady(live, arm, frames, checks, info):
+    """20 s at 60 frames a second, read every 4 ms: 10 s in which the frames are up to 3 ms late, and 10 s in which every
+    2 s a tick comes 50 ms after the one before."""
+    clock, wire, real = Clock(), Wire(), live.time
+    live.time = clock
+    try:
+        assert live.start(arm, "127.0.0.1", free_port(), 9, bind="127.0.0.1") is None
+        live._state.sock.close()
+        live._state.sock = wire
+        scene = bpy.context.scene
+        scene.frame_current = 200
+        live.start_recording(scene)
+        t0, sent, count = clock.now, 0, min(1200, len(frames))
+        half = count // 2
+        stall = half / 60.0 + STALL_EVERY_S / 2
+        while sent < count:
+            late = clock.now - t0 >= stall
+            stall += STALL_EVERY_S * late
+            clock.now += STALL_S if late else TICK_S
+            while sent < count and t0 + sent / 60.0 + (sent * 7 % 4 if sent < half else 0) / 1000.0 <= clock.now:
+                wire.waiting.append(frames[sent][0].encode("utf-8"))
+                sent += 1
+            live.tick()
+        result = live.stop_recording(scene)
+    finally:
+        live.stop()
+        live.time = real
+    got = [kv for kv in keys(arm, "jawOpen") if 200 - 1e-4 <= kv[0] <= result["last_frame"] + 1e-4]
+    gaps = [b[0] - a[0] for a, b in zip(got, got[1:])]
+    info["steady"] = {"result": result, "keys": len(got), "gaps": [min(gaps), max(gaps)]}
+    checks["recording_steady"] = result["frames"] == len(got) == count and got[0][0] == 200.0 and \
+        all(abs(g - FPS / 60.0) < TOL_FRAME for g in gaps) and \
+        max(abs(kv[1] - f[1]["jawOpen"]) for kv, f in zip(got, frames)) < TOL_VALUE
 
 
 def tick_for(live, seconds):
@@ -241,7 +306,6 @@ def main():
         for x in rec_info)
     checks["recordings_start_at_frame"] = [x["result"].get("first_frame") for x in rec_info] == \
         [float(f) for _, _, f in RECORDINGS]
-    checks["first_recording_steady"] = bool(rec_info) and abs(rec_info[0]["gap_max"] - step) < TOL_FRAME
     checks["silence_kept_as_gap"] = len(rec_info) == 2 and abs(rec_info[1]["gap_max"] - (PAUSE_FOR * FPS + step)) < \
         0.2 * FPS
     texts = [m["text"] for m in messages]
@@ -254,6 +318,8 @@ def main():
         result = bpy.ops.anim.dbb_face_live_stop()
     checks["stopped"] = result == {"FINISHED"} and not live.is_running() and not bpy.app.timers.is_registered(
         live.tick) and port_free(pc_port) and threading.active_count() == threads
+
+    steady(live, arm, phone.frames, checks, info)
 
     # ---- a phone that never answers
     dead = free_port()

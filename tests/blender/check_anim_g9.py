@@ -6,16 +6,18 @@
 compare with what Daz showed (truth/frame-<f>.json).
 
 Run: cargo xtask blender-run tests/blender/check_anim_g9.py -- --run work/daz-runs/<time>-Anim
-Checks (tolerance 0.01 mm = 0.001 cm; morph values 0.001):
+Checks (tolerance 0.02 mm = 0.002 cm, which single precision far from the origin stays under: plan item 140; morph
+values 0.001):
   1. at 18 frames of the play range (keys lie between most of them) every vertex of every figure of the family (the
-     shirt included) and every Daz bone's rest centre and end, carried by its posed transform, within 0.001 cm of Daz;
+     shirt included) and every Daz bone's rest centre and end, carried by its posed transform, within 0.002 cm of Daz;
      the root's corrective and expression morph values within 0.001;
   2. the scene takes Daz's timing (30 fps, frames 0-89, current frame 44); every F-curve has one key or one per
      frame, on whole frames of the play range;
   3. no channel Daz drives is keyed; Daz named the keyed slider, expression control and shape morph that pkg-partial
      leaves out, and nothing for pkg-anim; the exports kept every key, the current time and the play range;
-  4. negative controls, each off by more than 10 times the tolerance: one frame off, the slider's keys muted, the
-     figure node's keys muted, the shape morph's keys muted, no animation imported (at other frames than 44);
+  4. negative controls: Daz's vertices moved by 0.003 cm are over the tolerance; off by more than 10 times it: one
+     frame off, the slider's keys muted, the figure node's keys muted, the shape morph's keys muted, no animation
+     imported (at other frames than 44);
   5. the import without animation shows Daz's frame 44; Send to Blender.dsa (no dialog) wrote pkg-anim's object files
      byte for byte.
      Export and import times, package sizes and playback speed are recorded.
@@ -34,9 +36,10 @@ from _checks import chunk, curves_of, evaluated_vertices, folder_size, max_error
 from _support import carried, load_json  # noqa: E402
 from dbb_format import package  # noqa: E402
 
-TOL_CM = 1e-3
+TOL_CM = 2e-3
 TOL_VALUE = 1e-3
 NEGATIVE = 10 * TOL_CM
+SHIFTED = 3e-3
 SLIDER = "Genesis9:body_ctrl_WaistBend"
 SHAPE = "head_bs_AsymmetryNoseWingSizeRight"
 
@@ -193,6 +196,12 @@ def main():
     info["frames"] = rows
     info["worst"] = worst
     checks["frames_at_least_12"] = len(truth) >= 12
+    # an error just over the limit is seen
+    f = max(rows, key=lambda f: rows[f]["vertex_cm"])
+    off = {**truth[f], "vertices": {k: [v + SHIFTED * (i % 3 == 0) for i, v in enumerate(flat)]
+                                    for k, flat in truth[f]["vertices"].items()}}
+    info["negative_shifted"] = s.errors(f, off)["vertex_cm"]
+    checks["negative_shifted"] = info["negative_shifted"] > TOL_CM
     checks["every_frame"] = worst["vertex_cm"][0] <= TOL_CM and worst["bone_cm"][0] <= TOL_CM \
         and worst["value"][0] <= TOL_VALUE
 

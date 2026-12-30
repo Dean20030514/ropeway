@@ -12,6 +12,11 @@
 //   unsaved    the garment without a content directory, twice; undo;
 //   label      in a new scene the garment has another label by now, and is the selected node, when it comes again. Daz
 //              has read the package's file and those in the content directory before: the garment has its mesh all the same.
+//   figures    two Genesis 9 of different names, the first one selected: Load All gives each the garment sent for it (root
+//              plan item 143);
+//   hung       what the user hung on the garment (on a bone, on it itself, with a locked channel, with limits, with keys),
+//              an instance of it, a garment fitted to it and one that keeps off it, when it comes again while the figure
+//              moves: all of it stays where it is, on the new one; undo, redo, undo (root plan item 143).
 // Self-checking: result.json's ok is the verdict, its failed lists the checks that failed. What the script says in the
 // end is in Daz's log ("MessageBox::... :: Load from Blender").
 // Run: cargo xtask accept make-job undo work/undo-job, then
@@ -133,15 +138,7 @@
             sleep(1100); // oldest first goes by the second
             return id;
         });
-        const code = dbb.readText(scripts + "/Load from Blender.dsa").split("MessageBox.question(");
-        const here = code[0].split("new DzFileInfo(getScriptFileName()).path()");
-        if (code.length !== 2 || here.length !== 2) { throw new Error("Load from Blender.dsa is not as this test knows it"); }
-        const s = new DzScript();
-        s.setCode(here.join(JSON.stringify(scripts)) + "(function (text, title, first) { "
-            + "const f = new DzFile(" + JSON.stringify(dir + "/question.txt") + "); f.open(DzFile.WriteOnly); "
-            + "f.write(first + String.fromCharCode(10) + text); f.close(); return 0; })(" + code[1]);
-        if (!s.execute([])) { throw new Error("Load from Blender.dsa did not run: " + s.errorMessage()); }
-        const asked = dbb.readText(dir + "/question.txt");
+        const asked = answered();
         const replies = sent.map(function (id) { return link.readReply(box, id, true); });
         const loaded = now();
         const u1 = undo(), u2 = undo(), u3 = undo(), r1 = redo(), r2 = redo(), r3 = redo();
@@ -189,7 +186,150 @@
         return { warnings: r.warnings, now: told(s, s.points) };
     });
 
+    // a copy of Load from Blender.dsa whose question is answered with its first button
+    function answered() {
+        const code = dbb.readText(scripts + "/Load from Blender.dsa").split("MessageBox.question(");
+        const here = code[0].split("new DzFileInfo(getScriptFileName()).path()");
+        if (code.length !== 2 || here.length !== 2) { throw new Error("Load from Blender.dsa is not as this test knows it"); }
+        const s = new DzScript();
+        s.setCode(here.join(JSON.stringify(scripts)) + "(function (text, title, first) { "
+            + "const f = new DzFile(" + JSON.stringify(dir + "/question.txt") + "); f.open(DzFile.WriteOnly); "
+            + "f.write(first + String.fromCharCode(10) + text); f.close(); return 0; })(" + code[1]);
+        if (!s.execute([])) { throw new Error("Load from Blender.dsa did not run: " + s.errorMessage()); }
+        return dbb.readText(dir + "/question.txt");
+    }
+
+    step("figures", function () {
+        const one = scene();
+        Scene.selectAllNodes(false);
+        App.getContentMgr().openFile(G9, true);
+        processEvents();
+        const two = Scene.getNodeList().filter(function (n) {
+            return n.inherits("DzFigure") && !n.getFollowTarget() && n.elementID !== one.elementID; })[0];
+        one.setLabel("Ann");
+        two.setLabel("Bea");
+        two.getXPosControl().setValue(150);
+        select(one);
+        ["Bea", "Ann"].forEach(function (label) {
+            link.sendRequest(box, "daz", pack("clothing", function (a) { a.target_label = label; }), {});
+            sleep(1100);
+        });
+        answered();
+        const worn = [one, two].map(function (f) {
+            return skirts().filter(function (s) { return s.getFollowTarget().elementID === f.elementID; }).length;
+        });
+        out.checks.each_figure_gets_its_own = worn.join() === "1,1";
+        return { worn: worn };
+    });
+    step("hung", function () {
+        const FRAME = Scene.getTimeStep();
+        const fig = scene(), thigh = fig.findBone("l_thigh");
+        load(pack("clothing", saved()));
+        const other = load(pack("clothing", function (a) { a.name = "Shawl"; a.saved_path = null; })).clothing[0].label;
+        const shawl = Scene.findNodeByLabel(other), old = skirts()[0], leg = old.findBone("l_thigh");
+        thigh.getXRotControl().setValue(0, 0);
+        thigh.getXRotControl().setValue(10 * FRAME, -60);
+        Scene.setTime(5 * FRAME);
+        processEvents();
+        function hang(label, parent, at) {
+            const n = new DzNode();
+            n.setLabel(label);
+            Scene.addNode(n);
+            n.setWSTransform(new DzVec3(at[0], at[1], at[2]), new DzQuat(0.1, 0.2, 0.3, 0.927), new DzMatrix3(true));
+            const error = parent.addNodeChild(n, true);
+            if (!n.getNodeParent()) { throw new Error(label + " does not hang: " + error); }
+            return n;
+        }
+        const things = { Brooch: hang("Brooch", leg, [10, 80, 12]), Pin: hang("Pin", leg, [11, 70, 12]),
+            Clip: hang("Clip", leg, [12, 60, 12]), Swing: hang("Swing", leg, [13, 65, 12]), Charm: hang("Charm", old, [0, 95, 14]) };
+        things.Stone = hang("Stone", things.Brooch, [10, 78, 13]);
+        things.Pin.getXPosControl().lock(true);
+        const x = things.Clip.getXPosControl();
+        x.setMinMax(x.getValue() - 1, x.getValue() + 1);
+        x.setIsClamped(true);
+        things.Swing.getYPosControl().setValue(0, things.Swing.getYPosControl().getValue());
+        things.Swing.getYPosControl().setValue(10 * FRAME, things.Swing.getYPosControl().getValue() + 20);
+        const ghost = new DzInstanceNode();
+        ghost.setLabel("Ghost");
+        Scene.addNode(ghost);
+        ghost.getTargetControl().setValue(old);
+        shawl.setFollowTarget(old);
+        const smooth = new DzMeshSmoothModifier();
+        shawl.getObject().addModifier(smooth);
+        smooth.setCollisionItem(old);
+        clearUndoStack();
+        select(old);
+        function rows(n) {
+            const m = n.getWSTransform();
+            return [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34];
+        }
+        function state() {
+            const r = { at: {}, on: {}, left: Scene.getNodeList().map(function (n) { return String(n.getLabel()); }).sort().join() };
+            [0, 5, 10].forEach(function (f) {
+                Scene.setTime(f * FRAME);
+                processEvents();
+                Object.keys(things).forEach(function (k) {
+                    r.at[k] = (r.at[k] || []).concat(things[k].isInScene() ? rows(things[k]) : [null]);
+                });
+            });
+            Scene.setTime(5 * FRAME);
+            processEvents();
+            const s = skirts()[0], name = function (n) { return n ? String(n.getName()) + " " + (n.elementID === s.elementID) : null; };
+            Object.keys(things).forEach(function (k) {
+                const p = things[k].isInScene() ? things[k].getNodeParent() : null;
+                r.on[k] = p ? String(p.getName()) + " " + ((p.inherits("DzBone") ? p.getSkeleton() : p).elementID === s.elementID) : null;
+            });
+            r.on.instance = name(ghost.getTarget());
+            r.on.fitted = name(shawl.getFollowTarget());
+            r.on.collides = name(smooth.getCollisionItem());
+            r.skirt = s.elementID;
+            r.undo = UndoStack.getNumUndoItems();
+            return r;
+        }
+        function apart(a, b) { // the worst of what hangs, cm or one of the matrix' numbers
+            const worst = {};
+            Object.keys(a.at).forEach(function (k) {
+                worst[k] = a.at[k].length !== b.at[k].length ? 1e9 : Math.max.apply(null, a.at[k].map(function (v, i) {
+                    return Math.abs(v - b.at[k][i]); }));
+            });
+            return worst;
+        }
+        function same(a, b) {
+            const w = apart(a, b);
+            return Object.keys(w).every(function (k) { return w[k] <= FAR; }) && JSON.stringify(a.on) === JSON.stringify(b.on);
+        }
+        function keys() {
+            return Object.keys(things).map(function (k) {
+                const n = things[k];
+                return [n.getXPosControl(), n.getYPosControl(), n.getZPosControl(), n.getXRotControl(), n.getYRotControl(),
+                    n.getZRotControl()].map(function (c) { return c.getNumKeys(); }).join();
+            }).join(" ");
+        }
+        const before = state(), hadKeys = keys();
+        const t = Date.now();
+        const r = load(pack("clothing", saved(longer(1.3))));
+        const ms = Date.now() - t, after = state();
+        UndoStack.undo();
+        const undone = state();
+        UndoStack.redo();
+        const redone = state();
+        UndoStack.undo();
+        const again = state();
+        const c = out.checks;
+        c.hung_things_stay_where_they_are = same(before, after) && after.skirt !== before.skirt
+            && Math.abs(before.at.Brooch[7] - before.at.Brooch[31]) > 5; // 5 cm lower or higher at the last frame than at the first
+        c.locks_limits_and_keys_stay = things.Pin.getXPosControl().isLocked() && x.isClamped()
+            && keys() === hadKeys;
+        c.nothing_to_say_of_them = r.warnings.length === 0;
+        c.hung_undone = same(before, undone) && undone.skirt === before.skirt && undone.left === before.left && undone.undo === 0;
+        c.hung_redone = same(after, redone) && redone.skirt === after.skirt && redone.left === after.left;
+        c.hung_undone_again = same(before, again) && again.left === before.left;
+        return { ms: ms, keys: [hadKeys, keys()], warnings: r.warnings, apart: [after, undone, redone, again].map(function (s) { return apart(before, s); }),
+            on: [before, after, undone, redone, again].map(function (s) { return s.on; }), nodes: Scene.getNumNodes(),
+            undo: [before, after, undone, redone, again].map(function (s) { return [s.undo, s.skirt]; }) };
+    });
+
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 12 && out.failed.length === 0;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 19 && out.failed.length === 0;
     h.finish(dbb, dir, out);
 })();

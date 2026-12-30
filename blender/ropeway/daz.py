@@ -894,15 +894,22 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
+        named = [k.name for k in self.keys if k.send] if self.keys else [self.shape_key] if self.shape_key else []
+        if named or self.basis:
+            try:
+                exporter.check_topology_mode(exporter.figure_parts(context.active_object)[0])
+            except (exporter.ExportError_, dson.MorphMismatch) as e:
+                _say(self, "ERROR", str(e))
+                return {"CANCELLED"}
 
         def export(package_dir):
             if self.basis and not self.basis_name.strip():
                 raise exporter.ExportError_("Give the sculpt on the Basis a name")
             result = exporter.export_to_daz(
                 context, context.active_object, content_dir, package_dir, waiting=link.waiting_files(link.mailbox_root()),
+                moved=link.moved_figures(),
                 basis_name=self.basis_name.strip() if self.basis else "",
-                shape_keys=[k.name for k in self.keys if k.send] if self.keys else [self.shape_key] if self.shape_key
-                else [], group=None if self.group in ("", getattr(self, "_group", "")) else self.group,
+                shape_keys=named, group=None if self.group in ("", getattr(self, "_group", "")) else self.group,
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
                 map_size=int(self.map_size), animation=self.animation and self.export_pose,
                 frame_start=None if self.scene_range else self.frame_start,

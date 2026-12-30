@@ -15,6 +15,7 @@ later.
 """
 
 import importlib
+import json
 import os
 import shutil
 import sys
@@ -284,6 +285,37 @@ def main():
             mb.forget_unsent(root, "daz", m)
         link.forget()
 
+        # root plan item 143: the figure was moved as a whole, and the next package takes the place of the one that says so
+        arm = mesh.find_armature()
+
+        def pose_again(**more):
+            """Sends the pose with a bone turned a little: whether each package that waits for Daz moves the figure too."""
+            bone = arm.pose.bones["lower"]
+            bone.rotation_mode = "XYZ"
+            bone.rotation_euler.x += 0.1
+            bpy.ops.export_scene.dbb_to_daz(**{"content_dir": content, "package_dir": out, "shape_key": "",
+                                               "export_pose": True, "pose_name": "Moved", "send": True, **more})
+            out_ = []
+            for i in aside():
+                manifest = mb.read_message(os.path.join(root, "unsent", "daz", i + ".json"), "Request")["manifest"]
+                with open(manifest, encoding="utf-8") as f:
+                    out_ += [bool(a.get("in_world")) for a in json.load(f)["assets"] if a["type"] == "pose"]
+            return out_
+        arm.location.x += 1.0
+        waits = info["moved_waits"] = [pose_again(), pose_again(), pose_again()]
+        checks["the_newer_one_moves_it_too"] = waits == [[True], [True], [True]]
+        daz = daz_loads()
+        for i in aside():
+            os.replace(os.path.join(root, "unsent", "daz", i + ".json"), mb.request_path(root, "daz", i))
+        daz.tick()
+        checks["loaded_it_is_not_said_again"] = settle()[0] == "loaded" and pose_again() == [] and \
+            settle(daz.tick)[0] == "loaded"
+        with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
+            info["after_loaded"] = [a.get("in_world") for a in json.load(f)["assets"]]
+        checks["loaded_it_is_not_said_again"] &= info["after_loaded"] == [None]
+        daz.stop()
+        link.forget()
+
         # plan item 12.3: with a Daz listening, the operator returns before Daz answers; Daz (faked in the loop below)
         # takes the request after 1 s and answers after 3 s, and only the timer function settles the send
         answer_text = "Daz Studio loaded morph Lift and pose Cube pose"
@@ -348,13 +380,19 @@ def main():
             daz.stop()
             seen.setdefault(ok, []).append((before, notes.marks(bpy.data.objects)))
         info["marks"] = str(seen)
-        lift = lambda marks: marks[mesh.name][notes.KEYS, "Lift"]["value"]  # noqa: E731
+        lift = lambda marks: marks[mesh.session_uid][notes.KEYS, "Lift"]["value"]  # noqa: E731
         (_, first), (again, last) = seen[True]
-        checks["loaded_is_noted"] = first["Crate"][notes.PROP] == "Crate" and lift(last) > lift(first)
+        checks["loaded_is_noted"] = first[crate.session_uid][notes.PROP] == "Crate" and lift(last) > lift(first)
         checks["failed_is_not"] = seen[False][0][0] == seen[False][0][1] == again == first
-        crate.name = "Box"  # changed since: left alone
+        # an object that has another name since is still the one it was noted on (root plan item 143)
+        crate.name, mesh.name = "Box", "Body"
         notes.take_back(bpy.data.objects, {}, last)
-        checks["changed_since_stays"] = crate[notes.PROP] == "Crate" and notes.KEYS not in mesh
+        checks["found_under_another_name"] = notes.PROP not in crate and notes.KEYS not in mesh
+        notes.take_back(bpy.data.objects, last, {})
+        checks["and_noted_again"] = notes.marks(bpy.data.objects) == last
+        crate[notes.PROP] = "Box"  # changed since: left alone
+        notes.take_back(bpy.data.objects, {}, last)
+        checks["changed_since_stays"] = crate[notes.PROP] == "Box" and notes.KEYS not in mesh
 
         listen.stop()
         checks["presence_removed"] = mb.listeners(root, "blender") == [] and not listen.is_listening()

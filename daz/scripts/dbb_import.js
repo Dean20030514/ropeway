@@ -127,7 +127,7 @@ function geometryUri(node) {
 function findTarget(asset, preferred, auto) {
     // the figure a morph or pose belongs to: same geometry asset (morphs; fitted figures such as geografts too), then
     // the selected figure or the one fitted to it, the same label, or the only candidate. `auto`: the user did not ask
-    // for it now, and what is selected may have to do with something else: the label comes first
+    // for this one now, and what is selected may have to do with another: the label comes first
     const byGeometry = !!asset.target_geometry_url;
     const cands = figures(byGeometry).filter(function (n) {
         return !byGeometry || geometryUri(n) === asset.target_geometry_url;
@@ -1075,6 +1075,85 @@ function unrecorded(fn) {
     }
 }
 
+const HUNG_TOLERANCE = 0.001; // cm: what hung on an older garment stands where it stood
+
+// What the user hung on `old`, a garment that goes, and what points at it: onto `item`, which takes its place, each where
+// it stands in the world (root plan item 143, spec/FORMAT.md "Clothing"). Removing a node takes along what hangs on it.
+function moveOver(old, item, warnings) {
+    const own = {}, theirs = {};
+    const bones = old.getAllBones();
+    const label = String(old.getLabel());
+    bones.concat([old]).forEach(function (n) { own[elementKey(n)] = n; });
+    item.getAllBones().concat([item]).forEach(function (n) { theirs[elementKey(n)] = true; });
+    const spot = function (n) { return (n.inherits("DzBone") ? item.findBone(String(n.getName())) : null) || item; };
+    const stands = function (n) { // at the current time: at another one Daz Studio is wrong where formulas take part
+        const m = n.getWSTransform();
+        return [[m.m11, m.m12, m.m13], [m.m21, m.m22, m.m23], [m.m31, m.m32, m.m33], [m.m14, m.m24, m.m34]];
+    };
+    const moved = function (n, was) { // cm, of a point 10 cm from its centre too
+        return Math.max.apply(null, stands(n).map(function (r, i) {
+            return Math.hypot(r[0] - was[i][0], r[1] - was[i][1], r[2] - was[i][2]) * (i < 3 ? 10 : 1);
+        }));
+    };
+    const hung = [];
+    bones.concat([old]).forEach(function (parent) {
+        parent.getNodeChildren(false).forEach(function (n) {
+            if (!own[elementKey(n)]) {
+                hung.push([parent, n]);
+            }
+        });
+    });
+    hung.forEach(function (h) {
+        const from = h[0], n = h[1], to = spot(from);
+        const was = stands(n);
+        const change = function (a, b, inPlace) { // never straight from one to the other (platform-facts.md "Daz: parenting")
+            a.removeNodeChild(n, inPlace);
+            b.addNodeChild(n, inPlace);
+        };
+        // with its own channels as they are, keys, locks and limits too: the new bone stands where the old one does
+        change(from, to, false);
+        if (moved(n, was) > HUNG_TOLERANCE) {
+            change(to, from, false);
+            change(from, to, true);
+        }
+        const far = moved(n, was);
+        if (from !== old && to === item) {
+            warnings.push(n.getLabel() + " hung on " + from.getName() + " of the older " + label + ", which the new one does "
+                + "not have: it hangs on the garment itself now");
+        }
+        if (far > HUNG_TOLERANCE) {
+            warnings.push(n.getLabel() + ", which hung on the older " + label + ", is " + far.toFixed(2)
+                + " cm from where it was (locked or limited channels?)");
+        }
+    });
+    // what is fitted to it, instances of it, what keeps off it: a node property each
+    const turn = function (element) {
+        for (let i = 0; i < element.getNumProperties(); i++) {
+            const p = element.getProperty(i);
+            if (!p.inherits("DzNodeProperty")) {
+                continue;
+            }
+            const keys = p.getNumKeys();
+            for (let k = 0; k < keys; k++) {
+                const at = p.getKeyValue(k);
+                if (at && own[elementKey(at)]) {
+                    p.setKeyValue(k, spot(at));
+                }
+            }
+            const at = keys ? null : p.getValue();
+            if (at && own[elementKey(at)]) {
+                p.setValue(spot(at));
+            }
+        }
+    };
+    sceneNodes().forEach(function (n) {
+        if (!own[elementKey(n)] && !theirs[elementKey(n)]) {
+            turn(n);
+            modifiersOf(n).forEach(turn);
+        }
+    });
+}
+
 function loadClothing(fig, asset, warnings) {
     // The fit is not recorded (spec/FORMAT.md "Clothing"). Daz Studio 6.26's Transfer Utility drops every undo item the
     // enclosing hold recorded before it, so a recorded load undid into the unfitted prop back at the scene root and the
@@ -1109,7 +1188,10 @@ function loadClothing(fig, asset, warnings) {
             item.addDataItem(new DzSimpleElementData(CLOTHING_NOTE, true));
         }
     });
-    fitted.older.forEach(function (n) { Scene.removeNode(n); });
+    fitted.older.forEach(function (n) {
+        moveOver(n, item, warnings);
+        Scene.removeNode(n);
+    });
     if (String(item.getLabel()) !== label) {
         item.setLabel(label);
     }

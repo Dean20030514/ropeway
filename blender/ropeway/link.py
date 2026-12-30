@@ -319,6 +319,13 @@ def waiting_files(root):
     return out
 
 
+def moved_figures():
+    """The session_uid of each armature that a package Daz Studio has still to load moves as a whole. The next pose moves
+    it too: its package may take that one's place, and its preset is written over that one's."""
+    return {uid for w in _waits.values() for before, noted in w["marks"] for uid, m in noted.items()
+            if m.get(sent.PLACE) != before.get(uid, {}).get(sent.PLACE)}
+
+
 def parts(result):
     """What the package of an export's `result` puts into Daz Studio, to tell whether a later one has all of it again
     (send_to_daz). Two shapes are never the same: one says only what differs from the last."""

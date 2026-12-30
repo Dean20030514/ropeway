@@ -434,6 +434,21 @@ def beside(tmp, checks, info):
     click(UPDATE)
     checks["a_moved_camera_stays_in_use"] = came[0] == shot and view() == came
 
+    # something of the user's own is not what came in, whatever its name (root plan item 143)
+    fresh()
+    manifest, objects = lit()
+    alone = {**manifest, "objects": [o for o in manifest["objects"] if o["id"] != "Crate"]}
+    send(tmp, (alone, {k: v for k, v in objects.items() if k != "Crate"}))
+    own = bpy.data.objects.new("Crate", bpy.data.meshes.new("Crate"))
+    bpy.context.scene.collection.objects.link(own)
+    was = {o.name for o in bpy.context.scene.objects}
+    send(tmp, lit())
+    crate = next(o.name for o in bpy.context.scene.objects if o.name not in was and o.get("dbb_name") == "Crate")
+    done = click(UPDATE)
+    info["own_of_that_name"] = crate, done, link.last_message(), link.last_notes()
+    checks["the_users_own_is_another"] = done == "FINISHED" and {"Crate", crate} <= set(bpy.data.objects.keys()) and any(
+        "New in this package" in n and crate in n for n in link.last_notes())
+
 
 def answered_late(tmp, checks, info):
     """Daz Studio's answer to an earlier send while the sidebar asks something."""

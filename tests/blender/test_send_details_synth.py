@@ -27,7 +27,8 @@ And root plan item 109:
     names those that stay: muted ones, one that would replace another, all of them on a mesh Daz cannot take a morph for.
     Daz's own morphs never go, whatever characters their names have (root plan item 142);
 14. the clothing dialog asks for the figure only when there are several, and lists figures only;
-15. after a send, a refused one too, the mesh is in Sculpt or Edit mode again, and pose mode is never left.
+15. after a send, a refused one too, the mesh is in Sculpt or Edit mode again, and pose mode is never left; Dynamic
+    Topology is named as what is in the way (root plan item 143).
 
 Run: cargo xtask blender-run --version all tests/blender/test_send_details_synth.py
 No Daz content involved (crates/dbb-synth).
@@ -687,6 +688,24 @@ def modes_kept(tmp, checks, info):
     checks["pose_mode_is_not_left"] = "pose" in sent and arm.mode == "POSE" and set(left) <= {"POSE"}
 
 
+def dynamic_topology(tmp, checks, info):
+    # it is off as soon as the mesh leaves Sculpt mode, and it is what the message is about (root plan item 143)
+    mesh, _arm = cube_to_send(tmp, "dyntopo")
+    mesh.shape_key_add(name="Smile", from_mix=False).points[8].co.z += 0.01
+    mesh.active_shape_key_index = 0
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.mode_set(mode="SCULPT")
+    before = one_click(mesh, "Smile")
+    bpy.ops.sculpt.dynamic_topology_toggle()
+    on = mesh.use_dynamic_topology_sculpting
+    said, sent = one_click(mesh, "Smile")
+    info["dyntopo"] = before, on, said, sent, mesh.mode, mesh.use_dynamic_topology_sculpting
+    checks["without_dynamic_topology_it_goes"] = before[1].get("morph") == ["Smile"]
+    checks["dynamic_topology_says_so"] = on and said["level"] == "ERROR" and not sent and \
+        "uses Dynamic Topology sculpting" in said["text"] and mesh.mode == "SCULPT" and mesh.use_dynamic_topology_sculpting
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def figure_asked(tmp, checks, info):
     importer = fresh()
     me = bpy.data.meshes.new("Scarf")
@@ -823,7 +842,8 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for step in (warnings_shown, rigify_selected, daz_key_active, refused_or_asked, not_remembered, window_with_a_view,
                      shared_mesh_material, several_keys, clothing_folded, second_figure, import_dialog, folders_folded,
-                     keys_at_once, daz_names_kept, modes_kept, figure_asked):
+                     keys_at_once, daz_names_kept, modes_kept, dynamic_topology,
+                     figure_asked):
             try:
                 step(tmp, checks, info)
             except Exception:

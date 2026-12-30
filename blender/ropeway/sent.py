@@ -22,6 +22,7 @@ A figure without them came in with an older version of Ropeway: it can be neithe
 import functools
 import json
 import math
+import re
 import uuid
 
 import bpy
@@ -142,14 +143,14 @@ def put_sculpt(obj, name, key, value, as_now=False, group=None):
 
 
 def marks(objects):
-    """What the marks of the exports say on each of `objects`: {name: {mark: its value}}; each sculpt is a mark of its
-    own, (KEYS, its name)."""
+    """What the marks of the exports say on each of `objects`: {session_uid: {mark: its value}} (a name may change while
+    Daz Studio has not answered); each sculpt is a mark of its own, (KEYS, its name)."""
     out = {}
     for obj in objects:
         found = {(KEYS, n): v for n, v in sculpts(obj).items()}
         found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP) if key in obj)
         if found:
-            out[obj.name] = found
+            out[obj.session_uid] = found
     return out
 
 
@@ -158,7 +159,7 @@ def take_back(objects, before, noted):
     one sends the same again. One changed since then stays. With the two exchanged they are made again."""
     now = marks(objects)
     for obj in objects:
-        old, new, is_now = (m.get(obj.name, {}) for m in (before, noted, now))
+        old, new, is_now = (m.get(obj.session_uid, {}) for m in (before, noted, now))
         keys = [k for k in {**old, **new} if old.get(k) != new.get(k) and is_now.get(k) == new.get(k)]
         if not keys or obj.library is not None:
             continue
@@ -178,12 +179,13 @@ def take_back(objects, before, noted):
 
 def _named(obj):
     """(the id noted on `obj` or "", whether `obj` is a copy of the object that got it): of all with that id, the one it
-    was noted for is no copy; where that has another name since, the one with the shortest name (Blender adds a number to
-    a copy's)."""
+    was noted for is no copy; where that has another name since, the one that is not called as Blender calls a copy of it
+    (the name with another number), or has the shortest name."""
     has = {o.name: str(o[OWNER]).partition(" ") for o in bpy.data.objects if OWNER in o}
     value, _, name = has.get(obj.name, ("", "", ""))
     same = [n for n, other in has.items() if other[0] == value]
-    first = name if name in same else min(same, key=lambda n: (len(n), n), default="")
+    numbered = re.compile(re.escape(re.sub(r"\.\d{3,}$", "", name)) + r"\.\d{3,}")
+    first = name if name in same else min(same, key=lambda n: (bool(numbered.fullmatch(n)), len(n), n), default="")
     return value, bool(value) and first != obj.name
 
 

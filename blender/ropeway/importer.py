@@ -1164,9 +1164,14 @@ def daz_rig(obj, wanted):
                  if o is not None and o.type == "ARMATURE" and wanted(o)), None)
 
 
+def from_daz(obj):
+    """Whether `obj` is something from Daz Studio: a figure, a prop, a group, a camera or a light."""
+    return any(k in obj for k in ("dbb_id", "dbb_camera", "dbb_light"))
+
+
 def has_daz_content(scene):
-    """Whether something from Daz Studio is in `scene` (a figure, a prop, a camera or a light)."""
-    return any(k in o for o in scene.objects for k in ("dbb_id", "dbb_camera", "dbb_light"))
+    """Whether something from Daz Studio is in `scene`."""
+    return any(map(from_daz, scene.objects))
 
 
 def deformed_meshes(rig):
@@ -1340,14 +1345,15 @@ def place_of(context, rig):
     return json.dumps({"held": held, "matrix": [v for row in to_lists(m)[:3] for v in row]}, separators=(",", ":"))
 
 
-def moved_in_blender(context, rig):
+def moved_in_blender(context, rig, unanswered=False):
     """Whether the figure `rig` stands elsewhere than Daz Studio last had it (sent.PLACE), by more than single precision
-    does (0.002 cm). Not when that is not known, or when something else from Daz holds it now."""
+    does (0.002 cm); `unanswered`: it was moved in a package Daz Studio has still to load, so it does in any case. Not when
+    that is not known, or when something else from Daz holds it now."""
     if sent.PLACE not in rig:
         return False
     was, now = json.loads(rig[sent.PLACE]), json.loads(place_of(context, rig))
-    return was["held"] == now["held"] and any(
-        abs(a - b) > (2e-5 if i % 4 == 3 else 1e-5) for i, (a, b) in enumerate(zip(was["matrix"], now["matrix"])))
+    return was["held"] == now["held"] and (unanswered or any(
+        abs(a - b) > (2e-5 if i % 4 == 3 else 1e-5) for i, (a, b) in enumerate(zip(was["matrix"], now["matrix"]))))
 
 
 def place_figure(rig, rec):

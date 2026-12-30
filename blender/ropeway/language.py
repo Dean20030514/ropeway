@@ -996,6 +996,10 @@ MESSAGES = {
     "{}: up to {#} cm from where it was modelled; the Transfer Utility carries the figure's morphs that are on through its "
     "projection, which is not exact":
         "{0}：和建模时的位置最多差 {1} 厘米；Transfer Utility 投影时会带上人物当前开着的形变，不完全精确",
+    "{} hung on {} of the older {}, which the new one does not have: it hangs on the garment itself now":
+        "{0} 原来挂在旧的那件 {2} 的 {1} 上，新的没有这根骨骼：现在直接挂在新衣服上",
+    "{}, which hung on the older {}, is {#} cm from where it was (locked or limited channels?)":
+        "{0} 原来挂在旧的那件 {1} 上，换过来后偏了 {2} 厘米（有通道锁着或限了位？）",
     "the camera has no property {}": "相机没有属性 {0}",
     "{}: the package has no timeline: only its first frame was loaded": "{0}：交换包里没有时间线：只载入了第一帧",
     "not read back": "读不回来，没有核对",

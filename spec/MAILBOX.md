@@ -174,7 +174,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   figures a package of updates had partly changed, clothing files already saved. Which figure in Daz Studio's scene a
   package is for: with Load from Blender the selected one that fits, else the only one with the label the package names,
   else the only one that fits. When the plugin loads it by itself (root plan item 131) the label comes before the
-  selection, which may have to do with something else by then.
+  selection, which may have to do with something else by then; so it does for each package of Load All (root plan item 143).
 - **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
   `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it (and tells its user
   what Blender is busy with, M13), and otherwise waits for the reply. Its user may cancel: an unclaimed request is

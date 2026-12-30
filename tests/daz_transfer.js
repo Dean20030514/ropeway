@@ -200,6 +200,18 @@ function node(label, options) {
         getOrigin: () => ({ x: o.centre, y: 0, z: 0 }), getOrientation: () => ({ w: 1, x: 0, y: 0, z: 0 }), getRotationOrder: () => "XYZ",
         getNumProperties: () => EMPTY.includes(o.cls) ? o.keyed.length : 0, getProperty: (i) => o.keyed[i],
         findProperty: () => null, select: () => {},
+        addNodeChild(k, inPlace) {
+            assert.equal(k.o.parent, null); // straight from another parent Daz Studio does not keep its place
+            if (inPlace) { k.keep(k.stands() - o.x); }
+            k.o.parent = n;
+            o.children.push(k);
+        },
+        removeNodeChild(k, inPlace) {
+            assert.equal(k.o.parent, n);
+            if (inPlace) { k.keep(k.stands()); }
+            k.o.parent = null;
+            o.children = o.children.filter((c) => c !== k);
+        },
         addDataItem: (item) => { o.items = (o.items || []).concat([item]); },
         findDataItem: (name) => (o.items || []).filter((i) => i.name === name)[0] || null });
     o.children.forEach((k) => { k.o.parent = n; });
@@ -222,7 +234,8 @@ function node(label, options) {
         n.getScaleControl = () => general;
     }
     if (o.cls === "DzFigure") {
-        Object.assign(n, { getFollowTarget: () => o.follow || null, getAllBones: () => o.bones, getSkinBinding: () => null,
+        Object.assign(n, { getFollowTarget: () => o.follow || null, getAllBones: () => o.bones,
+            findBone: (name) => o.bones.filter((b) => b.getName() === name)[0] || null, getSkinBinding: () => null,
             isGraftFollowing: () => !!o.graft, getNumWeldPoints: () => 1, getFollowerWeldIndex: () => 0,
             getFollowTargetWeldIndex: () => 0, getFollowTargetHiddenFaces: () => [] });
     }
@@ -820,6 +833,16 @@ const cases = {
         node("Genesis 9", { cls: "DzFigure" });
         scene.selected = [node("Genesis 9 (2)", { cls: "DzFigure" })];
         assert.deepEqual([load("user"), load("plugin")], ["Genesis 9 (2)", "Genesis 9"]);
+        // several at once (root plan item 143): each to the figure of its name, else to the selected one
+        const several = ["Genesis 9", "Genesis 9 (2)", "Someone"].map((label) => {
+            const p = mail.send(label.replace(/\W/g, ""));
+            p.fill([{ type: "pose", name: "Walk", target_label: label, path: pose, shown: {} }]);
+            return p;
+        });
+        run("Load from Blender.dsa");
+        assert.equal(scene.button, "&Load All");
+        assert.deepEqual(several.map((p) => p.reply().content[0].text.replace(/^.* on /, "")),
+            ["Genesis 9", "Genesis 9 (2)", "Genesis 9 (2)"]);
         node("Genesis 9", { cls: "DzFigure" }); // two of that name: the selected one
         assert.equal(load("plugin"), "Genesis 9 (2)");
     },
@@ -1246,7 +1269,7 @@ const cases = {
                 saved_path: saved ? dir + "/People/Skirt_2.duf" : null }], cameras: [] }));
         const figure = node("Genesis 9", { cls: "DzFigure" }), other = node("Genesis 9 (2)", { cls: "DzFigure" });
         const worn = (name, label, uri, on) => {
-            const n = node(name, { cls: "DzFigure", follow: on || figure });
+            const n = node(name, { cls: "DzFigure", follow: on || figure, bones: uri === of_ours ? grown() : [] });
             let shown = label;
             n.getObject().getCurrentShape().getGeometry().assetUri = uri;
             return Object.assign(n, { getLabel: () => shown, setLabel: (l) => { shown = l; }, getPresentation: () => null,
@@ -1255,7 +1278,7 @@ const cases = {
         const of_ours = "/data/Me/Clothing/Skirt_2/Skirt_2.dsf#Skirt-geometry";
         const app = globalThis.App, removeNode = Scene.removeNode;
         const removed = [], copies = [];
-        let merges = true;
+        let merges = true, grown = () => [];
         Scene.removeNode = (n) => {
             removed.push([n.came, scene.locked > 0]);
             scene.nodes = scene.nodes.filter((o) => o !== n);
@@ -1278,7 +1301,7 @@ const cases = {
             constructor() {
                 return new Proxy(this, { get: (t, k) => k === "doTransfer" ? () => {
                     assert.equal(scene.locked, 1);
-                    scene.nodes = scene.nodes.filter((n) => n.className() !== "DzNode");
+                    scene.nodes = scene.nodes.filter((n) => n.className() !== "DzNode" || n.getLabel() !== "Skirt"); // the prop
                     return true;
                 } : k === "getTargetOutputFigure" ? () => worn("Skirt", "Skirt (2)", "#Skirt-geometry") : () => {} });
             }
@@ -1309,6 +1332,44 @@ const cases = {
             // what the fit made goes unrecorded, the older one recorded: undo brings it back
             assert.deepEqual([removed.length, removed[0][1], removed[1]], [2, true, [first.came, false]]);
             assert.ok(others.every((n) => scene.nodes.indexOf(n) >= 0));
+            // what hangs on it goes onto the new one's bones first, and what points at it points at the new one (root plan
+            // item 143): the thigh stands where the older one's does, the spine 15 cm on, there is no third one
+            const bone = (name, x) => node(name, { cls: "DzBone", x: x });
+            const older = scene.nodes[scene.nodes.length - 1];
+            older.o.bones.push(bone("l_thigh", 10), bone("spine", 10), bone("Ribbon", 10));
+            grown = () => [bone("l_thigh", 10), bone("spine", 25)];
+            const hang = (label, parent, own, locked) => {
+                const n = node(label);
+                n.stands = () => own + (n.o.parent ? n.o.parent.o.x : 0);
+                n.own = () => own;
+                n.keep = (x) => { own = locked ? own : x; }; // a locked channel does not take the value
+                n.o.parent = parent;
+                parent.o.children.push(n);
+                return Object.assign(n, { getWSTransform: () => Object.assign({}, IDENTITY, { m14: n.stands() }) });
+            };
+            const [thigh, spine, ribbon] = older.o.bones;
+            const pin = hang("Pin", thigh, 3, true), brooch = hang("Brooch", spine, 5), stuck = hang("Stuck", spine, 5, true),
+                bell = hang("Bell", ribbon, 2), charm = hang("Charm", older, 7);
+            const points = (value, keys) => {
+                const prop = kind("DzNodeProperty", { getNumKeys: () => keys.length, getKeyValue: (i) => keys[i],
+                    setKeyValue: (i, n) => { keys[i] = n; }, getValue: () => value, setValue: (n) => { value = n; } });
+                const n = node("Pointer");
+                return Object.assign(n, { getNumProperties: () => 1, getProperty: () => prop, sees: () => keys.concat(value || []) });
+            };
+            const instance = points(older, []), aims = points(null, [thigh, figure]), idle = points(figure, []);
+            scene.selected = [figure];
+            const r = dbbIn.loadOrPutBack({ manifest: manifest });
+            grown = () => [];
+            assert.deepEqual(r.failures, []);
+            const item = scene.nodes.filter((n) => n.o.bones.some((b) => b.o.x === 25))[0];
+            const on = (n) => [n.o.parent === item ? "item" : n.o.parent.getName(), n.o.parent.o.x, n.stands()];
+            assert.deepEqual([pin, brooch, stuck, bell, charm].map(on), [["l_thigh", 10, 13], ["spine", 25, 15], ["spine", 25, 30],
+                ["item", 0, 12], ["item", 0, 7]]);
+            assert.deepEqual([pin.own(), brooch.own()], [3, -10]);
+            assert.deepEqual([instance.sees(), aims.sees(), idle.sees()], [[item], [item.o.bones[0], figure], [figure]]);
+            assert.deepEqual(r.warnings, [
+                "Stuck, which hung on the older The red one, is 15.00 cm from where it was (locked or limited channels?)",
+                "Bell hung on Ribbon of the older The red one, which the new one does not have: it hangs on the garment itself now"]);
             // not saved: what the fit made stays, noted as ours, and the next one takes its place
             write(lib, false);
             removed.length = 0;
@@ -1321,7 +1382,7 @@ const cases = {
             write(lib, true);
             merges = false;
             assert.deepEqual(load(), ["The red one", true, ["Mine", "Hat", "The red one"]]);
-            assert.deepEqual([copies.length, copies.filter((p) => fs.existsSync(p))], [6, []]);
+            assert.deepEqual([copies.length, copies.filter((p) => fs.existsSync(p))], [7, []]);
         } finally {
             globalThis.App = app;
             Scene.removeNode = removeNode;

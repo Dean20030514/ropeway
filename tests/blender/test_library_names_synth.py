@@ -13,6 +13,7 @@ No Daz content involved (crates/dbb-synth); the library is a temporary folder.
 
 import importlib
 import os
+import re
 import sys
 import tempfile
 
@@ -32,12 +33,13 @@ def module(name):
 
 
 def files_under(folder):
+    """{path: content} of what is under `folder`, without the second each file was written in."""
     out = {}
     for d, _, names in os.walk(folder):
         for n in names:
             path = os.path.join(d, n)
             with open(path, "rb") as f:
-                out[os.path.relpath(path, folder).replace("\\", "/")] = f.read()
+                out[os.path.relpath(path, folder).replace("\\", "/")] = re.sub(rb'"modified":"[^"]*"', b"", f.read())
     return out
 
 
@@ -136,7 +138,34 @@ def main():
         was = arm.name
         arm.name = "Renamed"
         checks["renamed_is_the_same"] = sent.owner(arm) == ids[0]
+        # with a copy beside it that has not got its own yet: the number Blender gave the copy tells them apart
+        again = arm.copy()
+        arm.name = "Renamed to something longer than the copy"
+        info["copies"] = again.name, sent.is_copy(again), sent.is_copy(arm)
+        checks["the_copy_is_the_one_with_the_number"] = sent.is_copy(again) and not sent.is_copy(arm)
+        numbered = _props.block("Box.001", (0.1, 0.1, 0.1), (), (0,) * 6)
+        sent.owner(numbered)
+        twin = numbered.copy()  # Box.002
+        numbered.name = "Renamed too, and longer"
+        checks["also_when_it_had_one_itself"] = sent.is_copy(twin) and not sent.is_copy(numbered)
         arm.name = was
+        # two props saved at once, when the library has the first one's name from somebody else
+        shelf = os.path.join(tmp, "shelf")
+        os.makedirs(shelf)
+        props = module("props")
+        _props.block("Mug", (0.1, 0.1, 0.1), (), (0,) * 6)
+        props.export_props(bpy.context, [bpy.data.objects["Mug"]], shelf, os.path.join(tmp, "mug"), save_asset=True)
+        bpy.data.objects["Mug"].name = "Old mug"
+        for name in ("Mug", "Mug_2"):
+            _props.block(name, (0.1, 0.1, 0.1), (), (0,) * 6)
+        r = props.export_props(bpy.context, [bpy.data.objects[n] for n in ("Mug", "Mug_2")], shelf,
+                               os.path.join(tmp, "mugs"), save_asset=True)
+        saved_as = {a["target_label"]: os.path.basename(a["saved_path"]) for a in r["assets"]}
+        info["mugs"] = saved_as, sorted(files_under(shelf)), r["warnings"]
+        checks["each_prop_has_a_file"] = saved_as == {"Mug": "Mug_2.duf", "Mug_2": "Mug_2_2.duf"} and len(
+            files_under(shelf)) == 3
+        checks["said_of_the_one_in_the_way"] = [w for w in r["warnings"] if "library" in w] == [
+            "Mug: Daz's library has Mug from another figure or project, which stays as it is; this one is saved as Mug_2"]
         # the file is saved: its figure keeps the id (the import gave it, so the first save has it)
         mesh, arm = project(src)
         checks["given_by_the_import"] = arm.get(sent.OWNER, "").endswith(" " + was)

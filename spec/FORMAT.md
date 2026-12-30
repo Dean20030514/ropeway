@@ -597,6 +597,12 @@ An AssetEntry of `type` `clothing` lists it.
   figure that Ropeway made under the same node name, and gets its label. Ropeway's is one whose geometry is in
   `/data/<author>/Clothing/`, or one with the data item `RopewayClothing`, which the loader gives an item that was not
   saved, or that stays as fitted. Clothing of others with that name stays.
+- What hangs on the older item moves over before it is removed, which would take it along (root plan item 143,
+  `tests/daz/waiting_packages.dsa`): each child of the item or of one of its bones, with everything below it, goes to the
+  new item's bone of the same name with its own channels, keys, locks and limits as they are, or in place when the new
+  bone stands elsewhere; without such a bone it hangs on the item itself. The loader names what it could not keep where it
+  was (0.001 cm) and what has no bone. Every node property that names the older item or a bone of it (what is fitted to it,
+  its instances, what collides with it) names the new one. One undo puts all of it back.
 - Daz keeps the mesh of a file it loaded, in the next scene too, and gives it one more UV set each time the file is loaded:
   an item saved from it has two UV sets that go into one file, and comes back without its mesh (measured in Daz Studio
   6.26). The loader therefore merges a copy of `path` with a name of its own and deletes the copy.
@@ -921,7 +927,8 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   parent object (the importer parents objects as Daz did), changes over the frames; for a single pose, and an animation
   in which it stands still, when it is not where Daz Studio has it (root plan item 132): it was moved as a whole in
   Blender since it came or was last sent, which the importer and the exporter note on the armature, the figure's own
-  scale at its shape apart. They are measured with the
+  scale at its shape apart, or a package that Daz Studio has still to load moves it (root plan item 143: the new package may
+  take that one's place). They are measured with the
   figure's `Object.node` as imported; each frame's Euler triple is the one nearest the previous frame's. A figure
   imported without `Object.node` keeps its transform in Daz, with a warning.
 - The Daz loader sets Daz Studio's frame rate (`Scene.setTimeStep(4800 / fps)` ticks, rounded with a warning when not
@@ -1828,9 +1835,11 @@ project saved.
 
 - What it saves says who did, in `asset_info.ropeway_owner`: 32 hex digits the figure's armature (its mesh when it has
   none) or the prop got on its import or first export, noted on it as `dbb_owner` with the object's name, so that a copy
-  of the object gets digits of its own. For clothing, which Daz Studio saves, the exporter writes them into
+  of the object gets digits of its own: of those with the same digits the one with the noted name keeps them, else the one
+  whose name is not the noted one with another number. For clothing, which Daz Studio saves, the exporter writes them into
   `<content_dir>/data/<author>/Clothing/<file>/ropeway.json`.
-- A name is free when nothing of that name is there, or when all of it has the same owner. Otherwise it gets the first of
+- A name is free when nothing of that name is there, or when all of it has the same owner, and no other prop of the same
+  export takes it. Otherwise it gets the first of
   `_2`, `_3` and so on that is; a warning says so the first time. Clothing without a `ropeway.json` counts as another's.
   A morph that Daz Studio already has from this figure under its name ("Sculpts") keeps the name, also when its file is
   from before there were owners.

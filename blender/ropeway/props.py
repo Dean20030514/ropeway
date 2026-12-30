@@ -110,7 +110,7 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
         content_dir, package_dir = "", os.path.abspath(package_dir)
     warnings += [f"{o.name} went to Daz as a prop before: this is another one, the one there stays as it is"
                  for o in sent_before(meshes)]
-    stamp, taken, files, assets = time.strftime("%Y%m%d-%H%M%S"), set(), {}, []
+    stamp, taken, stored, files, assets = time.strftime("%Y%m%d-%H%M%S"), set(), set(), {}, []
 
     def free(text):
         base = name = exporter.safe_name(text)
@@ -150,10 +150,13 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
         if save_asset:
             owner = sent.owner(tree[0][0])
 
-            def place(n):
+            def in_library(n):
                 return os.path.join(content_dir, "Props", author, n + ".duf")
-            saved = place(exporter.library_name(names[0], lambda n: exporter.whose_files([place(n)], owner),
-                                                tree[0][0].name, warnings))
+
+            def whose(n):  # one that goes along may have taken a name that is not there yet
+                return "taken" if os.path.normcase(in_library(n)) in stored else exporter.whose_files([in_library(n)], owner)
+            saved = in_library(exporter.library_name(names[0], whose, tree[0][0].name, warnings))
+            stored.add(os.path.normcase(saved))
             info = {**data["asset_info"], "id": dson.content_asset_id(content_dir, saved)}
             files[saved] = exporter.signed({**data, "asset_info": info}, owner)
             saved = saved.replace("\\", "/")

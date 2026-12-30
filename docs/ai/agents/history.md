@@ -129,6 +129,7 @@
 - **第 140 项** 动画核对的上限改成 0.002 cm；iFacialMocap 的测试不再量真实时间。全文 `archive/plan-140.md`
 - **第 141 项** 没人用的代码、重复的检查和过时的话删掉；根 `AGENTS.md` 21,288 → 19,285 字节；实测精度挪到 `accuracy.md`。全文 `archive/plan-141.md`
 - **第 142 项** 一键发送不再把 Genesis 9 名字里带 `-` 的 13 个自带表情当成雕刻送回去。全文 `archive/plan-142.md`
+- **第 143 项** 互传的 8 处：连发两次时的位置、「Load All」各归各的人物、换衣服时保住挂在上面的东西、道具的文件名、复制品、同名物体、改名后的形态键、动态拓扑的提示。全文 `archive/plan-143.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

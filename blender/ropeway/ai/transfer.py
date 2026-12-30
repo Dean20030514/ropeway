@@ -412,7 +412,8 @@ def export_to_daz(call):
             folder = package_target(a.get("folder"), imported_package(mesh), name, content_dir)
             options = {"shape_keys": tuple(a.get("shape_keys", ())), "export_pose": bool(a.get("pose", False)),
                        "bake_detail": bool(a.get("bake_detail", False)), "map_size": a.get("map_size", 2048),
-                       "report": report, "waiting": link.waiting_files(link.mailbox_root())}
+                       "report": report, "waiting": link.waiting_files(link.mailbox_root()),
+                       "moved": link.moved_figures()}
             options.update((k, a[k]) for k in ("pose_name", "animation", "frame_start", "frame_end") if k in a)
             if cams:  # keyed over the pose's frames with animation
                 options["cameras"] = cams

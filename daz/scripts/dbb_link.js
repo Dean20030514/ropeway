@@ -513,7 +513,8 @@ function summary(r) {
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed
 // load is put back before the reply says so; when its figure was not in the scene (the plugin takes a package whenever
-// Daz Studio is idle) the package is kept for the user (`result.kept`, M20). `auto`: the plugin claimed it, not the user.
+// Daz Studio is idle) the package is kept for the user (`result.kept`, M20). `auto`: the user did not ask for this one
+// just now (the plugin claimed it, or it is one of several), so the figure's label comes before the selection.
 // Returns { reply, result, message } (result: loadPackage's report, or null when the request could not be read;
 // message: the reply's; reply: null when it could not be written, which changes nothing of what was loaded and is one
 // more of result's warnings).
@@ -584,10 +585,11 @@ function offers(rootPath, manifest) {
 }
 
 // Claim and load the request of `offer` (offers()), which the user was asked about, and never another one:
-// handleClaimed()'s answer, or { gone: why it was not loaded, for the user }.
-function loadOffered(rootPath, offer) {
+// handleClaimed()'s answer, or { gone: why it was not loaded, for the user }. `several`: it is one of those the user loads
+// at once, and what is selected may be for another of them.
+function loadOffered(rootPath, offer, several) {
     const claimed = claim(offer.path);
-    return claimed ? handleClaimed(rootPath, claimed)
+    return claimed ? handleClaimed(rootPath, claimed, several)
         : { gone: "The package is not waiting any more: another Daz Studio loaded it, or Blender took it back" };
 }
 

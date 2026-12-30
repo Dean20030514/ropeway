@@ -644,6 +644,13 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   with limits that are on (24 cm): Daz says nothing, compare `getWSTransform()` before and after.
 - **Genesis 9's PowerPose turns 17 hidden dials**, `powerpose_ctrl_*` in the group `/Hidden/PowerPose`, type
   `Modifier/Pose`; the `facs_bs_*` they drive keep 0 as their own value. A saved pose needs these dials.
+- **`removeNodeChild(node, false)` then `addNodeChild(node, false)`** leaves the node's channels, keys, locks and limits as
+  they are: from a bone to the bone of the same name on another garment of the same figure it stands where it stood, at
+  every frame (0 cm; root plan item 143, `tests/daz/waiting_packages.dsa`, run 20261230-001809-Waiting). Undo and redo of
+  that, with the garment removed in the same hold, give everything back. What names a node (an instance's target, Fit to, a
+  smoothing modifier's collision item) is a `DzNodeProperty` that can be found in a node's or modifier's properties and set.
+- `new DzMatrix3()` holds indeterminate numbers, `new DzMatrix3(true)` the identity. DAZ Script has no `DzTime`: times are
+  plain numbers.
 - `DzFileInfo.isWritable()` tells a read-only file, not one that another program holds: that one shows only when
   `DzFile.remove()` and `rename()` return false (run 20261229-141627-Probe121).
 - A child's own Translate is measured along the axes of the figure at rest, whatever the bone's own axes are: a node's

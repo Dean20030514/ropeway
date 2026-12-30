@@ -257,7 +257,7 @@ def _beside(context, snapshot, rigs):
     the ones that are new). One that others hang from stands for them all."""
     made = {o.session_uid: o for o in snapshot.new_ids() if isinstance(o, bpy.types.Object)}
     figures = {o.session_uid for r in rigs for o in (r, *r.children_recursive)}
-    before = [o for o in context.scene.objects if o.session_uid not in made]
+    before = [o for o in context.scene.objects if o.session_uid not in made and importer.from_daz(o)]
     twice, more = [], []
     for o in context.scene.objects:
         if o.session_uid not in made or o.session_uid in figures or o.parent is not None and o.parent.session_uid in made:

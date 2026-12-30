@@ -142,7 +142,7 @@
             if (opts.claimed) {
                 handled = link.handleClaimed(rootPath, opts.claimed, true);
             } else if (offer) {
-                handled = link.loadOffered(rootPath, offer);
+                handled = link.loadOffered(rootPath, offer, opts.offers.length > 1);
             } else if (opts.pending) {
                 handled = link.loadNewestPending(rootPath);
                 if (!handled) {

@@ -88,6 +88,14 @@ def mesh_faces(me):
     return [loops[s:s + t] for s, t in zip(starts, totals)]
 
 
+def check_topology_mode(obj):
+    """Raise dson.MorphMismatch while `obj` is sculpted with Dynamic Topology, which Blender says in Sculpt mode only."""
+    if getattr(obj, "use_dynamic_topology_sculpting", False):
+        raise dson.MorphMismatch(
+            f"{obj.name} uses Dynamic Topology sculpting, which adds and removes vertices. Turn it off and sculpt "
+            "on a shape key of the original mesh")
+
+
 def check_mesh(obj, bake_detail=False):
     """Raise dson.MorphMismatch when the mesh can no longer hold a morph of the Daz geometry (or, with bake_detail,
     take displacement maps for Daz's UVs)."""
@@ -100,10 +108,7 @@ def check_mesh(obj, bake_detail=False):
             raise dson.MorphMismatch(
                 f"{label} has a Multiresolution modifier: its sculpted detail is not in the shape keys. Turn on "
                 "\"Bake sculpted detail\" to send it as displacement maps, or sculpt on a shape key at the base level")
-    if getattr(obj, "use_dynamic_topology_sculpting", False):
-        raise dson.MorphMismatch(
-            f"{label} uses Dynamic Topology sculpting, which adds and removes vertices. Turn it off and sculpt "
-            "on a shape key of the original mesh")
+    check_topology_mode(obj)
     me = obj.data
     want = int(obj["dbb_vertex_count"])
     have = len(me.vertices)
@@ -585,11 +590,11 @@ def _same_matrix(a, b):
     return all(abs(a[i][j] - b[i][j]) <= (1e-3 if j == 3 else 1e-5) for i in range(4) for j in range(4))
 
 
-def _add_place(context, arm, formulas, frames, matrices):
+def _add_place(context, arm, formulas, frames, matrices, unanswered):
     """The figure node's channels into `frames`, of the figure_matrix of each, when they change or the figure stands
     elsewhere than in Daz Studio (importer.moved_in_blender). Returns the warnings."""
     moves = any(not _same_matrix(m, matrices[0]) for m in matrices[1:])
-    if not moves and not importer.moved_in_blender(context, arm):
+    if not moves and not importer.moved_in_blender(context, arm, unanswered):
         return []
     skeleton = _node_skeleton(arm)
     if skeleton is None:
@@ -616,7 +621,7 @@ def _add_place(context, arm, formulas, frames, matrices):
     return [] if moves else [f"{arm.name}: it was moved as a whole in Blender, so the pose moves it in Daz Studio too"]
 
 
-def pose_now(context, arm):
+def pose_now(context, arm, unanswered=False):
     """pose_animation of the current frame alone"""
     formulas = figure_formulas(arm)
     bones = pose_channels(context, arm)
@@ -624,11 +629,11 @@ def pose_now(context, arm):
     own, problem = own_channels(arm, formulas, bones)
     warnings += [problem] if problem else []
     frames = [{"bones": own, "morphs": values}]
-    warnings += _add_place(context, arm, formulas, frames, [figure_matrix(context, arm)])
+    warnings += _add_place(context, arm, formulas, frames, [figure_matrix(context, arm)], unanswered)
     return frames, [{"bones": bones}], warnings
 
 
-def pose_animation(context, arm, first, last):
+def pose_animation(context, arm, first, last, unanswered=False):
     """(frames for dson.animated_pose_duf, shown frames, warnings): the own values of the pose (own_channels), the
     sliders' own values and, when the armature object moves or was moved (_add_place), the figure node's channels at every
     frame from `first` to `last` (whatever moves the bones counts: keys, constraints, drivers, IK, another rig), and the
@@ -652,7 +657,7 @@ def pose_animation(context, arm, first, last):
             matrices.append(figure_matrix(context, arm))
     finally:
         scene.frame_set(keep[0], subframe=keep[1])
-    warnings += _add_place(context, arm, formulas, frames, matrices)
+    warnings += _add_place(context, arm, formulas, frames, matrices, unanswered)
     return frames, shown, warnings
 
 
@@ -815,12 +820,12 @@ def export_cameras(context, cameras, package_dir, **options):
 
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=None, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
-                report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None):
+                report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None, moved=()):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest). What is changed
     in Edit or Sculpt mode has to be in the mesh (edits_in_mesh).
     `group`: of the morphs' sliders in Daz Studio; None: the one each was last sent with, else DEFAULT_GROUP.
     `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
-    waiting_files). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
+    waiting_files). `moved`: the figures such packages move (link.moved_figures). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
     bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
     timeline (spec/FORMAT.md "Animation"). `cameras`: camera objects to send along (plan item 19.3), keyed over the
@@ -932,13 +937,13 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
         if arm is None:
             raise ExportError_(f"{mesh.name} has no armature to take a pose from")
         name, path = preset("Poses", safe_name(pose_name or f"{label} pose"), "animation" if animation else "pose")
-        asset_id = dson.content_asset_id(content_dir, path)
+        asset_id, unanswered = dson.content_asset_id(content_dir, path), arm.session_uid in moved
         if animation:
             scene = context.scene
             first, last = frame_range(scene, frame_start, frame_end)
             frames_out = list(range(first, last + 1))
             with posed(context, arm):
-                frames, shown, warnings = pose_animation(context, arm, first, last)
+                frames, shown, warnings = pose_animation(context, arm, first, last, unanswered)
             fps = scene_fps(scene)
             data = dson.animated_pose_duf(asset_id, frames, fps, first, author=author)
             timeline = {"fps": fps, "start_frame": first, "frame_count": len(frames),
@@ -947,7 +952,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
                 report["animation"] = dict(timeline, figure="figure" in frames[0])
         else:
             with posed(context, arm):
-                frames, shown, warnings = pose_now(context, arm)
+                frames, shown, warnings = pose_now(context, arm, unanswered)
             data = dson.pose_duf(asset_id, frames[0]["bones"], frames[0].get("figure"), frames[0]["morphs"], author=author)
         if report is not None:
             report["sliders"] = len(frames[0]["morphs"])
@@ -1016,8 +1021,6 @@ def export_to_daz(context, obj, content_dir, package_dir, basis_name="", **optio
     name it becomes in Blender (sculpts.BasisToKey; an export that fails leaves the Basis as it was). Returns a report
     dict."""
     mesh, _ = figure_parts(obj)
-    if (basis_name or options.get("shape_keys")) and getattr(mesh, "use_dynamic_topology_sculpting", False):
-        check_mesh(mesh)  # it says so in Sculpt mode only
     with edits_in_mesh(context):
         return _export_to_daz(context, obj, mesh, content_dir, package_dir, basis_name, options)
 

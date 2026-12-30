@@ -88,8 +88,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   `send_to_daz` (S18), so the server keeps reading requests and cancellations.
 - **S11 Instances.** App tools go to the program chosen with `use_instance` (a Codex chat's own choice, S19); without a choice, to the only fresh
   presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13,
-  with its `busy_reason`), or a program whose presence does not list the tool each give an `isError` result saying
-  what to do.
+  with its `busy_reason`: at once when it waits for the user, after up to 10 s when what it does ends by itself), or a
+  program whose presence does not list the tool each give an `isError` result saying what to do.
 - **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9); when
   the app has claimed it and its tool can stop (`_stop` in the tool's definition: `render_image`; Blender's stops
   only when it renders in a child Blender, B11), the server asks it to stop (M17); either way the call's response is suppressed (Claude Code drops a stdio connection that
@@ -99,22 +99,26 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   reuses its id keeps its own cancellation.
 - **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
   Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
-  `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result. JSON in a result is compact,
+  `ok` false, a timeout, an unclaimed, abandoned or unanswered request (M9, M10) give an `isError` result, which says
+  when nothing ran, and when the tool may have run although nobody can tell what it answered. JSON in a result is compact,
   with no space after `,` and `:`: the server's own results, the Blender side's and Daz's (`JSON.stringify`) alike.
   A message that quotes a name or a value it did not expect quotes it as JSON (`missing argument "pid"`).
 - **S14 Language.** Tool names, descriptions and `instructions` are English. Messages in results, which users read,
   are Simplified Chinese.
 - **S15 Content search.** `search_content` runs in the server, not in Daz Studio, whose main thread a walk through a
-  library would hold. It asks Daz Studio's `get_app_info` for `content_directories` (S11 applies to that call), walks
+  library would hold. It asks Daz Studio's `get_app_info` for `content_directories` (S11 applies to that call) and
+  remembers them: while that Daz Studio is busy (a render) it takes those of the last call, without waiting. It walks
   those that exist for `.duf` files, leaving out top-level `data` and `Runtime` folders and folders starting with `.`,
-  and keeps that list for 10 minutes per set of directories. A file matches when its path relative to its directory
+  and keeps that list for 10 minutes per set of directories; a search with nothing to show walks again, once, when the
+  list is older than 5 s: the file may have just been saved. A file matches when its path relative to its directory
   holds every word of `query`, ignoring case; matches are ordered by how many of the words are in the file name, then
   by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
   `kind` (the table `KINDS` in `crates/ropeway/src/content.rs`; `other` for the rest, none when the file names no type); a call
   opens at most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path`
   relative to its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
   (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
-  `directory` index only when there are several), and a note in Chinese when nothing matched, or when the 400 files
+  `directory` index only when there are several), and a note in Chinese when nothing matched, when names matched but
+  no file of the `kind` asked for (it names the kinds they are of, the most frequent first), or when the 400 files
   were opened before `max_results` were found (it asks for more words then); S20 applies. `previews`
   (0 to 12, default 0) adds the preview pictures beside the first files of the list, after the text: for each a text
   block with its place in the list, from 1, and its file name, then the PNG as it is, `X.tip.png` (256 pixels) before the
@@ -134,7 +138,9 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   sorted JSON) and the instance's pid, valid for 5 minutes, and answers (not as an error) `executed` false, the preview
   without the two keys, `confirm` (the token), `expires_in_s` and in `next` what to do: show the user, then call again
   with the same arguments and `confirm`. A call with `confirm` is checked by the server before anything is sent: a
-  token it does not hold (made up, or already tried: any try uses it up), an expired one, other arguments or another
+  token it does not hold (made up, or already tried: any try uses it up but one that no app got: no program, a busy one,
+  M13, or one that did not claim the request, M9; the result says that the token still holds), an expired one, other
+  arguments or another
   instance give an `isError` result. Otherwise the call goes to that instance with the arguments and `_confirmed` (the
   fingerprint), which models cannot send (S10: the schema has no such argument); the app works out the fingerprint
   again and refuses with `failed` when it differs, so a scene or file that changed after the preview is not touched.
@@ -148,7 +154,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   waiting up to the request's deadline (M8) and keeps the result in memory, images included (M12). `wait_for_job`, a
   tool of the server on both sides, takes `job` and `wait_s` (1 to 45, default 45: it must answer within the 60 s
   itself) and answers that call's own result, exactly as the call would have, or `running` again for the same job
-  when `wait_s` passes first; it never becomes a job itself. A result is taken once and kept for 30 minutes after
+  when `wait_s` passes first; it never becomes a job itself. A result is taken once (not by a call the client has
+  cancelled: nobody gets that answer) and kept for 30 minutes after
   the call ended; beyond 50 jobs the oldest finished go first. An unknown, expired or taken job gives an `isError`
   result. `wait_for_job` also takes `cancel` (default false): for a job whose tool can stop (S12) it
   asks the app to stop the request (M17) and then waits as usual, and while the app stops, `running` answers have
@@ -169,7 +176,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   its only fresh presence (`use_instance` chooses this server's own instance only); before the first step it must be
   listening, not busy (M13) and list the second tool, or nothing runs and the result says why. Each step sends the
   request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program. A failed
-  first step sends nothing to the other app; a failed second step gives an `isError` result with the package's
+  first step sends nothing to the other app; a failed second step (the other program may have become busy meanwhile)
+  gives an `isError` result with the package's
   manifest and how to retry the second tool alone. The result is one text block, a JSON object: `export` (the first
   result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
   both results name the transfer's version (`bridge_version`) and the two differ, also `note`, telling the user to
@@ -249,7 +257,8 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   refuses more). The client calls again with the same arguments, `requestState` and `inputResponses`; what S16 checks is
   checked again. An answer counts once and within 30 minutes; one the server does not hold, a late one and one for other
   arguments or another lease (S19) are `isError` results. The answers: accepted with `run` true, the call goes to the
-  app as a confirmed one and a note after the result says that the user agreed; accepted without it, declined, or
+  app as a confirmed one and a note after the result says that the user agreed (when no app got it, S16, the result has
+  a token for the same call instead: the client does not send the answer again); accepted without it, declined, or
   cancelled, nothing runs, and the result (`executed` false, `asked` the first three lines, `answer` `not_ticked`,
   `declined` or `closed`, and `next`) has no token. Anything but a ticked box within 1.5 s of the question means
   that the client answered by itself and nobody saw it (measured: 1 to 39 ms, reported up to 1.1 s; people from 1.8 s):

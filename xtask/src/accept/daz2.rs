@@ -120,7 +120,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     let (flags, timeout, then) = spec(mode);
     let tmp = util::TempDir::new("dbmcp-item2-").expect("a temporary folder");
     let job = tmp.path().join("job.json");
-    fs::write(&job, util::ascii_json(&json!({"mode": mode, "modalSeconds": 30, "pumpSeconds": 15}))).expect("job.json");
+    fs::write(&job, util::ascii_json(&json!({"mode": mode, "modalSeconds": 30, "pumpSeconds": 25}))).expect("job.json");
     let scene = util::root().join("tests").join("daz").join("item2_scene.dsa");
     let capital = format!("{}{}", mode[..1].to_uppercase(), &mode[1..]);
     let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
@@ -485,7 +485,8 @@ fn direct_requests(c: &mut DazCheck) {
     let (state, error) = match fate {
         Fate::Replied(reply) => ("replied", get(&reply, "error")),
         Fate::Unclaimed => ("unclaimed", Value::Null),
-        Fate::Gone => ("gone", Value::Null),
+        Fate::Gone { .. } => ("gone", Value::Null),
+        Fate::Unanswered => ("unanswered", Value::Null),
         Fate::Timeout => ("timeout", Value::Null),
         Fate::Cancelled { .. } => ("cancelled", Value::Null),
     };
@@ -575,14 +576,14 @@ var ok = rm.doRender(opts);
 
 fn render_while_calling(c: &mut DazCheck) {
     // rules D2 and M13: a tool that keeps Daz Studio's main thread (an Iray render) leaves the presence fresh
-    // and busy; a second call meanwhile is refused or withdrawn, never lost; Daz answers again afterwards
+    // and busy; a second call meanwhile waits for it, then runs or is refused, never lost; Daz answers again afterwards
     let image = c.run.join("render.png").display().to_string().replace('\\', "/");
     let code = RENDER.replace("@IMAGE@", &image);
     let mut updates: Vec<(f64, Value, Value)> = Vec::new();
     let mut busy_at: Option<f64> = None;
-    let mut second: Option<Value> = None;
     let check: &DazCheck = c;
-    let render = std::thread::scope(|s| {
+    let (render, second) = std::thread::scope(|s| {
+        let mut second = None;
         let thread = s.spawn(|| {
             let (r, seconds) = check.tool_with("run_daz_script", json!({"code": code}), 120.0);
             json!({"error": is_error(&r), "text": text_of(&r), "seconds": seconds})
@@ -596,14 +597,16 @@ fn render_while_calling(c: &mut DazCheck) {
                 if truthy(&p["busy"]) && busy_at.is_none() {
                     let at_s = t0.elapsed().as_secs_f64();
                     busy_at = Some(at_s);
-                    let (r, seconds) = check.tool("get_scene_summary", json!({"max_nodes": 5}));
-                    second = Some(json!({"error": is_error(&r), "text": clip(&text_of(&r), 200), "seconds": seconds,
-                        "at": round(at_s, 2)}));
+                    second = Some(s.spawn(move || {
+                        let (r, seconds) = check.tool("get_scene_summary", json!({"max_nodes": 5}));
+                        json!({"error": is_error(&r), "text": clip(&text_of(&r), 200), "seconds": seconds,
+                            "at": round(at_s, 2)})
+                    }));
                 }
             }
             sleep(0.05);
         }
-        thread.join().ok()
+        (thread.join().ok(), second.and_then(|t| t.join().ok()))
     });
     let gaps: Vec<f64> = updates.windows(2).map(|w| round(w[1].0 - w[0].0, 2)).collect();
     let largest = gaps.iter().copied().reduce(f64::max);
@@ -623,9 +626,10 @@ fn render_while_calling(c: &mut DazCheck) {
         json!(format!("busy after {} s; presence updates {}", shown(busy_at), updates.len())));
     c.check("presence stays fresh during the render (rule D2)", largest.is_none_or(|g| g < 7.0),
         json!(format!("largest gap {} s", shown(largest))));
-    c.check("a second call during the render is refused at once, not lost (rule M13)",
-        truthy(&get(&second, "error")) && py_str(&get(&second, "text")).contains("正忙")
-            && second.get("seconds").and_then(Value::as_f64).unwrap_or(99.0) < 3.0,
+    let refused = truthy(&get(&second, "error"));
+    c.check("a second call during the render waits up to 10 s for it, then runs or is refused, not lost (rule M13)",
+        (if refused { py_str(&get(&second, "text")).contains("正忙") } else { second.get("text").is_some() })
+            && second.get("seconds").and_then(Value::as_f64).unwrap_or(99.0) < 15.0,
         second.clone());
     c.check("the render call itself comes back (no deadlock)", render.is_some(), render.unwrap_or(Value::Null));
     let p = wait_until(|| c.idle(), 180.0, 0.1);
@@ -651,9 +655,9 @@ fn mode_cursor(c: &mut DazCheck) {
     let plain = json!({"presence_busy": plain_busy, "error": is_error(&r), "text": clip(&text_of(&r), 200), "seconds": seconds});
     c.data.insert("plain".into(), plain.clone());
     // a tool started from inside another script's processEvents: it must come back (no deadlock), as the
-    // presence said (not busy: it runs; busy: refused at once)
+    // presence said (not busy: it runs; busy: waited for, then refused)
     c.check("a call while another script pumps events comes back as the presence said (rule D2)",
-        seconds < 10.0 && is_error(&r) == plain_busy, plain);
+        seconds < 15.0 && is_error(&r) == plain_busy, plain);
     let pump = c.job.get("pumpSeconds").and_then(Value::as_f64).unwrap_or(15.0);
     let busy = wait_until(
         || if phase(c).as_deref() == Some("cursor") { c.presence().filter(|q| truthy(&q["busy"])) } else { None },
@@ -662,8 +666,8 @@ fn mode_cursor(c: &mut DazCheck) {
     let t = text_of(&r);
     let cursor = json!({"presence_busy": busy.is_some(), "error": is_error(&r), "text": clip(&t, 200), "seconds": seconds});
     c.data.insert("cursor".into(), cursor.clone());
-    c.check("the busy cursor makes the plugin busy (rule D2)",
-        !plain_busy && busy.is_some() && is_error(&r) && t.contains("正忙") && seconds < 3.0, cursor);
+    c.check("the busy cursor makes the plugin busy; the call waits 10 s for it (rules D2, M13)",
+        !plain_busy && busy.is_some() && is_error(&r) && t.contains("正忙") && (9.0..15.0).contains(&seconds), cursor);
     let (claimed, withdrawn) = unclaimed_request(c);
     c.check("a request is not claimed under the busy cursor (rule M13)", !claimed && withdrawn, json!([claimed, withdrawn]));
     let idle = wait_until(|| if phase(c).as_deref() == Some("done") { c.idle() } else { None }, pump + 30.0, 0.1);

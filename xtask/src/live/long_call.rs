@@ -53,8 +53,9 @@ pub fn long_render(client: &Client, check: &mut dyn FnMut(&str, bool, Value) -> 
     let (busy, busy_s) = client.tool_with(busy_probe, json!({}), 30.0, None);
     let busy_record = json!({"seconds": busy_s, "text": clip(&text_of(&busy), 300)});
     record.insert("busy".into(), busy_record.clone());
-    check(&format!("while the job runs {busy_probe} is told at once that the app is busy (rules M13, S11)"),
-        is_error(&busy) && text_of(&busy).contains("正忙") && busy_s < 5.0, busy_record);
+    check(&format!("while the job runs {busy_probe} waits 10 s for the app, then is told that it is busy and that \
+        nothing ran (rules M13, S11)"), is_error(&busy) && text_of(&busy).contains("正忙")
+            && text_of(&busy).contains("没有执行") && (9.0..15.0).contains(&busy_s), busy_record);
     let mut waits: Vec<Value> = Vec::new();
     let mut result = None;
     for i in 0..8 {

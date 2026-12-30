@@ -711,6 +711,93 @@ fn busy_reasons_of_every_kind() {
     assert_eq!((reason["text"].as_str().unwrap().chars().count(), reason["buttons"].as_array().unwrap().len()), (500, 10));
 }
 
+/// What a fake app says it is busy with, for the test to change; `wait_busy` or `wait_free` before the next call.
+fn switchable() -> (common::harness::BusyState, Arc<Mutex<Option<Value>>>) {
+    let reason: Arc<Mutex<Option<Value>>> = Arc::default();
+    let r = Arc::clone(&reason);
+    (Arc::new(move || r.lock().unwrap().clone().map_or(Busy::Free, Busy::Reason)), reason)
+}
+
+fn wait_free(h: &Harness, pid: i64) {
+    let free = || mailbox::listeners(&h.root, "daz", false).iter().any(|p| p["pid"] == pid && p["busy"] == false);
+    assert!(wait_for(Duration::from_secs(3), free), "pid {pid} never showed free");
+}
+
+#[test]
+fn a_program_busy_for_a_moment_is_waited_for() {
+    // rules M13 and S11: what passes by itself (another tool, the wait cursor, a progress bar, a render) is waited for,
+    // up to the claim timeout; what waits for the user is answered at once
+    let (busy, reason) = switchable();
+    let mut h = Harness::with(3.0, "daz", None);
+    h.app(AppOpts { pid: 1, busy: Some(busy), tools: Some(vec![("get_app_info", handler(|_| text("here")))]), ..Default::default() });
+    for (id, kind) in (1..).zip(["tool", "cursor", "progress", "loading", "render", "bake"]) {
+        *reason.lock().unwrap() = Some(json!({"kind": kind}));
+        wait_busy(&h, 1);
+        let r = Arc::clone(&reason);
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            *r.lock().unwrap() = None;
+        });
+        let r = h.tool("get_app_info", json!({}), id);
+        ends.join().unwrap();
+        assert_eq!((ok(&r), text_of(&r).as_str()), (true, "here"), "{kind}");
+        wait_free(&h, 1);
+    }
+    for (id, kind) in (20..).zip(["dialog", "modal_operator", "popup"]) {
+        *reason.lock().unwrap() = Some(json!({"kind": kind}));
+        wait_busy(&h, 1);
+        let t0 = Instant::now();
+        let r = h.tool("get_app_info", json!({}), id);
+        assert!(t0.elapsed() < Duration::from_millis(1500), "{kind}: {:?}", t0.elapsed());
+        assert!(is_error(&r) && text_of(&r).contains("没有执行") && !text_of(&r).contains("已经等了"), "{}", text_of(&r));
+    }
+    // still busy after that time: said with how long it waited, and that nothing was sent
+    let mut h = Harness::with(0.5, "daz", None);
+    h.write_presence(9, Some(json!({"kind": "progress"})));
+    let t0 = Instant::now();
+    let r = h.tool("get_app_info", json!({}), 30);
+    assert!(t0.elapsed() >= Duration::from_millis(500), "{:?}", t0.elapsed());
+    for words in ["DAZ Studio（pid 9） 正忙：有进度条在走", "已经等了 0.5 秒", "请求没有发出，没有执行", "可以原样再调用一次"] {
+        assert!(is_error(&r) && text_of(&r).contains(words), "{words}: {}", text_of(&r));
+    }
+    // a client that cancels the call meanwhile ends the wait: nothing is sent when the program is free again
+    let mut h = Harness::with(4.0, "daz", None);
+    let (busy, reason) = switchable();
+    let ran = Arc::new(AtomicUsize::new(0));
+    let r = Arc::clone(&ran);
+    let count = handler(move |_| {
+        r.fetch_add(1, Ordering::SeqCst);
+        text("here")
+    });
+    h.app(AppOpts { busy: Some(busy), ..with_tools(1, vec![("get_app_info", count)]) });
+    *reason.lock().unwrap() = Some(json!({"kind": "tool"}));
+    wait_busy(&h, 1);
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": 31, "method": "tools/call",
+        "params": {"name": "get_app_info", "arguments": {}}}));
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 31}}));
+    assert!(h.maybe_response(&json!(31), Duration::from_millis(100)).is_none());
+    *reason.lock().unwrap() = None;
+    wait_free(&h, 1);
+    assert!(h.maybe_response(&json!(31), Duration::from_millis(600)).is_none());
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+#[test]
+fn a_program_that_leaves_no_reply() {
+    // rule S13 (with M9, M11): the app is done with the request and could not write its reply (its disk is full): said at
+    // once, with what that means
+    let mut h = Harness::with(10.0, "daz", None);
+    let spoil = handler(|call| {
+        std::fs::write(call.root.join("replies"), "a file where the folder belongs").unwrap();
+        text("done")
+    });
+    h.app(with_tools(4242, vec![("get_app_info", spoil)]));
+    let r = h.tool("get_app_info", json!({}), 1);
+    assert!(is_error(&r), "{r}");
+    for words in ["没有留下回执", "磁盘", "可能已经执行"] {
+        assert!(text_of(&r).contains(words), "{words}: {}", text_of(&r));
+    }
+}
+
 #[test]
 fn unclaimed_request_says_why() {
     // rule M13: a dialog that came up after the request was sent: the withdrawn call says what is waiting
@@ -866,6 +953,39 @@ fn search_content() {
 }
 
 #[test]
+fn searching_while_daz_studio_renders() {
+    // rule S15: the search runs in the server; once Daz Studio has said where its content is, it need not be free
+    let lib = common::TempDir::new("dbmcp-busy-");
+    let put = |rel: &str, kind: &str| {
+        let path = lib.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, json!({"asset_info": {"type": kind}}).to_string()).unwrap();
+    };
+    put("People/Red Coat.duf", "scene_subset");
+    put("People/Red Coat Mat.duf", "preset_material");
+    let (busy, reason) = switchable();
+    let info = json!({"content_directories": [lib.path()]}).to_string();
+    let mut h = Harness::with(0.5, "daz", None);
+    h.app(AppOpts { pid: 1, busy: Some(busy), tools: Some(vec![("get_app_info", handler(move |_| text(info.clone())))]), ..Default::default() });
+    *reason.lock().unwrap() = Some(json!({"kind": "render"}));
+    wait_busy(&h, 1);
+    let r = h.tool("search_content", json!({"query": "coat"}), 1); // it never said where: as any other tool
+    assert!(is_error(&r) && text_of(&r).contains("正在渲染"), "{}", text_of(&r));
+    *reason.lock().unwrap() = None;
+    wait_free(&h, 1);
+    assert_eq!(parsed(&text_of(&h.tool("search_content", json!({"query": "coat"}), 2)))["matched"], 2);
+    *reason.lock().unwrap() = Some(json!({"kind": "render"}));
+    wait_busy(&h, 1);
+    let t0 = Instant::now();
+    let r = h.tool("search_content", json!({"query": "red coat", "kind": "prop"}), 3);
+    assert!(t0.elapsed() < Duration::from_millis(450), "{:?}", t0.elapsed()); // it does not wait either
+    assert_eq!(parsed(&text_of(&r))["results"], json!([{"path": "/People/Red Coat.duf", "kind": "prop"}]));
+    // names that match but none of the kind: which kinds they are, so that the model drops the kind, not the words
+    let note = parsed(&text_of(&h.tool("search_content", json!({"query": "red coat", "kind": "wearable"}), 4)))["note"].clone();
+    assert_eq!(note, "名字符合的有 2 个文件，但没有 wearable 类的，它们是 prop、material。去掉 kind 或换成其中一类再找。");
+}
+
+#[test]
 fn long_calls() {
     // rule S17: a call still running after detach_s is answered with a job; wait_for_job gives its result once
     let nap = handler(|call| {
@@ -939,6 +1059,35 @@ fn long_calls() {
     h.server.clear_out();
     assert_eq!(text_of(&h.tool("nap", json!({"seconds": 0.45}), 12)), "slept");
     assert!(!h.server.out().iter().any(|m| m["method"] == "notifications/progress"));
+}
+
+#[test]
+fn a_cancelled_wait_leaves_the_result() {
+    // rule S17: the client cancelled wait_for_job just as the job ended: nobody gets that answer, so the result stays
+    let go = Arc::new(AtomicUsize::new(0));
+    let g = Arc::clone(&go);
+    let held = handler(move |call| {
+        let round = call.arguments["seconds"].as_u64().unwrap() as usize;
+        while g.load(Ordering::SeqCst) < round {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        text(format!("round {round}"))
+    });
+    let mut h = Harness::with(10.0, "daz", None);
+    h.server.set_detach_s(0.1);
+    h.app(with_tools(4242, vec![("nap", held)]));
+    for round in 1..=8 {
+        let job = parsed(&text_of(&h.tool("nap", json!({"seconds": round}), format!("n{round}"))))["job"].clone();
+        let id = format!("w{round}");
+        h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "wait_for_job", "arguments": {"job": job, "wait_s": 5}}}));
+        std::thread::sleep(Duration::from_millis(30));
+        h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}}));
+        go.store(round, Ordering::SeqCst); // ends before the wait looks at the cancellation again
+        assert!(h.maybe_response(&json!(id), Duration::from_millis(200)).is_none());
+        let r = h.tool("wait_for_job", json!({"job": job, "wait_s": 5}), format!("x{round}"));
+        assert_eq!(text_of(&r), format!("round {round}"));
+    }
 }
 
 #[test]
@@ -1276,6 +1425,64 @@ fn confirmation() {
     let r = h.tool("zap", json!({"target": "new"}), 15); // nothing to overwrite: runs at once, no token
     assert_eq!(parsed(&text_of(&r)), json!({"deleted": "new"}));
     assert_eq!(done(), ["a", "new"]);
+}
+
+#[test]
+fn consent_outlives_a_call_that_never_started() {
+    // rules S16 and S24: the program was busy, or gone, when the confirmed call came: nothing ran, so the user's yes
+    // still holds: the same token, and for a form (whose answer the client will not send again) a token of its own
+    let (delete, seen) = deleter();
+    let (busy, reason) = switchable();
+    let app = || AppOpts { pid: 4242, busy: Some(busy.clone()), tools: Some(vec![("delete_nodes", delete.clone())]), ..Default::default() };
+    let mut h = Harness::with(0.3, "daz", None);
+    let first = h.app(app());
+    let done = || seen.lock().unwrap().done.clone();
+    let token = parsed(&text_of(&h.tool("delete_nodes", json!({"nodes": ["Lamp"]}), "a1")))["confirm"].clone();
+    let confirmed = json!({"nodes": ["Lamp"], "confirm": token});
+    for (n, kind) in ["dialog", "render"].into_iter().enumerate() {
+        *reason.lock().unwrap() = Some(json!({"kind": kind}));
+        wait_busy(&h, 4242);
+        let r = h.tool("delete_nodes", confirmed.clone(), format!("a2{n}"));
+        assert!(is_error(&r) && text_of(&r).contains("正忙") && text_of(&r).contains("确认令牌还有效"), "{}", text_of(&r));
+        *reason.lock().unwrap() = None;
+        wait_free(&h, 4242);
+    }
+    h.apps[first].stop();
+    let r = h.tool("delete_nodes", confirmed.clone(), "a3");
+    assert!(is_error(&r) && text_of(&r).contains("没有找到正在监听") && text_of(&r).contains("确认令牌还有效"), "{}", text_of(&r));
+    h.app(app());
+    assert_eq!(done(), Vec::<String>::new());
+    let r = h.tool("delete_nodes", confirmed.clone(), "a4");
+    assert_eq!(parsed(&blocks(&r)[0]), json!({"deleted": ["Lamp"]}), "{r}");
+    assert!(text_of(&h.tool("delete_nodes", confirmed, "a5")).contains("无效或已经用过")); // it ran: used up
+    assert_eq!(done(), ["Lamp"]);
+
+    let form = json!({"form": {}});
+    let yes = json!({"action": "accept", "content": {"run": true}});
+    let state = asked(&deletes(&mut h, "Chair", &form, json!({}), "b1", None));
+    *reason.lock().unwrap() = Some(json!({"kind": "dialog"}));
+    wait_busy(&h, 4242);
+    let r = deletes(&mut h, "Chair", &form, answers(&state, yes.clone()), "b2", None);
+    let said = text_of(&r);
+    assert!(is_error(&r) && said.contains("正忙") && said.contains("用户已经在表单里同意") && !said.contains("执行之前"), "{said}");
+    let token = said.split("confirm（").nth(1).and_then(|rest| rest.split('）').next()).expect("a token").to_string();
+    *reason.lock().unwrap() = None;
+    wait_free(&h, 4242);
+    assert_eq!(done(), ["Lamp"]);
+    let r = h.tool("delete_nodes", json!({"nodes": ["Table"], "confirm": token}), "b3"); // for these arguments only
+    assert!(is_error(&r) && text_of(&r).contains("参数和预览时不同"), "{}", text_of(&r));
+    let state = asked(&deletes(&mut h, "Chair", &form, json!({}), "b4", None));
+    *reason.lock().unwrap() = Some(json!({"kind": "dialog"}));
+    wait_busy(&h, 4242);
+    let said = text_of(&deletes(&mut h, "Chair", &form, answers(&state, yes.clone()), "b5", None));
+    let token = said.split("confirm（").nth(1).and_then(|rest| rest.split('）').next()).expect("a token").to_string();
+    *reason.lock().unwrap() = None;
+    wait_free(&h, 4242);
+    let r = h.tool("delete_nodes", json!({"nodes": ["Chair"], "confirm": token}), "b6");
+    assert_eq!(parsed(&text_of(&r)), json!({"deleted": ["Chair"]}));
+    let r = deletes(&mut h, "Chair", &form, answers(&state, yes), "b7", None); // the form itself counts once
+    assert!(is_error(&r) && text_of(&r).contains("已经失效"), "{r}");
+    assert_eq!(done(), ["Lamp", "Chair"]);
 }
 
 /// A confirmable Daz tool as the plugin's delete_nodes answers it (D16), and what it saw.

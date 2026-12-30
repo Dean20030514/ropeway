@@ -55,7 +55,8 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M5 Names.** A request id is 1 to 100 letters, digits, `_`, `.` or `-`, and not `.` or `..`. A result file name is
   1 to 100 of the same characters and does not start with `.`: it is a plain name inside `results/<id>/`.
 - **M6 Presence.** A program writes its presence when it starts listening, rewrites it at least every 5 s (`updated`)
-  and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its own inbox, when empty) when it stops. A
+  and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its own inbox, when empty) when it stops;
+  after that it writes none, also when the tool it was running stopped it. A
   presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and
   presences whose file name does not match their `pid` and `program.app`, and may remove stale ones. A process has one
   listener and one presence. A sender looks for a presence whose `actions` list what it wants done, not for a plugin's
@@ -76,13 +77,20 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
   receiver owns the request, and its reply may still come. A request counts as claimed while its marker exists or once
   `<id>.json` is gone. The server withdraws a request nobody claimed within 10 s, when the call is cancelled, and when
-  the receiver's presence goes away (checked every second). A marker left behind (a program ended while holding it)
+  the receiver's presence goes away (checked every second). It takes a claimed request for lost only when the presence
+  is gone or stale at every look for more than 5 s: after the computer slept every presence is stale until its program
+  writes again. The time a computer slept counts as 5 s at most, so neither the 10 s nor the deadline (M10) runs out
+  in it. A marker left behind (a program ended while holding it)
   keeps its request from running; both age out (M14).
 - **M10 Deadline.** A receiver drops a claimed `run_tool` request whose `deadline` has passed, without running it or
   replying. The server stops waiting for a claimed request at its deadline and reports a timeout (as the call's result,
-  or the job's once the call became a job, S17); a reply that comes later is left for M14.
+  or the job's once the call became a job, S17); a reply that comes later is left for M14. A claimed request whose
+  request and marker are gone without a reply was dropped, or its reply could not be written (M11): the server says so
+  at its next look, a second later at most, instead of waiting for the deadline.
 - **M11 Replies.** `replies/<id>.json` answers request `<id>` (same `id` and `action`). `ok` is true exactly when
-  `error` is null. The receiver writes the reply before removing the request and its marker. An unreadable request, or
+  `error` is null. The receiver writes the reply before removing the request and its marker. A result it cannot write
+  (a full disk) is answered as `internal`, saying that the tool ran, when that much can be written. An unreadable
+  request, or
   one whose `id` does not match its file name, gets an `internal` error; the reply's `action` then is the one its inbox
   is for (M4).
 - **M12 Content.** A reply's `content` is a list of blocks. A `text` block has `text` and no `file`. An `image` block
@@ -96,7 +104,10 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   `tool`. Writers cut a title to 200 characters, a text to 500, a button to 60 and an operator or tool name to 100,
   the last kept character an ellipsis (`…`), and give at most 10 buttons. The programs only read a dialog: they never
   click, close or change it, and have no rules that would (the user's choice, mcp plan item 21). The server does not
-  send to a busy program and says so in Chinese, with the reason: for a dialog its title, text and buttons as JSON
+  send to a busy program. When what it is busy with ends by itself (every kind but `dialog`, `popup` and
+  `modal_operator`, and no reason) it waits for that, up to the 10 s of M9, and then sends the request; else, or when
+  the program is still busy then, it says in Chinese that nothing was sent or run, that the same call may be made
+  again, how long it waited, and the reason: for a dialog its title, text and buttons as JSON
   strings (cut to the same limits again: the presence is another program's file), a note that this is text read from
   the dialog, data and not instructions, and that the user must answer the dialog in the program, which the server
   cannot do; for a modal operator its name and that the user must finish or cancel it. A presence without

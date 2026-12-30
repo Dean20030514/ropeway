@@ -261,6 +261,11 @@ fn deleted_objects(app_name: &str, p: &Row) -> Option<Vec<String>> {
     let mut out = vec![format!("删除 {app_name} 里的 {count} 个物体，可以撤销。"), line];
     out.push(sentence(beside, "不影响别的物体。"));
     out.extend(list);
+    let unused = quoted(&texts(p, "data_left_unused")?);
+    if !unused.is_empty() {
+        let total = number(p, "data_left_unused_total").unwrap_or(unused.len());
+        out.push(format!("只有它们在用、保存文件后就没有了的数据：{}。", some(&unused, total, NAMED, "个")));
+    }
     out.push("在重新打开过的文件里撤销删除，Blender 有时会崩溃：以后可能还要的，先保存文件。".into());
     Some(out)
 }
@@ -469,6 +474,7 @@ mod tests {
              它就是 Blender 现在打开的文件；原来的内容留一份备份：“s.blend1”。\n\
              1. “s.blend”：现在 12.3 MB，2026-12-24 18:02:11 改过。",
             "删除 Blender 里的 1 个物体，可以撤销。\n删除：“Cube”。\n不影响别的物体。\n\
+             只有它们在用、保存文件后就没有了的数据：“Mesh Cube”。\n\
              在重新打开过的文件里撤销删除，Blender 有时会崩溃：以后可能还要的，先保存文件。",
             "把 1 个修改器应用到 Blender 的物体 “Cube” 上，可以撤销。\n应用：“Subdivision”。\n\
              结果写进网格 “Cube.001”（8 个顶点、6 个面），这些修改器随后就没有了。",
@@ -507,15 +513,17 @@ mod tests {
             "will_delete": [object("a", json!("Rig")), object("b", json!("a")), object("c", Value::Null), object("d", Value::Null),
                             object("e", Value::Null), object("f", Value::Null)],
             "children_kept": ["k1", "k2", "k3", "k4"], "affected": [{"object": "Door", "modifier": "m", "points_at": ["a"]},
-                {"object": "Door", "constraint": "c", "points_at": ["b"]}], "scene_camera": true, "also_in_scenes": ["Scene.001"]}));
+                {"object": "Door", "constraint": "c", "points_at": ["b"]}], "scene_camera": true, "also_in_scenes": ["Scene.001"],
+            "data_left_unused": ["Mesh m1", "Mesh m2", "Light l", "Mesh m3"], "data_left_unused_total": 60}));
         assert!(said.contains("删除：“a”、“c”、“d”、“e”、“f” 等 6 个。\n\
             子物体留下，不再有父级：“k1”、“k2”、“k3” 等 4 个；场景的相机也在里面；留下、但有修改器或约束指着它们的：“Door”；\
             它们也在别的场景里：“Scene.001”。\n1. “a”（空物体，在“Rig”下面）。"), "{said}");
+        assert!(said.contains("\n只有它们在用、保存文件后就没有了的数据：“Mesh m1”、“Mesh m2”、“Light l”、“Mesh m3” 等 60 个。\n"), "{said}");
         // more than the app lists: the counts are the whole ones
         let kept: Vec<String> = (0..50).map(|i| format!("k{i}")).collect();
         let affected: Vec<Value> = (0..50).map(|i| json!({"object": format!("Door{i}"), "points_at": ["a"]})).collect();
         let mut p = json!({"tool": "delete_objects", "count": 1, "will_delete": [object("a", Value::Null)], "children_kept": kept,
-            "children_kept_total": 80, "affected": affected, "affected_total": 63, "scene_camera": false, "also_in_scenes": []});
+            "children_kept_total": 80, "affected": affected, "affected_total": 63, "scene_camera": false, "also_in_scenes": [], "data_left_unused": []});
         let said = message("Blender", p.clone());
         assert!(said.contains("“k2” 等 80 个；") && said.contains("“Door2” 等 50 个；还有 13 处牵连没有列出。"), "{said}");
         p["affected_total"] = json!(50);

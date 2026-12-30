@@ -464,7 +464,11 @@ pub fn other_versions(found: &[Value], mine: &str) -> Vec<String> {
 
 /// Whether the program `app`-`pid` takes tool calls now (M6).
 pub fn is_listening(root: &Path, app: &str, pid: i64) -> bool {
-    listeners(root, app, false).iter().any(|p| p["pid"].as_i64() == Some(pid))
+    is_listening_at(root, app, pid, now())
+}
+
+fn is_listening_at(root: &Path, app: &str, pid: i64, now: f64) -> bool {
+    listeners_at(root, app, records::RUN_TOOL, now, false).iter().any(|p| p["pid"].as_i64() == Some(pid))
 }
 
 /// Write a request for the program `app`-`pid` (M8). Returns it.
@@ -663,10 +667,13 @@ pub enum Fate {
     Replied(Value),
     /// nobody claimed it within the claim timeout; it was withdrawn
     Unclaimed,
-    /// the receiver's presence went away (withdrawn if still unclaimed)
-    Gone,
+    /// the receiver's presence went away: withdrawn when still unclaimed, else (`claimed`) it stayed away for longer than
+    /// it takes to write it again after the computer slept
+    Gone { claimed: bool },
     /// claimed, but no reply within the timeout
     Timeout,
+    /// the receiver is done with it and left no reply: it could not write one, or dropped the request
+    Unanswered,
     /// `cancelled()` became true: withdrawn when still unclaimed, else (`claimed`) it may still be running
     Cancelled { claimed: bool },
 }
@@ -683,12 +690,27 @@ pub fn wait(
     cancelled: &dyn Fn() -> bool,
     poll: f64,
 ) -> Result<Fate, MailboxError> {
-    wait_with(root, app, pid, request_id, timeout_s, claim_timeout, cancelled, poll, &withdraw)
+    let start = Instant::now();
+    let clock = Clock {
+        elapsed: &|| start.elapsed().as_secs_f64(),
+        now: &now,
+        sleep: &|s| sleep(Duration::from_secs_f64(s)),
+    };
+    wait_with(root, app, pid, request_id, timeout_s, claim_timeout, cancelled, poll, &withdraw, &clock)
 }
 
 pub(crate) type Withdraw = dyn Fn(&Path, &str, i64, &str) -> bool;
 
-/// `wait` with the given withdrawal (the tests' negative controls give one that never withdraws).
+/// The time a wait goes by; the tests turn their own.
+pub(crate) struct Clock<'a> {
+    /// seconds since the wait began
+    pub elapsed: &'a dyn Fn() -> f64,
+    /// seconds since the epoch, for the presences' age
+    pub now: &'a dyn Fn() -> f64,
+    pub sleep: &'a dyn Fn(f64),
+}
+
+/// `wait` with the given withdrawal (the tests' negative controls give one that never withdraws) and clock.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wait_with(
     root: &Path,
@@ -700,15 +722,20 @@ pub(crate) fn wait_with(
     cancelled: &dyn Fn() -> bool,
     poll: f64,
     withdraw: &Withdraw,
+    clock: &Clock<'_>,
 ) -> Result<Fate, MailboxError> {
-    let start = Instant::now();
     let mut claimed = false;
     let mut next_check = GONE_CHECK_S;
+    let mut missed: Option<f64> = None; // when the presence was first found missing, for a claimed request
+    let (mut t, mut last) = (0.0, 0.0);
     loop {
         if let Some(reply) = take_reply(root, request_id)? {
             return Ok(Fate::Replied(reply));
         }
-        let t = start.elapsed().as_secs_f64();
+        // the time waited: a computer that slept counts as one refresh interval, the program slept too
+        let elapsed = (clock.elapsed)();
+        t += (elapsed - last).min(REFRESH_S);
+        last = elapsed;
         if !claimed {
             claimed = is_claimed(root, app, pid, request_id);
         }
@@ -731,17 +758,23 @@ pub(crate) fn wait_with(
         }
         if t >= next_check {
             next_check = t + GONE_CHECK_S;
-            if !is_listening(root, app, pid) {
-                if let Some(reply) = take_reply(root, request_id)? {
-                    return Ok(Fate::Replied(reply));
-                }
-                if !claimed {
-                    withdraw(root, app, pid, request_id);
-                }
-                return Ok(Fate::Gone);
+            let request = request_path(root, app, pid, request_id);
+            let listening = is_listening_at(root, app, pid, (clock.now)());
+            let ended = if claimed && !request.exists() && !marker_path(&request).exists() {
+                Some(Fate::Unanswered)
+            } else if listening {
+                missed = None;
+                None
+            } else if !claimed {
+                Some(Fate::Gone { claimed: !withdraw(root, app, pid, request_id) })
+            } else {
+                (t - *missed.get_or_insert(t) > REFRESH_S).then_some(Fate::Gone { claimed })
+            };
+            if let Some(fate) = ended {
+                return Ok(take_reply(root, request_id)?.map_or(fate, Fate::Replied));
             }
         }
-        sleep(Duration::from_secs_f64(poll));
+        (clock.sleep)(poll);
     }
 }
 

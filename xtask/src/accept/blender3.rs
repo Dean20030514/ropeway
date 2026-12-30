@@ -245,14 +245,16 @@ fn python_checks(run: &mut Run, client: &Client, inst: &Instance, truth: &Value)
         is_error(&r) && text_of(&r).contains("SystemExit") && !is_error(&r2), json!(clip(&text_of(&r), 300)));
 
     let (r, _) = client.tool("run_blender_python", json!({"code": RENDER}));
-    let (r2, _) = client.tool("get_app_info", json!({}));
-    let busy_now = is_error(&r2) && text_of(&r2).contains("正忙");
+    let busy_now = inst.busy_is(true);
+    let (r2, waited_s) = client.tool("get_app_info", json!({})); // the render ends after 3 s: waited for, then run
     let idle = wait_until(|| inst.busy_is(false).then_some(()), 60.0, 0.25).is_some();
     let (r3, _) = client.tool("get_app_info", json!({}));
     let state = if idle { String::new() } else { status(inst) };
-    let detail = format!("{} / {} / idle {} {state}", clip(&text_of(&r), 100), clip(&text_of(&r2), 200), py_bool(idle));
-    run.check(&format!("Blender {v}: a render a tool started shows as busy at once, then Blender answers again \
-        (rules B2 and M13)"), !is_error(&r) && busy_now && idle && !is_error(&r3), json!(detail));
+    let detail = format!("{} / busy {}, waited {waited_s} s: {} / idle {} {state}", clip(&text_of(&r), 100),
+        py_bool(busy_now), clip(&text_of(&r2), 200), py_bool(idle));
+    run.check(&format!("Blender {v}: a render a tool started shows as busy at once, the next call waits for it, and \
+        Blender answers again (rules B2 and M13)"),
+        !is_error(&r) && busy_now && !is_error(&r2) && waited_s < 12.0 && idle && !is_error(&r3), json!(detail));
 }
 
 fn instance_checks(run: &mut Run, client: &Client, inst: &Instance) {

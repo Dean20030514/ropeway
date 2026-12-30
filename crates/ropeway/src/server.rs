@@ -57,6 +57,8 @@ pub const PROGRESS_EVERY_S: f64 = 5.0; // S17
 const JOB_TTL_S: f64 = 1800.0; // S17: a finished job's result is kept this long
 const MAX_JOBS: usize = 50;
 const MAX_TOLD: usize = 100; // S21: instances remembered as told of another plugin version
+const BUSY_POLL_S: f64 = 0.25; // M13: a busy program writes its presence once a second and when that ends
+const NOT_RUN: &str = "没有执行。"; // how a call ends that no app got
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what crates/ropeway/tests/server.rs sets on the server
 
@@ -103,6 +105,8 @@ impl From<RpcError> for Stop {
 /// How a tool call fails: a message for the model (`isError` result), or an internal error.
 enum Fail {
     Tool(String),
+    /// as Tool, before any app took the request: nothing ran, and a confirmation still holds (S16, S24)
+    Unsent(String),
     Internal(String, String),
 }
 
@@ -114,6 +118,10 @@ impl From<MailboxError> for Fail {
 
 fn tool_fail(message: impl Into<String>) -> Fail {
     Fail::Tool(message.into())
+}
+
+fn unsent(message: impl Into<String>) -> Fail {
+    Fail::Unsent(message.into())
 }
 
 /// A set-once flag that threads can wait on: Python's threading.Event.
@@ -215,6 +223,7 @@ struct State {
     leases: Vec<(String, Option<i64>)>,
     seen: Vec<(Option<String>, i64, String)>, // S21: per lease (None: none), the pid and `started` its last call used
     told: Vec<String>,                        // S21: the instances ("<pid> <started>") told of another plugin version
+    content: Option<(i64, Vec<String>)>,      // S15: the pid that reported its content directories last, and those
 }
 
 struct Settings {
@@ -289,7 +298,6 @@ fn failure(message: impl Into<String>) -> Value {
     json!({"content": [{"type": "text", "text": message.into()}], "isError": true})
 }
 
-/// A successful tool result carrying `data` as one JSON text block.
 /// Rule S20: the JSON objects among an app's text blocks without what goes without saying.
 fn leaned(mut blocks: Vec<Value>) -> Vec<Value> {
     for b in blocks.iter_mut().filter(|b| b["type"] == "text") {
@@ -300,6 +308,7 @@ fn leaned(mut blocks: Vec<Value>) -> Vec<Value> {
     blocks
 }
 
+/// A successful tool result carrying `data` as one JSON text block.
 fn json_result(data: &Value) -> Value {
     json!({"content": [{"type": "text", "text": data.to_string()}], "isError": false})
 }
@@ -336,7 +345,7 @@ fn failed(result: Result<Value, Fail>) -> Result<Result<Value, String>, Fail> {
     match result {
         Ok(r) if r["isError"] == json!(true) => Ok(Err(text_of(&r))),
         Ok(r) => Ok(Ok(r)),
-        Err(Fail::Tool(e)) => Ok(Err(e)),
+        Err(Fail::Tool(e) | Fail::Unsent(e)) => Ok(Err(e)),
         Err(e) => Err(e),
     }
 }
@@ -360,17 +369,10 @@ fn pick(live: Vec<Value>, pid: Option<i64>) -> Result<Value, Pick> {
     }
 }
 
-/// Rules M13, S11: `instance` of `app_name` can take `tool` now (not busy, and its plugin has it); else why not, and
-/// then `end`.
-fn ready(instance: &Value, app_name: &str, tool: &str, end: &str) -> Result<(), Fail> {
-    let who = format!("{app_name}（pid {}）", plain(&instance["pid"]));
-    if instance["busy"] == json!(true) {
-        return Err(tool_fail(format!("{who} {}{end}", busy_text(instance, app_name))));
-    }
-    if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == tool)) {
-        return Err(tool_fail(format!("{who} 的插件没有工具 {tool}，请更新插件。{end}")));
-    }
-    Ok(())
+/// M13: whether what keeps the program busy ends by itself; a dialog, a menu and a modal operator wait for the user.
+fn passes(instance: &Value) -> bool {
+    let reason = mailbox::busy_reason(instance.get("busy_reason"));
+    !matches!(reason.as_ref().and_then(|r| r["kind"].as_str()), Some("dialog" | "popup" | "modal_operator"))
 }
 
 /// M13: busy_reason kinds without details, as told to the user.
@@ -832,7 +834,7 @@ impl Server {
             };
             match content {
                 Ok(content) => self.result(request_id, json!({"content": content, "isError": false}), modern, None),
-                Err(Fail::Tool(text)) => self.result(request_id, failure(text), modern, None),
+                Err(Fail::Tool(text) | Fail::Unsent(text)) => self.result(request_id, failure(text), modern, None),
                 Err(Fail::Internal(kind, text)) => return Err(Stop::Internal(kind, text)),
             }
             return Ok(());
@@ -920,7 +922,7 @@ impl Server {
     fn instance(&self, lease: &Option<String>) -> Result<Value, Fail> {
         let name = self.app_name;
         pick(mailbox::listeners(&self.root, &self.app, true), self.selected(lease)).map_err(|why| {
-            tool_fail(match why {
+            unsent(match why {
                 Pick::Gone(pid) => format!("选定的 {name}（pid {pid}）已不在监听，请用 list_instances 重新选择。"),
                 Pick::None => format!(
                     "没有找到正在监听的 {name}：请打开 {name}，并确认 Ropeway 插件已启用。{}（信箱：{}）",
@@ -987,7 +989,7 @@ impl Server {
         let outcome = outcome.unwrap_or_else(|p| Err(Fail::Internal("RuntimeError".into(), panic_text(&p))));
         let mut result = match outcome {
             Ok(r) => r,
-            Err(Fail::Tool(text)) => failure(text),
+            Err(Fail::Tool(text) | Fail::Unsent(text)) => failure(text),
             Err(Fail::Internal(kind, text)) => {
                 eprintln!("ropeway: tool {} failed: {kind}: {text}", definition["name"].as_str().unwrap_or_default());
                 failure(format!("服务器内部错误：{kind}: {text}"))
@@ -1288,6 +1290,9 @@ impl Server {
         }
         if !call.task {
             let mut st = lock(&self.state);
+            if cancel.is_set() {
+                return Ok(self.running(&call)); // nobody gets this answer: the result stays for the next call
+            }
             let Some(i) = st.jobs.iter().position(|(j, _)| *j == job) else {
                 return Err(tool_fail(format!("job {} 的结果已经被另一个调用取走。", cut(&job, 64))));
             };
@@ -1313,7 +1318,7 @@ impl Server {
             let token = token.as_str().unwrap_or_default();
             let entry = {
                 let mut st = lock(&self.state);
-                st.tokens.iter().position(|(t, _)| t == token).map(|i| st.tokens.remove(i).1) // used up by any attempt
+                st.tokens.iter().position(|(t, _)| t == token).map(|i| st.tokens.remove(i).1) // back when nothing was sent
             };
             let entry = entry.filter(|e| e.of.lease == call.lease); // another chat's token (S19)
             let Some(entry) = entry else {
@@ -1328,7 +1333,12 @@ impl Server {
             if entry.of.tool != call.name || entry.of.key != key {
                 return Err(tool_fail("参数和预览时不同，没有执行。请用这次的参数重新预览。"));
             }
-            return self.call_previewed(call, definition, plain, &entry.of);
+            let mut result = self.call_previewed(call, definition, plain, &entry.of);
+            if let Err(Fail::Unsent(why)) = &mut result {
+                why.push_str("确认令牌还有效：能执行之后，用完全相同的参数和这个 confirm 再调用一次，不用再问用户。");
+                lock(&self.state).tokens.push((token.to_string(), entry));
+            }
+            return result;
         }
         let Some((state, answers)) = &call.answer else {
             return self.call_app(call, definition, &plain, None, Some(&key), None);
@@ -1356,8 +1366,19 @@ impl Server {
         lock(&call.notes).extend(form.notes);
         let (answer, next) = match question::answer(answers) {
             Answer::Yes => {
-                lock(&call.notes).push("执行之前用表单问过用户，用户同意了。".into());
-                return self.call_previewed(call, definition, plain, &form.of);
+                const AGREED: &str = "执行之前用表单问过用户，用户同意了。";
+                lock(&call.notes).push(AGREED.into());
+                let mut result = self.call_previewed(call, definition, plain, &form.of);
+                if let Err(Fail::Unsent(why)) = &mut result {
+                    // the client counts the form as answered and will not send it again: a token stands for the yes
+                    lock(&call.notes).retain(|n| n != AGREED);
+                    let token = self.keep_token(&mut lock(&self.state), form.of);
+                    why.push_str(&format!(
+                        "用户已经在表单里同意了：能执行之后，用完全相同的参数加上 confirm（{token}）再调用一次，不用再问用户。令牌 {} 分钟内有效，只能用一次。",
+                        CONFIRM_TTL_S / 60.0
+                    ));
+                }
+                return result;
             }
             Answer::Unticked | Answer::Declined | Answer::Closed if took < UNSEEN_S => {
                 let why = format!(
@@ -1422,36 +1443,72 @@ impl Server {
 
     /// Under the state lock: the preview with a token to confirm it with (S16); `why` comes before what to do next.
     fn token_for(&self, st: &mut State, of: Previewed, why: &str) -> Value {
+        let preview = Value::Object(of.preview.clone());
+        let token = self.keep_token(st, of);
+        let ttl = CONFIRM_TTL_S / 60.0;
+        json_result(&json!({"executed": false, "preview": preview, "confirm": token, "expires_in_s": CONFIRM_TTL_S as i64,
+            "next": format!("{why}还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 confirm（{token}）再调用一次。令牌 {ttl} 分钟内有效，只能用一次。")}))
+    }
+
+    /// Under the state lock: a new token that confirms the call `of` (S16).
+    fn keep_token(&self, st: &mut State, of: Previewed) -> String {
         let token = mailbox::random_hex(8);
         let now = self.clock();
-        let ttl = CONFIRM_TTL_S / 60.0;
-        let out = json!({"executed": false, "preview": of.preview, "confirm": token, "expires_in_s": CONFIRM_TTL_S as i64,
-            "next": format!("{why}还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 confirm（{token}）再调用一次。令牌 {ttl} 分钟内有效，只能用一次。")});
         // keep expired tokens a while longer, so that using one says "expired" rather than "unknown"
         st.tokens.retain(|(_, e)| e.expires + CONFIRM_TTL_S > now);
         while st.tokens.len() >= MAX_TOKENS {
             st.tokens.remove(0);
         }
-        st.tokens.push((token, Token { of, expires: now + CONFIRM_TTL_S }));
-        json_result(&out)
+        st.tokens.push((token.clone(), Token { of, expires: now + CONFIRM_TTL_S }));
+        token
     }
 
     /// The instance an app tool goes to: the other app's (S18), else this app's, which must still be instance `pid`
     /// when a confirmed call names one (S16).
     fn target(&self, call: &Call, app: &str, pid: Option<i64>, name: &str) -> Result<Value, Fail> {
         if app != self.app {
-            return self.peer(app, pid, name);
+            return self.peer(app, pid, name, NOT_RUN, &call.cancel);
         }
         let instance = self.instance(&call.lease)?;
         self.notice(call, &instance);
         if let Some(pid) = pid
             && instance["pid"].as_i64() != Some(pid)
         {
-            return Err(tool_fail(format!(
+            return Err(unsent(format!(
                 "预览来自 {}（pid {pid}），现在要用的是 pid {}，没有执行。请重新预览。",
                 self.app_name,
                 plain(&instance["pid"])
             )));
+        }
+        self.ready(instance, self.app_name, name, NOT_RUN, &call.cancel)
+    }
+
+    /// Rules M13, S11: `instance` of `app_name` once it can take `tool` (not busy, and its plugin has it); else why
+    /// not, and then `end`. A program busy with something that ends by itself is waited for, up to the claim timeout.
+    fn ready(&self, mut instance: Value, app_name: &str, tool: &str, end: &str, cancel: &Event) -> Result<Value, Fail> {
+        let pid = instance["pid"].as_i64();
+        let who = format!("{app_name}（pid {}）", plain(&instance["pid"]));
+        let start = Instant::now();
+        let app = if app_name == self.app_name { self.app.as_str() } else { peer_of(&self.app) };
+        let mut waited = String::new();
+        while instance["busy"] == json!(true) && passes(&instance) && !cancel.is_set() {
+            if start.elapsed().as_secs_f64() >= self.claim_timeout {
+                waited = format!("已经等了 {} 秒，", self.claim_timeout);
+                break;
+            }
+            cancel.wait(BUSY_POLL_S);
+            let live = mailbox::listeners(&self.root, app, false);
+            let Some(now) = live.into_iter().find(|p| p["pid"].as_i64() == pid) else {
+                return Err(unsent(format!("{who} 正忙，等它忙完的时候它退出或停止了监听。{end}")));
+            };
+            instance = now;
+        }
+        if instance["busy"] == json!(true) {
+            let busy = busy_text(&instance, app_name);
+            return Err(unsent(format!("{who} {busy}{waited}请求没有发出，{end}之后可以原样再调用一次。")));
+        }
+        if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == tool)) {
+            return Err(unsent(format!("{who} 的插件没有工具 {tool}，请更新插件。{end}")));
         }
         Ok(instance)
     }
@@ -1482,7 +1539,6 @@ impl Server {
         let app = app.unwrap_or(&self.app);
         let app_name = mailbox::app_name(app);
         let instance = self.target(call, app, pid, name)?;
-        ready(&instance, app_name, name, "")?;
         let pid = instance["pid"].as_i64().unwrap_or(0);
         let who = format!("{app_name}（pid {pid}）");
         self.sweep_now_and_then();
@@ -1524,12 +1580,24 @@ impl Server {
                     Some(p) if p["busy"] == json!(true) => format!("它现在{}", busy_text(&p, app_name)),
                     _ => String::new(),
                 };
-                return Err(tool_fail(format!(
+                return Err(unsent(format!(
                     "{who} {} 秒内没有接手这个请求（可能正忙或卡住），已撤回，没有执行。{why}",
                     self.claim_timeout
                 )));
             }
-            Fate::Gone => return Err(tool_fail(format!("{who} 在处理请求时退出或停止了监听。"))),
+            Fate::Gone { claimed: false } => {
+                return Err(unsent(format!("{who} 在接手这个请求之前退出或停止了监听，没有执行。")));
+            }
+            Fate::Gone { claimed: true } => {
+                let open = if win::wait_pid(pid as u32, 0) { "" } else { "进程还在，可能卡住了，或者插件被关掉了：请让用户看看它的窗口。" };
+                return Err(tool_fail(format!("{who} 在处理请求时退出或停止了监听。{open}")));
+            }
+            Fate::Unanswered => {
+                return Err(tool_fail(format!(
+                    "{who} 处理完了这个请求，但没有留下回执（可能是信箱所在的磁盘满了，或者电脑睡眠时请求过期了）。{name} 可能已经执行：先看看现在的状态，再决定要不要重来。（信箱：{}）",
+                    self.root.display()
+                )));
+            }
             Fate::Timeout => {
                 return Err(tool_fail(format!(
                     "{who} 已接手请求，但 {} 秒内没有回执；它可能还在执行，之后的结果会被丢弃。",
@@ -1566,25 +1634,24 @@ impl Server {
     // ------------------------------------------------------------ sending between the apps (rule S18)
 
     /// The other app's instance for a step of S18: `pid`, else its only fresh presence; listening, not busy and with
-    /// `tool`, else nothing is exported.
-    fn peer(&self, app: &str, pid: Option<i64>, tool: &str) -> Result<Value, Fail> {
+    /// `tool` (`ready`), else why not, and `end`: what did not happen.
+    fn peer(&self, app: &str, pid: Option<i64>, tool: &str, end: &str, cancel: &Event) -> Result<Value, Fail> {
         let name = mailbox::app_name(app);
         let instance = pick(mailbox::listeners(&self.root, app, true), pid).map_err(|why| {
-            tool_fail(match why {
+            unsent(match why {
                 Pick::Gone(pid) => {
-                    format!("pid {pid} 的 {name} 没有在监听，没有导出。请用 {name} 服务器的 list_instances 查看。")
+                    format!("pid {pid} 的 {name} 没有在监听，{end}请用 {name} 服务器的 list_instances 查看。")
                 }
                 Pick::None => format!(
-                    "没有找到正在监听的 {name}：请打开 {name}，并确认 Ropeway 插件已启用。没有导出。{}",
+                    "没有找到正在监听的 {name}：请打开 {name}，并确认 Ropeway 插件已启用。{end}{}",
                     self_check()
                 ),
                 Pick::Many(n, pids) => {
-                    format!("有 {n} 个 {name} 实例在监听（pid {pids}），请用 {app}_pid 指定一个。没有导出。")
+                    format!("有 {n} 个 {name} 实例在监听（pid {pids}），请用 {app}_pid 指定一个。{end}")
                 }
             })
         })?;
-        ready(&instance, name, tool, "没有导出。")?;
-        Ok(instance)
+        self.ready(instance, name, tool, end, cancel)
     }
 
     /// S18: the first step in this app, then the second in the other app on the package the first made. Each request
@@ -1594,7 +1661,8 @@ impl Server {
         let other = peer_of(&self.app);
         let other_name = mailbox::app_name(other);
         let second_def = catalog::tools(other).into_iter().find(|t| t["name"] == second).unwrap_or_default();
-        let peer = self.peer(other, arguments.get(pid_key).and_then(Value::as_i64), second)?; // before anything is exported
+        let peer_pid = arguments.get(pid_key).and_then(Value::as_i64);
+        let peer = self.peer(other, peer_pid, second, "没有导出。", &call.cancel)?; // before anything is exported
         let first_def = self.tool(first).cloned().unwrap_or_default();
         let export_args = arguments.get("export").cloned().unwrap_or_else(|| json!({}));
         let exported = match failed(self.call_app(call, &first_def, &export_args, None, None, None))? {
@@ -1649,19 +1717,38 @@ impl Server {
 
     /// Search the content directories Daz Studio reports (get_app_info) for .duf files, in this process.
     fn tool_search_content(&self, call: &Call, arguments: &Value) -> Result<Value, Fail> {
-        let info_def = self.tool("get_app_info").cloned().unwrap_or_default();
-        let info = self.call_app(call, &info_def, &json!({}), None, None, None)?;
-        if info["isError"] == json!(true) {
-            return Ok(info);
-        }
-        let reported: Option<Vec<String>> = info["content"]
-            .get(0)
-            .and_then(|b| b["text"].as_str())
-            .and_then(|t| serde_json::from_str::<Value>(t).ok())
-            .and_then(|d| d.get("content_directories").and_then(Value::as_array).cloned())
-            .map(|dirs| dirs.iter().filter_map(Value::as_str).map(str::to_string).collect());
-        let Some(reported) = reported else {
-            return Err(tool_fail(format!("{} 的插件没有报告内容目录，请更新 Ropeway 插件。", self.app_name)));
+        let instance = self.instance(&call.lease)?;
+        let pid = instance["pid"].as_i64().unwrap_or_default();
+        let kept = lock(&self.state).content.clone().filter(|(of, _)| *of == pid).map(|(_, dirs)| dirs);
+        let reported = match kept {
+            Some(kept) if instance["busy"] == json!(true) => {
+                self.notice(call, &instance);
+                kept
+            }
+            kept => {
+                let info_def = self.tool("get_app_info").cloned().unwrap_or_default();
+                match (self.call_app(call, &info_def, &json!({}), None, None, None), kept) {
+                    (Err(Fail::Unsent(_)), Some(kept)) => kept, // busy since a moment ago
+                    (Err(e), _) => return Err(e),
+                    (Ok(info), _) if info["isError"] == json!(true) => return Ok(info),
+                    (Ok(info), _) => {
+                        let dirs: Option<Vec<String>> = info["content"]
+                            .get(0)
+                            .and_then(|b| b["text"].as_str())
+                            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                            .and_then(|d| d.get("content_directories").and_then(Value::as_array).cloned())
+                            .map(|dirs| dirs.iter().filter_map(Value::as_str).map(str::to_string).collect());
+                        let Some(dirs) = dirs else {
+                            return Err(tool_fail(format!(
+                                "{} 的插件没有报告内容目录，请更新 Ropeway 插件。",
+                                self.app_name
+                            )));
+                        };
+                        lock(&self.state).content = Some((pid, dirs.clone()));
+                        dirs
+                    }
+                }
+            }
         };
         let directories: Vec<String> = reported.into_iter().filter(|d| Path::new(d).is_dir()).collect();
         if directories.is_empty() {
@@ -1677,6 +1764,8 @@ impl Server {
         found.insert("directories".into(), json!(directories));
         // how many files it read: the model has no use for it (rule S20), but when that is why it stopped, it is told
         let opened = found.shift_remove("opened");
+        let kinds = found.shift_remove("kinds").unwrap_or_default();
+        let kinds = kinds.as_array().map(|k| k.iter().map(plain).collect::<Vec<_>>().join("、")).unwrap_or_default();
         let short = found["more"] == json!(true) && found["results"].as_array().is_some_and(|r| r.len() < max_results);
         let count = arguments.get("previews").and_then(Value::as_u64).unwrap_or(0) as usize;
         let count = count.min(found["results"].as_array().map_or(0, Vec::len));
@@ -1688,6 +1777,16 @@ impl Server {
                     "名字符合的有 {} 个文件，只看了前 {} 个的种类：多给几个词（人物、产品或系列的名字），范围小了再找。",
                     found["matched"],
                     opened.unwrap_or_default()
+                )),
+            );
+        } else if let Some(kind) = kind.filter(|_| found["matched"] != json!(0) && found["results"] == json!([])) {
+            let (they, change) =
+                if kinds.is_empty() { (String::new(), "") } else { (format!("，它们是 {kinds}"), "或换成其中一类") };
+            found.insert(
+                "note".into(),
+                json!(format!(
+                    "名字符合的有 {} 个文件，但没有 {kind} 类的{they}。去掉 kind {change}再找。",
+                    found["matched"]
                 )),
             );
         } else if found["results"].as_array().is_some_and(Vec::is_empty) {

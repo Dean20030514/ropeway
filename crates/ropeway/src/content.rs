@@ -18,6 +18,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 pub const INDEX_TTL_S: f64 = 600.0; // a library changes when the user installs something
+const LOOK_AGAIN_S: f64 = 5.0; // a search that finds nothing walks again when the list is older: a file just saved
 pub const MAX_HEADERS: usize = 400; // files opened per search to read their type, at most
 const HEAD_BYTES: usize = 16384;
 const PICTURE_BYTES: u64 = 400_000; // a preview picture is at most this large (the largest of 24,026 measured: 388 KB)
@@ -256,7 +257,8 @@ fn monotonic() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-/// The .duf files of a set of content directories, rebuilt when older than `ttl_s`. Thread safe.
+/// The .duf files of a set of content directories, rebuilt when older than `ttl_s`, or when a search finds nothing.
+/// Thread safe.
 pub struct Index {
     state: Mutex<State>,
     ttl_s: f64,
@@ -280,8 +282,28 @@ impl Index {
         found
     }
 
+    /// Walk `directories` when the list is of others or older than `age_s`. Whether it did.
+    fn refresh(&self, directories: &[String], age_s: f64) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let now = (self.clock)();
+        if st.key.as_deref() == Some(directories) && st.built.is_some_and(|b| now - b <= age_s) {
+            return false;
+        }
+        let mut files = Vec::new();
+        for (i, d) in directories.iter().enumerate() {
+            for rel in walk(Path::new(d)) {
+                let lower = rel.to_lowercase();
+                let name = lower.rsplit('/').next().unwrap_or_default().to_string();
+                files.push(Entry { dir: i, rel, lower, name });
+            }
+        }
+        *st = State { key: Some(directories.to_vec()), built: Some(now), files, types: HashMap::new() };
+        true
+    }
+
     /// Files whose relative path holds every word of `query` (case-insensitive), best first: more words in the file
-    /// name, then shorter paths. With `kind`, only files of that kind (their type is read from them).
+    /// name, then shorter paths. With `kind`, only files of that kind (their type is read from them); when none is,
+    /// `kinds` has those the files looked at are of, the most frequent first.
     pub fn search(
         &self,
         directories: &[String],
@@ -289,23 +311,19 @@ impl Index {
         kind: Option<&str>,
         max_results: usize,
     ) -> Map<String, Value> {
+        self.refresh(directories, self.ttl_s);
+        let found = self.look(directories, query, kind, max_results);
+        if found["results"].as_array().is_some_and(Vec::is_empty) && self.refresh(directories, LOOK_AGAIN_S) {
+            return self.look(directories, query, kind, max_results);
+        }
+        found
+    }
+
+    /// `search` in the list as it is.
+    fn look(&self, directories: &[String], query: &str, kind: Option<&str>, max_results: usize) -> Map<String, Value> {
         let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
         let (hits, total): (Vec<(usize, String)>, usize) = {
-            let mut st = self.state.lock().unwrap();
-            let key = directories.to_vec();
-            let now = (self.clock)();
-            let stale = st.built.is_none_or(|b| now - b > self.ttl_s);
-            if st.key.as_ref() != Some(&key) || stale {
-                let mut files = Vec::new();
-                for (i, d) in directories.iter().enumerate() {
-                    for rel in walk(Path::new(d)) {
-                        let lower = rel.to_lowercase();
-                        let name = lower.rsplit('/').next().unwrap_or_default().to_string();
-                        files.push(Entry { dir: i, rel, lower, name });
-                    }
-                }
-                *st = State { key: Some(key), built: Some(now), files, types: HashMap::new() };
-            }
+            let st = self.state.lock().unwrap();
             let mut hits: Vec<&Entry> =
                 st.files.iter().filter(|f| words.iter().all(|w| f.lower.contains(w.as_str()))).collect();
             hits.sort_by(|a, b| {
@@ -318,6 +336,7 @@ impl Index {
             (hits.iter().map(|f| (f.dir, f.rel.clone())).collect(), st.files.len())
         };
         let mut results = Vec::new();
+        let mut others: Vec<(&str, usize)> = Vec::new();
         let mut opened = 0;
         for (i, rel) in &hits {
             if results.len() >= max_results || opened >= self.max_headers {
@@ -328,6 +347,11 @@ impl Index {
             let asset_type = self.asset_type(&path);
             let k = kind_of(asset_type.as_deref());
             if kind.is_some() && k != kind {
+                match (k, others.iter_mut().find(|(other, _)| Some(*other) == k)) {
+                    (_, Some((_, n))) => *n += 1,
+                    (Some(k), None) => others.push((k, 1)),
+                    (None, None) => {}
+                }
                 continue;
             }
             // rule S20: the asset type only when the kind does not name it, the directory only when there are several
@@ -342,8 +366,11 @@ impl Index {
             }
             results.push(Value::Object(row));
         }
+        others.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let kinds: Vec<&str> = if results.is_empty() { others.iter().map(|(k, _)| *k).collect() } else { Vec::new() };
         let mut out = Map::new();
         out.insert("files_indexed".into(), json!(total));
+        out.insert("kinds".into(), json!(kinds));
         out.insert("matched".into(), json!(hits.len()));
         out.insert("opened".into(), json!(opened));
         out.insert("results".into(), Value::Array(results));
@@ -641,6 +668,42 @@ mod tests {
         assert_eq!(indexed(&[lib.dir(), other.dir()], "a"), json!(2)); // new directories: rebuilt
         put(&other.0, "B/c.duf", b"", false);
         assert_eq!(indexed(&[other.dir()], "c"), json!(1));
+    }
+
+    #[test]
+    fn a_search_that_finds_nothing_looks_again() {
+        // rule S15: what was saved a moment ago is found: with nothing to show, a list older than a few seconds is made
+        // again, once; a younger one is not, so that a wrong word does not walk the library at every try
+        use std::sync::Arc;
+        let now = Arc::new(Mutex::new(0.0));
+        let clock = Arc::clone(&now);
+        let index = Index { clock: Box::new(move || *clock.lock().unwrap()), ..Index::default() };
+        let lib = Library::new();
+        let found = |query: &str, kind: Option<&str>| paths(&index.search(&[lib.dir()], query, kind, 25));
+        put(&lib.0, "Coats/Red.duf", &duf(Some("wearable"), 0), false);
+        assert_eq!(found("red", None), ["/Coats/Red.duf"]);
+        put(&lib.0, "Poses/Red Sit.duf", &duf(Some("preset_pose"), 0), false);
+        *now.lock().unwrap() = 4.0;
+        assert_eq!(found("sit", None), Vec::<String>::new());
+        *now.lock().unwrap() = 6.0;
+        assert_eq!(found("red", None), ["/Coats/Red.duf"]); // something to show: the list stays
+        assert_eq!(found("red", Some("pose")), ["/Poses/Red Sit.duf"]); // a name matched, but none of that kind
+        assert_eq!(found("sit", None), ["/Poses/Red Sit.duf"]);
+    }
+
+    #[test]
+    fn a_search_says_which_kinds_the_names_have() {
+        // rule S15: names matched, none of the kind asked for: their kinds, the most first; `other` for one KINDS lacks
+        let lib = Library::new();
+        for (rel, kind) in [("A/Coat 1.duf", Some("prop")), ("A/Coat 2.duf", Some("figure")), ("A/Coat 3.duf", Some("scene_subset")),
+            ("A/Coat 4.duf", Some("something_new")), ("A/Coat 5.duf", None)] {
+            put(&lib.0, rel, &duf(kind, 0), false);
+        }
+        let kinds = |query: &str, kind: Option<&str>| Index::default().search(&[lib.dir()], query, kind, 25)["kinds"].clone();
+        assert_eq!(kinds("coat", Some("wearable")), json!(["prop", "character", "other"]));
+        assert_eq!(kinds("coat", Some("prop")), json!([])); // something to show
+        assert_eq!(kinds("coat", None), json!([]));
+        assert_eq!(kinds("zebra", Some("prop")), json!([]));
     }
 
     #[test]

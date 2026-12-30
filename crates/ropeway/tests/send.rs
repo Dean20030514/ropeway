@@ -82,7 +82,7 @@ struct Send {
 
 impl Send {
     fn new() -> Send {
-        let daz = Harness::new();
+        let daz = Harness::with(2.0, "daz", None);
         let blender = Harness::with(0.3, "blender", Some(&daz.root));
         Send { daz, blender }
     }
@@ -289,6 +289,46 @@ fn a_failed_step() {
     for words in ["第二步", "not in Object Mode", MANIFEST, "import_daz_package"] {
         assert!(text_of(&r).contains(words), "{words}: {}", text_of(&r));
     }
+}
+
+#[test]
+fn a_dialog_that_comes_up_between_the_steps() {
+    // rule S18 (with M13): Blender free before the export and at a dialog after it: the package is there, so the answer
+    // must not end as the check before the first step does
+    let mut t = Send::new();
+    let up = Arc::new(Mutex::new(false));
+    let (u, root) = (Arc::clone(&up), t.daz.root.clone());
+    let answer = exported();
+    let export = handler(move |call| {
+        *u.lock().unwrap() = true;
+        let busy = || mailbox::listeners(&root, "blender", false).iter().all(|p| p["busy"] == true);
+        assert!(wait_for(Duration::from_secs(3), busy));
+        answer(call)
+    });
+    let (load, got) = recorder(imported());
+    t.apps(Some(vec![("export_to_blender", export)]), Some(vec![("import_daz_package", load)]),
+        Some(Arc::new(move || if *up.lock().unwrap() { Busy::Reason(json!({"kind": "dialog"})) } else { Busy::Free })));
+    let r = t.daz.tool("send_to_blender", json!({"export": {}}), 1);
+    assert!(is_error(&r));
+    for words in ["第二步 import_daz_package 失败", "对话框", "没有执行", "第一步 export_to_blender 已完成", MANIFEST] {
+        assert!(text_of(&r).contains(words), "{words}: {}", text_of(&r));
+    }
+    assert!(!text_of(&r).contains("没有导出"), "{}", text_of(&r));
+    assert_eq!(seen(&got), Vec::<Value>::new());
+}
+
+#[test]
+fn a_blender_busy_for_a_moment_gets_the_package() {
+    // rule S18 (with M13): what passes by itself is waited for before anything is exported, too
+    let mut t = Send::new();
+    let t0 = std::time::Instant::now();
+    let busy = move || if t0.elapsed() < Duration::from_millis(1200) { Busy::Reason(json!({"kind": "progress"})) } else { Busy::Free };
+    let (export, sent) = recorder(exported());
+    t.apps(Some(vec![("export_to_blender", export)]), Some(vec![("import_daz_package", imported())]), Some(Arc::new(busy)));
+    t.wait_blender_busy();
+    let r = t.daz.tool("send_to_blender", json!({"export": {}}), 1);
+    assert!(ok(&r), "{}", text_of(&r));
+    assert_eq!(seen(&sent).len(), 1);
 }
 
 #[test]

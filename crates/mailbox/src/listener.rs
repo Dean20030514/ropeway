@@ -164,7 +164,7 @@ struct State {
     // the keeping thread's: which state of `busy` and `reason` is asked for, and which one the file on disk has
     asked: u64,
     shown: u64,
-    stopped: bool,
+    stopped: bool, // by `stop`: no thread writes the presence any more
     last_error: String,
     notes: VecDeque<Note>,
 }
@@ -350,7 +350,7 @@ impl Heartbeat {
                     inner.log(json!({"event": "slow beat", "late": (late * 1000.0).round() / 1000.0, "lock": waited}));
                 }
                 let now = mailbox::now();
-                if now - state.written >= every {
+                if !state.stopped && now - state.written >= every {
                     if inner.serves.tools.is_some() {
                         state.busy = true; // no other request can start now (M13)
                         state.reason = mailbox::busy_reason(Some(&reason));
@@ -513,6 +513,7 @@ impl Listener {
         mailbox::sweep(&self.inner.root);
         let mut state = self.inner.lock();
         state.started = Some(mailbox::utc(now));
+        state.stopped = false;
         self.inner.make_inbox()?;
         self.inner.write_presence(&mut state, now)
     }
@@ -546,13 +547,14 @@ impl Listener {
     }
 
     /// Rewrite the presence when the program's busy state or reason changed, or it is due (M6, M13). Returns whether
-    /// the program is busy; a listener without tools does not say so in its presence.
+    /// the program is busy; a listener without tools does not say so in its presence, and one that was stopped (by the
+    /// tool it ran, too) writes none.
     pub fn refresh(&self, now: f64, busy: Busy) -> Result<bool, MailboxError> {
         let (is_busy, reason) = busy.parts();
         let shown = is_busy && self.inner.serves.tools.is_some();
         let reason = if shown { reason } else { None };
         let mut state = self.inner.lock();
-        if shown != state.busy || reason != state.reason || now - state.written >= mailbox::REFRESH_S {
+        if !state.stopped && (shown != state.busy || reason != state.reason || now - state.written >= mailbox::REFRESH_S) {
             state.busy = shown;
             state.reason = reason;
             self.inner.write_presence(&mut state, now)?;
@@ -801,10 +803,10 @@ impl Listener {
         self.inner.note("write Reply".into());
         match mailbox::write_reply(&self.inner.root, &reply) {
             Err(e) if matches!(outcome, Outcome::Content(_)) => {
-                let error = Outcome::Error("internal".into(), format!("the tool returned an invalid result: {e}"));
+                let error = Outcome::Error("internal".into(), unwritten(&reply, &e));
                 self.reply(id, action, claimed, &error, warnings)
             }
-            other => other,
+            other => other.map_err(|e| MailboxError(format!("no reply to request {id}: {e}"))),
         }
     }
 
@@ -842,6 +844,15 @@ fn checked_content(content: &Value, results: &Path) -> Result<Value, String> {
     Ok(Value::Array(out))
 }
 
+/// What the sender hears instead of a result in `reply`, which could not be written because of `error` (M11).
+fn unwritten(reply: &Value, error: &MailboxError) -> String {
+    if records::validate(reply, "Reply", true).is_empty() {
+        format!("the tool ran, but its result could not be written: {error}")
+    } else {
+        format!("the tool returned an invalid result: {error}")
+    }
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -849,7 +860,8 @@ fn file_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mailbox::{Fate, read_message, write_message};
+    use crate::mailbox::{Clock, Fate, read_message, write_message};
+    use std::cell::Cell;
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Barrier;
     use std::thread::{scope, sleep};
@@ -1195,7 +1207,9 @@ mod tests {
     fn unclaimed_problems(root: &Path, withdraw: &mailbox::Withdraw) -> Vec<String> {
         listener(root).start(mailbox::now()).unwrap();
         let id = send(root);
-        let fate = mailbox::wait_with(root, "daz", PID, &id, 0.6, 0.2, &|| false, 0.02, withdraw).unwrap();
+        let start = Instant::now();
+        let clock = Clock { elapsed: &|| start.elapsed().as_secs_f64(), now: &mailbox::now, sleep: &|s| sleep(Duration::from_secs_f64(s)) };
+        let fate = mailbox::wait_with(root, "daz", PID, &id, 0.6, 0.2, &|| false, 0.02, withdraw, &clock).unwrap();
         let mut problems = Vec::new();
         if !matches!(fate, Fate::Unclaimed) {
             problems.push("not reported as unclaimed".to_string());
@@ -1229,7 +1243,7 @@ mod tests {
         listener.stop();
         let t0 = Instant::now();
         let fate = mailbox::wait(&root, "daz", PID, &id, 5.0, 10.0, &|| false, 0.01).unwrap();
-        assert!(matches!(fate, Fate::Gone));
+        assert!(matches!(fate, Fate::Gone { claimed: false }));
         assert!(t0.elapsed().as_secs_f64() < mailbox::GONE_CHECK_S + 1.0);
         assert!(!mailbox::request_path(&root, "daz", PID, &id).exists());
         // a reply that already came wins over a claim that is gone
@@ -1238,6 +1252,127 @@ mod tests {
         write_message(&mailbox::reply_path(&root, &id), "Reply", &sample_reply(&id)).unwrap();
         let fate = mailbox::wait(&root, "daz", PID, &id, 5.0, 10.0, &|| false, 0.01).unwrap();
         assert!(matches!(fate, Fate::Replied(_)));
+    }
+
+    /// Wait 600 s at most for a claimed request, a second a look, on a clock that `later(second)` turns to the next
+    /// second. Returns the fate and the second it was known.
+    fn claimed_fate(root: &Path, id: &str, t0: f64, later: &dyn Fn(f64) -> f64) -> (Fate, f64) {
+        assert!(mailbox::claim(&mailbox::request_path(root, "daz", PID, id)));
+        let at = Cell::new(0.0);
+        let clock = Clock { elapsed: &|| at.get(), now: &|| t0 + at.get(), sleep: &|_| at.set(later(at.get())) };
+        let fate = mailbox::wait_with(root, "daz", PID, id, 600.0, 10.0, &|| false, 1.0, &mailbox::withdraw, &clock);
+        (fate.unwrap(), at.get())
+    }
+
+    #[test]
+    fn a_claimed_request_outlives_a_sleep() {
+        // rule M9: after the computer slept for an hour the program's presence is as old as that, though it runs on;
+        // it writes it again 3 s later and replies after 7: neither the old presence nor the hour ends the wait
+        let slept = |s: f64| if s == 3.0 { 3603.0 } else { s + 1.0 };
+        let root = Root::new();
+        let t0 = mailbox::now().floor(); // as the presence has it, to the millisecond
+        let running = listener(&root);
+        running.start(t0).unwrap();
+        let id = send(&root);
+        let (fate, at) = claimed_fate(&root, &id, t0, &|s| {
+            if s == 3605.0 {
+                running.refresh(t0 + 3606.0, Busy::Free).unwrap();
+            }
+            if s == 3609.0 {
+                write_message(&mailbox::reply_path(&root, &id), "Reply", &sample_reply(&id)).unwrap();
+            }
+            slept(s)
+        });
+        assert!(matches!(fate, Fate::Replied(_)));
+        assert_eq!(at, 3610.0);
+        // a program that does not come back is gone, once two looks more than a refresh interval apart found none
+        let root = Root::new();
+        listener(&root).start(t0).unwrap();
+        let id = send(&root);
+        let (fate, at) = claimed_fate(&root, &id, t0, &slept);
+        assert!(matches!(fate, Fate::Gone { claimed: true }));
+        assert_eq!(at, 3609.0); // first missed at 3603
+        // without a sleep: written at 0, stale after 20 s, so first missed at 21
+        let root = Root::new();
+        listener(&root).start(t0).unwrap();
+        let id = send(&root);
+        let (fate, at) = claimed_fate(&root, &id, t0, &|s| s + 1.0);
+        assert!(matches!(fate, Fate::Gone { claimed: true }));
+        assert_eq!(at, 27.0);
+    }
+
+    #[test]
+    fn a_request_released_without_a_reply() {
+        // rules M9 and M11: a receiver removes the request after its reply, so a request that is gone without one gets
+        // none: the sender does not wait for the deadline
+        let root = Root::new();
+        let t0 = mailbox::now();
+        let listener = listener(&root);
+        listener.start(t0).unwrap();
+        let id = send(&root);
+        let (fate, at) = claimed_fate(&root, &id, t0, &|s| {
+            if s == 4.0 {
+                mailbox::release(&mailbox::request_path(&root, "daz", PID, &id));
+            }
+            s + 1.0
+        });
+        assert!(matches!(fate, Fate::Unanswered));
+        assert_eq!(at, 5.0);
+        // a disk that takes no reply: the host's log says so, for both ways to answer
+        fs::write(root.join("replies"), "a file where the folder belongs").unwrap();
+        let id = send(&root);
+        let failed = listener.tick(t0, &mut free, &mut fake);
+        let Err(Stop::Mailbox(MailboxError(error))) = failed else { panic!("the tick went well") };
+        assert!(error.starts_with(&format!("no reply to request {id}: cannot write ")), "{error}");
+        assert_eq!(names(&mailbox::inbox_path(&root, "daz", PID)), Vec::<String>::new());
+        let id = send(&root);
+        let taken = listener.next().unwrap();
+        let done = Outcome::Content(json!([text_block("done")]));
+        let MailboxError(error) = listener.finish(&taken, Some(&done), &[]).unwrap_err();
+        assert!(error.starts_with(&format!("no reply to request {id}: cannot write ")), "{error}");
+    }
+
+    #[test]
+    fn a_result_that_cannot_be_written_is_not_called_invalid() {
+        // rule M11: what the sender hears instead of the result, when the short answer still fits on the disk
+        let error = MailboxError("cannot write replies/x.json.tmp: no space left".into());
+        let mut good = sample_reply("x");
+        good["content"] = json!([text_block("done")]);
+        assert_eq!(unwritten(&good, &error), "the tool ran, but its result could not be written: cannot write replies/x.json.tmp: no space left");
+        let bad = with(good, "content", json!([{"type": "image", "file": "../outside.png", "mime_type": "image/png"}]));
+        let error = MailboxError("refusing to write an invalid Reply: why".into());
+        assert_eq!(unwritten(&bad, &error), "the tool returned an invalid result: refusing to write an invalid Reply: why");
+    }
+
+    #[test]
+    fn a_stopped_listener_writes_no_presence() {
+        // rule M6: a tool that stops its own listener (Python that disables the extension): neither the heartbeat nor
+        // the refresh after the tool brings the presence back; the reply still goes out
+        let root = Root::new();
+        let listener = listener_with(&root, &["slow"]);
+        listener.set_heartbeat_s(Some(0.1));
+        let now = mailbox::now();
+        listener.start(now).unwrap();
+        let id = send_with(&root, "slow", json!({}), 30.0);
+        let presence = mailbox::presence_path(&root, "daz", PID);
+        let mut back = 0;
+        let handled = listener.tick(now, &mut free, &mut |_| {
+            listener.stop();
+            for _ in 0..12 {
+                sleep(Duration::from_millis(50));
+                back += usize::from(presence.exists());
+            }
+            Ok(Outcome::Content(json!([text_block("done")])))
+        });
+        assert_eq!((handled.unwrap(), back), (1, 0));
+        assert!(!presence.exists());
+        assert_eq!(take(&root, &id)["content"], json!([text_block("done")]));
+        listener.refresh(now + 60.0, Busy::Plain).unwrap();
+        assert!(!presence.exists());
+        // started again it listens as before
+        listener.start(now).unwrap();
+        listener.refresh(now + 60.0, Busy::Plain).unwrap();
+        assert_eq!(presence_of(&root)["busy"], true);
     }
 
     #[test]

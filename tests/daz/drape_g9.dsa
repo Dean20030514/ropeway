@@ -112,7 +112,7 @@
             texts.push(String(w.dforceText.text));
             d.dlg.grab().save(dir + "/dialog-list-" + name + ".png");
         }
-        out.info.shown = [w.dforceBox.hidden, w.cameras.hidden, w.lights.hidden];
+        out.info.shown = !w.dforceBox.hidden;
         look("start");
         w.animation.checked = true;
         look("animation");
@@ -127,7 +127,7 @@
         look("follow_animation");
         out.info.looks = looks;
         out.info.texts = texts;
-        out.checks = { list_shown: JSON.stringify(out.info.shown) === "[false,true,true]",
+        out.checks = { list_shown: out.info.shown,
             list: JSON.stringify(looks) === JSON.stringify([["start", 3, 0, false, false, true], ["animation", 3, 1, true, false, true],
                 ["run_animation", 3, 2, false, true, true], ["run", 3, 2, false, true, true], ["keep", 3, 1, true, false, true],
                 ["follow_animation", 3, 0, false, false, false]]),

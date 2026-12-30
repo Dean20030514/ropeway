@@ -34,8 +34,8 @@
 // { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
 // and, with poseOnly: true, its "Send Pose to Blender" (plan item 14.2): the settings the dialog saved last time, or
 // those it starts with (said then), no dialog, and it sends as the dialog would; a pose goes to the folder's
-// " Pose" sibling, so the whole package stays as it was. What goes along that cannot be seen (the animation, every
-// camera) is in the progress window and the status line.
+// " Pose" sibling, so the whole package stays as it was. What goes along that cannot be seen (the animation, HD
+// detail) is in the progress window and the status line.
 // The report dialog is left out when the export and Blender's import went through without a warning
 // (dbb_link.js quietSend()); the outcome then goes to the status line and the log, notes to the log.
 (function () {
@@ -171,13 +171,11 @@
     const preset = arg && arg.folder ? arg : null;
     const quick = !preset && !!arg && arg.quick === true;
     const quickPose = quick && arg.poseOnly === true;
-    // nothing selected: only the scene's cameras and lights can go, when the one-click send's saved settings (or the
-    // dialog) say so
     const standard = quick && !dialog.hasSaved(settings)
         ? "This went with the standard settings. To change them: File > Send To > Send to Blender..." : "";
-    const sceneAll = (dbb.sceneCameras().length && (!quick || settings.getBoolValue("allCameras", false)))
-        || (dbb.sceneLights().length && (!quick || settings.getBoolValue("allLights", false)));
-    if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !sceneAll)) {
+    // nothing selected: only the scene's cameras and lights can go, with the dialog's "Same picture in Blender"
+    const picture = !quick && (dbb.sceneCameras().length > 0 || dbb.sceneLights().length > 0);
+    if (!preset && Scene.getNumSelectedNodes() === 0 && !picture) {
         MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a group, a camera or a light first.",
             TITLE, "&OK");
         return;
@@ -196,7 +194,7 @@
         opts.contentDirs = arg.contentDirs; // tests: their own folders instead of Daz's content directories
     }
     let result;
-    const along = quick ? dialog.along(dbb, opts) : "";
+    const along = quick ? dialog.along(opts) : "";
     const progress = !preset && App.showPrompts() ? dialog.openProgress(along) : null; // not for another script or -noPrompt
     setBusyCursor();
     try {

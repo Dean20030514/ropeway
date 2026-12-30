@@ -72,9 +72,9 @@
         const looks = {};
         function look(name) {
             settle();
-            looks[name] = { hd: w.hd.enabled, picture: w.picture.enabled, cameras: w.cameras.enabled, lights: w.lights.enabled,
-                animation: w.animation.enabled, morphs: w.morphs.enabled, look: w.look.enabled, more: !w.more.hidden,
-                hidden: [w.dforceBox, w.cameras, w.lights].map(function (b) { return b.hidden; }), text: String(w.whatText.text),
+            looks[name] = { hd: w.hd.enabled, picture: w.picture.enabled,
+                animation: w.animation.enabled, morphs: w.morphs.enabled, more: !w.more.hidden,
+                hidden: w.dforceBox.hidden, text: String(w.whatText.text),
                 shape: w.shapeGroups.map(function (g) { return g.box.enabled; })[0], folder: String(w.folder.text),
                 radio: [w.whole.checked, w.pose.checked, w.sliders.checked, w.shape.checked],
                 update: [w.updateShape, w.updateMaterials].map(function (b) { return [b.enabled, b.checked]; }) };
@@ -116,20 +116,19 @@
         const c = out.checks;
         c.starts_simple = !looks.start.more && looks.start.hd && same(looks.start.radio, [true, false, false, false]);
         c.advanced_opens_and_closes = looks.advanced.more && !looks.whole.more;
-        // root plan item 109: the scene has nothing dForce moves, no camera and no light; one line under the choices
-        // says what each does (the list for dForce: drape_g9.dsa)
-        c.not_in_the_scene = Object.keys(looks).every(function (k) { return same(looks[k].hidden, [true, true, true]); });
+        // root plan item 109: the scene has nothing dForce moves; one line under the choices says what each does (the list
+        // for dForce: drape_g9.dsa)
+        c.not_in_the_scene = Object.keys(looks).every(function (k) { return looks[k].hidden; });
         c.words_change = same(["start", "pose", "sliders", "shape", "whole"].map(function (k) {
             return ["start", "pose", "sliders", "shape"].filter(function (o) { return looks[o].text === looks[k].text; })[0];
         }), ["start", "pose", "sliders", "shape", "start"]);
         c.pose_choice = same(looks.pose.radio, [false, true, false, false]) && !looks.pose.hd
-            && !looks.pose.cameras && !looks.pose.look && looks.pose.animation && looks.pose.morphs && looks.pose.shape
+            && looks.pose.animation && looks.pose.morphs && looks.pose.shape
             && / Pose$/.test(looks.pose.folder);
         c.sliders_choice = same(looks.sliders.radio, [false, false, true, false]) && !looks.sliders.animation
             && !looks.sliders.morphs && !looks.sliders.shape && / Sliders$/.test(looks.sliders.folder);
         c.shape_choice = same(looks.shape.radio, [false, false, false, true]) && !looks.shape.hd
-            && !looks.shape.cameras && !looks.shape.look && !looks.shape.animation
-            && looks.shape.morphs && looks.shape.shape && / Update$/.test(looks.shape.folder);
+            && !looks.shape.animation && looks.shape.morphs && looks.shape.shape && / Update$/.test(looks.shape.folder);
         // plan item 100: only with that choice, both at first, never none of the two
         c.update_choice = same(["start", "pose", "sliders", "shape", "materials", "not_materials", "whole"].map(function (k) {
             return looks[k].update;
@@ -138,18 +137,16 @@
             [[false, true], [false, true]]]) && !materials.updateFigure && materials.updateMaterials
             && shape.updateFigure && !shape.updateMaterials;
         // root plan item 122: one tick for every camera and light, the view, the environment and the exposure
-        c.picture_choice = looks.start.picture && !looks.pose.picture && looks.whole.cameras && looks.whole.lights
-            && !looks.picture.cameras && !looks.picture.lights && !looks.picture.look && looks.picture.hd && picture.samePicture
+        c.picture_choice = looks.start.picture && !looks.pose.picture && looks.picture.hd && picture.samePicture
             && picture.allCameras && picture.allLights && picture.replaceLook && !dialog.saved(dbb, settings, false).allCameras;
-        c.whole_again = same(looks.whole.radio, [true, false, false, false]) && looks.whole.hd && looks.whole.cameras
+        c.whole_again = same(looks.whole.radio, [true, false, false, false]) && looks.whole.hd && looks.whole.picture
             && looks.whole.folder === looks.start.folder;
         w.animation.checked = false;
-        w.look.checked = true;
         w.folder.text = dir + "/dlg/whole";
         w.poseGroups.forEach(function (g, i) { g.box.checked = i === 0; });
         const options = d.accept();
         out.info.options = options;
-        c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && options.replaceLook
+        c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && !options.replaceLook
             && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.updateMaterials && !options.animation
             && !options.simulation && !options.simulate && options.send && !w.send; // root plan item 147: nothing asks that
         const again = dialog.saved(dbb, settings, true);

@@ -122,8 +122,8 @@ the content folders they name are still in `work`.
 ## Plan items 19.1 and 19.2, cameras or lights alone, one click
 
 - Run: `cargo xtask accept link-camera` (Daz and Blender together; about two minutes; needs no content and no plugin, so it runs while Ferry is installed for real)
-- Exit: 0 through a test mailbox the plugin's one-click way in four rounds: to 5.2 the one camera selected (the scene's other camera, two lights and a node stay), to 5.3 with nothing selected and "every camera" on both cameras (no light, not the node),
-  to 5.2 one light selected and "every light" on both lights once each, to 5.3 nothing selected and "every light" on both lights: Blender holds the package's cameras and lights and nothing else, with cameras the active (else first) one is the scene camera at Daz's render size, Daz's log holds the four status lines and no message box
+- Exit: 0 through a test mailbox the plugin's one-click way in four rounds, what is selected and nothing else of the scene's two cameras, two lights and a node: to 5.2 one camera, to 5.3 both, to 5.2 one light, to 5.3 both lights
+  (since item 150; until then two rounds went with the dialog's ticks for every camera and every light, which are gone; the test still saves both as on, and they count no more): Blender holds the package's cameras and lights and nothing else, with cameras the active (else first) one is the scene camera at Daz's render size, Daz's log holds the four status lines and no message box
 
 ## Plan item 19.3, cameras back to Daz
 
@@ -747,7 +747,7 @@ the content folders they name are still in `work`.
 
 ## Plan item 122, the same picture with one tick
 
-- Run: generated data: `node tests/daz_transfer.js` ("one tick for the same picture in Blender", "the view the user sees goes as a camera of its own ...", "the tick reaches Blender ..."), `cargo xtask blender-run --version all tests/blender/test_same_picture_synth.py`;
+- Run: generated data: `node tests/daz_transfer.js` ("one tick for the same picture in Blender", "nothing selected ...", "the view the user sees goes as a camera of its own ...", "the tick reaches Blender ..."), `cargo xtask blender-run --version all tests/blender/test_same_picture_synth.py`;
   live, no Daz content but the Iray Uber preset, a minute and a half: `daz-run transfer --script tests\daz\same_picture.dsa --instance SamePicture --timeout 300`, then `cargo xtask blender-run --version all tests/blender/same_picture.py -- --run work/daz-runs/<run>`; the dialog: `send_dialog.dsa` (item 80's section)
 - Exit: 0 Blender's pictures of its new file, after the import and the click on Render with Cycles, against Iray's of what the viewport showed: 1.3 and 1.9 steps of 255 apart on average in blocks of 20 pixels (limits 4, and 12 for 99 of 100 blocks); with the new file's own cube and light back many times that; a second send leaves every camera and light once
 - The Blender test shades the boxes flat: an import smooths every mesh over all its edges, Daz Studio only up to its materials' Angle (89.9 when nobody changed it), and the boxes' edges differed by up to 75 steps. Under about 40 of 255 Blender is 4 to 5 steps darker, since Daz Studio's defaults lay no curve (gamma 2.2 against sRGB, `test_colors_synth.py`)

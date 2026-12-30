@@ -5,11 +5,10 @@
 // Plan item 19.1 acceptance 3 and plan item 19.2, Daz side: cameras alone and lights alone go to Blender the way the
 // plugin's one-click "Send to Blender" item sends (the settings a dialog would have saved, then Send to Blender.dsa
 // with {quick: true}) through a test mailbox, once per Blender round (job.rounds: 5.2, 5.3, 5.2, 5.3). The scene holds two
-// cameras, two lights and a node that is neither. Round 1: one camera selected, "every camera" off: that camera alone
-// goes. Round 2: nothing selected, "every camera" on: both cameras go, the lights and the node do not (a light is a
-// DzCamera too). Round 3: one light selected, "every light" on: both lights go, once each, no camera. Round 4: nothing
-// selected, "every light" on: both lights. Started by `accept link-camera`, which checks Daz's log for the status line
-// of each quiet send (and no message box); tests/blender/link_camera.py checks what Blender made.
+// cameras, two lights and a node that is neither. What is selected goes and nothing else: one camera, both cameras, one
+// light, both lights (a light is a DzCamera too), also with the two settings for every camera and light an earlier
+// version saved (root plan item 150). Started by `accept link-camera`, which checks Daz's log for the status line of each
+// quiet send (and no message box); tests/blender/link_camera.py checks what Blender made.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {}, timings: {}, rounds: [] };
@@ -22,13 +21,13 @@
     const step = h.stepper(out);
     const waitFor = h.waitFor;
 
-    let cam = null;
-    let light = null;
+    let cams = null;
+    let lights = null;
     step("scene", function () {
         const box = new DzNode(); // an unselected node besides the camera
         box.setName("dbb_link_other");
         Scene.addNode(box);
-        cam = new DzBasicCamera();
+        const cam = new DzBasicCamera();
         cam.setName("dbb_link_cam");
         cam.setLabel("Link Camera");
         Scene.addNode(cam);
@@ -47,7 +46,7 @@
         other.getYPosControl().setValue(120);
         other.getZPosControl().setValue(150);
         other.aimAt(new DzVec3(0, 100, 0));
-        light = new DzPointLight();
+        const light = new DzPointLight();
         light.setName("dbb_link_light");
         light.setLabel("Link Light");
         Scene.addNode(light);
@@ -59,6 +58,8 @@
         light2.getXPosControl().setValue(150);
         light2.getYPosControl().setValue(200);
         light2.aimAt(new DzVec3(0, 100, 0));
+        cams = [cam, other];
+        lights = [light, light2];
         const opts = App.getRenderMgr().getRenderOptions();
         out.info.renderSize = [opts.imageSize.width, opts.imageSize.height];
     });
@@ -73,21 +74,20 @@
                 return l.length ? l[0] : null;
             }, waitMs, "no new Blender listened");
         });
-        if (!blender || !cam || !light) { return; }
+        if (!blender || !lights) { return; }
         used[blender.pid] = true;
         rec.blender = { pid: blender.pid, version: blender.program.app_version };
         const plan = [
-            { select: cam, allCameras: false, allLights: false, cameras: ["Link Camera"], lights: [] },
-            { select: null, allCameras: true, allLights: false, cameras: ["Link Camera", "Other Camera"], lights: [] },
-            { select: light, allCameras: false, allLights: true, cameras: [], lights: ["Link Light", "Other Light"] },
-            { select: null, allCameras: false, allLights: true, cameras: [], lights: ["Link Light", "Other Light"] }
+            { select: cams.slice(0, 1), cameras: ["Link Camera"], lights: [] },
+            { select: cams, cameras: ["Link Camera", "Other Camera"], lights: [] },
+            { select: lights.slice(0, 1), cameras: [], lights: ["Link Light"] },
+            { select: lights, cameras: [], lights: ["Link Light", "Other Light"] }
         ][k];
         if (!plan) { throw new Error("no plan for round " + (k + 1)); }
         step("send" + k, function () {
             Scene.selectAllNodes(false);
-            if (plan.select) {
-                plan.select.select(true);
-            }
+            plan.select.forEach(function (n) { n.select(true); });
+            Scene.setPrimarySelection(plan.select[0]);
             const names = [];
             const sel = Scene.getSelectedNodeList();
             for (let i = 0; i < sel.length; i++) { names.push(String(sel[i].getName())); }
@@ -100,14 +100,14 @@
             st.setBoolValue("animation", false);
             st.setBoolValue("simulation", true);
             st.setStringValue("slidersOff", "");
-            st.setBoolValue("allCameras", plan.allCameras);
-            st.setBoolValue("allLights", plan.allLights);
+            st.setBoolValue("allCameras", true);
+            st.setBoolValue("allLights", true);
             const t = Date.now();
             const s = new DzScript();
             if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
             s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: [job.out + "/content"] }]);
             rec.sendMs = Date.now() - t;
-            rec.folder = job.out + "/quick-" + k + "/" + (plan.select ? String(plan.select.getLabel()) : "Scene");
+            rec.folder = job.out + "/quick-" + k + "/" + String(plan.select[0].getLabel());
             const m = JSON.parse(dbb.readText(rec.folder + "/manifest.json"));
             rec.objects = m.objects.length;
             const labels = function (list) {

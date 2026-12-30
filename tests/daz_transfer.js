@@ -1838,10 +1838,9 @@ const cases = {
         assert.deepEqual([d.widgets.send, d.widgets.advanced.checked, d.accept().send], [undefined, false, true]);
         assert.equal(dialog.build(groups, settings).widgets.advanced.checked, false);
         assert.equal(dialog.saved(groups, settings, false).send, true);
-        const along = (options) => dialog.along(groups, Object.assign({ morphs: [] }, options));
+        const along = (options) => dialog.along(Object.assign({ morphs: [] }, options));
         assert.equal(along({}), "");
-        assert.equal(along({ animation: true, allCameras: true, allLights: true, hd: true, morphs: ["Fat", "Tall"] }),
-            "the animation; every camera; HD detail; the shape keys Fat, Tall"); // no light in the scene
+        assert.equal(along({ animation: true, hd: true, morphs: ["Fat", "Tall"] }), "the animation; HD detail; the shape keys Fat, Tall");
         assert.equal(along({ activeMorphs: true, morphs: ["Fat"] }), "every morph in use as a shape key");
         assert.equal(along({ animation: true, hd: true, poseOnly: true }), "the animation");
 
@@ -1902,14 +1901,12 @@ const cases = {
             dforceItems: () => [], lastSent: () => null };
         const settings = new DzAppSettings("test" + (++made));
         settings.setStringValue("folderParent", "D:/Out");
-        const look = (w) => ["cameras", "lights", "look"].map((k) => w[k].enabled);
         const got = (d) => { const r = d.accept(); return [r.samePicture, r.allCameras, r.allLights, r.replaceLook]; };
         const d = dialog.build(groups, settings), w = d.widgets;
         assert.deepEqual([w.picture.checked, w.picture.enabled, w.more.visible], [false, true, false]);
         assert.deepEqual(got(d), [false, false, false, false]);
         w.picture.checked = true;
         d.follow();
-        assert.deepEqual(look(w), [false, false, false]); // it says all three
         assert.deepEqual(got(d), [true, true, true, true]);
         // never remembered, and the one-click send does not take it over
         assert.equal(dialog.build(groups, settings).widgets.picture.checked, false);
@@ -1919,13 +1916,32 @@ const cases = {
         d.follow();
         assert.deepEqual([w.picture.enabled].concat(got(d)), [false, false, false, false, false]); // an update has no picture
         w.pose.checked = false;
-        // the two for every camera and every light are under Advanced, which opens when one is ticked
-        w.picture.checked = false;
-        w.lights.checked = true;
-        d.follow();
-        assert.deepEqual([look(w), got(d)], [[true, true, true], [false, false, true, false]]);
-        const again = dialog.build(groups, settings).widgets;
-        assert.deepEqual([again.lights.checked, again.advanced.checked, again.more.visible], [true, true, true]);
+        // it is the only one for them; what the ticks for each remembered before root plan item 150 counts no more
+        assert.deepEqual(["cameras", "lights", "look"].filter((k) => k in w), []);
+        assert.match(String(w.advanced.text), /^Advanced options \(HD detail, morphs, folder\)$/);
+        ["allCameras", "allLights"].forEach((k) => settings.setBoolValue(k, true));
+        const again = dialog.build(groups, settings);
+        assert.deepEqual([again.widgets.advanced.checked, got(again)], [false, [false, false, false, false]]);
+        const quick = dialog.saved(groups, settings, false);
+        assert.deepEqual([quick.allCameras, quick.allLights], [false, false]);
+    },
+    "nothing selected: the dialog can still send the whole picture, one click asks for a selection"() {
+        const [ask, group] = [dialog.build, appSettings["DazBlenderBridge/SendToBlender"]];
+        let asked = 0;
+        mailbox(); // where a package would go that should not be sent
+        camera("Camera 1");
+        scene.selected = [];
+        dialog.build = () => { asked++; return { dlg: { exec: () => false } }; };
+        try {
+            appSettings["DazBlenderBridge/SendToBlender"] = { folderParent: TMP, allCameras: true, allLights: true };
+            run("Send to Blender.dsa", [{ quick: true, contentDirs: [] }]);
+            assert.deepEqual([asked, scene.shown], [0, ["Select a figure, a prop, a group, a camera or a light first."]]);
+            run("Send to Blender.dsa");
+            assert.deepEqual([asked, scene.shown.length], [1, 1]);
+        } finally {
+            dialog.build = ask;
+            appSettings["DazBlenderBridge/SendToBlender"] = group;
+        }
     },
     "the tick reaches Blender: its cameras and lights give way to these"() {
         const asked = [];
@@ -1982,7 +1998,7 @@ const cases = {
             (d || w).dforce.currentItem = which;
             signals.filter((s) => s.from === (d || w).dforce).forEach((s) => s.then(which));
         };
-        assert.deepEqual([w.cameras.visible, w.lights.visible, w.dforceBox.visible], [false, true, true]);
+        assert.equal(w.dforceBox.visible, true);
         assert.deepEqual(now(), [FOLLOW, true, false, false, null]); // as before: a pose goes without its drape...
         w.animation.checked = true;
         assert.deepEqual(now(), [KEEP, true, true, false, true]); // ... and the animation with every frame's

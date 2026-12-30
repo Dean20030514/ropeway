@@ -3,10 +3,9 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `accept link-camera` (plan items 19.1 acceptance 3 and 19.2), live: cameras alone and lights alone go from Daz
-//! Studio to Blender 5.2 and 5.3 with the one-click Send to Blender, through a test mailbox, in four rounds: to 5.2 the
-//! one camera selected (the scene's other camera stays), to 5.3 with nothing selected and "every camera" on, both
-//! cameras (no light); to 5.2 one light selected and "every light" on, to 5.3 nothing selected and "every light" on:
-//! both lights each time. An isolated Daz instance plus headless Blender, about two minutes.
+//! Studio to Blender 5.2 and 5.3 with the one-click Send to Blender, through a test mailbox, in four rounds: what is
+//! selected goes and nothing else, to 5.2 one camera of the scene's two, to 5.3 both, to 5.2 one light of two, to 5.3
+//! both. An isolated Daz instance plus headless Blender, about two minutes.
 //!
 //! Makes work/link-camera/<time>/ with a test mailbox (never the user's own). Starts
 //! `blender-run --version all tests/blender/link_camera.py` twice, one after the other, in the background (5.2, 5.3,
@@ -32,8 +31,9 @@ use std::time::{Duration, Instant};
 const BLENDER_AFTER_S: u64 = 600;
 
 fn check_log(log: &Log) -> Checks {
-    let mut lines = log.with(&["Send to Blender: Blender imported 1 cameras: Link Camera ("]);
+    let mut lines = log.with(&["Send to Blender: Blender imported 1 cameras: Link Camera. "]);
     lines.extend(log.with(&["Send to Blender: Blender imported 2 cameras: ", "Link Camera", "Other Camera"]));
+    lines.extend(log.with(&["Send to Blender: Blender imported 1 lights: Link Light. "]));
     lines.extend(log.with(&["Send to Blender: Blender imported 2 lights: ", "Link Light", "Other Light"]));
     let mut c = Checks::default();
     c.check("quiet_sends_logged", lines.len() == 4);
@@ -111,17 +111,17 @@ mod tests {
 
     #[test]
     fn four_status_lines_name_what_went() {
-        let good = ["Send to Blender: Blender imported 1 cameras: Link Camera (1 s)",
-            "Send to Blender: Blender imported 2 cameras: Link Camera, Other Camera (1 s)",
-            "Send to Blender: Blender imported 2 lights: Link Light, Other Light (1 s)",
-            "Send to Blender: Blender imported 2 lights: Other Light, Link Light (1 s)"];
+        let good = ["Send to Blender: Blender imported 1 cameras: Link Camera. Exported in 0.1 s",
+            "Send to Blender: Blender imported 2 cameras: Link Camera, Other Camera. Exported in 0.1 s",
+            "Send to Blender: Blender imported 1 lights: Link Light. Exported in 0.1 s",
+            "Send to Blender: Blender imported 2 lights: Other Light, Link Light. Exported in 0.1 s"];
         let failed = |lines: &[&str]| -> usize {
             let log = Log { path: PathBuf::new(), lines: lines.iter().map(|l| l.to_string()).collect() };
             check_log(&log).failed().len()
         };
         assert_eq!(failed(&good), 0);
         assert_eq!(failed(&good[..3]), 1);
-        let other = ["Send to Blender: Blender imported 1 cameras: Other Camera (1 s)", good[1], good[2], good[3]];
+        let other = ["Send to Blender: Blender imported 1 cameras: Other Camera. Exported in 0.1 s", good[1], good[2], good[3]];
         assert_eq!(failed(&other), 1);
     }
 }

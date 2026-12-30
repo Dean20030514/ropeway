@@ -74,8 +74,6 @@
         const before = nodes();
         const d = dialog.build(dbb, settings);
         d.widgets.picture.checked = true;
-        for (let i = 0; i < 5; i++) { processEvents(); }
-        const off = [d.widgets.cameras, d.widgets.lights, d.widgets.look].map(function (b) { return b.enabled; });
         const o = d.accept();
         o.mailbox = dir + "/mail" + name;
         o.contentDirs = ["C:/none"];
@@ -85,7 +83,7 @@
         }
         const request = link.readMessage(link.unsentPath(o.mailbox, "blender"));
         const manifest = JSON.parse(require(job.dazScripts + "/dbb_util.js").readText(request.manifest));
-        out.info["sent" + name] = { options: request.options, off: off, lights: manifest.lights.map(function (l) { return l.name; }),
+        out.info["sent" + name] = { options: request.options, lights: manifest.lights.map(function (l) { return l.name; }),
             cameras: manifest.cameras.map(function (c) { return [c.name, c.active, c.focal_length]; }) };
         out.checks["nothing_new_in_the_scene" + name] = JSON.stringify(nodes()) === JSON.stringify(before);
         return out.info["sent" + name];
@@ -127,7 +125,7 @@
         const sent = send("", persp);
         out.checks.the_view_is_a_camera = JSON.stringify(sent.cameras) === JSON.stringify([["Shot", false, 65], ["Daz View", true, 50]]);
         out.checks.both_lights = JSON.stringify(sent.lights) === JSON.stringify(["Key", "Fill"]);
-        out.checks.one_tick = sent.off.every(function (e) { return !e; }) && sent.options.set_world && sent.options.set_camera
+        out.checks.one_tick = sent.options.set_world && sent.options.set_camera
             && sent.options.replace_scene;
     });
     step("shot", function () {

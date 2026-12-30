@@ -425,9 +425,9 @@ def export_defaults(context, obj, prefs):
     sculpt = any(m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER for m in mesh.modifiers)
     content_dir, content_from = content_target(prefs, mesh)
     out = {"content_dir": content_dir, "content_from": content_from, "package_dir": "", "shape_key": "",
-           "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None,
+           "pose_name": exporter.figure_label(mesh, arm) + " pose", "export_pose": arm is not None,
            "bake_detail": sculpt, "left_out": "", "basis_name": ""}
-    if sculpts.on_basis(mesh) is not None:
+    if any(sculpts.on_basis(o) is not None for o in exporter.welded_group(mesh)):
         out["basis_name"] = sculpts.free_name(exporter.welded_group(mesh), bpy.path.abspath(content_dir or ""),
                                               dson.DEFAULT_AUTHOR)
     if mesh.get("dbb_package"):
@@ -773,7 +773,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     basis_name: StringProperty(name="Name", options={"SKIP_SAVE"},
                                description="What that shape key and the morph are called")
     group: StringProperty(name="Morph Group", description="Daz property group of the morph slider",
-                          default=exporter.DEFAULT_GROUP)
+                          options={"SKIP_SAVE"})  # empty: as exporter.plan_export's None
     export_pose: BoolProperty(name="Daz Pose",
                               description="Write the armature's pose and the Daz sliders' values as a Daz pose preset",
                               default=True, options={"SKIP_SAVE"})
@@ -817,11 +817,16 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
                                                   "bake_detail", "basis_name")})
         self._sculpted = bool(defaults["basis_name"])
         self.start_from({"basis": self._sculpted})
+        # the one the shape key is in: left as it is, every other key that goes stays in its own too
+        mesh = exporter.figure_parts(context.active_object)[0]
+        self._group = {n["key"]: n.get("group") for n in sent.sculpts(mesh).values()}.get(self.shape_key) \
+            or exporter.DEFAULT_GROUP
+        self.start_from({"group": self._group})
         self.start_dir(defaults["content_dir"])
         self.export_pose = self.export_pose and defaults["export_pose"]
         self._left_out = defaults["left_out"]
         if not self.keys:
-            for name in exporter.sendable_keys(exporter.figure_parts(context.active_object)[0]):
+            for name in exporter.sendable_keys(mesh):
                 item = self.keys.add()
                 item.name, item.send = name, name == self.shape_key
                 if item.send:  # the list then marks the ticked one, not its first
@@ -884,7 +889,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
                 context, context.active_object, content_dir, package_dir, waiting=link.waiting_files(link.mailbox_root()),
                 basis_name=self.basis_name.strip() if self.basis else "",
                 shape_keys=[k.name for k in self.keys if k.send] if self.keys else [self.shape_key] if self.shape_key
-                else [], group=self.group,
+                else [], group=None if self.group in ("", getattr(self, "_group", "")) else self.group,
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
                 map_size=int(self.map_size), animation=self.animation and self.export_pose,
                 frame_start=None if self.scene_range else self.frame_start,

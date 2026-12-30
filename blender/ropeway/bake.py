@@ -200,6 +200,7 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
     saved_pose = hdshape._rest_pose(rig)
     own_mesh = _mesh_as_sent(obj) if kind == "daz_hd" else None
     saved_keys = _shape_key_values(obj)
+    solo, obj.show_only_shape_key = obj.show_only_shape_key, False  # else the active one is there at 1
     shown = [m.show_viewport for m in obj.modifiers]
     levels = mod.levels
     try:
@@ -215,6 +216,7 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
             m.show_viewport = s
         for kb, v in saved_keys:
             kb.value = v
+        obj.show_only_shape_key = solo
         if own_mesh is not None:
             copy, obj.data = obj.data, own_mesh
             bpy.data.meshes.remove(copy)

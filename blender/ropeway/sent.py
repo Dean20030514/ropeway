@@ -10,6 +10,7 @@ the figure since can be told from it:
   the user edited is told from one that is as Daz sent it;
 - on the armature, SCALES: the figure's scale and the scales of its bones, as Daz's shape gives them (a character's
   proportions; those that shape sliders drive are on helper bones and left out, importer.apply_user_channels);
+- on the armature, PLACE: where the figure stands in Daz Studio (importer.moved_in_blender);
 - on the mesh object, KEYS: the shape keys Daz Studio has as sculpts and their values there (sculpts.py);
 - on a mesh with an HD shape whose rest shape changed since, HD_REST: the one the HD shape came with (bake.py measures
   sculpted detail there).
@@ -31,7 +32,9 @@ from .dbb_format import arrays
 REST = "dbb_rest"  # on a mesh: float32 x, y, z of every vertex (Blender metres), as bytes
 HD_REST = "dbb_rest_hd"
 SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones": {name: [x, y, z]}}, 1 left out
-# on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio, "sums": of its shape there}]
+PLACE = "dbb_sent_place"  # on an armature: JSON, importer.place_of
+# on a mesh object: [{"name": the Daz morph, "key": the shape key, "value": in Daz Studio, "sums": of its shape there,
+# "group": of its slider}]
 KEYS = "dbb_sent_keys"
 DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
 PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
@@ -91,27 +94,50 @@ def morph_sums(count, morph):
     return sums(np.frombuffer(arrays.key_coordinates(np.zeros(3 * count), morph["deltas"]), dtype=np.float32))
 
 
-def key_sums(kb):
-    """The sums of a relative shape key as it is now."""
+def group_weights(obj, index):
+    """The weight of each vertex of the mesh object `obj` in its vertex group `index`"""
+    out = np.zeros(len(obj.data.vertices), dtype=np.float32)
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if g.group == index:
+                out[v.index] = g.weight
+    return out
+
+
+def key_offsets(obj, kb):
+    """What the relative shape key `kb` of `obj` adds at 1, as Blender works it out: from its own reference key, times
+    the weights of its vertex group (one that is not there counts for nothing). Flat, Blender metres, doubles."""
     a, b = (np.empty(3 * len(k.points), dtype=np.float32) for k in (kb.relative_key, kb))
     kb.relative_key.points.foreach_get("co", a)
     kb.points.foreach_get("co", b)
-    return sums(b.astype(np.float64) - a)
+    out = b.astype(np.float64) - a
+    group = obj.vertex_groups.get(kb.vertex_group) if kb.vertex_group else None
+    return out if group is None else out * np.repeat(group_weights(obj, group.index), 3)
+
+
+def key_value(kb):
+    """What the shape key `kb` counts with: 0 when it is muted"""
+    return 0.0 if kb.mute else float(kb.value)
 
 
 def sculpts(obj):
-    """Name of the Daz morph -> {"key", "value"} of the sculpts noted on `obj`, with "sums" where its shape was noted."""
+    """Name of the Daz morph -> {"key", "value"} of the sculpts noted on `obj`, with "sums" where its shape was noted and
+    "group" where its slider's group was."""
     return {str(k["name"]): {"key": str(k["key"]), "value": float(k["value"]),
-                             **({"sums": [float(v) for v in k["sums"]]} if "sums" in k else {})}
+                             **({"sums": [float(v) for v in k["sums"]]} if "sums" in k else {}),
+                             **({"group": str(k["group"])} if "group" in k else {})}
             for k in obj.get(KEYS, [])}
 
 
-def put_sculpt(obj, name, key, value, as_now=False):
+def put_sculpt(obj, name, key, value, as_now=False, group=None):
     """Note that Daz Studio has the shape key `key` of `obj` as the morph `name`, at `value`; `as_now`: with the shape
-    the key has now (else the shape noted before stays)."""
+    the key has now (else the shape noted before stays); `group`: of its slider there (else the one noted before)."""
     notes = sculpts(obj)
-    made = key_sums(obj.data.shape_keys.key_blocks[key]) if as_now else notes.get(name, {}).get("sums")
-    notes[name] = {"key": key, "value": float(value), **({"sums": made} if made else {})}
+    was = notes.get(name, {})
+    made = sums(key_offsets(obj, obj.data.shape_keys.key_blocks[key])) if as_now else was.get("sums")
+    group = group or was.get("group")
+    notes[name] = {"key": key, "value": float(value), **({"sums": made} if made else {}),
+                   **({"group": group} if group else {})}
     obj[KEYS] = [{"name": n, **v} for n, v in notes.items()]
 
 
@@ -121,7 +147,7 @@ def marks(objects):
     out = {}
     for obj in objects:
         found = {(KEYS, n): v for n, v in sculpts(obj).items()}
-        found.update((key, obj[key]) for key in (DAZ_SHAPE, PROP) if key in obj)
+        found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP) if key in obj)
         if found:
             out[obj.name] = found
     return out
@@ -150,15 +176,29 @@ def take_back(objects, before, noted):
                 del obj[key]
 
 
+def _named(obj):
+    """(the id noted on `obj` or "", whether `obj` is a copy of the object that got it): of all with that id, the one it
+    was noted for is no copy; where that has another name since, the one with the shortest name (Blender adds a number to
+    a copy's)."""
+    has = {o.name: str(o[OWNER]).partition(" ") for o in bpy.data.objects if OWNER in o}
+    value, _, name = has.get(obj.name, ("", "", ""))
+    same = [n for n, other in has.items() if other[0] == value]
+    first = name if name in same else min(same, key=lambda n: (len(n), n), default="")
+    return value, bool(value) and first != obj.name
+
+
+def is_copy(obj):
+    """Whether `obj` is a copy of an object that has an id, and has none of its own yet (owner)."""
+    return _named(obj)[1]
+
+
 def owner(obj):
     """The id that tells the files `obj` saves in a Daz content directory from those of other figures and of other
     projects (exporter.library_name). The import gives it, so it is in the .blend from the first save on; a copy of an
     object gets one of its own."""
-    has = {o.name: str(o[OWNER]).partition(" ") for o in bpy.data.objects if OWNER in o}
-    value, _, name = has.get(obj.name, ("", "", ""))
-    if name != obj.name and any(n != obj.name and other[0] == value for n, other in has.items()):
-        value = ""
-    value = value or uuid.uuid4().hex
+    value, copy = _named(obj)
+    if copy or not value:
+        value = uuid.uuid4().hex
     if obj.library is None:
         obj[OWNER] = f"{value} {obj.name}"
     return value

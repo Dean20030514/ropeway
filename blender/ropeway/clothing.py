@@ -148,25 +148,6 @@ def check_rest(context, arm, mesh):
             "there and export again")
 
 
-def changed_shape_keys(mesh):
-    """Names of the figure's shape keys whose value differs from what Daz had last (keys it never got count from 0).
-    Correctives are left out: they follow the pose, in Daz too."""
-    keys = mesh.data.shape_keys
-    if keys is None:
-        return []
-    morphs = {m["name"]: m for m in mesh.get("dbb_morphs", [])}
-    had = {name: float(m.get("value", 0.0)) for name, m in morphs.items()}
-    had.update((s["key"], s["value"]) for s in sent.sculpts(mesh).values())
-    out = []
-    for kb in keys.key_blocks[1:]:
-        m = morphs.get(kb.name)
-        if kb.mute or (m is not None and m.get("kind", "shape") != "shape"):
-            continue
-        if abs(kb.value - had.get(kb.name, 0.0)) > 1e-4:
-            out.append(kb.name)
-    return out
-
-
 # ------------------------------------------------------------------ the mesh
 
 def clothing_mesh(context, obj, fig_mesh, warnings, pictures):
@@ -196,6 +177,8 @@ def mesh_as_shown(ev, to_space, warnings, pictures):
         starts = read(me.polygons, "loop_start", np.int32)
         slots = read(me.polygons, "material_index", np.int32)
         corners = read(me.loops, "vertex_index", np.int32)
+        me.calc_loop_triangles()
+        triangles = read(me.loop_triangles, "loops", np.int32, 3)
         layer = me.uv_layers.active
         uv = (layer.name, read(layer.uv, "vector", np.float32, 2)) if layer is not None else None
         if layer is not None and len(me.uv_layers) > 1:
@@ -222,7 +205,7 @@ def mesh_as_shown(ev, to_space, warnings, pictures):
         slot_to.append(by_material[key])
     if not names:
         names, channels, slot_to = [DEFAULT_MATERIAL], [dson.uber_channels()], [0]
-    mesh = dson.shown_mesh(points, to_space, starts, corners, slots, slot_to, exporter.safe_name(ev.name), uv)
+    mesh = dson.shown_mesh(points, to_space, starts, corners, triangles, slots, slot_to, exporter.safe_name(ev.name), uv)
     return mesh, list(zip(names, channels))
 
 
@@ -257,7 +240,7 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
         # Daz's Transfer Utility then deforms it differently: 1.09 cm in a big pose with Dress Loose (plan item 20)
         warnings.append(f"{obj.name}: with Blender's face groups kept, the projection template makes Daz deform it "
                         "differently (about 1 cm in big poses)")
-    changed = changed_shape_keys(fig_mesh)
+    changed = exporter.changed_shape_keys(fig_mesh)
     if changed:
         warnings.append(f"{fig_mesh.name}: shape keys not at the values Daz had ({', '.join(changed[:5])}); Daz fits "
                         "the clothing to the figure as Daz shows it")

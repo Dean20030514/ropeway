@@ -15,7 +15,7 @@ import bpy
 
 from mathutils import Matrix
 
-from . import capture
+from . import capture, sent
 from .dbb_format import camera as C
 
 CLIP_START = 0.01  # m. Iray does not clip; Blender has to, as little as works for a scene of figures
@@ -61,6 +61,7 @@ def build_cameras(context, manifest, collection, parent_of, report):
         data.clip_start, data.clip_end = CLIP_START, CLIP_END
         obj = bpy.data.objects.new(rec["label"], data)
         obj["dbb_camera"] = rec["name"]
+        sent.owner(obj)
         collection.objects.link(obj)
         place(obj, rec, parent_of, report)
         out[rec["id"]] = obj
@@ -214,11 +215,26 @@ def _differs(a, b, eps=1e-6):
     return abs(a - b) > eps * max(1.0, abs(a), abs(b))
 
 
+def _in_daz(obj):
+    """(the name of the camera `obj` in Daz Studio, None when it came from there, else who it is: Daz Studio notes that on
+    the camera it makes of it). A copy of one that came from Daz is one made here."""
+    copy = sent.is_copy(obj)
+    owner = sent.owner(obj)
+    if "dbb_camera" not in obj:
+        return obj.name, owner
+    if not copy:
+        return str(obj["dbb_camera"]), None
+    if obj.library is None:
+        del obj["dbb_camera"]
+    return obj.name, owner
+
+
 def camera_records(context, objs, frames=None):
     """Camera records (spec/FORMAT.md "Cameras", direction blender_to_daz) of the camera objects `objs` as they are at
     the current frame, at the scene's render size; with `frames` (scene frames) also `animation` over them, for the
     cameras where anything Daz can key changes. Daz names: a camera that came from Daz keeps its Daz node name (Load
-    from Blender updates that camera), any other is named and labelled as the object. Returns (records, warnings): what
+    from Blender updates that camera), any other is named and labelled as the object and has an `owner`, by which
+    Daz Studio knows it again. Returns (records, warnings): what
     Daz cannot show as Blender does (non-square pixels, a shift Daz's Lens Shift cannot carry, skewed axes, something
     Daz cannot key changing over the frames) and the cameras left out (a panoramic camera)."""
     scene = context.scene
@@ -239,8 +255,9 @@ def camera_records(context, objs, frames=None):
             warnings.append(f"{obj.name}: not exported ({e})")
             continue
         problems[obj.name] = list(found)
-        rec = {"id": _id(obj.name, taken), "name": str(obj.get("dbb_camera") or obj.name), "label": obj.name,
-               "parent": None, **fields, "active": obj == scene.camera}
+        name, owner = _in_daz(obj)
+        rec = {"id": _id(obj.name, taken), "name": name, "label": obj.name, "parent": None, **fields,
+               "active": obj == scene.camera, **({"owner": owner} if owner else {})}
         recs.append((obj, rec))
     if frames and recs:
         per = {obj.name: [] for obj, _ in recs}

@@ -202,7 +202,7 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
     const cm = App.getContentMgr();
     const mapped = !!cm.contentDirectoryIsMapped(asset.content_dir);
     let m = obj.findModifier(name);
-    let updated = false;
+    const updated = !!m;
     if (m) {
         // loaded before (an earlier export of the same shape key): Daz keeps the old deltas cached, replace them
         if (!ferryMorph(m, data, asset.path)) {
@@ -213,12 +213,13 @@ function loadMorph(fig, asset, packageDir, warnings, replaced) {
         if (d.usesDeferredLoading()) {
             d.loadDeltas();
         }
+        const slider = m.getValueControl();
         if (replaced) {
-            replaced.push({ morph: m, deltas: d.copyDeltas() });
+            replaced.push({ morph: m, deltas: d.copyDeltas(), slider: slider, min: slider.getMin(), max: slider.getMax() });
         }
         d.removeAllDeltas();
         lib.morph.deltas.values.forEach(function (v) { d.addDelta(v[0], new DzVec3(v[1], v[2], v[3])); });
-        updated = true;
+        slider.setMinMax(lib.channel.min, lib.channel.max);
     } else {
         const url = (mapped ? String(data.asset_info.id) : fileUrl(asset.path)) + "#" + encodeURIComponent(name);
         // one loader per figure: a geograft and its target get morphs of the same name
@@ -276,7 +277,7 @@ function showValue(ctl, value) {
     withLimitsOff(ctl, function () {
         const off = value - ctl.getValue();
         if (Math.abs(off) > TOLERANCE) {
-            ctl.setValue(ctl.getRawValue() + off);
+            setStill(ctl, ctl.getRawValue() + off);
         }
     });
 }
@@ -360,6 +361,15 @@ function heldNear(prop, want) {
     return edge !== null && Math.abs(want - edge) <= LIMIT_SLACK && Math.abs(prop.getValue() - edge) <= TOLERANCE;
 }
 
+// The preset moves the figure node to its place in the world (AssetEntry.in_world), and here something holds it.
+function warnHeld(fig, asset, warnings) {
+    const holder = asset.in_world && fig.getNodeParent();
+    if (holder && !unmoved(holder)) {
+        warnings.push(asset.name + ": " + fig.getLabel() + " is in " + holder.getLabel() + ", which Blender does not have: "
+            + "its own movement is off by where that stands (send both to Blender, then it fits)");
+    }
+}
+
 function applyPose(fig, asset, warnings) {
     // Daz loads the preset as a double click does: its values become the own values, and Daz adds what formulas give.
     // Then every channel must show what Blender showed (spec/FORMAT.md "DSON assets written by Blender to Daz"):
@@ -372,6 +382,7 @@ function applyPose(fig, asset, warnings) {
         return { url: a.url, prop: c.prop, own: c.own, value: value, shown: shown[a.url] ? shown[a.url][0] : value };
     });
     const targets = found.targets;
+    warnHeld(fig, asset, warnings);
     selectOnly(fig);
     App.getContentMgr().openFile(asset.path, true);
     dbb.settle();
@@ -527,11 +538,7 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             keyed: false, setAt: -1, raws: [], off: null };
     });
     const targets = found.targets;
-    const holder = asset.in_world && fig.getNodeParent();
-    if (holder && !unmoved(holder)) {
-        warnings.push(asset.name + ": " + fig.getLabel() + " is in " + holder.getLabel() + ", which Blender does not have: "
-            + "its own movement is off by where that stands (send both to Blender, then it fits)");
-    }
+    warnHeld(fig, asset, warnings);
     const n = range.frames;
     const unlocked = {};
     function unlocking(t, fn) {
@@ -686,11 +693,11 @@ function loadDisplacement(fig, asset, warnings) {
     }
     tex.setGamma(1.0); // the image manager's gamma 0 (automatic) would read the grey values as sRGB
     strength.setMap(tex);
-    strength.setValue(1);
-    props["Minimum Displacement"].setValue(asset.displacement_min);
-    props["Maximum Displacement"].setValue(asset.displacement_max);
+    setStill(strength, 1);
+    setStill(props["Minimum Displacement"], asset.displacement_min);
+    setStill(props["Maximum Displacement"], asset.displacement_max);
     const render = shape.getSubDRenderLevel ? shape.getSubDRenderLevel() : 0;
-    props["SubD Displacement Level"].setValue(Math.max(0, Math.min(MAX_SUBD_DISPLACEMENT, asset.detail_level - render)));
+    setStill(props["SubD Displacement Level"], Math.max(0, Math.min(MAX_SUBD_DISPLACEMENT, asset.detail_level - render)));
     return {
         name: asset.name, figure: String(fig.getLabel()), material: asset.material, file: String(tex.getFilename()),
         gamma: tex.getGamma(), strength: strength.getValue(), min: props["Minimum Displacement"].getValue(),
@@ -1278,15 +1285,27 @@ function setKeys(p, times, values) {
     });
 }
 
-function findSceneCamera(name) {
-    // a camera that came from Daz keeps its name through Blender (the Blender object's "dbb_camera")
-    const cams = dbb.sceneCameras();
-    for (let i = 0; i < cams.length; i++) {
-        if (String(cams[i].getName()) === name) {
-            return cams[i];
-        }
+const CAMERA_NOTE = "RopewayCamera"; // a data item on a camera made of one of Blender's: its Camera.owner
+
+function findSceneCamera(rec) {
+    // the camera made of this one of Blender's before; one that came from Daz has no owner and keeps its name through
+    // Blender (the Blender object's "dbb_camera")
+    return dbb.sceneCameras().filter(function (cam) {
+        const note = cam.findDataItem(CAMERA_NOTE);
+        return rec.owner ? !!note && note.getSettings().getStringValue("owner", "") === rec.owner
+            : String(cam.getName()) === rec.name;
+    })[0] || null;
+}
+
+// `name`, or with a number between `open` and `close` the first that no node of the scene has; `of`(node): its name
+function freeName(name, of, open, close) {
+    const taken = {};
+    sceneNodes().forEach(function (n) { taken["=" + of(n)] = true; });
+    let free = name;
+    for (let i = 2; taken["=" + free]; i++) {
+        free = name + open + i + close;
     }
-    return null;
+    return free;
 }
 
 function cameraDifferences(rec, back, frame) {
@@ -1335,16 +1354,21 @@ function expected(rec, i) {
 }
 
 function loadCamera(rec, timeline, range, warnings) {
-    // One Camera record onto the scene's camera of its name, else a new one (spec/FORMAT.md "Cameras", Blender to
-    // Daz). An animated record keys the camera at every frame of the timeline (its transform channels, Focal Length,
+    // One Camera record onto the scene's camera it belongs to (findSceneCamera), else a new one (spec/FORMAT.md
+    // "Cameras", Blender to Daz). An animated record keys the camera at every frame of the timeline (its transform channels, Focal Length,
     // Focal Distance and F/Stop; one value where it does not change), replacing the keys these had; the parent's motion
     // is taken out at every frame. The camera's own Pixel Size gets the render size when it has Local Dimensions.
-    let cam = findSceneCamera(rec.name);
+    let cam = findSceneCamera(rec);
     const created = !cam;
     if (created) {
         cam = new DzBasicCamera();
-        cam.setName(rec.name);
-        cam.setLabel(rec.label);
+        cam.setName(freeName(rec.name, function (n) { return String(n.getName()); }, "_", ""));
+        cam.setLabel(freeName(rec.label, function (n) { return String(n.getLabel()); }, " (", ")"));
+        if (rec.owner) {
+            const note = new DzSimpleElementData(CAMERA_NOTE, true);
+            note.getSettings().setStringValue("owner", rec.owner);
+            cam.addDataItem(note);
+        }
         Scene.addNode(cam);
     }
     const label = String(cam.getLabel());
@@ -1526,7 +1550,7 @@ function loadPackage(opts, replaced) {
                 }
             });
             const valued = loaded.filter(function (r) { return r.value !== null && r.value !== undefined; });
-            valued.forEach(function (r) { r.ctl.setValue(r.value); });
+            valued.forEach(function (r) { setStill(r.ctl, r.value); }); // at every frame, whichever Daz stands at
             dbb.settle();
             // A morph that follows another (a geograft's morph follows its target's morph of the same name) shows its
             // own value plus the other's change from its default (plan item 31, platform-facts.md "Daz: geografts"):
@@ -1540,6 +1564,10 @@ function loadPackage(opts, replaced) {
             loaded.forEach(function (r) {
                 r.info.value = r.ctl.getValue();
                 result.morphs.push(r.info);
+                if (valued.indexOf(r) >= 0 && Math.abs(r.info.value - r.value) > TOLERANCE) {
+                    result.warnings.push(r.info.name + ": it shows " + r.info.value.toFixed(4) + " instead of "
+                        + r.value.toFixed(4) + (outsideLimits(r.ctl, r.value) ? limitsNote(r.ctl) : ""));
+                }
             });
         });
         loadPropFiles(manifest.assets.filter(function (a) { return a.type === "prop"; }), result, failed);
@@ -1579,7 +1607,7 @@ function loadPackage(opts, replaced) {
 
 // Where the scene is before a load, as far as cancelling the undo step does not bring it back (platform-facts.md "Daz:
 // undo"): what is new after it (morphs, auto-follow's morphs on fitted items, fitted clothing), the deltas a morph
-// loaded again had, the viewport camera and the render size. And the timeline, which cancelling brings back for this
+// loaded again had and its slider's range, the viewport camera and the render size. And the timeline, which cancelling brings back for this
 // loader, and the selection.
 function sceneState() {
     const known = {};
@@ -1649,6 +1677,7 @@ function putBack(state) {
                 const d = r.morph.getDeltas();
                 d.removeAllDeltas();
                 r.deltas.copyDeltasTo(d);
+                r.slider.setMinMax(r.min, r.max);
             });
         });
         step("the timeline", function () {
@@ -1731,14 +1760,15 @@ function contents(manifest) {
     for (let i = 0; i < Scene.getNumNodes(); i++) {
         labels["=" + Scene.getNode(i).getLabel()] = true;
     }
-    return manifest.assets.map(function (a) {
+    const maps = manifest.assets.filter(function (a) { return a.type === "displacement"; }).length;
+    return manifest.assets.filter(function (a) { return a.type !== "displacement"; }).map(function (a) {
         if (a.type === "prop") {
             return labels["=" + a.target_label] ? "A prop: " + a.target_label + " (the scene has one of this name: this "
                 + "will be another)" : "A prop: " + a.target_label;
         }
         return a.type === "morph" ? "A morph: " + a.name : a.type === "shape" ? "A body shape: " + a.name
             : a.type === "pose" ? "A pose: " + a.name : "Clothing: " + a.name;
-    }).concat((manifest.cameras || []).map(function (c) { return "A camera: " + c.label; }));
+    }).concat(maps ? ["Detail maps: " + maps] : [], (manifest.cameras || []).map(function (c) { return "A camera: " + c.label; }));
 }
 
 module.exports = {

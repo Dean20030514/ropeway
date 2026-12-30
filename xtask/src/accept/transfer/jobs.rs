@@ -123,6 +123,7 @@ impl Skirt {
                 self.coords.iter().map(|c| Record::List(c.map(Record::Float).to_vec())).collect(),
                 self.uv_faces.clone(),
             )),
+            cuts: dson::Cuts::new(),
         }
     }
 

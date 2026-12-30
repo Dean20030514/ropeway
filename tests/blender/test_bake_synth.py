@@ -238,6 +238,14 @@ def main():
         checks["measured_as_imported"] = ok and bake_report["reference"] == "daz_hd" and \
             bake_report["maps"][0]["max_cm"] < BUMP_CM + TOL_CM
 
+        # Solo Active Shape Key shows the active key at 1, whatever its value: not in the map (root plan item 132)
+        cube.active_shape_key_index, cube.show_only_shape_key = keys.find("Extra"), True
+        solo = bake.bake(ctx, cube, arm, SIZE)
+        info["solo_cm"] = [solo["max_cm"], bake_report.get("max_cm")]
+        checks["the_key_shown_alone_is_not_baked"] = ok and abs(solo["max_cm"] - bake_report["max_cm"]) < 1e-6 and \
+            cube.show_only_shape_key
+        cube.show_only_shape_key = False
+
         # negative controls on the same sculpt
         mod.name = "Multires"
         neg = bake.bake(ctx, cube, arm, SIZE)

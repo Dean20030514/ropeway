@@ -651,9 +651,9 @@ fn rule_28_shown() {
     assert_manifest_valid(&world, "the figure's place in the world");
     set(&mut world, "timeline", Value::Null);
     dict(&mut world, "assets/1/shown").insert(TWIST, j("[-15.0]"));
-    reported(&manifest_errors(&world), "in_world is only for animated poses");
+    assert_manifest_valid(&world, "of one pose too");
     set(&mut m, "assets/0/in_world", Value::Bool(true));
-    reported(&manifest_errors(&m), "assets[0]: in_world is only for animated poses");
+    reported(&manifest_errors(&m), "assets[0]: in_world is only for pose assets");
     remove(&mut m, "assets/0/in_world");
     let cases = [
         case(|m| dict(m, "assets/1/shown").insert(TWIST, j("[-15.0, -14.0]")), "expected 1 or 3 values, got 2"),
@@ -996,6 +996,9 @@ fn rule_30_cameras() {
     set(&mut root, "manifest/cameras", Value::List(vec![fx("camera_shot")]));
     assert_reported(&root, "a package with updates holds no cameras");
     let mut root = d2b();
+    set(&mut root, "manifest/cameras/0/owner", st("5d41402abc4b2a76b9719d911017c592"));
+    assert_reported(&root, "cameras[0].owner: only a blender_to_daz camera has one");
+    let mut root = d2b();
     set(&mut root, "manifest/cameras/0/name", st(""));
     assert_reported(&root, "cameras[0].name: must not be empty");
     // towards Daz (plan item 19.3): with assets or alone, never parented (world matrices place them)
@@ -1004,6 +1007,8 @@ fn rule_30_cameras() {
     assert_manifest_valid(&b2d, "a camera with assets");
     set(&mut b2d, "assets", j("[]"));
     assert_manifest_valid(&b2d, "a camera alone");
+    set(&mut b2d, "cameras/0/owner", st("5d41402abc4b2a76b9719d911017c592"));
+    assert_manifest_valid(&b2d, "a camera made in Blender");
     set(&mut b2d, "cameras/0/parent", st("Hat"));
     let errors = manifest_errors(&b2d);
     let want = "cameras[0].parent: a blender_to_daz camera has none (its world_matrix places it)";

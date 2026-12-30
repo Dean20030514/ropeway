@@ -226,9 +226,9 @@ def main():
                                 update_figure=True)
     checks["turned_off_in_daz"] = key().value == 0.0 and not said(r)
     clothing = importlib.import_module(_ext.MODULE + ".clothing")
-    checks["clothing_knows_daz_values"] = BELLY not in clothing.changed_shape_keys(mesh)
+    checks["clothing_knows_daz_values"] = BELLY not in exporter.changed_shape_keys(mesh)
     key().value = 0.5
-    checks["clothing_sees_a_change"] = BELLY in clothing.changed_shape_keys(mesh)
+    checks["clothing_sees_a_change"] = BELLY in exporter.changed_shape_keys(mesh)
 
     # ---- a figure that comes in with its sculpt
     importer, mesh, shirt = scene(tmp, returned(whole(), {"Belly": 0.5}, morphs=True), "with_sculpt")

@@ -125,16 +125,28 @@ function keyed(name, values) {
         getColorValue: (t) => ({ red: at(t)[0], green: at(t)[1], blue: at(t)[2] }), elementID: ++nextId });
 }
 
-// a morph of a quad: lifts vertex 0 by `lift` cm at 1. o: { value, uri, group, locked }
+// a morph of a quad: lifts vertex 0 by `lift` cm at 1. o: { value, uri, group, locked, range, keys (time -> value) }
 function morph(name, lift, options) {
-    const o = Object.assign({ value: 0, uri: "/data/DAZ%203D/Morphs/" + name + ".dsf#" + name, group: "/Morphs", locked: false },
-        options);
+    const o = Object.assign({ value: 0, uri: "/data/DAZ%203D/Morphs/" + name + ".dsf#" + name, group: "/Morphs", locked: false,
+        range: [0, 1], keys: {} }, options);
+    const clamp = (v) => Math.min(Math.max(v, o.range[0]), o.range[1]);
     const control = Object.assign(property("DzFloatProperty", "Value", 0), { getLabel: () => name + " (label)",
-        getPath: () => o.group, getMin: () => 0, getMax: () => 1, isClamped: () => true, isLocked: () => o.locked,
-        lock: (on) => { o.locked = on; }, getValue: () => o.value, getRawValue: () => o.value,
-        setValue: (v) => { if (!o.locked) { o.value = v; } }, getNumKeys: () => 0, getNumControllers: () => 0, elementID: ++nextId });
+        getPath: () => o.group, getMin: () => o.range[0], getMax: () => o.range[1], setMinMax: (a, b) => { o.range = [a, b]; },
+        isClamped: () => true, isLocked: () => o.locked, lock: (on) => { o.locked = on; },
+        getValue: (t) => clamp(t === undefined ? o.value : o.keys[t]), getRawValue: () => o.value,
+        setValue: (...a) => { // at a time: its key there; else the current value, and that of the key at the current time
+            if (o.locked) { return; }
+            const time = a.length > 1 ? a[0] : scene.time;
+            if (time in o.keys) { o.keys[time] = a[a.length - 1]; }
+            if (time === scene.time) { o.value = a[a.length - 1]; }
+        }, getNumKeys: () => Object.keys(o.keys).length, getKeyTime: (i) => Number(Object.keys(o.keys)[i]),
+        getNumControllers: () => 0, elementID: ++nextId });
+    const deltas = { list: [[0, 0, lift, 0]], getNumDeltas: () => 1, getDeltaIndex: () => 0,
+        getDeltaVec: () => ({ x: 0, y: lift, z: 0 }), usesDeferredLoading: () => false, removeAllDeltas: () => { deltas.list = []; },
+        addDelta: (i, v) => { deltas.list.push([i, v.x, v.y, v.z]); },
+        copyDeltas: () => { const was = deltas.list; return { copyDeltasTo: (d) => { d.list = was; } }; } };
     const m = kind("DzMorph", { o: o, elementID: ++nextId, getName: () => name, assetUri: o.uri, getValueControl: () => control,
-        getDeltas: () => ({ getNumDeltas: () => 1, getDeltaIndex: () => 0, getDeltaVec: () => ({ x: 0, y: lift, z: 0 }) }) });
+        getDeltas: () => deltas });
     control.getOwner = () => m;
     return m;
 }
@@ -177,6 +189,7 @@ function node(label, options) {
             getFreezeSimulationControl: () => ({ getNumKeys: () => 0, isLocked: () => false }) }));
     }
     const object = { getCurrentShape: () => shape, getNumModifiers: () => o.modifiers.length, getModifier: (i) => o.modifiers[i],
+        findModifier: (name) => o.modifiers.filter((m) => m.getName() === name)[0] || null,
         forceCacheUpdate: () => {}, getCachedGeom: () => ({ getNumVertices: () => o.cached,
             getVertex: (i) => ({ x: base[i][0], y: base[i][1] - (o.draped ? o.drape : 0), z: base[i][2] }) }) };
     const n = kind(o.cls, { o: o, elementID: ++nextId, assetUri: "", getName: () => label.replace(/ /g, "_"),
@@ -225,6 +238,24 @@ function camera(label, own, values) {
     n.isViewCamera = () => !!own;
     if (own) { scene.nodes.pop(); }
     return n;
+}
+
+// The channels of a camera (camera()) that a load sets
+function cameraChannels(n) {
+    const channel = (cls, name, value) => Object.assign(property(cls, name, value), { getNumKeys: () => 0, isLocked: () => false,
+        setBoolValue(v) { this.setValue(v); } });
+    const props = {};
+    [["Perspective", true], ["DOF", false], ["Local Dimensions", false]].forEach(([k, v]) => { props[k] = channel("DzBoolProperty", k, v); });
+    [["Frame Width", 36], ["Focal Length", 65], ["Depth of Field", 200], ["Aperature", 22], ["Aperture Blades", 0],
+        ["Aperture Blade Rotation", 0], ["Lens Shift X", 0], ["Lens Shift Y", 0]].forEach(([k, v]) => {
+        props[k] = channel("DzFloatProperty", k, v);
+    });
+    n.findProperty = (name) => props[name] || null;
+    ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot"].forEach((c) => {
+        const p = channel("DzFloatProperty", c, 0);
+        n["get" + c + "Control"] = () => p;
+    });
+    return Object.assign(n, { setWSPos: () => {}, setWSRot: () => {} });
 }
 
 function start() {
@@ -291,6 +322,7 @@ Object.assign(globalThis, {
                 setStringValue: (k, v) => { values[k] = String(v); } });
         }
     },
+    DzVec3: class { constructor(x, y, z) { this.x = x; this.y = y; this.z = z; } },
     DzTimeRange: class { constructor(start, end) { this.start = start; this.end = end; } },
     Size: class { constructor(width, height) { this.width = width; this.height = height; } },
     DzAppSettings: class {
@@ -976,19 +1008,103 @@ const cases = {
         fs.mkdirSync(dir);
         const pose = folder("pose") + ".duf";
         fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
-        const load = (x, more) => {
+        const load = (x, more, still) => {
             const figure = node("Genesis 9", { cls: "DzFigure" });
             node("Row", { cls: "DzGroupNode", x: x, children: [figure] });
             scene.selected = [figure];
             fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange",
                 format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", cameras: [],
-                timeline: { fps: 30, start_frame: 0, frame_count: 2, current_frame: 0 }, assets: [Object.assign({
+                timeline: still ? null : { fps: 30, start_frame: 0, frame_count: 2, current_frame: 0 }, assets: [Object.assign({
                     type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }, more)] }));
             const r = dbbIn.loadPackage({ manifest: dir + "/manifest.json" });
             assert.deepEqual([r.failures, r.poses.length], [[], 1]);
             return r.warnings.filter((w) => /is in Row, which Blender does not have/.test(w)).length;
         };
         assert.deepEqual([load(50, { in_world: true }), load(0, { in_world: true }), load(50, {})], [1, 0, 0]);
+        assert.deepEqual([load(50, { in_world: true }, true), load(50, {}, true)], [1, 0]); // one pose too (item 132)
+    },
+
+    // root plan item 132
+    "a morph sent again has the range and the value it has in Blender"() {
+        const dir = folder("morph-again");
+        fs.mkdirSync(dir);
+        const file = dir + "/Dent.dsf";
+        const ours = { uri: "/data/a/Morphs/DazBlenderBridge/Dent.dsf#Dent", group: "/Morphs/DazBlenderBridge" };
+        const load = (figure, value, range, more) => {
+            fs.writeFileSync(file, JSON.stringify({ asset_info: { id: "/data/a/Morphs/DazBlenderBridge/Dent.dsf" },
+                modifier_library: [{ id: "Dent", group: "/Morphs/DazBlenderBridge", channel: { min: range[0], max: range[1] },
+                    morph: { vertex_count: 4, deltas: { values: [[1, 0, 2, 0]] } } }] }));
+            fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange", cameras: [],
+                format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: [{ type: "morph", name: "Dent",
+                    target_label: "Genesis 9", path: file, value: value, content_dir: dir }].concat(more || []) }));
+            scene.selected = [figure];
+            return dbbIn.loadOrPutBack({ manifest: dir + "/manifest.json" });
+        };
+        const figure = (o) => {
+            start();
+            const dent = morph("Dent", 1, Object.assign({}, ours, o));
+            return [node("Genesis 9", { cls: "DzFigure", modifiers: [dent] }), dent];
+        };
+        let [fig, dent] = figure({ value: 1 });
+        let r = load(fig, 1.5, [0, 2]);
+        assert.deepEqual([r.ok, r.morphs[0].value, dent.o.range, dent.getDeltas().list, r.warnings],
+            [true, 1.5, [0, 2], [[1, 0, 2, 0]], []]);
+        // wherever Daz stands: a key it made of an earlier value holds the new one; the user's own animation is left
+        [fig, dent] = figure({ value: 1, keys: { 0: 1 } });
+        scene.time = 5 * STEP;
+        load(fig, 0.5, [0, 1]);
+        assert.deepEqual([dent.o.keys, dent.o.value], [{ 0: 0.5 }, 0.5]);
+        [fig, dent] = figure({ value: 1, keys: { 0: 0, 320: 1 } });
+        scene.time = 320;
+        load(fig, 0.5, [0, 1]);
+        assert.deepEqual(dent.o.keys, { 0: 0, 320: 0.5 });
+        // what it does not show is said
+        [fig, dent] = figure({ value: 1 });
+        r = load(fig, 1.5, [0, 1]);
+        assert.deepEqual([r.ok, r.warnings], [true, ["Dent: it shows 1.0000 instead of 1.5000 (outside its limits 0 to 1; "
+            + "turn limits off to reach it)"]]);
+        // a load that fails puts the range back too
+        [fig, dent] = figure({ value: 1 });
+        r = load(fig, 1.5, [0, 2], [{ type: "displacement", name: "Skin", target_label: "Genesis 9", material: "Torso" }]);
+        assert.deepEqual([r.ok, r.put_back.problems, dent.o.range, dent.getDeltas().list], [false, [], [0, 1], [[0, 0, 1, 0]]]);
+    },
+    "a camera of Blender's is found by who it is, one of Daz Studio's by its name"() {
+        const dir = folder("cameras");
+        fs.mkdirSync(dir);
+        const load = (...recs) => {
+            fs.writeFileSync(dir + "/manifest.json", JSON.stringify({ format: "dazblender-exchange", assets: [],
+                format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", cameras: recs }));
+            const r = dbbIn.loadPackage({ manifest: dir + "/manifest.json" });
+            assert.deepEqual(r.failures, []);
+            return r.cameras.map((c) => [c.name, c.created]);
+        };
+        const rec = (name, owner) => Object.assign({ id: name, name: name, label: name, world_matrix: [[1, 0, 0, 0], [0, 1, 0, 0],
+            [0, 0, 1, 0]], perspective: true, focal_length: 65, frame_width: 36, lens_shift: [0, 0], depth_of_field: false,
+        focal_distance: 200, f_stop: 22, aperture_blades: 0, aperture_rotation: 0, render_size: [10, 10], active: false,
+        parent: null }, owner ? { owner: owner } : {});
+        const make = () => {
+            const n = camera("made");
+            scene.nodes.pop(); // addNode puts it there
+            const named = { name: "", label: "" };
+            Object.assign(n, { setName: (v) => { named.name = v; }, setLabel: (v) => { named.label = v; },
+                getName: () => named.name, getLabel: () => named.label });
+            cameraChannels(n);
+            return n;
+        };
+        const theirs = cameraChannels(camera("Camera"));
+        globalThis.DzBasicCamera = function () { return make(); };
+        globalThis.DzQuat = class {};
+        Scene.addNode = (n) => { scene.nodes.push(n); };
+        const cams = () => scene.nodes.map((n) => [n.getName(), n.getLabel()]);
+        try {
+            assert.deepEqual(load(rec("Camera")), [["Camera", false]]); // from Daz: that one
+            assert.deepEqual(load(rec("Camera", "aa"), rec("Camera", "bb")), [["Camera_2", true], ["Camera_3", true]]);
+            assert.deepEqual(cams(), [["Camera", "Camera"], ["Camera_2", "Camera (2)"], ["Camera_3", "Camera (3)"]]);
+            assert.deepEqual(load(rec("Renamed", "bb"), rec("Camera", "aa")), [["Camera_3", false], ["Camera_2", false]]);
+            assert.equal(theirs, scene.nodes[0]);
+        } finally {
+            delete Scene.addNode;
+        }
     },
     "a failed load warns about nothing that was put back"() {
         const dir = folder("failed");
@@ -1202,6 +1318,9 @@ const cases = {
                     + "name: this will be another)", "A prop: Stool (the scene has one of this name: this will be another)",
                 "A morph: Smile", "A body shape: Tall", "A pose: Walk", "Clothing: Shirt", "A camera: Camera 1"]);
             assert.deepEqual(dbbIn.contents({ assets: [prop("New", "New", files[0])] }), ["A prop: New"]);
+            const map = { type: "displacement", name: "Skin_1" };
+            assert.deepEqual(dbbIn.contents({ assets: [map, { type: "pose", name: "Walk" }, map], cameras: [] }),
+                ["A pose: Walk", "Detail maps: 2"]);
             assert.deepEqual(r.props, [row("Crate", "Crate (2)", null, null), row("Lid_1", "Lid 1", "Crate (2)", null),
                 row("Stool", "Stool", null, TMP + "/unmapped/Stool.duf")]);
             assert.deepEqual(r.warnings, [TMP + "/unmapped is not a Daz content directory, so Daz does not list the props "

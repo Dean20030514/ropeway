@@ -1296,6 +1296,47 @@ def figure_deform(rig):
     return None
 
 
+def held_from_daz(rig):
+    """Whether what the armature object hangs on came from Daz."""
+    return rig.parent is not None and bool(rig.parent.get("dbb_id"))
+
+
+def figure_transform(context, rig):
+    """The transform of the armature object `rig` relative to its parent object, or to the bone of it that holds it, when
+    that came from Daz, else its place in the world."""
+    dg = context.evaluated_depsgraph_get()
+    m = rig.evaluated_get(dg).matrix_world
+    if not held_from_daz(rig):
+        return m.copy()
+    holder = rig.parent.evaluated_get(dg)
+    above = holder.matrix_world
+    bone = holder.pose.bones.get(rig.parent_bone) if rig.parent_type == "BONE" else None
+    if bone is not None:
+        above = above @ bone.matrix @ bone.bone.matrix_local.inverted()  # the bone's turn and move from its rest
+    return above.inverted() @ m
+
+
+def place_of(context, rig):
+    """Where the figure `rig` stands, as sent.PLACE has it: what from Daz holds it, and its figure_transform without the
+    scale Daz gives it (sent.scales), which changes with its shape."""
+    m = figure_transform(context, rig)
+    noted = sent.scales(rig)
+    if noted is not None:
+        m = m @ Matrix.Diagonal((*(1.0 / (v or 1.0) for v in noted["figure"]), 1.0))
+    held = [str(rig.parent["dbb_id"]), rig.parent_bone if rig.parent_type == "BONE" else ""] if held_from_daz(rig) else []
+    return json.dumps({"held": held, "matrix": [v for row in to_lists(m)[:3] for v in row]}, separators=(",", ":"))
+
+
+def moved_in_blender(context, rig):
+    """Whether the figure `rig` stands elsewhere than Daz Studio last had it (sent.PLACE), by more than single precision
+    does (0.002 cm). Not when that is not known, or when something else from Daz holds it now."""
+    if sent.PLACE not in rig:
+        return False
+    was, now = json.loads(rig[sent.PLACE]), json.loads(place_of(context, rig))
+    return was["held"] == now["held"] and any(
+        abs(a - b) > (2e-5 if i % 4 == 3 else 1e-5) for i, (a, b) in enumerate(zip(was["matrix"], now["matrix"])))
+
+
 def place_figure(rig, rec):
     """The armature object at the world matrix of the figure record `rec` (a pose update). When the figure's scale is
     driven (its "figure" helper, `add_correctives`), its own scale is `rec`'s divided by what the scale channel gives
@@ -2077,6 +2118,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         bpy.data.collections.remove(collection)
         collection = next(iter(next(iter(attached.values()))[0].users_collection), context.scene.collection)
     context.view_layer.update()
+    for rig in new_rigs.values():
+        rig[sent.PLACE] = place_of(context, rig)
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()
     result["collection"] = collection.name

@@ -324,11 +324,11 @@ fn uber_channels<'py>(
     to_py(py, &D::uber_channels(&u), None)
 }
 
-/// Daz polygons have 3 or 4 corners: larger faces become a fan of triangles from their first corner. Returns
-/// (polygons, source face of each polygon).
+/// Daz polygons have 3 or 4 corners: larger faces become as many triangles as `prop_duf` makes of them (here a fan from
+/// their first corner). Returns (polygons, source face of each polygon).
 #[pyfunction]
 fn split_faces<'py>(py: Python<'py>, faces: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
-    let (polys, source) = ok(py, D::split_faces(&int_lists(faces)?))?;
+    let (polys, source) = ok(py, D::split_faces(&int_lists(faces)?, &D::Cuts::new()))?;
     PyTuple::new(py, [int_rows(py, &polys)?, PyList::new(py, source)?])
 }
 
@@ -338,11 +338,12 @@ struct PropMesh(D::PropMesh);
 
 /// The mesh of a prop from what `foreach_get` gives of a mesh as Blender shows it: `points` (float32 x, y, z of each
 /// vertex, Blender's axes and units; the rows of `to_space` take them to the prop's space, `prop_duf` writes Daz's),
-/// `starts` (int32, the first corner of each face), `corners` (int32, the vertex of each corner), `slots` (int32, the
+/// `starts` (int32, the first corner of each face), `corners` (int32, the vertex of each corner), `triangles` (int32, how
+/// Blender draws the faces: three corners for each triangle), `slots` (int32, the
 /// material slot of each face), `materials` (slot -> index into `materials` of `prop_duf`), `group` (the name of its face
 /// group) and `uv` (the UV map's name and float32 u, v of each corner, or None).
 #[pyfunction]
-#[pyo3(signature = (points, to_space, starts, corners, slots, materials, group, uv=None))]
+#[pyo3(signature = (points, to_space, starts, corners, triangles, slots, materials, group, uv=None))]
 #[allow(clippy::too_many_arguments)]
 fn shown_mesh<'py>(
     py: Python<'py>,
@@ -350,6 +351,7 @@ fn shown_mesh<'py>(
     to_space: &Bound<'py, PyAny>,
     starts: &Bound<'py, PyAny>,
     corners: &Bound<'py, PyAny>,
+    triangles: &Bound<'py, PyAny>,
     slots: &Bound<'py, PyAny>,
     materials: Vec<i64>,
     group: &str,
@@ -362,6 +364,7 @@ fn shown_mesh<'py>(
         to_space: rows.try_into().map_err(|_| pyo3::exceptions::PyValueError::new_err("to_space: expected 3 rows"))?,
         starts: &buffer::<i32>(starts)?,
         corners: &buffer::<i32>(corners)?,
+        triangles: &buffer::<i32>(triangles)?,
         uv: uv.as_ref().map(|(name, uv)| (name.as_str(), uv.as_slice())),
         slots: &buffer::<i32>(slots)?,
         materials: &materials,

@@ -521,6 +521,7 @@ fn prop_mesh() -> PropMesh {
         face_group_indices: vec![Value::Int(0), Value::Int(0)],
         face_materials: vec![Value::Int(0), Value::Int(1)],
         uv: Some((Value::str("Blender UVs"), coords.as_list().unwrap().clone(), vec![vec![0, 1, 2, 3, 4], vec![5, 6, 7, 8]])),
+        cuts: D::Cuts::new(),
     }
 }
 
@@ -531,6 +532,7 @@ fn shown(scale: f32, uv: Option<(&str, &[f32])>, slots: &[i32], materials: &[i64
         to_space: [[scale, 0.0, 0.0, 0.25], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.5]],
         starts: &[0, 4],
         corners: &[0, 1, 2, 3, 1, 4, 2],
+        triangles: &[0, 1, 2, 0, 2, 3, 4, 5, 6],
         uv,
         slots,
         materials,
@@ -568,9 +570,56 @@ fn a_shown_mesh_becomes_a_prop() {
     let mut uv = CORNER_UVS;
     (uv[2], uv[8]) = (f32::NAN, f32::NAN);
     assert_eq!(shown(1.0, Some(("Map", &uv)), &[0, 0], &[0]).unwrap().uv.unwrap().1.len(), 6);
+    // a quad and a triangle stay as they are
+    assert!(m_of(1.0).cuts.is_empty());
     // arrays that do not belong together
     for bad in [shown(1.0, Some(("Map", &CORNER_UVS[..12])), &[0, 0], &[0]), shown(1.0, None, &[0], &[0]), shown(1.0, None, &[0, 0], &[])] {
         assert!(matches!(bad, Err(Error::Value(_))));
+    }
+}
+
+fn m_of(scale: f32) -> PropMesh {
+    shown(scale, None, &[0, 0], &[0]).unwrap()
+}
+
+/// An L of 6 corners, the reflex one at (1, 1); an arrowhead of 4, the reflex one second; a square. `triangles`: as
+/// Blender gives them (mesh.loop_triangles)
+fn floor(scale: f32, triangles: &[i32]) -> dbb_format::Result<PropMesh> {
+    let at = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [4, 0], [5, 1], [6, 0], [5, 3], [8, 0], [9, 0], [9, 1], [8, 1]];
+    D::shown_mesh(&D::ShownMesh {
+        points: &at.iter().flat_map(|p| [p[0] as f32, p[1] as f32, 0.0]).collect::<Vec<_>>(),
+        to_space: [[scale, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+        starts: &[0, 6, 10],
+        corners: &(0..14).collect::<Vec<_>>(),
+        triangles,
+        uv: None,
+        slots: &[0, 0, 0],
+        materials: &[0],
+        group: "Floor",
+    })
+}
+
+#[test]
+fn faces_that_a_fan_does_not_fill_are_cut_as_blender_draws_them() {
+    let drawn = [0, 1, 3, 1, 2, 3, 0, 3, 5, 3, 4, 5, 6, 7, 9, 7, 8, 9, 10, 11, 12, 10, 12, 13];
+    let materials = [(Value::str("Stone"), D::uber_channels(&Uber::default()))];
+    for (scale, sign) in [(1.0, 1.0), (-1.0, -1.0)] {
+        let m = floor(scale, &drawn).unwrap();
+        let (d, source) = make_prop(&m, &materials).unwrap();
+        assert_eq!(source, [0, 0, 0, 0, 1, 1, 2]);
+        let mut areas = [0.0; 3];
+        for (row, face) in get(&d, "geometry_library/0/polylist/values").as_list().unwrap().iter().zip(source) {
+            let row = ints(row.as_list().unwrap());
+            // twice the signed area in Daz's plane x, -z, seen from above; each piece the same way round
+            let p: Vec<[f64; 2]> = row[2..].iter().map(|&v| [m.vertices[v as usize][0].f(), -m.vertices[v as usize][2].f()]).collect();
+            let twice: f64 = (0..p.len()).map(|k| p[k][0] * p[(k + 1) % p.len()][1] - p[(k + 1) % p.len()][0] * p[k][1]).sum();
+            assert!(twice > 0.0, "{sign}: {row:?} is turned round");
+            areas[face as usize] += twice / 2e4;
+        }
+        assert_eq!(areas, [3.0, 2.0, 1.0]); // by hand: 4 - 1, 3 - 1, 1
+    }
+    for bad in [&[0, 1, 6][..], &[0, 1, 99], &[-1, 0, 1]] {
+        assert!(matches!(floor(1.0, bad), Err(Error::Value(_))));
     }
 }
 
@@ -600,10 +649,13 @@ fn make_prop(mesh: &PropMesh, materials: &[(Value, Value)]) -> dbb_format::Resul
 
 #[test]
 fn prop_split_faces() {
-    let (faces, source) = D::split_faces(&[vec![0, 1, 2, 3, 4], vec![1, 5, 6, 2], vec![0, 1, 2]]).unwrap();
+    let (faces, source) = D::split_faces(&[vec![0, 1, 2, 3, 4], vec![1, 5, 6, 2], vec![0, 1, 2]], &D::Cuts::new()).unwrap();
     assert_eq!(faces, vec![vec![0, 1, 2], vec![0, 2, 3], vec![0, 3, 4], vec![1, 5, 6, 2], vec![0, 1, 2]]);
     assert_eq!(source, vec![0, 0, 0, 1, 2]);
-    dson_error(D::split_faces(&[vec![0, 1]]));
+    dson_error(D::split_faces(&[vec![0, 1]], &D::Cuts::new()));
+    let cuts = D::Cuts::from([(1, vec![[0, 1, 3], [1, 2, 3]])]);
+    let (faces, source) = D::split_faces(&[vec![7, 8, 9], vec![1, 5, 6, 2]], &cuts).unwrap();
+    assert_eq!((faces, source), (vec![vec![7, 8, 9], vec![1, 5, 2], vec![5, 6, 2]], vec![0, 1, 1]));
 }
 
 #[test]

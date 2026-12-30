@@ -973,7 +973,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   shape sliders differ from what Daz Studio sent (the exporter's `plan_export` decides, for any call on a figure with an
   armature). Once the package is written its `shape_sent` notes on the armature that Daz Studio has that shape, so the
   next call does not send it again and Daz Studio's pose updates for it are not refused; when noting fails, a warning
-  says the shape goes again. Its `keys_sent` likewise notes the shape keys that went, their morph names and values
+  says the shape goes again. Its `note_sent` likewise notes the shape keys that went, their morph names and values
   (`FORMAT.md` "Sculpts"), so later packages from Daz Studio know them. A figure sculpted on its Basis gets a warning:
   that sculpt is not sent (the sidebar's Send to Daz makes a shape key of it). `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a

@@ -768,7 +768,7 @@ def _check_animation(engine, importer, rig, parts, target, folder, checks, info,
     # a name is a straight move in the file and turns bones on the figure: its values are compared, the figure without
     curves = [fc for fc in importer_curves(rig) if fc.data_path in {importer.prop_path(n) for n in names}]
     keyed = {n: fc for n in names for fc in curves if fc.data_path == importer.prop_path(n)}
-    checks[f"{tag}: names keyed"] = bool(keyed)
+    checks[f"{tag}: names keyed"] = bool(keyed) == bool(names)  # a figure that came without expressions has none
     kept, at = {n: rig[n] for n in names}, scene.frame_current
     worst, drift, shift = 0.0, 0.0, min(min(c) for c in file.curves.values()) - first
     try:

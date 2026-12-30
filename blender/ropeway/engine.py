@@ -346,7 +346,7 @@ def _corrective_shapes(stage, rig, objs, skeleton, held, fixed):
             delta = (delta[0] - delta[1]).reshape(-1, 3)
             group = o.vertex_groups.get(kb.vertex_group) if kb.vertex_group else None
             if group is not None:
-                delta *= _group_weights(o, group.index)[:, None]
+                delta *= sent.group_weights(o, group.index)[:, None]
             if not _is_identity(to_rig):
                 delta = _moved(delta, to_rig, place=False)
             if not skeleton.still and name in held:
@@ -387,15 +387,6 @@ def _weights(o, skeleton, bone, limit):
                 bones.append(index[g.group])
                 weights.append(g.weight)
     return engine.weights(verts, bones, weights, count, limit)
-
-
-def _group_weights(o, index):
-    out = np.zeros(len(o.data.vertices), dtype=np.float32)
-    for v in o.data.vertices:
-        for g in v.groups:
-            if g.group == index:
-                out[v.index] = g.weight
-    return out
 
 
 def _foreign_weights(objs, foreign):

@@ -729,15 +729,21 @@ pub fn uber_channels(u: &Uber) -> Value {
     dict(out)
 }
 
-/// Daz polygons have 3 or 4 corners: larger faces become a fan of triangles from their first corner. Returns
-/// (polygons, source face of each polygon).
-pub fn split_faces(faces: &[Vec<i64>]) -> Result<(Vec<Vec<i64>>, Vec<i64>)> {
+/// The triangles some faces are cut into, by the face: three places among its corners each
+pub type Cuts = HashMap<usize, Vec<[usize; 3]>>;
+
+/// Daz polygons have 3 or 4 corners: larger faces become triangles, and so does any that `cuts` has. One without them
+/// becomes a fan from its first corner, which is right for a convex face. Returns (polygons, source face of each polygon).
+pub fn split_faces(faces: &[Vec<i64>], cuts: &Cuts) -> Result<(Vec<Vec<i64>>, Vec<i64>)> {
     let (mut polys, mut source) = (Vec::new(), Vec::new());
     for (i, f) in faces.iter().enumerate() {
         if f.len() < 3 {
             return Err(dson_error(format!("face {i} has {} corners", f.len())));
         }
-        if f.len() <= 4 {
+        if let Some(cut) = cuts.get(&i) {
+            polys.extend(cut.iter().map(|t| t.map(|k| f[k]).to_vec()));
+            source.extend(cut.iter().map(|_| i as i64));
+        } else if f.len() <= 4 {
             polys.push(f.clone());
             source.push(i as i64);
         } else {
@@ -889,6 +895,7 @@ pub struct PropMesh {
     pub face_materials: Vec<Value>,
     /// (name, coords, face_indices)
     pub uv: Option<(Value, Vec<Value>, Vec<Vec<i64>>)>,
+    pub cuts: Cuts,
 }
 
 /// A mesh as Blender shows it (what `foreach_get` gives of an evaluated one)
@@ -901,6 +908,8 @@ pub struct ShownMesh<'a> {
     pub starts: &'a [i32],
     /// the vertex of each corner
     pub corners: &'a [i32],
+    /// how Blender draws the faces: three corners for each triangle
+    pub triangles: &'a [i32],
     /// the name of the UV map and u, v of each corner
     pub uv: Option<(&'a str, &'a [f32])>,
     /// the material slot of each face
@@ -911,8 +920,22 @@ pub struct ShownMesh<'a> {
     pub group: &'a str,
 }
 
+/// Whether a corner of the quad with these corners points inwards
+fn concave(quad: [[f64; 3]; 4]) -> bool {
+    let minus = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let normal = cross(minus(quad[2], quad[0]), minus(quad[3], quad[1])); // twice its area long
+    let least = -1e-6 * dot(normal, normal);
+    (0..4).any(|k| {
+        let (before, at, after) = (quad[(k + 3) % 4], quad[k], quad[(k + 1) % 4]);
+        dot(cross(minus(at, before), minus(after, at)), normal) < least
+    })
+}
+
 /// The mesh of a prop: its points in Daz's space and one UV coordinate for all corners that have the same. A mirroring
-/// matrix turns the faces inside out, so their corners go the other way round.
+/// matrix turns the faces inside out, so their corners go the other way round. Faces with more than 4 corners and quads
+/// with a corner that points inwards are cut as Blender draws them.
 pub fn shown_mesh(m: &ShownMesh) -> Result<PropMesh> {
     let bad = |what: &str| Err(Error::Value(format!("{what} do not fit the mesh")));
     let ends = m.starts.iter().skip(1).copied().chain([m.corners.len() as i32]);
@@ -923,6 +946,24 @@ pub fn shown_mesh(m: &ShownMesh) -> Result<PropMesh> {
     if m.slots.len() != m.starts.len() || m.materials.is_empty() {
         return bad("material slots");
     }
+    let mut cuts = Cuts::new();
+    for t in m.triangles.chunks_exact(3) {
+        let at = t.iter().map(|&c| usize::try_from(c).ok().filter(|&c| c < m.corners.len())).collect::<Option<Vec<_>>>();
+        let Some(at) = at else { return bad("triangles") };
+        let i = ranges.partition_point(|r| r.end <= at[0]);
+        let r = &ranges[i];
+        if at.iter().any(|c| !r.contains(c)) {
+            return bad("triangles");
+        }
+        let point = |k: usize| -> Option<[f64; 3]> {
+            let v = 3 * usize::try_from(m.corners[r.start + k]).ok()?;
+            Some([*m.points.get(v)?, *m.points.get(v + 1)?, *m.points.get(v + 2)?].map(f64::from))
+        };
+        let quad = || Some([point(0)?, point(1)?, point(2)?, point(3)?]);
+        if r.len() > 4 || r.len() == 4 && quad().is_some_and(concave) {
+            cuts.entry(i).or_default().push([at[0] - r.start, at[1] - r.start, at[2] - r.start]);
+        }
+    }
     let t = &m.to_space;
     let det = (0..3).map(|k| {
         let (a, b) = ((k + 1) % 3, (k + 2) % 3);
@@ -932,6 +973,12 @@ pub fn shown_mesh(m: &ShownMesh) -> Result<PropMesh> {
     let of_face = |r: &std::ops::Range<usize>, value: &dyn Fn(usize) -> i64| -> Vec<i64> {
         if mirrored { r.clone().rev().map(value).collect() } else { r.clone().map(value).collect() }
     };
+    if mirrored {
+        for (i, cut) in &mut cuts {
+            let last = ranges[*i].len() - 1;
+            cut.iter_mut().for_each(|t| *t = [last - t[2], last - t[1], last - t[0]]);
+        }
+    }
     // as Blender's Matrix @ Vector: products in single precision, their sum in double
     let place = |p: &[f32]| t.map(|row| {
         let sum: f64 = [row[0] * p[0], row[1] * p[1], row[2] * p[2], row[3]].into_iter().map(f64::from).sum();
@@ -963,6 +1010,7 @@ pub fn shown_mesh(m: &ShownMesh) -> Result<PropMesh> {
         face_group_indices: vec![Value::Int(0); ranges.len()],
         face_materials: m.slots.iter().map(|&s| Value::Int(m.materials[(s.max(0) as usize).min(last)])).collect(),
         uv,
+        cuts,
     })
 }
 
@@ -1062,7 +1110,7 @@ fn prop_parts(name: &Value, label: &Value, mesh: &PropMesh, materials: &[(Value,
     if !ok {
         return Err(dson_error("a face group or material index is out of range"));
     }
-    let (polys, source) = split_faces(faces)?;
+    let (polys, source) = split_faces(faces, &mesh.cuts)?;
     let geom_id = format!("{name}-geometry");
     let polylist = polys
         .iter()

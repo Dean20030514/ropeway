@@ -13,6 +13,7 @@ Everything is checked before anything is written: a mesh whose vertices are no l
 refused with the likely cause.
 """
 
+import contextlib
 import itertools
 import math
 import os
@@ -24,6 +25,7 @@ import numpy as np
 
 from . import bake, cameras as camera_export, hdshape, importer, rig_pair, sculpts, sent
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
+from .language import some
 
 PLUGIN_VERSION = "0.5.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
@@ -55,6 +57,12 @@ def figure_parts(obj):
 
 
 safe_name = sculpts.safe_name
+
+
+def figure_label(mesh, arm):
+    """The label in Daz Studio of the figure whose armature is `arm`, also when `mesh` is something fitted to it; without
+    an armature that of `mesh`."""
+    return arm is not None and arm.get("dbb_label") or mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
 
 
 def safe_folder(text):
@@ -126,14 +134,11 @@ def check_mesh(obj, bake_detail=False):
 
 # ------------------------------------------------------------------ morphs
 
-def _key_points(kb):
-    co = [0.0] * (len(kb.points) * 3)
-    kb.points.foreach_get("co", co)
-    return co
+LEAST = 1e-5 * axes.DAZ_TO_BLENDER_SCALE  # metres: a vertex that moves less (1e-5 cm) does not move
 
 
 def shape_key_deltas(obj, key_name):
-    """Sparse Daz deltas (cm) of a shape key relative to its reference key."""
+    """Sparse Daz deltas (cm) of a shape key: what it adds at 1 (sent.key_offsets)."""
     keys = obj.data.shape_keys
     if keys is None or key_name not in keys.key_blocks:
         raise ExportError_(f"{obj.name} has no shape key {key_name!r}")
@@ -143,10 +148,9 @@ def shape_key_deltas(obj, key_name):
     ref = kb.relative_key
     if ref is None or ref == kb:
         raise ExportError_(f"{key_name!r} is the reference shape (Basis); pick the shape key you sculpted")
-    a, b = _key_points(ref), _key_points(kb)
-    base = [axes.point_to_daz(a[i:i + 3]) for i in range(0, len(a), 3)]
-    edited = [axes.point_to_daz(b[i:i + 3]) for i in range(0, len(b), 3)]
-    return dson.compute_deltas(base, edited)
+    by = sent.key_offsets(obj, kb).reshape(-1, 3)
+    moved = np.flatnonzero(np.linalg.norm(by, axis=1) > LEAST)
+    return [[i, *axes.point_to_daz(v)] for i, v in zip(moved.tolist(), by[moved].tolist())]
 
 
 def daz_morph_names(obj):
@@ -154,31 +158,62 @@ def daz_morph_names(obj):
     return {m["name"] for m in obj.get("dbb_morphs", [])} - set(sent.sculpts(obj))
 
 
-def sendable_keys(obj):
-    """Names of the shape keys of `obj` that plan_export takes: not Daz's own, and moving something."""
-    keys = obj.data.shape_keys
-    if keys is None or not keys.use_relative:
+def _sendable(mesh):
+    """[(object, shape key, what it adds)] of what plan_export takes of `mesh` and of what Daz welds it with, `mesh`
+    first: not Daz's own, and moving something."""
+    group = sorted(welded_group(mesh), key=lambda o: o != mesh)
+    daz = set().union(*(daz_morph_names(o) for o in group))
+    out = []
+    for obj in group:
+        keys = obj.data.shape_keys
+        if keys is None or not keys.use_relative:
+            continue
+        for kb in keys.key_blocks:
+            if kb == keys.reference_key or kb.relative_key == kb or safe_name(kb.name) in daz:
+                continue
+            by = sent.key_offsets(obj, kb)
+            if np.linalg.norm(by.reshape(-1, 3), axis=1).max(initial=0.0) > LEAST:
+                out.append((obj, kb, by))
+    return out
+
+
+def sendable_keys(mesh):
+    """Names of the shape keys of `mesh`, and of what Daz welds it with, that plan_export takes."""
+    return list(dict.fromkeys(kb.name for _obj, kb, _by in _sendable(mesh)))
+
+
+def unsent_keys(mesh):
+    """Those of sendable_keys that Daz Studio does not have as they are now: never sent, or changed since. One noted
+    without its shape (sculpts.follow) counts as sent."""
+    out = []
+    for obj, kb, by in _sendable(mesh):
+        notes = [note.get("sums") for note in sent.sculpts(obj).values() if note["key"] == kb.name]
+        if not notes or notes[0] and not sent.same(notes[0], sent.sums(by), len(obj.data.vertices)):
+            out.append(kb.name)
+    return list(dict.fromkeys(out))
+
+
+def changed_shape_keys(mesh):
+    """Names of the figure's shape keys whose value differs from what Daz had last (keys it never got count from 0).
+    Correctives are left out: they follow the pose, in Daz too."""
+    keys = mesh.data.shape_keys
+    if keys is None:
         return []
-    daz = daz_morph_names(obj)
-
-    def moves(kb):  # as shape_key_deltas tells it, but fast: the dialog asks for every key
-        a, b = (np.empty(3 * len(k.points), dtype=np.float32) for k in (kb.relative_key, kb))
-        kb.relative_key.points.foreach_get("co", a)
-        kb.points.foreach_get("co", b)
-        far = np.linalg.norm((b.astype(np.float64) - a).reshape(-1, 3), axis=1).max(initial=0.0)
-        return far > 1e-5 * axes.DAZ_TO_BLENDER_SCALE  # cm: the threshold of dson.compute_deltas
-
-    return [kb.name for kb in keys.key_blocks if kb != keys.reference_key and kb.relative_key != kb
-            and safe_name(kb.name) not in daz and moves(kb)]
+    morphs = {m["name"]: m for m in mesh.get("dbb_morphs", [])}
+    had = {name: float(m.get("value", 0.0)) for name, m in morphs.items()}
+    had.update((s["key"], s["value"]) for s in sent.sculpts(mesh).values())
+    return [kb.name for kb in keys.key_blocks[1:] if morphs.get(kb.name, {}).get("kind", "shape") == "shape"
+            and abs(sent.key_value(kb) - had.get(kb.name, 0.0)) > 1e-4]
 
 
-def unsent_keys(obj):
-    """Names of the shape keys of `obj` that could go (sendable_keys) and that Daz Studio does not have as they are now:
-    never sent, or changed since. One noted without its shape (sculpts.follow) counts as sent."""
-    had = {note["key"]: note.get("sums") for note in sent.sculpts(obj).values()}
-    keys, count = obj.data.shape_keys, len(obj.data.vertices)
-    return [name for name in sendable_keys(obj) if name not in had
-            or had[name] and not sent.same(had[name], sent.key_sums(keys.key_blocks[name]), count)]
+def _daz_values_left(mesh):
+    """A sentence on Daz's own morphs whose shape keys the user gave another value, which no file of ours sets there."""
+    keys = mesh.data.shape_keys
+    drivers = keys.animation_data.drivers if keys is not None and keys.animation_data is not None else []
+    driven, daz = {fc.data_path for fc in drivers}, daz_morph_names(mesh)
+    names = [n for n in changed_shape_keys(mesh) if n in daz and keys.key_blocks[n].path_from_id("value") not in driven]
+    return [f"{mesh.name}: Daz's own morphs keep the values they have in Daz Studio, yours here are not sent: "
+            f"{some(names)}"] if names else []
 
 
 # ------------------------------------------------------------------ geografts
@@ -341,19 +376,23 @@ def shape_values(arm):
 def shape_sent(obj, report):
     """Note on the figure's armature that Daz has the shape `plan_export` put in `report` ("shape"), once its package
     is written (importer.set_daz_shape; export_to_daz does it after write_export). Returns how many slider values."""
-    sent = (report or {}).get("shape", {}).get("sent")
-    if not sent:
+    values = (report or {}).get("shape", {}).get("sent")
+    if not values:
         return 0
     _mesh, arm = figure_parts(obj)
-    importer.set_daz_shape(arm, sent)
-    return len(sent)
+    importer.set_daz_shape(arm, values)
+    return len(values)
 
 
-def keys_sent(report):
-    """Note on the meshes the shape keys `plan_export` put in `report` ("sent_keys"), once its package is written: what
-    they are called in Daz Studio, and their values there (sculpts.py)."""
-    for obj_name, name, key_name, value in (report or {}).get("sent_keys", []):
-        sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value, True)
+def note_sent(report):
+    """Note what else of `plan_export`'s `report` Daz has, once its package is written: on the meshes the shape keys
+    ("sent_keys"), what they are called in Daz Studio, their values and groups there (sculpts.py), on the armature where
+    the figure stands ("place")."""
+    for obj_name, name, key_name, value, group in (report or {}).get("sent_keys", []):
+        sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value, True, group)
+    if (report or {}).get("place"):
+        arm_name, place = report["place"]
+        bpy.data.objects[arm_name][sent.PLACE] = place
 
 
 def figure_formulas(arm):
@@ -366,6 +405,24 @@ def figure_formulas(arm):
             if kept is not None:
                 return kept
     return None
+
+
+@contextlib.contextmanager
+def posed(context, arm):
+    """The armature `arm` shows its pose, and so does the Rigify rig it follows: at Rest Position, where they are put
+    back after it, Blender works out the rest pose for them. Nothing for None."""
+    rigs = [r.data for r in (arm, rig_pair.control_rig(arm)) if r is not None and r.data.pose_position == "REST"]
+    try:
+        for data in rigs:
+            data.pose_position = "POSE"
+        if rigs:
+            context.view_layer.update()
+        yield
+    finally:
+        for data in rigs:
+            data.pose_position = "REST"
+        if rigs:
+            context.view_layer.update()
 
 
 def own_channels(arm, formulas, shown):
@@ -450,25 +507,9 @@ def frame_range(scene, frame_start=None, frame_end=None):
     return first, last
 
 
-def held_from_daz(arm):
-    """Whether what the armature object hangs on came from Daz."""
-    return arm.parent is not None and bool(arm.parent.get("dbb_id"))
-
-
 def figure_matrix(context, arm):
-    """The armature object's transform relative to its parent object, or to the bone of it that holds it, when that
-    came from Daz (else to the world), in Daz space: what the figure node's own channels hold (spec/FORMAT.md
-    "Animation")."""
-    dg = context.evaluated_depsgraph_get()
-    m = arm.evaluated_get(dg).matrix_world
-    if held_from_daz(arm):
-        holder = arm.parent.evaluated_get(dg)
-        above = holder.matrix_world
-        bone = holder.pose.bones.get(arm.parent_bone) if arm.parent_type == "BONE" else None
-        if bone is not None:
-            above = above @ bone.matrix @ bone.bone.matrix_local.inverted()  # the bone's turn and move from its rest
-        m = above.inverted() @ m
-    return axes.matrix_to_daz(importer.to_lists(m))
+    """importer.figure_transform in Daz space: what the figure node's own channels hold (spec/FORMAT.md "Animation")."""
+    return axes.matrix_to_daz(importer.to_lists(importer.figure_transform(context, arm)))
 
 
 def _node_skeleton(arm):
@@ -481,15 +522,60 @@ def _node_skeleton(arm):
              "inherits_scale": True}]
 
 
-def _same_matrix(a, b, eps=1e-6):
-    return all(abs(a[i][j] - b[i][j]) <= eps for i in range(4) for j in range(4))
+def _same_matrix(a, b):
+    """Whether two figure_matrix are the same place: Blender's single precision moves a figure under a moving holder by
+    up to about 1e-4 cm."""
+    return all(abs(a[i][j] - b[i][j]) <= (1e-3 if j == 3 else 1e-5) for i in range(4) for j in range(4))
+
+
+def _add_place(context, arm, formulas, frames, matrices):
+    """The figure node's channels into `frames`, of the figure_matrix of each, when they change or the figure stands
+    elsewhere than in Daz Studio (importer.moved_in_blender). Returns the warnings."""
+    moves = any(not _same_matrix(m, matrices[0]) for m in matrices[1:])
+    if not moves and not importer.moved_in_blender(context, arm):
+        return []
+    skeleton = _node_skeleton(arm)
+    if skeleton is None:
+        return [f"{arm.name}: the figure's own movement is not exported (it was imported from a package without the "
+                "figure node's rotation order; import it from Daz again)"]
+    near = figure_scale = None
+    if formulas is not None:
+        # the armature object holds the figure's scale at the rest shape; the shape sliders' part beyond it is
+        # on the bones (importer.figure_deform), and Daz gives it at the shape it has or is sent (21.2c)
+        own = slider_own_values(arm)
+        own.update({str(s["id"]): float(s["value"]) for s in arm.get("dbb_sliders", []) if s.get("shape")})
+        try:
+            figure_scale = sliders.scale_values(formulas, own).get(None)
+        except formula.FormulaError:
+            figure_scale = None
+    for fr, m in zip(frames, matrices):
+        try:
+            ch = pose.channels_from_world(skeleton, {"figure": m}, near={"figure": near} if near else None)
+        except ValueError as e:
+            raise ExportError_(f"{arm.name}: {e}") from None
+        # a figure scale its shape sliders give: Daz adds it to the node's own scale (plan item 21.1)
+        fr["figure"] = sliders.own_scale(ch["figure"], figure_scale) if figure_scale else ch["figure"]
+        near = ch["figure"]["rotation"]
+    return [] if moves else [f"{arm.name}: it was moved as a whole in Blender, so the pose moves it in Daz Studio too"]
+
+
+def pose_now(context, arm):
+    """pose_animation of the current frame alone"""
+    formulas = figure_formulas(arm)
+    bones = pose_channels(context, arm)
+    values, warnings = slider_values(arm)
+    own, problem = own_channels(arm, formulas, bones)
+    warnings += [problem] if problem else []
+    frames = [{"bones": own, "morphs": values}]
+    warnings += _add_place(context, arm, formulas, frames, [figure_matrix(context, arm)])
+    return frames, [{"bones": bones}], warnings
 
 
 def pose_animation(context, arm, first, last):
     """(frames for dson.animated_pose_duf, shown frames, warnings): the own values of the pose (own_channels), the
-    sliders' own values and, when the armature object moves, the figure node's channels at every frame from `first`
-    to `last` (whatever moves the bones counts: keys, constraints, drivers, IK, another rig), and the pose as Daz shows
-    it (`bones` only). The scene ends at the frame it was at."""
+    sliders' own values and, when the armature object moves or was moved (_add_place), the figure node's channels at every
+    frame from `first` to `last` (whatever moves the bones counts: keys, constraints, drivers, IK, another rig), and the
+    pose as Daz shows it (`bones` only). The scene ends at the frame it was at."""
     scene = context.scene
     keep = (scene.frame_current, scene.frame_subframe)
     frames, shown, matrices, warnings = [], [], [], []
@@ -509,31 +595,7 @@ def pose_animation(context, arm, first, last):
             matrices.append(figure_matrix(context, arm))
     finally:
         scene.frame_set(keep[0], subframe=keep[1])
-    if any(not _same_matrix(m, matrices[0]) for m in matrices[1:]):
-        skeleton = _node_skeleton(arm)
-        if skeleton is None:
-            warnings.append(f"{arm.name}: the figure's own movement is not exported (it was imported from a package "
-                            "without the figure node's rotation order; import it from Daz again)")
-        else:
-            near = None
-            figure_scale = None
-            if formulas is not None:
-                # the armature object holds the figure's scale at the rest shape; the shape sliders' part beyond it is
-                # on the bones (importer.figure_deform), and Daz gives it at the shape it has or is sent (21.2c)
-                own = slider_own_values(arm)
-                own.update({str(s["id"]): float(s["value"]) for s in arm.get("dbb_sliders", []) if s.get("shape")})
-                try:
-                    figure_scale = sliders.scale_values(formulas, own).get(None)
-                except formula.FormulaError:
-                    figure_scale = None
-            for fr, m in zip(frames, matrices):
-                try:
-                    ch = pose.channels_from_world(skeleton, {"figure": m}, near={"figure": near} if near else None)
-                except ValueError as e:
-                    raise ExportError_(f"{arm.name}: {e}") from None
-                # a figure scale its shape sliders give: Daz adds it to the node's own scale (plan item 21.1)
-                fr["figure"] = sliders.own_scale(ch["figure"], figure_scale) if figure_scale else ch["figure"]
-                near = ch["figure"]["rotation"]
+    warnings += _add_place(context, arm, formulas, frames, matrices)
     return frames, shown, warnings
 
 
@@ -694,11 +756,11 @@ def export_cameras(context, cameras, package_dir, **options):
             **report}
 
 
-def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
+def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=None, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
                 report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
-    `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
+    `group`: of the morphs' sliders in Daz Studio; None: the one each was last sent with, else DEFAULT_GROUP. `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
     waiting_files). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
     bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
@@ -706,7 +768,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     same frames with `animation`; `report` then gets `cameras` and `camera_warnings`."""
     content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
-    label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
+    label = figure_label(mesh, arm)  # the pose and the shape are the figure's, also when something fitted is selected
     if arm is not None and arm.get("dbb_id") and sent.scales(arm) is None:
         raise ExportError_(f"{label}: {importer.OLDER}")
     if shape_keys and getattr(mesh, "use_dynamic_topology_sculpting", False):  # only true in Sculpt mode
@@ -723,7 +785,10 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         check_mesh(mesh, bake_detail)
         welded = welded_group(mesh)  # a geograft and its target get morphs of the same name
         seen, paths = set(), set()
-        in_daz = {note["key"]: name for name, note in sent.sculpts(mesh).items()}
+        in_daz, groups = {}, {}
+        for o in sorted(welded, key=lambda o: o == mesh):  # what is noted on the mesh itself counts first
+            for name, note in sent.sculpts(o).items():
+                in_daz[note["key"]], groups[note["key"]] = name, note.get("group")
 
         def places(objects, name):
             """[(path, asset id)] of the morph `name` of each object."""
@@ -741,14 +806,17 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             if name in seen:
                 raise ExportError_(f"two shape keys become the Daz name {name!r}; rename one")
             seen.add(name)
-            if not shape_key_deltas(mesh, key_name):
-                raise ExportError_(f"shape key {key_name!r} does not move any vertex: sculpt on it or pick another one")
-            other = sent.sculpts(mesh).get(name, {}).get("key", key_name)
-            if other != key_name and other in mesh.data.shape_keys.key_blocks:
-                raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "
-                                   "rename one")
-            daz_label = {m["name"]: m["label"] for m in mesh.get("dbb_morphs", [])}.get(key_name, key_name)
             morphs = welded_morphs(welded, key_name)
+            if not morphs:
+                raise ExportError_(f"{mesh.name} has no shape key {key_name!r}")
+            if not any(deltas for _o, deltas, _kb in morphs):
+                raise ExportError_(f"shape key {key_name!r} does not move any vertex: sculpt on it or pick another one")
+            for o in welded:
+                other = sent.sculpts(o).get(name, {}).get("key", key_name)
+                if other != key_name and o.data.shape_keys and other in o.data.shape_keys.key_blocks:
+                    raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "
+                                       "rename one")
+            daz_label = {m["name"]: m["label"] for m in mesh.get("dbb_morphs", [])}.get(key_name, key_name)
             objects = [obj for obj, _deltas, _kb in morphs]
             for obj in objects:
                 if obj != mesh:
@@ -762,20 +830,27 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             known = in_daz.get(key_name)
             name = library_name(name, lambda n: whose_files([p for p, _ in places(objects, n)], owner, n == known),
                                 f"Shape key {key_name!r}", named, known, taken - {name, known})
+            into, shown = group or groups.get(key_name) or DEFAULT_GROUP, sent.key_value(morphs[0][2])
+            if not shown:
+                named.append(f"Shape key {key_name!r} is muted: Daz Studio shows nothing of it before you turn its slider "
+                             f"up there ({daz_label})" if morphs[0][2].mute else
+                             f"Shape key {key_name!r} is at 0: Daz Studio shows nothing of it before you turn its slider "
+                             f"up there ({daz_label})")
             for (obj, deltas, kb), (path, asset_id) in zip(morphs, places(objects, name)):
                 obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
                 geometry_url = obj["dbb_geometry_url"]
                 paths.add(os.path.normcase(path))
                 lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
-                data = dson.morph_dsf(asset_id, geometry_url, name, daz_label, group, int(obj["dbb_vertex_count"]),
+                data = dson.morph_dsf(asset_id, geometry_url, name, daz_label, into, int(obj["dbb_vertex_count"]),
                                       deltas, lo, hi, author=author)
                 files.append((path, signed(data, owner)))
                 assets.append({"type": "morph", "path": path.replace("\\", "/"),
                                "content_dir": content_dir.replace("\\", "/"), "name": name,
                                "target_geometry_url": geometry_url, "target_label": obj_label,
-                               "value": float(kb.value)})
+                               "value": sent.key_value(kb)})
                 if report is not None and kb.id_data == obj.data.shape_keys:
-                    report.setdefault("sent_keys", []).append((obj.name, name, key_name, float(kb.value)))
+                    report.setdefault("sent_keys", []).append((obj.name, name, key_name, sent.key_value(kb), into))
+    named += _daz_values_left(mesh)
 
     def preset(folder, base, kind):
         """(name, path) of a preset of the figure. A package that waits for Daz Studio keeps its own, but for a pose,
@@ -812,31 +887,30 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             scene = context.scene
             first, last = frame_range(scene, frame_start, frame_end)
             frames_out = list(range(first, last + 1))
-            frames, shown, warnings = pose_animation(context, arm, first, last)
+            with posed(context, arm):
+                frames, shown, warnings = pose_animation(context, arm, first, last)
             fps = scene_fps(scene)
             data = dson.animated_pose_duf(asset_id, frames, fps, first, author=author)
             timeline = {"fps": fps, "start_frame": first, "frame_count": len(frames),
                         "current_frame": scene.frame_current}
-            values = frames[0]["morphs"]
             if report is not None:
                 report["animation"] = dict(timeline, figure="figure" in frames[0])
         else:
-            bones = pose_channels(context, arm)
-            values, warnings = slider_values(arm)
-            own, problem = own_channels(arm, figure_formulas(arm), bones)
-            warnings += [problem] if problem else []
-            frames, shown = [{"bones": own}], [{"bones": bones}]
-            data = dson.pose_duf(asset_id, own, morphs=values, author=author)
+            with posed(context, arm):
+                frames, shown, warnings = pose_now(context, arm)
+            data = dson.pose_duf(asset_id, frames[0]["bones"], frames[0].get("figure"), frames[0]["morphs"], author=author)
         if report is not None:
-            report["sliders"] = len(values)
+            report["sliders"] = len(frames[0]["morphs"])
             report["pose_warnings"] = warnings
+            if "figure" in frames[0]:
+                report["place"] = (arm.name, importer.place_of(context, arm))
         files.append((path, signed(data, owner)))
         # the preset holds own values; `shown` what Daz should show where formulas add to them (spec/FORMAT.md "DSON
         # assets written by Blender to Daz"), for the loader to check
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None,
                        "shown": dson.shown_values(shown, frames)})
-        if "figure" in frames[0] and not held_from_daz(arm):
+        if "figure" in frames[0] and not importer.held_from_daz(arm):
             assets[-1]["in_world"] = True
     if bake_detail:
         check_mesh(mesh, True)  # the maps use Daz's UVs: the mesh must still be Daz's
@@ -855,7 +929,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     if timeline is not None:
         manifest["timeline"] = timeline
     if cameras:
-        _add_cameras(context, manifest, cameras, frames_out, report)
+        with posed(context, arm if export_pose else None):  # one that hangs on the figure goes as the pose has it
+            _add_cameras(context, manifest, cameras, frames_out, report)
     return files, manifest
 
 
@@ -890,7 +965,7 @@ def export_to_daz(context, obj, content_dir, package_dir, basis_name="", **optio
         files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
         write_export(files, manifest, package_dir)  # the package is validated before any asset is written
     shape_sent(obj, report)
-    keys_sent(report)
+    note_sent(report)
     left_out = options.get("shape_keys") and not options.get("bake_detail")
     warnings = export_warnings(mesh, report, 'turn on "Bake sculpted detail"' if left_out else None)
     warnings += [f"{o.name}: what was sculpted on the Basis is the shape key {basis_name!r} now" for o in moved.objects]

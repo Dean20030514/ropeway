@@ -178,6 +178,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         y("aperture_rotation", "number"),
         y("render_size", "array<integer>"),
         y("active", "boolean"),
+        no("owner", "string|null"),
         no("animation", "CameraAnimation|null"),
     ]),
     ("Group", &[y("id", "string"), y("name", "string"), y("label", "string"), y("world_matrix", "mat4"),
@@ -1765,11 +1766,11 @@ fn prop_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     }
 }
 
-/// Rule 28: only a pose asset has `shown`, and only an animated one `in_world`; the keys of `shown` are channel URLs, each
-/// with one value or one per frame.
+/// Rule 28: only a pose asset has `shown` and `in_world`; the keys of `shown` are channel URLs, each with one value or one
+/// per frame.
 fn shown_rule(asset: &Value, path: &str, timeline: Option<&Value>, errors: &mut Vec<String>) {
-    if asset.get_some("in_world").is_some() && (s(asset, "type") != "pose" || timeline.is_none()) {
-        errors.push(format!("{path}: in_world is only for animated poses"));
+    if asset.get_some("in_world").is_some() && s(asset, "type") != "pose" {
+        errors.push(format!("{path}: in_world is only for pose assets"));
     }
     let Some(shown) = asset.get_some("shown") else { return };
     if s(asset, "type") != "pose" {
@@ -1953,6 +1954,9 @@ fn camera_rules(manifest: &Value, object_ids: &HashSet<&str>, timeline: Option<&
             && !object_ids.contains(p)
         {
             errors.push(format!("{path}.parent: {} is not an object in the package", text::repr_str(p)));
+        }
+        if !to_daz && cam.get_some("owner").is_some() {
+            errors.push(format!("{path}.owner: only a blender_to_daz camera has one"));
         }
         if cam.get_some("parent_bone").is_some() && parent.is_none() {
             errors.push(format!("{path}.parent_bone: needs a parent"));

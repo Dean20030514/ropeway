@@ -427,6 +427,14 @@ MESSAGES = {
         "{0}：上面长着发丝，DAZ 里隐藏的部位在这里照样显示",
     "{}: not kept out of {}, parts of which are hidden": "{0}：没有加碰撞，{1} 有隐藏的部位",
     "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
+    "{}: Daz's own morphs keep the values they have in Daz Studio, yours here are not sent: {}":
+        "{0}：DAZ 自带的形变在 DAZ 里保持原来的值，你在这里改的没有发过去：{1}",
+    "{}: it was moved as a whole in Blender, so the pose moves it in Daz Studio too":
+        "{0}：它在 Blender 里整个挪过位置，所以 DAZ 里的也跟着挪",
+    "Shape key {} is at 0: Daz Studio shows nothing of it before you turn its slider up there ({})":
+        "形态键 {0} 的值是 0：要在 DAZ 里把它的滑块（{1}）调高才看得出来",
+    "Shape key {} is muted: Daz Studio shows nothing of it before you turn its slider up there ({})":
+        "形态键 {0} 是静音的：要在 DAZ 里把它的滑块（{1}）调高才看得出来",
     "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender): {}":
         "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过）：{1}",
     "{}: morphs this shape does not use any more are at 0: {}": "{0}：新体形不再用到的形变已设为 0：{1}",
@@ -939,6 +947,9 @@ MESSAGES = {
         "Directory Manager 里加上它",
     "{}: {#} channels not found on {}, e.g. {}": "{0}：{2} 上没有 {1} 个通道，例如 {3}",
     "{}: {} is {#} instead of {#}": "{0}：{1} 是 {2}，应为 {3}",
+    "{}: it shows {#} instead of {#}": "{0}：显示的是 {1}，应为 {2}",
+    "{}: it shows {#} instead of {#} (outside its limits {#} to {#}; turn limits off to reach it)":
+        "{0}：显示的是 {1}，应为 {2}（超出限位 {3} 到 {4}；在 DAZ 里关掉限位才能达到）",
     "{}: {} is {#} instead of {#} (outside its limits {#} to {#}; turn limits off to reach it)":
         "{0}：{1} 是 {2}，应为 {3}（超出了 {4} 到 {5} 的限位；关掉限位才能到）",
     "{}: {} is {#} instead of {#} at frame {#}": "{0}：第 {4} 帧的 {1} 是 {2}，应为 {3}",

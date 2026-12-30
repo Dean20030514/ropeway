@@ -12,6 +12,11 @@
 // - mapped: a content directory mapped for this session only, holding the morph before Genesis 9 loads (so Daz loads
 //   it with the figure, as in a later session);
 // each then saved as a scene, loaded in a new scene and sent once more. And:
+// - range (root plan item 132): sent with the range 0 to 1, then at frame 4 with -3 to 3 and the value 2.5: the slider has
+//   the wider range, and that value at frame 4 and at frame 0;
+// - elsewhere_first, elsewhere_last (root plan item 133): two mapped content directories, an older file of the same morph
+//   (its deltas times 3) in the one mapped first or last, the morph sent to the other. Each needs a run of its own (a
+//   mapped directory stays mapped, and Daz keeps what it loaded): job.only names what a run does, without it all but these;
 // - user_file, user_local, user_scene: a morph of the same name from another folder and group (a user's own), as
 //   loaded, after its deltas changed in the scene, and that saved with a scene and loaded again: the send is refused
 //   and the user's morph keeps its deltas.
@@ -146,7 +151,9 @@
     }
     function failures(r) {
         // the warnings that are not the "not a Daz content directory" notice of an unmapped one
-        return r.warnings.filter(function (w) { return w.indexOf("is not a Daz content directory") < 0; });
+        return r.warnings.filter(function (w) {
+            return w.indexOf("is not a Daz content directory") < 0 && w.indexOf("an older file of it") < 0;
+        });
     }
     function sendChecked(key, fig, manifest, factor, rec) {
         const before = state(fig);
@@ -170,7 +177,8 @@
     }
 
     // ---- a morph of the same name that Ropeway did not write: refused, kept as it is
-    ["user_file", "user_local", "user_scene"].forEach(function (mode) {
+    const asked = function (mode) { return job.only ? job.only.indexOf(mode) >= 0 : mode.indexOf("elsewhere") !== 0; };
+    ["user_file", "user_local", "user_scene"].filter(asked).forEach(function (mode) {
         step(mode, function () {
             const rec = {};
             let fig = newScene();
@@ -227,7 +235,7 @@
     });
 
     // ---- Ropeway's own morph sent again
-    ["fixed", "moving", "mapped"].forEach(function (mode) {
+    ["fixed", "moving", "mapped"].filter(asked).forEach(function (mode) {
         step(mode, function () {
             const rec = {};
             const content = function (k) { return dir + "/c-" + mode + (mode === "moving" ? "-" + k : ""); };
@@ -256,6 +264,59 @@
             sendChecked(mode + "_after_reload", fig, writePackage(mode + "-reload", content(FACTORS.length + 1),
                 RELOAD_FACTOR), RELOAD_FACTOR, rec);
             out.info[mode] = rec;
+        });
+    });
+
+    // ---- a wider range, sent while another frame shows
+    ["range"].filter(asked).forEach(function (mode) {
+        step(mode, function () {
+            const rec = out.info[mode] = {}, fig = newScene();
+            const sendAs = function (key, lo, hi, value) {
+                const manifest = writePackage(mode, dir + "/c-" + mode, 1);
+                writeMorph(dir + "/c-" + mode, 1, function (d) {
+                    d.modifier_library[0].channel.min = lo;
+                    d.modifier_library[0].channel.max = hi;
+                });
+                const m = JSON.parse(dbb.readText(manifest));
+                m.assets[0].value = value;
+                dbb.writeText(manifest, dbb.asciiJson(m, false));
+                const r = send(fig, manifest), slider = named(fig)[0].getValueControl();
+                const frame = Scene.getFrame(), shown = {};
+                [0, 4].forEach(function (f) {
+                    Scene.setFrame(f);
+                    settle();
+                    shown[f] = slider.getValue();
+                });
+                Scene.setFrame(frame);
+                settle();
+                rec[key] = { ok: r.ok, warnings: failures(r), min: slider.getMin(), max: slider.getMax(), shown: shown };
+                out.checks[mode + "_" + key] = r.ok === true && !failures(r).length && Math.abs(slider.getMin() - lo) < 1e-6
+                    && Math.abs(slider.getMax() - hi) < 1e-6
+                    && [0, 4].every(function (f) { return Math.abs(shown[f] - value) < 1e-6; });
+            };
+            sendAs("first", 0, 1, VALUE);
+            Scene.setFrame(4);
+            sendAs("wider", -3, 3, 2.5);
+            Scene.setFrame(0);
+        });
+    });
+
+    // ---- an older file of the same morph in another mapped content directory
+    ["elsewhere_first", "elsewhere_last"].filter(asked).forEach(function (mode) {
+        step(mode, function () {
+            const cm = App.getContentMgr(), rec = {}, OLD = 3, NEW = 0.5;
+            const older = dir + "/c-" + mode + "-older", mine = dir + "/c-" + mode + "-mine";
+            const fig = newScene(); // before the directories are mapped: Daz does not load the morph with it
+            [older, mine].forEach(function (d) { new DzDir(dir).mkpath(d); });
+            writeMorph(older, OLD);
+            (mode === "elsewhere_first" ? [older, mine] : [mine, older]).forEach(function (d) { cm.addContentDirectory(d, false); });
+            out.info[mode] = rec;
+            rec.found = String(cm.findFile(REL));
+            rec.paths = cm.getAbsolutePaths(DzContentMgr.NativeDirs, REL).map(String);
+            sendChecked(mode + "_send", fig, writePackage(mode, mine, NEW), NEW, rec);
+            rec.is_older = off(state(fig), OLD) <= DELTA_TOL;
+            const next = newScene(); // as in a later session: with the figure
+            rec.later = { mine: brief(state(next), NEW), older: off(state(next), OLD) };
         });
     });
     finish();

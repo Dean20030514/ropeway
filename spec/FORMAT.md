@@ -99,7 +99,8 @@ A package is a folder:
   (root plan item 90) `Object.parent_bone` (rule 34; see "Animation") and (root plan item 96) `Object.sculpts` (the
   Sculpt record, rule 35; see "Sculpts"), and (root plan item 97) `hidden_viewport` and `hidden_render` of an Object or
   a Light and the Object's `hidden_faces` and `hidden_faces_render` (rule 36; see "Hidden things"), and (root plan item 98) the Manifest's `groups` and `instances` and an Object's
-  `instanced_only` (rule 37; see "Groups and instances"); a 0.12 reader that does not know them ignores them. And (root
+  `instanced_only` (rule 37; see "Groups and instances"), and (root plan item 132) `Camera.owner` and
+  `AssetEntry.in_world` of a pose without a timeline (rules 30 and 28); a 0.12 reader that does not know them ignores them. And (root
   plan item 101) props: `AssetEntry.type` `prop` (rule 38; see "Props"), which a 0.12 loader that does not know it leaves
   out: a package of props has nothing it loads, and it says so.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
@@ -197,7 +198,8 @@ measure a rest shape with the sculpt in it, and the reader would not find its fi
   setting `names`, saved with the scene). One the pose or a slider drives is an ordinary morph again. Every package,
   updates and the figure `fitted_to` names included, is measured with the sculpts at 0, and `Object.sculpts` lists them
   with their values, those at 0 too. A whole export carries each one that is on as a `shape` Morph, asked for or not.
-- Reader: it notes for each shape key it sends what the morph is called and the value it went with, and for each sculpt
+- Reader: it notes for each shape key it sends what the morph is called, the property group it is in and the value it
+  went with (the group is kept when the key is sent again without one), and for each sculpt
   that comes in as a shape key the same. When Daz Studio's value of a sculpt is not the noted one, the shape key takes
   it (pose, slider and shape updates alike), unless it is driven or the user moved it too: then it stays, and the reader
   says so. A shape update leaves the deltas of a shape key the reader sent as they are and adds no second one; a shape
@@ -901,7 +903,10 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   that frame: whatever moves the Daz bones in Blender's viewport (keys, constraints, drivers, IK, a Rigify control rig,
   another armature the bones follow) counts. `current_frame` is Blender's current frame.
 - With animation the figure node's own channels are written too when the armature object's transform, relative to its
-  parent object (the importer parents objects as Daz did), changes over the frames. They are measured with the
+  parent object (the importer parents objects as Daz did), changes over the frames; for a single pose, and an animation
+  in which it stands still, when it is not where Daz Studio has it (root plan item 132): it was moved as a whole in
+  Blender since it came or was last sent, which the importer and the exporter note on the armature, the figure's own
+  scale at its shape apart. They are measured with the
   figure's `Object.node` as imported; each frame's Euler triple is the one nearest the previous frame's. A figure
   imported without `Object.node` keeps its transform in Daz, with a warning.
 - The Daz loader sets Daz Studio's frame rate (`Scene.setTimeStep(4800 / fps)` ticks, rounded with a warning when not
@@ -955,14 +960,16 @@ Plan item 19.3: a `blender_to_daz` package can carry Blender's cameras too, alon
   `dbb_format.camera.daz_camera` turns each camera's settings at the render's size into the record (any sensor fit,
   shift, orthographic, a parent scaled uniformly), `world_matrix` its world matrix with the scale taken out and
   `parent` null. `focal_distance` is where Blender focuses: a focus object's (or its bone's) distance along the view
-  axis, else the focus distance. A camera Blender imported from Daz keeps its Daz name (`name`), others get the
-  object's name; `label` is the object's name; `active` marks the scene camera. With animation the record holds, per
+  axis, else the focus distance. A camera Blender imported from Daz keeps its Daz name (`name`), others, copies of one
+  from Daz too, get the object's name and an `owner`; `label` is the object's name; `active` marks the scene camera. With animation the record holds, per
   frame of the timeline, what Daz can key (the world matrix, Focal Length, Focal Distance, F/Stop; one entry when it
   does not change), and the package's timeline is the frames exported. Not written, with a warning: panoramic cameras;
   a warning also when the pixels are not square (Daz renders square ones), and when a value Daz cannot key (Frame
   Width, Lens Shift, depth of field on or off, the blades) changes over the frames (the current frame's holds).
-- Daz loads them (`dbb_import.loadPackage`, option `cameras`, default on) onto the scene's camera of the same `name`,
-  else a new `DzBasicCamera` named and labelled as the record says. It sets the camera's world transform whatever its
+- Daz loads them (`dbb_import.loadPackage`, option `cameras`, default on) onto the scene's camera of the same `name`, one
+  with an `owner` onto the camera it made of that one before (data item `RopewayCamera`, setting `owner`, saved with the
+  scene; root plan item 132), whatever that is called now. Else it makes a new `DzBasicCamera` named and labelled as the
+  record says, with a number when a node of the scene has that name (`Camera_2`) or label (`Camera (2)`). It sets the camera's world transform whatever its
   parent (its local channels are worked out at the current time, or at every frame), its lens values, and, when it
   uses Local Dimensions, its own Pixel Size to `render_size`. Daz keys every change itself: a value that did not
   change over the frames before holds the new value at every frame; one that did gets a key at the current time
@@ -1226,6 +1233,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `aperture_rotation` | number | yes | | Daz's Aperture Blade Rotation, degrees. |
 | `render_size` | array<integer> | yes | | `[width, height]` in pixels the camera renders at: its own dimensions when it uses them ("Use Local Dimensions"), else the render settings'. |
 | `active` | boolean | yes | | The camera Daz's active viewport looks through. |
+| `owner` | string\|null | no | | `blender_to_daz` only: which of Blender's cameras it is, when it did not come from Daz (see "Cameras"). |
 | `animation` | CameraAnimation\|null | no | | What changes over `Manifest.timeline`; absent or null when not exported. |
 
 ### Group
@@ -1603,7 +1611,7 @@ One node of Daz Studio that draws another one again, or a node that does so many
 | `face_groups` | string | no | `figure`, `blender` | Clothing only: the figure's regions (default) or the prop's own face groups (see "Clothing"). |
 | `content_type` | string | no | | Clothing only: the fitted item's content type, `Follower/Wardrobe` or under it (see "Clothing"). |
 | `shown` | map<array<number>> | no | | Poses only: preset URL of a channel -> what Daz should show, where that differs from the preset's own value (formulas add to it): one value, or one per frame of the `timeline` (see "DSON assets written by Blender to Daz"). |
-| `in_world` | boolean | no | | Animated poses only: true when the preset moves the figure node itself and Blender has nothing from Daz that holds the figure, so that these channels are its place in the world. When the figure hangs on something that is moved in Daz Studio (a group that was not sent), the loader warns that they are off by that. |
+| `in_world` | boolean | no | | Poses only: true when the preset moves the figure node itself and Blender has nothing from Daz that holds the figure, so that these channels are its place in the world. When the figure hangs on something that is moved in Daz Studio (a group that was not sent), the loader warns that they are off by that. |
 
 ### Smoothing
 
@@ -1702,14 +1710,15 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
     `Mesh.faces`. The numbers read are then checked as the tables and rules say (finite, weights from 0 to 1, indices
     in range).
-28. Shown values: only a `pose` asset has `shown`, and only one in a package with a `timeline` has `in_world`; each key is a preset URL of a bone's or the figure node's channel
+28. Shown values: only a `pose` asset has `shown` or `in_world`; each key of `shown` is a preset URL of a bone's or the
+    figure node's channel
     (`name://@selection[/<bone>]:?<channel>/<axis>/value`, `<channel>` `rotation`, `translation` or `scale`, or
     `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
 29. Rotation limits: a Bone's `rotation_limits` keys are `x`, `y` or `z`, each value two numbers `[min, max]` with
     min not above max.
 30. Cameras: camera ids match the id pattern and differ from each other and from the objects' ids; `name` is not
     empty; in a `daz_to_blender` package `parent` names an object of the package, in a `blender_to_daz` package it is
-    null; `parent_bone` goes with a `parent` that
+    null; only a `blender_to_daz` camera has an `owner`; `parent_bone` goes with a `parent` that
     is a figure and names one of its bones; `focal_length`, `frame_width`, `focal_distance` and `f_stop` are
     positive; `render_size` is two integers of at least 1; `aperture_blades` is not negative; at most one camera is
     `active`; a camera with `animation` needs the manifest's `timeline`, and each of its arrays holds one entry or
@@ -1812,7 +1821,10 @@ project saved.
 
 What the Blender exporter writes:
 
-- Morphs: the deltas are a shape key minus its reference key (`relative_key`), converted to Daz space; the morph name
+- Morphs: the deltas are what the shape key adds to the mesh at 1 (root plan item 132): the key minus its reference key
+  (`relative_key`), each vertex times its weight in the key's vertex group (none where the vertex is not in it, all of it
+  when the mesh has no group of that name), converted to Daz space. `value` is the key's, 0 when it is muted; the exporter
+  says so of a key at 0 or muted. The morph name
   is the shape key name with every character other than letters, digits and `_` replaced by `_`, the label is the
   shape key name, `min`/`max` the key's slider range widened to include 0 to 1. When the name has letters of another
   script than Latin (past U+024F), or nothing would be left of it, `_` and the first 8 hex digits of the SHA-256 of its
@@ -1849,7 +1861,7 @@ What the Blender exporter writes:
   same values as Blender's, also where IK, Rigify or another armature turn the bone. Within 0.01 degrees of a middle angle
   of 90, where the first and the last channel turn about one axis, the first stays as the bone's own channels have it (the
   first is locked on Genesis 8's and 3's Bend bones); bones without Euler channels get the triple with the middle angle
-  within [-90, 90]. The figure node's own channels are not written (with animation they can be, see
+  within [-90, 90]. The figure node's own channels are written when it moves, or was moved as a whole in Blender (see
   "Animation").
 - Own values (plan item 17.2, format 0.12): Daz takes a preset's values as the channels' own values and adds what
   their formulas give (`tests/daz/probe_pose_load.dsa`), so a channel a formula drives holds the own value at which
@@ -1860,6 +1872,11 @@ What the Blender exporter writes:
   pectorals). Other channels hold what Blender shows. A figure imported without its formulas (before Ferry 0.3.0)
   keeps what Blender shows, with a warning. `AssetEntry.shown` lists what Daz should show for the channels whose own
   value differs from it.
+- The pose is the one of Pose Position: an armature or its Rigify rig at Rest Position is set to it while the exporter
+  reads it, and back (root plan item 132).
+- A morph that is in the figure already gets the file's deltas and its `min`/`max`, and its `value` at every frame unless
+  the user animated the slider, which gets a key at the current time; a value the slider then does not show is a warning
+  (root plan item 132).
 - The Daz loader (`Load from Blender`) loads the preset as Daz does, sets every own value the preset holds (Daz's
   loading leaves locked channels as they were; they are unlocked for the moment), then gives each channel that does
   not show its `shown` value (else the preset's) the own value at which it does, read with the channel's limits off
@@ -1876,7 +1893,8 @@ What the Blender exporter writes:
   the reference, plan item 10.2). Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a
   tongue posed by hand in Blender does not come back.
 - Clothing: the mesh as the viewport shows it (modifiers and shape keys evaluated), in the figure's rest space (see
-  "Clothing"); faces with more than 4 corners become fans of triangles from their first corner; one face group named
+  "Clothing"); a face with more than 4 corners, and a four-sided one that is not convex, becomes the triangles Blender
+  draws it with (root plan item 132: a fan from its first corner covers what lies outside a concave face); one face group named
   after the object; the active UV map (none without one); a material per material slot (an empty slot becomes
   `Default`), with Iray Uber values from its Principled BSDF: Base Color (image texture, or the value to the power of
   1/2.2: a `.duf` holds colours as Daz's 8-bit channels show them, which Daz reads with gamma 2.2; before plan item 101

@@ -1,0 +1,129 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 132 acceptance, step 2 of 2: what Blender sent (tests/blender/make_as_shown.py, per Blender version) as
+// Daz Studio has it.
+//   floor    a floor in the shape of an L, once from each of its corners: the faces add up to its area, all face up and
+//            lie inside its outline;
+//   camera   a camera named as in the scene Blender got it from is there; the copy made in Blender comes in as a new one,
+//            and moved and sent again it is that one that moves; the first stays where it is.
+// Negative control: the same corners as one fan from the first cover more than the floor.
+// No Daz content is used.
+// Run: cargo xtask blender-run --version all tests/blender/make_as_shown.py -- --out work/as-shown
+// then: cargo xtask daz-run transfer --script tests\daz\as_shown.dsa --instance AsShown --job work\as-shown\job.json --timeout 300
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const out = { ok: false, timings: {}, tags: {}, errors: {} };
+    const step = h.stepper(out);
+    const TOL = 1e-3;
+
+    function settle() { for (let i = 0; i < 3; i++) { processEvents(); } }
+    // twice the area of a corner list [[x, y]...], positive when it turns as Blender's outline does
+    function twice(p) {
+        let sum = 0;
+        for (let i = 1; i < p.length - 1; i++) {
+            sum += (p[i][0] - p[0][0]) * (p[i + 1][1] - p[0][1]) - (p[i][1] - p[0][1]) * (p[i + 1][0] - p[0][0]);
+        }
+        return sum;
+    }
+    function inside(p, outline) {
+        let hit = false;
+        for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+            const a = outline[i], b = outline[j];
+            if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) { hit = !hit; }
+        }
+        return hit;
+    }
+    // the faces of a floor as Daz has them, in Blender's x and y (cm)
+    function floorOf(node) {
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom(), r = { faces: g.getNumFacets(), area: 0, least: Infinity, outside: 0 };
+        for (let i = 0; i < r.faces; i++) {
+            const f = g.getFacet(i);
+            const quad = f.vertIdx4 >= 0 && f.vertIdx4 !== f.vertIdx3;
+            const p = [f.vertIdx1, f.vertIdx2, f.vertIdx3].concat(quad ? [f.vertIdx4] : []).map(function (v) {
+                const at = g.getVertex(v);
+                return [at.x, -at.z];
+            });
+            const area = twice(p) / 2;
+            r.area += area;
+            r.least = Math.min(r.least, area);
+            const mid = [0, 1].map(function (k) { return (p[0][k] + p[1][k] + p[2][k]) / 3; });
+            if (!inside(mid, job.outline)) { r.outside++; }
+        }
+        return r;
+    }
+    function cameras() {
+        const r = {};
+        dbb.sceneCameras().forEach(function (c) {
+            const p = c.getWSPos();
+            r[String(c.getLabel())] = [p.x, p.y, p.z];
+        });
+        return r;
+    }
+    function same(a, b) { return !!a && !!b && a.every(function (x, i) { return Math.abs(x - b[i]) < TOL; }); }
+
+    const area = twice(job.outline) / 2;
+    out.area = area;
+    // whichever corner a fan starts from: the sum of its pieces without their signs
+    out.fan = job.outline.map(function (_, k) {
+        const p = job.outline.slice(k).concat(job.outline.slice(0, k));
+        let sum = 0;
+        for (let i = 1; i < p.length - 1; i++) { sum += Math.abs(twice([p[0], p[i], p[i + 1]])) / 2; }
+        return sum;
+    });
+    out.control = Math.max.apply(null, out.fan) > area + 1;
+    job.tags.forEach(function (tag) {
+        const r = out.tags[tag] = { floors: {}, checks: {} };
+        step(tag, function () {
+            const exp = JSON.parse(dbb.readText(job.root + "/" + tag + "/expected.json"));
+            Scene.clear();
+            settle();
+            const got = dbbIn.loadPackage({ manifest: exp.floor });
+            settle();
+            r.loaded = { ok: got.ok, warnings: got.warnings };
+            r.checks.floor = got.ok && got.warnings.length === 0;
+            job.outline.forEach(function (_, k) {
+                const node = Scene.findNodeByLabel("Floor " + k);
+                const f = r.floors[k] = node ? floorOf(node) : { faces: 0 };
+                r.checks["floor_" + k] = Math.abs(f.area - area) < 0.01 && f.least > 0 && f.outside === 0;
+            });
+
+            Scene.clear();
+            settle();
+            const cam = new DzBasicCamera();
+            cam.setName("Cam");
+            cam.setLabel("Cam");
+            Scene.addNode(cam);
+            cam.getXPosControl().setValue(job.where[0]);
+            cam.getYPosControl().setValue(job.where[1]);
+            cam.getZPosControl().setValue(job.where[2]);
+            settle();
+            const first = cameras();
+            const one = dbbIn.loadPackage({ manifest: exp.copy });
+            settle();
+            const second = cameras();
+            const two = dbbIn.loadPackage({ manifest: exp.moved });
+            settle();
+            const third = cameras();
+            r.cameras = [first, second, third];
+            r.said = [one.warnings, two.warnings];
+            const news = Object.keys(second).filter(function (k) { return !first[k]; });
+            const at = function (more) { return [job.where[0] + more, job.where[1], job.where[2]]; };
+            r.checks.loads = one.ok && two.ok && one.warnings.length === 0 && two.warnings.length === 0;
+            r.checks.the_copy_is_new = news.length === 1 && same(second[news[0]], at(100));
+            r.checks.it_moves = Object.keys(third).length === Object.keys(second).length && same(third[news[0]], at(200));
+            r.checks.the_first_stays = same(first.Cam, at(0)) && same(second.Cam, at(0)) && same(third.Cam, at(0));
+        });
+        r.ok = Object.keys(r.checks).length === 11 && Object.keys(r.checks).every(function (k) { return r.checks[k]; });
+    });
+    out.ok = h.noErrors(out) && out.control && job.tags.length > 0 && job.tags.every(function (t) { return out.tags[t].ok; });
+    h.finish(dbb, dir, out);
+})();

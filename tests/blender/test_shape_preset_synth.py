@@ -40,13 +40,14 @@ from dbb_format import dson, package, schema, sliders  # noqa: E402
 VALUE_TOL = 1e-9
 SHAPES = (synth.TALL, synth.HEAD_SIZE, synth.SIZE)
 BONES = ("hip", "spine", "head", "jaw", "eye")
+OWNER = "ropeway_owner"  # Ropeway's own mark in what it saves, not in Daz's files (root plan item 131)
 MODIFIER_URL = re.compile(r"^name://@selection#([^:/?#]+):\?value/value$")
 
 
 def signature(duf):
     """What a preset's structure is, apart from its values and names: its keys at every level and its URLs' form."""
     anims = duf.get("scene", {}).get("animations", [])
-    return {"top": sorted(duf), "asset_info": sorted(duf.get("asset_info", {})),
+    return {"top": sorted(duf), "asset_info": sorted(set(duf.get("asset_info", {})) - {OWNER}),
             "contributor": sorted(duf.get("asset_info", {}).get("contributor", {})),
             "type": duf.get("asset_info", {}).get("type"), "file_version": duf.get("file_version"),
             "scene": sorted(duf.get("scene", {})), "entry": sorted({k for a in anims for k in a}),
@@ -142,6 +143,7 @@ def main():
         shape_asset.get("path", "").endswith(".duf") and "/Shapes/" in shape_asset.get("path", "")
     duf = dson.read_dson(shape_asset["path"])
     info["signature"] = signature(duf)
+    checks["b_whose_it_is"] = OWNER in duf["asset_info"]
     checks["b_daz_shape_preset_form"] = info["signature"] == {
         "top": ["asset_info", "file_version", "scene"], "asset_info": ["contributor", "id", "modified", "revision",
                                                                        "type"],

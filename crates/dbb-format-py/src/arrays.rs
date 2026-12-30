@@ -5,15 +5,16 @@
 //! `dbb_format.arrays`: the array file of an Object (spec/FORMAT.md "Array files"), and its arrays as the buffers
 //! Blender's `foreach_set` copies whole (plan item 29.2).
 
-use crate::value::arr_to_py;
-use crate::{float, items, nums, ok, typed_array};
+use crate::value::{arr_to_py, record_of};
+use crate::{buffer, float, items, nums, ok, typed_array};
 use dbb_format::buffers as B;
+use dbb_format::material::smoothing_angle;
 use dbb_format::value::Arr;
 use pyo3::basic::CompareOp;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyIterator, PyList, PyTuple};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -152,14 +153,43 @@ fn uv_loops<'py>(py: Python<'py>, coords: &Bound<'py, PyAny>, face_indices: &Bou
 /// `MeshPolygon.material_index`, 'i' for an INT attribute (plan item 36).
 #[pyfunction]
 fn face_values<'py>(py: Python<'py>, values: &Bound<'py, PyAny>, typecode: &str) -> PyResult<Bound<'py, PyAny>> {
-    let ints = match buffer_arr(values).map(|b| b.get().arr()) {
-        Some(Arr::Ints(v)) => v.clone(),
-        _ => items(values)?.iter().map(|x| x.extract::<u32>()).collect::<PyResult<_>>()?,
-    };
+    let ints = ints(values)?;
     match typecode {
         "I" => typed_array(py, "I", &ints),
         "i" => typed_array(py, "i", &ok(py, B::to_i32(&ints))?),
         _ => Err(PyValueError::new_err(format!("typecode must be 'i' or 'I', not {typecode:?}"))),
+    }
+}
+
+/// Which of Blender's edges stay hard in Daz Studio (root plan item 138), as `sharp_edge` takes them (array('b')):
+/// `vertices`, `faces` and `face_materials` are the Mesh record's, `materials` its Material records, `edges` the two
+/// vertices of each edge (`MeshEdge.vertices`, array('i')). None when none does.
+#[pyfunction]
+fn hard_edges<'py>(
+    py: Python<'py>,
+    vertices: &Bound<'py, PyAny>,
+    faces: &Bound<'py, PyAny>,
+    face_materials: &Bound<'py, PyAny>,
+    materials: &Bound<'py, PyAny>,
+    edges: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let angle = |m: &Bound<'py, PyAny>| Ok(smoothing_angle(&record_of(m, &["properties"])?));
+    let angles = items(materials)?.iter().map(angle).collect::<PyResult<Vec<f64>>>()?;
+    let edges: Vec<u32> = buffer::<i32>(edges)?.iter().map(|&v| v as u32).collect();
+    let (sizes, corners) = polys(faces)?;
+    let hard = ok(py, B::hard_edges(&points(vertices)?, &sizes, &corners, &ints(face_materials)?, &angles, &edges))?;
+    if !hard.contains(&true) {
+        return Ok(None);
+    }
+    let bytes: Vec<u8> = hard.iter().map(|&h| u8::from(h)).collect();
+    Ok(Some(py.import("array")?.getattr("array")?.call1(("b", PyBytes::new(py, &bytes)))?))
+}
+
+/// Mesh.face_materials or Mesh.face_group_indices: a Buffer or a list of ints
+fn ints(values: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
+    match buffer_arr(values).map(|b| b.get().arr()) {
+        Some(Arr::Ints(v)) => Ok(v.clone()),
+        _ => items(values)?.iter().map(|x| x.extract::<u32>()).collect(),
     }
 }
 
@@ -257,6 +287,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(loops, &m)?)?;
     m.add_function(wrap_pyfunction!(uv_loops, &m)?)?;
     m.add_function(wrap_pyfunction!(face_values, &m)?)?;
+    m.add_function(wrap_pyfunction!(hard_edges, &m)?)?;
     m.add_function(wrap_pyfunction!(key_coordinates, &m)?)?;
     m.add_function(wrap_pyfunction!(weight_groups, &m)?)?;
     m.add_function(wrap_pyfunction!(follower_rest, &m)?)?;

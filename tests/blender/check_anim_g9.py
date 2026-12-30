@@ -164,6 +164,7 @@ def main():
     count = tl["last"] - tl["first"] + 1
     checks["timeline"] = (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end,
                           scene.frame_current) == (30, 1.0, tl["first"], tl["last"], tl["current"])
+    checks["no_hard_edges"] = all("sharp_edge" not in o.data.attributes for _, o in s.objects)  # SubD: root plan item 138
     curves = [("rig", fc) for fc in curves_of(s.arm)] + [
         (oid, fc) for oid, o in s.objects for fc in curves_of(o.data.shape_keys)]
     bad = [f"{who}:{fc.data_path}[{fc.array_index}]" for who, fc in curves

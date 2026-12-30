@@ -538,6 +538,20 @@ const VOLUME_PASSES_COAT: f64 = 3.0;
 /// plate differ 3.35x): the Bump node's distance is the Base Bump value x this many pixel sizes
 pub const BUMP_PIXELS: f64 = 2.0;
 
+/// The angle (degrees) between two faces from which Daz Studio leaves the edge between them hard on this material's side:
+/// its "Angle", 0 with "Smooth" off (every edge). 180, which smooths everything, for a package that does not say.
+pub fn smoothing_angle(material: &Value) -> f64 {
+    let value = |name: &str| material.get("properties").and_then(|p| p.get(name)).and_then(|p| p.get("value"));
+    if value("Smooth").is_some_and(|v| !v.truthy()) {
+        return 0.0;
+    }
+    match value("Angle") {
+        Some(Value::Int(a)) => *a as f64,
+        Some(Value::Float(a)) => *a,
+        _ => 180.0,
+    }
+}
+
 /// The recipe family of a shader name (`Material.shader`): AttributeError for a true value that is no str, as
 /// `(shader or "").strip()` raised.
 pub fn family(shader: &Value) -> Result<&'static str> {

@@ -129,6 +129,17 @@ def _kept_uv_sets(rec, name, report):
     return [sets[i] for i in keep]
 
 
+def _keep_edges_hard(me, rec, points):
+    """Marks the edges sharp that the materials' Smooth and Angle leave hard in Daz Studio (root plan item 138). A mesh
+    with SubD has none there, and with one Blender would subdivide it without the graphics card. An attribute made
+    for nothing costs playback, so without a hard edge there is none."""
+    pairs = np.empty(2 * len(me.edges), dtype=np.int32)
+    me.edges.foreach_get("vertices", pairs)
+    hard = arrays.hard_edges(points, rec["mesh"]["faces"], rec["mesh"]["face_materials"], rec["materials"], pairs)
+    if hard:
+        me.attributes.new("sharp_edge", "BOOLEAN", "EDGE").data.foreach_set("value", hard)
+
+
 def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names=None):
     """Mesh object in the object's rest space (Blender metres). `rest` overrides Mesh.vertices (Daz cm); `uv_names`
     the UV maps its materials read (a shell's are its target's)."""
@@ -175,6 +186,8 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     for mat, record in zip(materials, rec["materials"]):
         looks.note(mat, record, report.folder)
     me.shade_smooth()
+    if not (m["subd_viewport_level"] or m["subd_render_level"]):
+        _keep_edges_hard(me, rec, verts)
     me.update()
 
     obj = bpy.data.objects.new(name, me)

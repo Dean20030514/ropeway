@@ -124,6 +124,7 @@
 - **第 135 项** 安装、更新、卸载只动自己的登记；换文件先写好新的再换上；一处失败不挡别处。全文 `archive/plan-135.md`
 - **第 136 项** “检查”先列有问题的，每个带修法；正常的合成一行，没装、没开的合成一行。全文 `archive/plan-136.md`
 - **第 137 项** AI 工具不再对没生效的改动报成功；忙一小会儿自动等；睡眠醒来不丢任务；刚装的内容马上搜得到（改到信箱，要换 DLL）。全文 `archive/plan-137.md`
+- **第 138 项** 没开细分的道具、盔甲，DAZ 里的硬边在 Blender 里也是硬边；人物、衣服、连在身上的部件不标。全文 `archive/plan-138.md`
 - **第 139 项** 给 Unity、Unreal 的文件：贴图不互相覆盖，看不见的面不写，带不进去的都点名，长名字和重名不出错。全文 `archive/plan-139.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`

@@ -187,6 +187,14 @@ Block before anything else, so the record tables, the rules and every program af
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 
+## Hard edges
+
+Daz Studio smooths over an edge when the angle between its two faces is below the `Angle` (degrees) of both faces' materials
+and `Smooth` is on for both (`Material.properties`; root plan item 138). An importer marks the other edges sharp on a mesh
+whose `subd_viewport_level` and `subd_render_level` are both 0, from the points of the rest shape: a subdivided mesh is
+smooth throughout in Daz Studio. A face's direction is that of its first three corners. A material without these two
+properties smooths everything (`buffers::hard_edges`, `material::smoothing_angle`).
+
 ## Sculpts
 
 Root plan item 96: a shape key sent to Daz Studio is a morph there (see "DSON assets written by Blender to Daz"). It is

@@ -538,6 +538,12 @@ the content folders they name are still in `work`.
   `resend_morph.dsa` with `"only": ["elsewhere_first"]` and, in a run of its own, `["elsewhere_last"]`. Generated data: `tests/blender/test_props_synth.py`, `test_clothing_synth.py`
 - Exit: 0 Daz cuts the leaf out where Blender does, place by place, and the colour picture itself does not (the negative control)
 
+## Root plan item 138, hard edges
+
+- Run: `cargo xtask daz-run transfer --script tests\daz\probe_surface_angles.dsa --instance Angles --timeout 900`, then `cargo xtask blender-run --version all tests/blender/test_hard_edges_synth.py -- --run work/daz-runs/<run>`
+  (without `--run` only what it generates itself); a Genesis 9 without hard edges and its playback: `check_anim_g9.py` (plan item 10.1's section)
+- Exit: 0 every corner shares its normal in Blender with the corners it shares it with in Daz, but for the hinge of 30 degrees at 30
+
 ## Plan item 75, a load that fails, Blender's warnings in Daz
 
 - Run: `cargo xtask accept make-job failed-load work/failed-load`, then `cargo xtask daz-run transfer --script tests\daz\failed_load.dsa --instance FailedLoad --job work\failed-load\job.json --timeout 1200` (self-checking, 15 checks, about a minute; needs the G9 Base Shirt;

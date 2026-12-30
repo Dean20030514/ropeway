@@ -516,6 +516,22 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   (71 px on a 4K map). Genesis 9 with Laura G9's materials reads the default set on every surface.
 - Labels are what the "UV Set" property shows and the exporter's UV set names (`Mesh.uv_sets[].name`).
 
+## Daz: which edges are hard (DS 6.26, root plan item 138, `tests/daz/probe_surface_angles.dsa`, run 20261229-205511-Angles)
+
+- Two faces share a normal when the angle between them is below the `Angle` of their surface: 89.9, the default, leaves a
+  box hard and smooths a cylinder of 12 sides; a hinge of 60 degrees is hard at 59.99 and 60, smooth at 60.01.
+  At just the angle the last digit decides: 60 at 60, 89.9 at 89.9 and a box at 90 were hard, 30 at 30 was smooth.
+- Between two surfaces the smaller angle counts, in either order of the faces and of the surfaces. `Smooth` off makes every
+  edge of that surface hard, also where it meets one with `Smooth` on.
+- A face's direction is that of its first three corners, also of one that is not flat (a mean over all corners gave other
+  counts on a creased grid). At a vertex the faces share one normal that are joined by edges that are not hard, as in
+  Blender: a crease that ends inside a mesh splits nothing at its end.
+- With SubD the subdivided faces are smooth throughout. Genesis 9 at base resolution has 25,623 normals for 25,182 vertices;
+  marked by the rule Blender's corners share theirs exactly where Daz's do (`tests/blender/test_hard_edges_synth.py
+  --run`). The groups do not change with the pose.
+- All 18 surfaces of a Genesis 9 (PBRSkin and Iray Uber) have `Smooth` on and 89.9. Both settings are in the package
+  since its first version, as the material properties `Smooth` and `Angle`.
+
 ## Daz: HD shapes (DS 6.26, plan item 8.3, `tests/daz/probe_hd*.dsa`, `tests/daz/export_hd.dsa`)
 
 - Genesis 9 loads with two HD morphs on: `body_bs_Navel_HD3` and `head_bs_MouthRealism_HD3` (value 1,

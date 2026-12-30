@@ -1,0 +1,208 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 138, measurement before the code: which corners Daz Studio lets share a normal, for a surface's
+// Smooth and Angle. Made-up meshes (an OBJ each) with an angle set per surface: a box and a 30 degree cylinder as they
+// come in; a hinge whose angle is just under, at and just over the surface's; two surfaces with different angles, or one
+// of them not smooth, meeting at a hinge, in both orders of the faces and of the surfaces; a crease that ends inside a
+// mesh; a face that is not flat. Then Genesis 9 (read only): its surfaces' classes and settings, and its base mesh at
+// base resolution, subdivided and with a bent elbow.
+// Every mesh's points, faces, surfaces and normal indices go to meshes.json; tests/blender/test_hard_edges_synth.py --run
+// <run folder> imports them into Blender and compares the corners' normals.
+// Run: cargo xtask daz-run transfer --script tests\daz\probe_surface_angles.dsa --instance Angles --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const out = { ok: false, timings: {}, errors: {}, info: { classes: {} } };
+    const step = h.stepper(out);
+    const meshes = {};
+
+    function settle() { for (let i = 0; i < 3; i++) { processEvents(); } }
+
+    // points: [x, y, z]; faces: [surface, corner...] in OBJ order
+    function load(name, points, faces) {
+        const lines = ["vt 0 0"];
+        points.forEach(function (p) { lines.push("v " + p.map(function (c) { return c.toFixed(9); }).join(" ")); });
+        let last = null;
+        faces.forEach(function (f) {
+            if (f[0] !== last) { last = f[0]; lines.push("usemtl " + last, "g " + last); }
+            lines.push("f " + f.slice(1).map(function (v) { return (v + 1) + "/1"; }).join(" "));
+        });
+        const path = dir + "/" + name + ".obj";
+        dbb.writeText(path, lines.join("\n") + "\n");
+        const node = iray.importObj(path);
+        node.setName(name);
+        node.setLabel(name);
+        return node;
+    }
+    function surfacesOf(shape) {
+        const list = [];
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            list.push({ name: String(m.getName()), cls: String(m.className()), smooth: m.isSmoothingOn(), angle: m.getSmoothingAngle() });
+        }
+        return list;
+    }
+    function facesOf(mesh, points) {
+        const r = { points: [], faces: [], surfaces: [], groups: [], normals: mesh.getNumNormals() };
+        for (let v = 0; points && v < mesh.getNumVertices(); v++) {
+            const p = mesh.getVertex(v);
+            r.points.push([p.x, p.y, p.z]);
+        }
+        for (let f = 0; f < mesh.getNumFacets(); f++) {
+            const c = mesh.getFacet(f);
+            const quad = c.vertIdx4 >= 0 && c.vertIdx4 !== c.vertIdx3;
+            r.faces.push(quad ? [c.vertIdx1, c.vertIdx2, c.vertIdx3, c.vertIdx4] : [c.vertIdx1, c.vertIdx2, c.vertIdx3]);
+            r.groups.push(quad ? [c.normIdx1, c.normIdx2, c.normIdx3, c.normIdx4] : [c.normIdx1, c.normIdx2, c.normIdx3]);
+            r.surfaces.push(c.materialIndex);
+        }
+        return r;
+    }
+    function keep(name, node, cachedToo) {
+        settle();
+        node.update();
+        node.finalize();
+        const obj = node.getObject(), shape = obj.getCurrentShape();
+        const r = facesOf(shape.getFacetMesh(), true);
+        r.materials = surfacesOf(shape);
+        const cached = obj.getCachedGeom();
+        r.cached_normals = cached.getNumNormals();
+        if (cachedToo && cached.getNumFacets() === r.faces.length) { r.cached = facesOf(cached, true); }
+        meshes[name] = r;
+        return shape;
+    }
+    // angles: surface name -> its Angle, or false: not smooth
+    function set(node, angles) {
+        const shape = node.getObject().getCurrentShape();
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i), want = angles[String(m.getName())];
+            if (want === undefined) { continue; }
+            if (want === false) { m.setSmoothingOn(false); } else { m.setSmoothingOn(true); m.setSmoothingAngle(want); }
+        }
+    }
+    // two quads sharing the edge 0-1 and turned `deg` against each other; swap: the second face first in the file
+    function hinge(name, deg, a, b, swap) {
+        const t = deg * Math.PI / 180;
+        const points = [[0, 0, 0], [0, 10, 0], [-10, 10, 0], [-10, 0, 0], [10 * Math.cos(t), 0, -10 * Math.sin(t)],
+            [10 * Math.cos(t), 10, -10 * Math.sin(t)]];
+        const faces = [[a, 0, 1, 2, 3], [b, 1, 0, 4, 5]];
+        return load(name, points, swap ? [faces[1], faces[0]] : faces);
+    }
+
+    step("box", function () {
+        const p = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+        const node = load("box", p, [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]]
+            .map(function (f) { return ["skin"].concat(f); }));
+        keep("box", node, true);
+        set(node, { skin: 90 });
+        keep("box_90", node, true);
+        set(node, { skin: 90.1 });
+        keep("box_90.1", node, true);
+        set(node, { skin: false });
+        keep("box_off", node, true);
+    });
+    step("cylinder", function () {
+        const p = [], f = [], n = 12;
+        for (let i = 0; i < n; i++) {
+            const t = 2 * Math.PI * i / n;
+            p.push([10 * Math.cos(t), 0, 10 * Math.sin(t)], [10 * Math.cos(t), 20, 10 * Math.sin(t)]);
+        }
+        p.push([0, 0, 0], [0, 20, 0]);
+        for (let i = 0; i < n; i++) {
+            const a = 2 * i, b = 2 * ((i + 1) % n);
+            f.push(["side", a, a + 1, b + 1, b], ["caps", 2 * n, a, b], ["caps", 2 * n + 1, b + 1, a + 1]);
+        }
+        const node = load("cylinder", p, f);
+        keep("cylinder", node, true);
+        set(node, { side: 29 });
+        keep("cylinder_29", node, true);
+        set(node, { side: 180, caps: 89.9 });
+        keep("cylinder_side180", node, true);
+        set(node, { side: 89.9, caps: 180 });
+        keep("cylinder_caps180", node, true);
+    });
+    step("hinge", function () {
+        [30, 60, 89.9].forEach(function (deg) {
+            [-0.01, 0, 0.01].forEach(function (more) {
+                const name = "hinge_" + deg + "_angle_" + (deg + more).toFixed(2);
+                const node = hinge(name, deg, "one", "one", false);
+                set(node, { one: deg + more });
+                keep(name, node, false);
+            });
+        });
+    });
+    step("border", function () {
+        const PAIRS = [["same", 89.9, 89.9], ["low_high", 30, 120], ["high_low", 120, 30], ["off_on", false, 120],
+            ["on_off", 120, false], ["low_low", 30, 40]];
+        PAIRS.forEach(function (p) {
+            [false, true].forEach(function (swap) {
+                // the surface named first in the file is Daz Studio's first
+                const name = "border_" + p[0] + (swap ? "_swapped" : "");
+                const node = hinge(name, 60, "one", "two", swap);
+                set(node, { one: p[1], two: p[2] });
+                keep(name, node, false);
+            });
+        });
+    });
+    step("crease", function () {
+        // a 4 x 4 grid that is flat but for a cut that lifts one side of a line ending in its middle: the angle over the
+        // line falls to nothing at its end
+        const p = [], f = [], n = 4;
+        for (let y = 0; y <= n; y++) {
+            for (let x = 0; x <= n; x++) { p.push([x * 10, x === 2 && y < 2 ? 8 : 0, y * 10]); }
+        }
+        for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) { const a = y * (n + 1) + x; f.push(["skin", a, a + n + 1, a + n + 2, a + 1]); }
+        }
+        const node = load("crease", p, f);
+        [20, 45, 60].forEach(function (angle) {
+            set(node, { skin: angle });
+            keep("crease_" + angle, node, false);
+        });
+    });
+    step("bent", function () {
+        // two quads side by side of which the first is not flat: which normal does it have
+        const p = [[0, 0, 0], [0, 0, 10], [10, 6, 10], [10, 0, 0], [20, 6, 10], [20, 0, 0]];
+        const node = load("bent", p, [["skin", 0, 1, 2, 3], ["skin", 3, 2, 4, 5]]);
+        for (let angle = 2; angle < 40; angle += 0.5) {
+            set(node, { skin: angle });
+            settle();
+            node.update();
+            node.finalize();
+            const c = node.getObject().getCurrentShape().getFacetMesh();
+            if (c.getFacet(0).normIdx3 === c.getFacet(1).normIdx2) { out.info.bent = angle; break; }
+        }
+        keep("bent", node, false);
+    });
+    step("genesis9", function () {
+        Scene.clear();
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        const shape = keep("genesis9_subd", fig, false);
+        out.info.view = shape.getSubDDrawLevel();
+        out.info.render = shape.getSubDRenderLevel();
+        out.info.subd_normals = shape.getFacetMesh().getSubDNormalSmoothingMode();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const o = Scene.getNode(i).getObject(), s = o ? o.getCurrentShape() : null;
+            if (!s) { continue; }
+            surfacesOf(s).forEach(function (m) {
+                const key = m.cls + " " + m.smooth + " " + m.angle.toFixed(3);
+                out.info.classes[key] = (out.info.classes[key] || 0) + 1;
+            });
+        }
+        const lod = shape.getResolutionLevelControl ? shape.getResolutionLevelControl() : shape.findProperty("lodlevel");
+        out.info.lod = lod ? [String(lod.getName()), lod.getValue()] : null;
+        if (lod) { lod.setValue(0); keep("genesis9_base", fig, true); }
+        const bone = fig.findBone("l_forearm") || fig.findBone("l_lowerarm");
+        bone.getYRotControl().setValue(-120);
+        keep("genesis9_bent", fig, true);
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, { "meshes.json": meshes });
+})();

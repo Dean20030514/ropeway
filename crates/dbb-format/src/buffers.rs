@@ -62,6 +62,71 @@ pub fn uv_loops<T: Copy + Into<f64>>(coords: &[T], corners: &[u32]) -> Result<Ve
     Ok(out)
 }
 
+/// Which of Blender's `edges` (two vertices each) Daz Studio does not smooth over on a mesh without SubD
+/// (platform-facts.md "Daz: which edges are hard"; root plan item 138): `angles` are the materials' smoothing angles
+/// (`material::smoothing_angle`). Two faces share a normal when the angle between them is below both of theirs; a face's
+/// own direction is that of its first three corners. An angle that is just the material's is hard: Daz Studio, which
+/// compares in float32, was seen to do either then.
+pub fn hard_edges(
+    points: &[f64],
+    sizes: &[u32],
+    corners: &[u32],
+    face_materials: &[u32],
+    angles: &[f64],
+    edges: &[u32],
+) -> Result<Vec<bool>> {
+    let missing = || Error::Index("list index out of range".into());
+    let point = |v: u32| -> Result<[f64; 3]> {
+        let p = points.get(3 * v as usize..3 * v as usize + 3).ok_or_else(missing)?;
+        Ok([p[0], p[1], p[2]])
+    };
+    let mut normals = Vec::with_capacity(sizes.len());
+    let mut sides: Vec<(u64, u32)> = Vec::with_capacity(corners.len()); // (edge, face)
+    let edge = |a: u32, b: u32| (u64::from(a.min(b)) << 32) | u64::from(a.max(b));
+    let mut at = 0;
+    for (face, &n) in sizes.iter().enumerate() {
+        let of = corners.get(at..at + n as usize).ok_or_else(missing)?;
+        at += n as usize;
+        normals.push(match of {
+            [a, b, c, ..] => direction(point(*a)?, point(*b)?, point(*c)?),
+            _ => [0.0; 3],
+        });
+        sides.extend((0..of.len()).map(|k| (edge(of[k], of[(k + 1) % of.len()]), face as u32)));
+    }
+    sides.sort_unstable();
+    // the largest cosine two faces may have and still meet in a hard edge
+    let cosine_of = |a: &f64| if *a <= 0.0 { 2.0 } else if *a >= 180.0 { -2.0 } else { a.to_radians().cos() + 1e-6 };
+    let cosines: Vec<f64> = angles.iter().map(cosine_of).collect();
+    let limit = |face: u32| -> Result<f64> {
+        let m = *face_materials.get(face as usize).ok_or_else(missing)?;
+        Ok(cosines.get(m as usize).copied().unwrap_or(-2.0))
+    };
+    let mut out = Vec::with_capacity(edges.len() / 2);
+    for e in edges.chunks_exact(2) {
+        let key = edge(e[0], e[1]);
+        let from = sides.partition_point(|s| s.0 < key);
+        let around = &sides[from..from + sides[from..].iter().take_while(|s| s.0 == key).count()];
+        let mut hard = false;
+        for (i, a) in around.iter().enumerate() {
+            for b in &around[i + 1..] {
+                let (m, n) = (normals[a.1 as usize], normals[b.1 as usize]);
+                let cosine = m[0] * n[0] + m[1] * n[1] + m[2] * n[2];
+                hard |= cosine <= limit(a.1)?.max(limit(b.1)?);
+            }
+        }
+        out.push(hard);
+    }
+    Ok(out)
+}
+
+/// The unit normal of a triangle, 0 for one without an area
+fn direction(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
+    let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if length > 0.0 { n.map(|x| x / length) } else { [0.0; 3] }
+}
+
 /// A shape key's coordinates: `basis` (flat Blender coordinates, doubles) plus Morph deltas (`indices` the vertices,
 /// `offsets` their Daz cm x, y, z), each delta `axes.vector_to_blender` in metres, added in doubles and rounded to
 /// float32 once (a vertex given twice takes its last delta alone)

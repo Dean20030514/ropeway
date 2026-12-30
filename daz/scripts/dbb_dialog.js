@@ -9,7 +9,7 @@
 // - dialog.build(dbb, settings, startPoseOnly): { dlg, widgets, accept() }: show dlg.exec(); accept() keeps the
 //   settings and gives the options (tests set `widgets` and call accept() without showing anything)
 // - dialog.along(dbb, options): what a one-click send takes along that was ticked in the dialog some time ago, "" when
-//   nothing of that kind: "with the animation, every camera"
+//   nothing of that kind: "the animation; every camera"
 // - dialog.openProgress(along): Daz's progress window with its Cancel button: { at(text, part), cancelled(), close() };
 //   at() gives false once Cancel was pressed (dbb_export.js exportPackage's `progress`)
 // dbb: the module dbb_export.js; settings: the DzAppSettings they are kept in.
@@ -112,7 +112,7 @@ function along(dbb, options) {
             list.push("the shape keys " + options.morphs.join(", "));
         }
     }
-    return list.length ? "with " + list.join(", ") : "";
+    return list.join("; "); // the Chinese pack translates what "; " separates piece by piece
 }
 
 function build(dbb, settings, startPoseOnly) {
@@ -433,7 +433,7 @@ function build(dbb, settings, startPoseOnly) {
 }
 
 function openProgress(also) {
-    const more = also ? " (" + also + ")" : "";
+    const more = also ? " (with " + also + ")" : "";
     let shown = "";
     startProgress("Reading the scene" + more, 100, true, true);
     return {

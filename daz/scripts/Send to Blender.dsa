@@ -228,7 +228,7 @@
     }
     if (link.quietSend(result)) {
         result.notes.forEach(function (n) { print(TITLE + ": " + n); }); // for the log
-        App.statusLine(TITLE + (along ? " (" + along + ")" : "") + ": " + link.replyText(result.link.reply) + ". Exported in "
+        App.statusLine(TITLE + (along ? " (with " + along + ")" : "") + ": " + link.replyText(result.link.reply) + ". Exported in "
             + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
             + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : ""), true);
         return;

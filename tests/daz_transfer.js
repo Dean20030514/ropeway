@@ -1157,9 +1157,9 @@ const cases = {
         const along = (options) => dialog.along(groups, Object.assign({ morphs: [] }, options));
         assert.equal(along({}), "");
         assert.equal(along({ animation: true, allCameras: true, allLights: true, hd: true, morphs: ["Fat", "Tall"] }),
-            "with the animation, every camera, HD detail, the shape keys Fat, Tall"); // no light in the scene
-        assert.equal(along({ activeMorphs: true, morphs: ["Fat"] }), "with every morph in use as a shape key");
-        assert.equal(along({ animation: true, hd: true, poseOnly: true }), "with the animation");
+            "the animation; every camera; HD detail; the shape keys Fat, Tall"); // no light in the scene
+        assert.equal(along({ activeMorphs: true, morphs: ["Fat"] }), "every morph in use as a shape key");
+        assert.equal(along({ animation: true, hd: true, poseOnly: true }), "the animation");
 
         settings.setBoolValue("animation", true);
         const [sends, root, prompts] = [link.sendPackage, link.root, App.showPrompts];

@@ -31,6 +31,16 @@ fn line<'a>(out: &'a str, start: &str) -> (&'a str, &'a str) {
     (lines[i], lines.get(i + 1).filter(|l| l.starts_with("    修法：")).copied().unwrap_or(""))
 }
 
+/// The line of what is fine.
+fn fine(out: &str) -> &str {
+    line(out, "✓ 正常：").0
+}
+
+/// The line of what is not there or cannot be checked.
+fn other(out: &str) -> &str {
+    line(out, "– 没有装、没有开或者查不了，不用处理：").0
+}
+
 /// Daz Studio's log: one start per item, each with the line given for our plugin (None: no line). Starts are dated
 /// 2026-12-10, -11, ...
 fn write_daz_log(env: &Env, starts: &[Option<&str>]) -> PathBuf {
@@ -106,39 +116,89 @@ fn nothing_wrong_after_an_install() {
     let c = installed();
     let env = c.env(&ALL);
     let (code, out) = status(&c, &env);
-    assert_eq!(code, 0, "{out}");
-    for check in [
-        "✓ AI 服务器 0.5.0：与发布包里的相同",
-        "– Codex：没检测到，跳过",
-        "✓ Blender 5.2：扩展 0.5.0 已安装、启用并载入",
-        "✓ Blender 5.3：",
-        "✓ DAZ 脚本：",
-        "✓ DAZ 插件：已安装",
-        "✓ 智能应用控制：关着",
-        "✓ 代码完整性：最近 0 条",
-        "– DAZ Studio：现在没有在监听",
-        "– Blender：现在没有在监听",
-    ] {
-        line(&out, check);
-    }
-    assert!(!out.contains('✗') && !out.contains("\n!"), "{out}");
-    assert!(
-        out.starts_with("Ropeway 0.5.0 检查：只读，不改任何东西。\n") && out.ends_with("没有发现问题。\n"),
-        "{out}"
+    assert_eq!(
+        out,
+        "Ropeway 0.5.0 检查：只读，不改任何东西。
+✓ 正常：AI 服务器 0.5.0（与发布包里的相同）、Blender 5.2 扩展 0.5.0、Blender 5.3 扩展 0.5.0、\
+         DAZ 脚本（2 个文件，与发布包里的相同）、DAZ 插件（与发布包里的相同）、\
+         DAZ Studio 最近一次启动（2026-12-10 16:04:59）载入了插件 0.5.0、智能应用控制（关着）、\
+         代码完整性（最近 0 条拦截记录里没有 DAZ 插件）
+– 没有装、没有开或者查不了，不用处理：没检测到 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh；\
+         DAZ Studio 现在没有在监听（用的时候打开它就行）；Blender 现在没有在监听（用的时候打开它就行）
+没有发现问题。
+"
     );
-    let log = line(&out, "✓ DAZ 日志：").0;
-    assert!(log.contains("（2026-12-10 16:04:59）载入了插件，插件 0.5.0 已启动"), "{out}");
+    assert_eq!(code, 0);
     c.assert_real_untouched();
     // the installed program checks against the files kept beside it, and without them against the record
     let mut alone = c.env(&ALL);
     alone.exe = alone.installed_exe();
     let (code, out) = status(&c, &alone);
-    assert!(code == 0 && line(&out, "✓ DAZ 脚本：").0.ends_with("与发布包里的相同"), "{out}");
+    assert!(code == 0 && fine(&out).contains("、DAZ 脚本（2 个文件，与发布包里的相同）、"), "{out}");
     fs::remove_dir_all(alone.server_dir().join("Content")).unwrap();
     let (code, out) = status(&c, &alone);
     assert_eq!(code, 0, "{out}");
-    assert!(line(&out, "✓ DAZ 脚本：").0.ends_with("2 个文件都在，与装的时候相同"), "{out}");
-    line(&out, &format!("✓ AI 服务器 0.5.0（{}", show(&alone.installed_exe())));
+    assert!(fine(&out).contains("、DAZ 脚本（2 个文件，与装的时候相同）、"), "{out}");
+    assert!(fine(&out).starts_with("✓ 正常：AI 服务器 0.5.0、"), "{out}");
+}
+
+/// Root plan item 136: what is wrong comes first, with how to fix it.
+#[test]
+fn one_problem_comes_first() {
+    let c = installed();
+    let env = c.env(&ALL);
+    let script = c.scripts().join("dbb_export.js");
+    write(&script, "// export 0.0.9\n");
+    let (code, out) = status(&c, &env);
+    let expected = format!(
+        "Ropeway 0.5.0 检查：只读，不改任何东西。
+✗ DAZ 脚本：{} 里有 1 个文件与发布包里的不同（别的版本或改过）：dbb_export.js
+    修法：用同一个发布包：关掉 DAZ Studio 和 Blender，双击发布包里的 ropeway.exe（装过的话 \
+         %USERPROFILE%\\.ropeway\\server 里也有一份），选“安装”
+✓ 正常：AI 服务器 0.5.0（与发布包里的相同）、Blender 5.2 扩展 0.5.0、Blender 5.3 扩展 0.5.0、\
+         DAZ 插件（与发布包里的相同）、DAZ Studio 最近一次启动（2026-12-10 16:04:59）载入了插件 0.5.0、\
+         智能应用控制（关着）、代码完整性（最近 0 条拦截记录里没有 DAZ 插件）
+– 没有装、没有开或者查不了，不用处理：没检测到 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh；\
+         DAZ Studio 现在没有在监听（用的时候打开它就行）；Blender 现在没有在监听（用的时候打开它就行）
+发现 1 个问题，修法见上面每个 ✗ 下面；修好后再检查一次。
+",
+        show(&c.scripts())
+    );
+    assert_eq!(out, expected);
+    assert_eq!(code, 1);
+}
+
+/// Root plan item 136: every problem before what the user may want to do, that before what is fine.
+#[test]
+fn several_problems_come_first_then_what_to_do() {
+    let c = installed();
+    let env = c.env(&ALL);
+    let dll = c.plugins().join(DLL);
+    c.profile("5.2").enable(OURS, false);
+    fs::remove_file(&dll).unwrap();
+    write_daz_log(&env, &[None]);
+    c.world.sac.set(Some(2));
+    let (code, out) = status(&c, &env);
+    let expected = format!(
+        "Ropeway 0.5.0 检查：只读，不改任何东西。
+✗ Blender 5.2：扩展已安装，没有启用
+    修法：在 Blender 的 编辑 > 偏好设置 > 插件 里启用 Ropeway，或者关掉 DAZ Studio 和 Blender，双击发布包里的 \
+         ropeway.exe（装过的话 %USERPROFILE%\\.ropeway\\server 里也有一份），选“安装”
+✗ DAZ 插件：没有安装（{}）
+    修法：关掉 DAZ Studio 和 Blender，双击发布包里的 ropeway.exe（装过的话 %USERPROFILE%\\.ropeway\\server \
+         里也有一份），选“安装”，弹出 UAC 时点“是”
+! DAZ 日志：DAZ Studio 最近一次启动（2026-12-10 16:04:59）没有载入插件（没有安装）：装好插件后重开 DAZ Studio
+! 智能应用控制：评估模式，现在只记录不拦，不用处理；Windows 之后可能自动打开或关掉它，Ropeway 用不了时再检查一次
+✓ 正常：AI 服务器 0.5.0（与发布包里的相同）、Blender 5.3 扩展 0.5.0、DAZ 脚本（2 个文件，与发布包里的相同）
+– 没有装、没有开或者查不了，不用处理：没检测到 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh；\
+         代码完整性：没有装好的插件或扩展可查；DAZ Studio 现在没有在监听（用的时候打开它就行）；\
+         Blender 现在没有在监听（用的时候打开它就行）
+发现 2 个问题，修法见上面每个 ✗ 下面；修好后再检查一次。
+",
+        show(&dll)
+    );
+    assert_eq!(out, expected);
+    assert_eq!(code, 1);
 }
 
 #[test]
@@ -152,12 +212,16 @@ fn it_names_what_is_missing() {
     assert_eq!(line(&out, "✗ AI 服务器：没有安装").1, format!("    修法：{INSTALL}"), "{out}");
     assert_eq!(line(&out, "✗ DAZ 脚本：DAZ Studio 的内容目录").1, FIX, "{out}");
     assert_eq!(line(&out, "✗ DAZ 插件：没有安装").1, format!("{FIX}，弹出 UAC 时点“是”"), "{out}");
-    line(&out, "– DAZ 日志：没有 ");
     for v in VERSIONS {
         assert!(line(&out, &format!("✗ Blender {v}：没有安装扩展")).1.starts_with(FIX), "{out}");
     }
-    line(&out, "– 智能应用控制：读不到状态");
-    line(&out, "– 代码完整性：读不了 Windows 的日志 Microsoft-Windows-CodeIntegrity/Operational");
+    for unread in [
+        "没有 DAZ 日志 ",
+        "读不到智能应用控制的状态",
+        "代码完整性：读不了 Windows 的日志 Microsoft-Windows-CodeIntegrity/Operational",
+    ] {
+        assert!(other(&out).contains(unread), "{unread}\n{out}");
+    }
     assert!(out.ends_with("发现 5 个问题，修法见上面每个 ✗ 下面；修好后再检查一次。\n"), "{out}");
     c.assert_real_untouched();
 }
@@ -173,7 +237,7 @@ fn the_ai_side_left_out_is_not_a_problem() {
     write_daz_log(&env, &[Some(LOADED)]);
     let (code, out) = status(&c, &env);
     assert_eq!(code, 0, "{out}");
-    line(&out, "– AI 服务器：没有装（只装了互传）");
+    assert!(other(&out).contains("：AI 服务器没有装（只装了互传）；"), "{out}");
     assert!(!out.contains("Codex"), "{out}");
     let entries = clients::entries(&env);
     Client::Codex.install(&env, &entries, &mut serde_json::Map::new()).unwrap();
@@ -350,7 +414,8 @@ fn code_integrity() {
     );
     // a block from before the file was put there was another copy; Smart App Control's blocks end when it is off
     set(vec![blocked(&dll, before, Some(SAC))]);
-    line(&status(&c, &env).1, "✓ 代码完整性：最近 1 条拦截记录里没有 DAZ 插件、Blender 5.3 扩展的编译模块");
+    let out = status(&c, &env).1;
+    assert!(fine(&out).contains("代码完整性（最近 1 条拦截记录里没有 DAZ 插件、Blender 5.3 扩展的编译模块）"), "{out}");
     c.world.sac.set(Some(0));
     set(vec![blocked(&dll, later, Some(SAC))]);
     assert_eq!(status(&c, &env).0, 0);
@@ -386,7 +451,7 @@ fn programs_that_listen() {
     let (code, out) = status(&c, &env);
     assert_eq!(code, 0, "{out}");
     let pid = std::process::id();
-    line(&out, &format!("✓ DAZ Studio（进程 {pid}）在监听"));
+    assert!(fine(&out).ends_with(&format!("、DAZ Studio（进程 {pid}）在监听")), "{out}");
     line(&out, &format!("! Blender（进程 {pid}）在监听，但它载入的是 0.4.9，装着的是 0.5.0：重开 Blender"));
 }
 

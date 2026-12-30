@@ -6,7 +6,7 @@
 //! and saves the user's preferences.
 
 use crate::env::{Env, add_listed, listed, show};
-use crate::report::{At, Kind, Refused, Report, Step, refused, skipped, together};
+use crate::report::{At, Refused, Step, refused, skipped, together};
 use crate::text;
 use crate::world::{Ran, STATE, STORE_BLENDER};
 use serde_json::{Map, Value};
@@ -108,19 +108,18 @@ pub fn store(env: &Env, given: &[String]) -> String {
 }
 
 /// The line about the Store's Blenders `names` ([`store`]), when there are any, and what to do about them.
-pub fn store_note(report: &mut Report, names: &str, package: &Path) {
+pub fn store_note(names: &str, package: &Path) -> Option<(String, Vec<String>)> {
     if names.is_empty() {
-        return;
+        return None;
     }
     let zip = package_zip(package).map_or(format!("发布包里的 blender\\{EXT_ID}-<版本>.zip"), |zip| show(&zip));
-    report.add(
-        Kind::Note,
+    Some((
         format!("微软商店版的 {names}：安装程序运行不了它，也检查不了；扩展要自己装。两种办法选一种："),
-        &[
+        vec![
             format!("在它的 编辑 > 偏好设置 > 获取扩展 里，点右上角的下拉箭头 > 从磁盘安装...，选 {zip}"),
             "换成从 blender.org 下载的 Blender，再运行一次安装程序".to_string(),
         ],
-    );
+    ))
 }
 
 /// [(version, blender.exe)], one per version from 5.2 on (a version has one profile): the ones `given`, else those

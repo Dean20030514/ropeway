@@ -768,6 +768,7 @@ fn an_earlier_registration_is_replaced() {
     let (code, out, err) = t.status(&[]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(out.contains("✗ Cursor（Grok Build）：daz 登记的是另一份服务器"), "{out}");
+    assert!(fine(&out).contains("、daz 和 blender 的登记（Codex）"), "{out}"); // the only one without a problem
     let (code, shown) = t.action("install", &[]);
     assert_eq!(code, 0, "{shown}");
     let lines: Vec<&str> = t.out.lines().collect();
@@ -785,7 +786,7 @@ fn an_earlier_registration_is_replaced() {
         assert_eq!(cursor[name]["env"], json!({"MINE": "1"}));
     }
     let (_, out, _) = t.status(&[]);
-    assert!(out.contains("✓ Cursor（Grok Build）：daz 和 blender 已登记"), "{out}");
+    assert!(fine(&out).contains("、Cursor（Grok Build）、"), "{out}");
 }
 
 /// A process killed when dropped.
@@ -864,7 +865,7 @@ fn claude_desktop_open_is_told_to_restart() {
     let (_, out, _) = t.status(&["--test-desktop", &started]);
     assert!(out.contains("! Claude 桌面版是在 "), "{out}");
     assert!(out.contains("改动之前打开的"), "{out}");
-    assert!(out.contains("✓ Claude 桌面版：daz 和 blender 已登记"), "{out}");
+    assert!(fine(&out).contains("daz 和 blender 的登记（Claude 桌面版）"), "{out}");
     assert!(out.contains("! 另有一份 Claude 桌面版的配置"), "{out}"); // the package's older one
     let (_, out, _) = t.status(&["--test-desktop", &(now_s() as i64 + 3600).to_string()]);
     assert!(!out.contains("改动之前打开的"), "{out}"); // opened after the change
@@ -912,6 +913,11 @@ fn a_file_that_does_not_parse_is_left_alone() {
 }
 
 // ---------------------------------------------------------------- status, the check
+
+/// The line of what the check found fine.
+fn fine(out: &str) -> &str {
+    out.lines().find(|l| l.starts_with("✓ 正常：")).unwrap_or_else(|| panic!("nothing is fine\n{out}"))
+}
 
 /// A whole installation in temporary folders, as the check (status) expects it: the server and the five clients'
 /// registrations by install, a Blender 5.3 with the extension, the Daz plugin and scripts. Each field is a path or
@@ -1176,7 +1182,7 @@ fn notes() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             let older = desktop_folders(&s.home).1.join("claude_desktop_config.json");
             write(&older, "{}");
             utime(&older, 1000.0);
-        }), "! 另有一份 Claude 桌面版的配置", "桌面版不读它"),
+        }), "! 另有一份 Claude 桌面版的配置", "桌面版不读它），不用处理"),
         ("a Claude Code project registers its own daz", change(|s| {
             s.replace(&s.path("claude"), "\"mcpServers\"", r#""projects": {"E:/game": {"mcpServers": {"daz": {}}}}, "mcpServers""#);
         }), "! 项目 E:/game 的本地登记 daz 会盖住这次的登记", "claude mcp remove daz -s local"),
@@ -1200,14 +1206,15 @@ fn all_fine() {
     assert_eq!(code, 0, "{shown}");
     assert_eq!(lines.last().map(String::as_str), Some("没有发现问题。"));
     assert!(!lines.iter().any(|x| x.starts_with('✗') || x.starts_with('!')), "{shown}");
-    for start in [format!("✓ AI 服务器 {version}：与发布包里的相同"), "✓ Claude Code：daz 和 blender 已登记".into(),
-        "✓ Claude 桌面版：daz 和 blender 已登记".into(), "✓ Codex：daz 和 blender 已登记".into(),
-        "✓ Cursor（Grok Build）：daz 和 blender 已登记".into(), "✓ dsh：daz 和 blender 已登记".into(),
-        format!("✓ Blender 5.3：扩展 {version} 已安装、启用并载入"),
-        "✓ DAZ 脚本：".into(), "✓ DAZ 插件：已安装".into(), "✓ 代码完整性：".into(), "✓ DAZ Studio（进程 4242）在监听".into(),
-        "– Blender：现在没有在监听".into()] {
-        assert!(lines.iter().any(|x| x.starts_with(&start)), "{start}\n{shown}");
+    // the first line, what is fine, what is not there, the last line (root plan item 136)
+    assert_eq!(lines.len(), 4, "{shown}");
+    for part in [format!("✓ 正常：AI 服务器 {version}（与发布包里的相同）、"),
+        "、daz 和 blender 的登记（Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh）、".into(),
+        format!("、Blender 5.3 扩展 {version}、"), "、DAZ 脚本（1 个文件，与发布包里的相同）、".into(),
+        "、DAZ 插件（与发布包里的相同）、".into(), "、代码完整性（".into(), "、DAZ Studio（进程 4242）在监听".into()] {
+        assert!(lines[1].contains(&part), "{part}\n{shown}");
     }
+    assert!(lines[2].starts_with("– ") && lines[2].contains("；Blender 现在没有在监听"), "{shown}");
     assert_eq!(paths.iter().map(|p| read(p)).collect::<Vec<_>>(), before); // read only
 }
 
@@ -1277,14 +1284,14 @@ fn a_blocked_plugin_is_told_only_while_it_applies() {
 fn smart_app_control_state() {
     // Microsoft's "Test your app with Smart App Control": 0 off, 1 on (enforcement), 2 evaluation (blocks nothing)
     let mut s = Setup::new();
-    let mut told = |state: &str, starts: &str| {
+    let mut told = |state: &str, starts: &str, says: &str| {
         s.sac = Some(state.into());
         let (_, lines) = s.status();
-        assert!(lines.iter().any(|x| x.starts_with(starts)), "{state} {lines:?}");
+        assert!(lines.iter().any(|x| x.starts_with(starts) && x.contains(says)), "{state} {lines:?}");
     };
-    for (state, starts) in [("0", "✓ 智能应用控制：关着"), ("1", "! 智能应用控制：开着"), ("2", "! 智能应用控制：评估模式"),
-        ("none", "– 智能应用控制：读不到状态")] {
-        told(state, starts);
+    for (state, starts, says) in [("0", "✓ ", "、智能应用控制（关着）、"), ("1", "! 智能应用控制：开着", ""),
+        ("2", "! 智能应用控制：评估模式", ""), ("none", "– ", "读不到智能应用控制的状态")] {
+        told(state, starts, says);
     }
     s.blender["loaded"] = json!(false); // nothing of ours loads: it stands in the way
     s.sac = Some("1".into());

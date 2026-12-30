@@ -145,11 +145,6 @@ impl<'o> Report<'o> {
         }
     }
 
-    /// A problem the check found, and how to fix it.
-    pub fn fail(&mut self, title: impl AsRef<str>, fix: impl AsRef<str>) {
-        self.add(Kind::Fail, title, &[format!("修法：{}", fix.as_ref())]);
-    }
-
     pub fn count(&self, kind: Kind) -> usize {
         self.kinds.iter().filter(|k| **k == kind).count()
     }

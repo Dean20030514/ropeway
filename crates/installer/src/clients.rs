@@ -1246,7 +1246,9 @@ impl Client {
             let servers = self.servers_in(&chosen);
             let mut notes: Vec<String> = others
                 .iter()
-                .map(|p| format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它）", show(p)))
+                .map(|p| {
+                    format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它），不用处理", show(p))
+                })
                 .collect();
             let changed = env.read_record().get(DESKTOP_REGISTERED).and_then(Value::as_u64);
             if let (Some(started), Some(changed)) = (env.world.desktop_started(), changed)

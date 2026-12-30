@@ -363,12 +363,12 @@ impl Run {
     fn healthy(&mut self, h: &Home, what: &str, also: &[&str]) {
         let (code, out) = self.ropeway(h, &["status"]);
         let version = &self.version;
-        let mut wanted: Vec<String> = ["✓ Claude Code：daz 和 blender 已登记", "✓ Claude 桌面版：daz 和 blender 已登记",
-            "✓ Codex：daz 和 blender 已登记", "✓ Cursor（Grok Build）：daz 和 blender 已登记", "✓ dsh（",
-            "：与发布包里的相同（", "✓ DAZ 脚本：", "✓ DAZ 插件：已安装", "没有发现问题。"]
+        let mut wanted: Vec<String> = [
+            "、daz 和 blender 的登记（Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh）、",
+            "、DAZ 脚本（", "、DAZ 插件（与发布包里的相同）", "没有发现问题。"]
             .iter().chain(also).map(|s| s.to_string()).collect();
-        wanted.push(format!("✓ AI 服务器 {version}"));
-        wanted.extend(VERSIONS.map(|v| format!("✓ Blender {v}：扩展 {version} 已安装、启用并载入")));
+        wanted.push(format!("✓ 正常：AI 服务器 {version}（与发布包里的相同）、"));
+        wanted.extend(VERSIONS.map(|v| format!("、Blender {v} 扩展 {version}、")));
         let missing: Vec<&String> = wanted.iter().filter(|w| !out.contains(w.as_str())).collect();
         self.check(&format!("{what}: ropeway status finds nothing wrong: the server, each client, the scripts, the \
             plugin and each Blender pass"), code == Some(0) && !out.contains('✗') && missing.is_empty(),

@@ -412,7 +412,9 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
             blender::install(env, package, &blenders, &mut record)
         };
         report.step("Blender 扩展", done);
-        blender::store_note(report, &store, package);
+        if let Some((title, how)) = blender::store_note(&store, package) {
+            report.add(Kind::Note, title, &how);
+        }
     }
     report.step("安装文件", server::keep(env, package));
     record.insert("version".into(), json!(VERSION));

@@ -439,7 +439,7 @@ def export_defaults(context, obj, prefs):
     keys = mesh.data.shape_keys
     active = mesh.active_shape_key
     if keys and active and active != keys.reference_key:
-        if exporter.safe_name(active.name) in exporter.daz_morph_names(mesh):
+        if exporter.of_daz(active.name, exporter.daz_morph_names(mesh)):
             out["left_out"] = f"Shape key {active.name!r} is Daz's own morph: not sent"
         elif keys.use_relative and not exporter.moves(mesh, active.name):
             out["left_out"] = f"Shape key {active.name!r} moves no vertex: not sent"

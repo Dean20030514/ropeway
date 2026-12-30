@@ -168,6 +168,12 @@ def daz_morph_names(obj):
     return {m["name"] for m in obj.get("dbb_morphs", [])} - set(sent.sculpts(obj))
 
 
+def of_daz(key_name, names):
+    """Whether a shape key is one of Daz's own morphs, or would replace one there; `names`: daz_morph_names of what it is
+    on. Those have characters a file of ours cannot have (Genesis 9's facs_bs_MouthUp-Down), so both names count."""
+    return key_name in names or safe_name(key_name) in names
+
+
 def _sendable(mesh):
     """[(object, shape key, what it adds)] of what plan_export takes of `mesh` and of what Daz welds it with, `mesh`
     first: not Daz's own, and moving something."""
@@ -179,7 +185,7 @@ def _sendable(mesh):
         if keys is None or not keys.use_relative:
             continue
         for kb in keys.key_blocks:
-            if kb == keys.reference_key or kb.relative_key == kb or safe_name(kb.name) in daz:
+            if kb == keys.reference_key or kb.relative_key == kb or of_daz(kb.name, daz):
                 continue
             by = sent.key_offsets(obj, kb)
             if np.linalg.norm(by.reshape(-1, 3), axis=1).max(initial=0.0) > LEAST:
@@ -864,8 +870,9 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=Non
             for obj in objects:
                 if obj != mesh:
                     check_mesh(obj, bake_detail)
-                if name in daz_morph_names(obj):
-                    raise ExportError_(f"{name!r} is already a Daz morph of "
+                own = daz_morph_names(obj)
+                if of_daz(key_name, own):
+                    raise ExportError_(f"{key_name if key_name in own else name!r} is already a Daz morph of "
                                        f"{obj.get('dbb_label') or obj.get('dbb_name') or obj.name}; rename the shape key")
             taken = {str(m["name"]) for o in objects for m in o.get("dbb_morphs", [])}
             taken |= {n for o in objects for n in sent.sculpts(o)}

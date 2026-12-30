@@ -32,7 +32,9 @@ A package is a folder:
   images (Layered Image Editor) in its temporary folder. Images in content libraries are referenced by absolute path,
   not copied.
 
-- Files are JSON without a byte order mark. Numbers are JSON numbers; `NaN` and infinities are not allowed.
+- Files are JSON without a byte order mark. Numbers are JSON numbers; `NaN` and infinities are not allowed. Arrays and
+  objects are at most 128 levels deep in each other (packages use 10): a reader refuses a file with more, whatever else is
+  in it (`json::DEPTH`; root plan item 145: 20,000 levels ended Blender).
 - Writers write pure ASCII: every non-ASCII character in a string is escaped as `\uXXXX`. DAZ Script's `DzFile`
   writes text as Latin-1 (measured in Daz Studio 6.26: other characters become `?`), so the Daz side must escape, and
   both sides follow one rule. Readers accept any UTF-8 JSON.
@@ -184,6 +186,11 @@ Block before anything else, so the record tables, the rules and every program af
 - Setting every `shape` Morph's shape key to its `value` and every `corrective` and `expression` one to its control's
   value less its `base` in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before
   skinning.
+- Blender keeps 63 bytes of a shape key's name (UTF-8). A reader gives a longer `Morph.name` the first 54 bytes, less a
+  character they cut in two, then `~` and the first 8 digits of the SHA-1 of the whole name, wherever a package names the
+  morph (`morphs`, `sculpts`, `AnimatedChannel.morph`; `package::read_package`, `sliders::property_name`; root plan item
+  145). The same morph has the same name in every package, two that start alike have two, and what drives the shape key
+  finds it.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 
@@ -1854,6 +1861,9 @@ What the Blender exporter writes:
   "Load from Blender" loads every morph of the package before it sets their values, and gives a morph that follows
   another (Daz links the graft's to the target's, and adds the target's value) the own value at which it shows its
   `value`.
+- Daz's own morphs are never sent back: a shape key counts as one when Daz's name for a morph of the mesh, sculpts from
+  Blender aside, is the key's name or what the exporter would call it (letters, digits and `_` only; Genesis 9 has names
+  like `facs_bs_MouthUp-Down`). Named outright it is refused (`tests/blender/test_send_details_synth.py`).
 - Before writing a morph the exporter checks that the mesh still has Daz's vertices: the vertex count equals
   `Source.vertex_count`, and the topology fingerprint (SHA-1 of the little-endian int32 sequence vertex count, face
   count, then per face its corner count and vertex indices; `dson.topology_fingerprint`) equals the one the

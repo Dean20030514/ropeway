@@ -722,6 +722,12 @@ the content folders they name are still in `work`.
 - Run: generated data: `cargo xtask blender-run --version all tests/blender/test_retarget_synth.py` (`*_slider_on`)
 - Exit: 0 within 0.01 degrees; before the fix fingers were up to 180 degrees off
 
+## Root plan item 142, Daz's own expressions stay there
+
+- Run: generated data: `cargo xtask blender-run --version all tests/blender/test_send_details_synth.py`; Genesis 9 with every pose control group kept adjustable: `daz-run transfer --script tests\daz\sliders_g9.dsa --instance Sliders --job <{"mode": "export"}> --timeout 1800` (under a minute),
+  then `cargo xtask blender-run --version all tests/blender/check_daz_names_g9.py -- --run work/daz-runs/<export run>`
+- Exit: 0 of 340 morphs from Daz none goes, 13 of them with characters our files cannot have; one of these at 1 and a new key beside it: just the new key goes; by our file name alone those 13 would have gone (negative control)
+
 ## Job files
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],

@@ -24,7 +24,8 @@ And root plan item 109:
 11. the import dialog asks first whether the package comes in as new or updates figures; what does not matter is off;
 12. the export dialogs keep their folders folded away, but for one that cannot be used, which is shown with why;
 13. (root plan item 134 now) one-click Send to Daz sends every sculpted key that Daz Studio does not have as it is, and
-    names those that stay: muted ones, one that would replace another, all of them on a mesh Daz cannot take a morph for;
+    names those that stay: muted ones, one that would replace another, all of them on a mesh Daz cannot take a morph for.
+    Daz's own morphs never go, whatever characters their names have (root plan item 142);
 14. the clothing dialog asks for the figure only when there are several, and lists figures only;
 15. after a send, a refused one too, the mesh is in Sculpt or Edit mode again, and pose mode is never left.
 
@@ -541,9 +542,14 @@ def one_click(obj, key=None):
     return said[-1] if said else {}, sent
 
 
-def cube_to_send(tmp, name):
+def cube_to_send(tmp, name, daz_morphs=()):
+    """The cube figure, and a new content directory in the preferences. `daz_morphs`: names of more morphs Daz sent, each
+    moving a vertex as Stretch does."""
     importer = fresh()
-    r = imported(importer, os.path.join(tmp, f"cube-{name}"), synth.cube_figure_package())
+    manifest, objects = synth.cube_figure_package()
+    morphs = objects["CubeFigure"]["morphs"]
+    morphs += [{**morphs[0], "name": n, "label": n, "value": 0.0} for n in daz_morphs]
+    r = imported(importer, os.path.join(tmp, f"cube-{name}"), (manifest, objects))
     content = os.path.join(tmp, f"content-{name}")
     os.makedirs(content)
     bpy.context.preferences.addons[_ext.MODULE].preferences.content_dir = content
@@ -592,6 +598,35 @@ def keys_at_once(tmp, checks, info):
         and "vertices" in text
     text, morphs = click("other_mesh_active", "Frown")
     checks["the_active_one_is_refused"] = morphs == [] and "Wrote" not in text and "vertices" in text
+
+
+def daz_names_kept(tmp, checks, info):
+    # Genesis 9's own expressions have a '-' in their names, which a file of ours cannot have (facs_bs_MouthUp-Down)
+    daz = "facs_bs_MouthUp-Down"
+    mesh, _arm = cube_to_send(tmp, "daz-names", (daz, "facs_jnt Jaw.Open"))
+    keys = mesh.data.shape_keys.key_blocks
+    exporter = module("exporter")
+    seen = info["daz_names"] = {}
+    seen["nothing_new"] = said, sent = one_click(mesh, "Basis")
+    checks["no_daz_morph_goes"] = {daz, "facs_jnt Jaw.Open"} <= set(keys.keys()) \
+        and "morph" not in sent and "pose" in sent
+    seen["active"] = said, sent = one_click(mesh, daz)
+    prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+    seen["left_out"] = module("daz").export_defaults(bpy.context, mesh, prefs)["left_out"]
+    checks["an_active_daz_morph_stays"] = "morph" not in sent and "pose" in sent \
+        and seen["left_out"] == f"Shape key {daz!r} is Daz's own morph: not sent"
+    # named outright: refused by its own name, and nothing is written
+    with tempfile.TemporaryDirectory() as out:
+        try:
+            exporter.plan_export(bpy.context, mesh, out, os.path.join(tmp, "named"), shape_keys=[daz], export_pose=False)
+            seen["named"] = ""
+        except exporter.ExportError_ as e:
+            seen["named"] = str(e)
+    checks["named_it_is_refused"] = seen["named"].startswith(f"{daz!r} is already a Daz morph of ")
+    # the user's own key goes, also one whose name is what ours would be called
+    mesh.shape_key_add(name="facs_bs_MouthUp_Down", from_mix=False).points[8].co.z += 0.01
+    seen["own"] = said, sent = one_click(mesh, "Basis")
+    checks["the_users_own_goes"] = sent.get("morph") == ["facs_bs_MouthUp_Down"]
 
 
 def modes_kept(tmp, checks, info):
@@ -788,7 +823,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for step in (warnings_shown, rigify_selected, daz_key_active, refused_or_asked, not_remembered, window_with_a_view,
                      shared_mesh_material, several_keys, clothing_folded, second_figure, import_dialog, folders_folded,
-                     keys_at_once, modes_kept, figure_asked):
+                     keys_at_once, daz_names_kept, modes_kept, figure_asked):
             try:
                 step(tmp, checks, info)
             except Exception:

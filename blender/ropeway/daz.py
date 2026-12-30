@@ -343,8 +343,8 @@ TRANSLATIONS = {
     "Other Face and Pose Sliders": "其他面部和姿势滑块",
     "The figure's other sliders as shape keys too, but those that turn bones of the body":
         "人物的其他滑块也导出成形态键，会转动身体骨骼的除外",
-    "Bake the scene's frame range: the bones, the shape keys and the figure's place":
-        "把场景的帧范围逐帧写进文件：骨骼、形态键和人物的位置",
+    "Bake the scene's frame range, or its preview range while that is on: the bones, the shape keys and the figure's place":
+        "把场景的帧范围（开启预览范围时用预览范围）逐帧写进文件：骨骼、形态键和人物的位置",
     "Motion for Daz Figure (.bvh, .fbx)": "DAZ 人物的动作文件 (.bvh, .fbx)",
     "Load Motion for Daz Figure": "为 DAZ 人物载入动作",
     "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's":
@@ -1616,7 +1616,7 @@ class DBB_OT_export_engine(bpy.types.Operator, ExportHelper):
         description="The figure's other sliders as shape keys too, but those that turn bones of the body")
     animation: BoolProperty(
         name="Animation", default=False,
-        description="Bake the scene's frame range: the bones, the shape keys and the figure's place")
+        description="Bake the scene's frame range, or its preview range while that is on: the bones, the shape keys and the figure's place")
 
     @classmethod
     def poll(cls, context):

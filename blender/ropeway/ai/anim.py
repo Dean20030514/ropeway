@@ -286,6 +286,21 @@ def insert_keys(item, interpolation):
     return rows
 
 
+def animated_values(items):
+    """What the F-curves of the data-blocks of `items` set, as it is now: {(data-block, path, index): value}"""
+    out = {}
+    for idb in {item.idb.as_pointer(): item.idb for item in items}.values():
+        bag = channelbag(idb)
+        for fc in bag.fcurves if bag is not None else ():
+            try:
+                value = idb.path_resolve(fc.data_path)
+                out[idb.as_pointer(), fc.data_path, fc.array_index] = value[fc.array_index] if hasattr(
+                    value, "__len__") else value
+            except (ValueError, IndexError, TypeError):  # the curve of something that is no more
+                continue
+    return out
+
+
 def set_keyframes(call):
     mode = bpy.context.mode
     if mode not in MODES:
@@ -347,7 +362,11 @@ def set_keyframes(call):
             out["notes"] = [f"frame {now} was set again to show the keys: what was changed but not keyed on anything "
                             "animated went back to its animation"]
         else:  # the keys are at the frame shown, whose values the properties already have
-            bpy.context.view_layer.update()
+            had = animated_values(items)
+            bpy.context.view_layer.update()  # evaluates the action of each data-block that got a key
+            now = animated_values(items)
+            if any(now.get(k, v) != v for k, v in had.items()):
+                out["notes"] = ["what was changed but not keyed on an object that got keys went back to its animation"]
     except Exception:
         undo.restore()
         raise

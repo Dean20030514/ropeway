@@ -41,8 +41,8 @@ def main():
     for obj in list(bpy.data.objects):  # the startup file's cube, light and camera
         bpy.data.objects.remove(obj)
 
-    def tool(where, name, **a):
-        return json.loads(getattr(ai[where], name)(SimpleNamespace(arguments=a))[0]["text"])
+    def tool(where, which, /, **a):
+        return json.loads(getattr(ai[where], which)(SimpleNamespace(arguments=a))[0]["text"])
 
     def put(name, path, value):
         return tool("edit", "set_properties", changes=[{"object": name, "path": path, "value": value}])["changes"][0]
@@ -274,10 +274,12 @@ def main():
         r = key("Body", "location[2]", [1, 10], [0.0, 1.0])
         info["frame_note"] = r.get("notes")
         checks["dropped_and_said"] = tuple(other.location) == (0.0, 0.0, 0.0) and "changed but not keyed" in r["notes"][0]
-        # not a check: whether an unkeyed change on the keyed object itself stays when the frame is not set
+        # Blender evaluates the action of what got a key again: an unkeyed change on it is lost, the frame set or not
         other.location = (0.0, 0.0, 3.0)
-        key("Other", "scale", [1], [[1.0, 1.0, 1.0]])
-        info["unkeyed_on_the_same_object"] = list(other.location)
+        r = key("Other", "scale", [1], [[1.0, 1.0, 1.0]])
+        checks["lost_on_the_same_object_and_said"] = tuple(other.location) == (0.0, 0.0, 0.0) and \
+            "not keyed on an object that got keys" in r["notes"][0]
+        checks["else_nothing_said"] = "notes" not in key("Other", "scale", [1], [[1.0, 1.0, 1.0]])
 
     def scripts():
         """Rule B11: what the session allows, against what a Python driver that needs it does here."""

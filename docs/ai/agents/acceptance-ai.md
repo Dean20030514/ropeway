@@ -229,3 +229,8 @@ The first is the one to run, the others look at part of it. Tests without either
 - About: rule S23; the protocol and the tool names are in `cargo test -p ropeway --test server`
 - Run: by hand, in a terminal, not in `claude -p`: `claude --mcp-config <file> --strict-mcp-config --debug=mcp --debug-file <log>` with a file that names `target\debug\ropeway.exe serve --app daz --mailbox <scratch folder>`, then `/<server>:light-and-render`.
   The log says `Found 3 skills via skills/list` and `Loaded MCP skill`. A shell started by a Claude session has `ANTHROPIC_BASE_URL` and `CLAUDE*` set: unset them, or no skills are asked for
+
+## Root plan item 137, edits that would do nothing, names, framing
+
+- About: rules B3, B7, B8, B10, B18, B19 and B21 on generated data, no Daz; heavy
+- Run: `cargo xtask blender-run --version all tests/blender/test_ai_edit_synth.py`

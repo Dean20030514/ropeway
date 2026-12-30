@@ -118,6 +118,9 @@
 - **第 129 项** 说明书分成两份：《安装与使用》（上手，17 KB）和《参考》（细节，93 KB）；测试核对「」里的名字全文 `archive/plan-129.md`
 - **第 130 项** 旧版导入的人物用一句话拒绝（`importer.OLDER`），为它留的兼容代码删掉；`accept blender 11-claude` 删掉。全文 `archive/plan-130.md`
 - **第 131 项** 每个包各在自己的文件夹里（`link.free_folder`，规则 M20），`Load from Blender` 一次全部载入；内容库里别人的同名文件不覆盖（`ropeway_owner`，`FORMAT.md` "Names in the content library"）；衣服再发一次换掉旧的。全文 `archive/plan-131.md`
+- **第 135 项** 安装、更新、卸载只动自己的登记；换文件先写好新的再换上；一处失败不挡别处。全文 `archive/plan-135.md`
+- **第 136 项** “检查”先列有问题的，每个带修法；正常的合成一行，没装、没开的合成一行。全文 `archive/plan-136.md`
+- **第 139 项** 给 Unity、Unreal 的文件：贴图不互相覆盖，看不见的面不写，带不进去的都点名，长名字和重名不出错。全文 `archive/plan-139.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

@@ -819,6 +819,19 @@ MESSAGES = {
      "Settings > Engine > Rendering, restart the editor and import the file again"):
         "Unreal 默认一个顶点只留 {0} 根骨骼，这个文件最多有 {1} 根：请在 Project Settings > Engine > Rendering 里打开 "
         "Unlimited Bone Influences，重启编辑器，再重新导入",
+    "{} has no face that can be seen": "{0} 没有一个看得见的面",
+    "Their opacity is 0, so the faces they lie on are not in the file: {}": "不透明度是 0，用到它们的面没有写进文件：{0}",
+    "Nothing of these meshes can be seen, so they are not in the file: {}": "没有写进文件，因为整个网格都看不见：{0}",
+    "The files of these pictures are gone, so what shows them is wrong: {}": "这些贴图的文件不见了，用到它们的地方会不对：{0}",
+    "The file cannot point to these pictures, as they are in Blender only; save them as files first: {}":
+        "这些贴图只在 Blender 里，FBX 没法链接过去，请先把它们存成文件：{0}",
+    "The file has the UV map of each mesh that is rendered, not these: {}": "每个网格只写进了渲染用的那套 UV，没有这些：{0}",
+    ("The body's shape does not change in the file: these sliders stay at the value they have now, whatever their keys say: "
+     "{}"):
+        "文件里体形不会随动画变化，这些滑块停在现在的值，它们的关键帧没有带上：{0}",
+    ("Deleted, as the earlier export of this name wrote them and this one did not; a material in the engine may still use "
+     "them: {}"):
+        "删掉了上次导出留下、这次没有再写的文件（引擎里的材质可能还在用）：{0}",
 
     # ---- ... its pictures (engine_textures.py)
     "Blender's Cycles add-on is off: turn on Render: Cycles Render Engine in the preferences":
@@ -830,6 +843,8 @@ MESSAGES = {
      "wrong: {}"):
         "它们的面跨了几个 UV 格，每格的样子不同，一张贴图放不下，有一部分对不上：{0}",
     "Their glow is not in the pictures: {}": "贴图里没有它们的自发光：{0}",
+    "Painted, but not as Blender shows them, for they read what no picture has: {}":
+        "烘出来的贴图和 Blender 里看到的不一样，因为材质用到了贴图里放不下的东西：{0}",
 
     # ---- iFacialMocap (live.py)
     "'{}' is not an IP address: type the address iFacialMocap shows on the phone":

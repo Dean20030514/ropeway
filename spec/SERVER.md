@@ -1099,7 +1099,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   stay on their frames when the rate changes. At most 1,000 keys in one call, frames 0 to 1,048,574. Afterwards
   `frame_set` evaluates the scene at the current frame, when the call changed that frame, removed keys or keyed another
   one: this drops what the user changed and has not keyed on anything animated, which `notes` says. Otherwise the scene
-  shows the keys already and the frame is left alone; one undo takes it all back, the current frame included
+  shows the keys already and the frame is left alone, but Blender evaluates the actions of the data-blocks that got keys
+  again: what was changed on those and not keyed goes back too, and `notes` says so. One undo takes it all back, the current frame included
   (measured in 5.2.5 and 5.3.0). When a step fails, the keys, F-curves, new actions, values and
   the timeline are put back and no undo step is pushed. The result gives per item `removed`; `keyed` (`frame`;
   `before` and `after`, the value at that frame from its F-curves, else the property's own; `requested` when Blender's

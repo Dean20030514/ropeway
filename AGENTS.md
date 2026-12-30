@@ -97,8 +97,8 @@ one at a time (below).
   `THIRD-PARTY-NOTICES.md` whose crate table is not what ships (its unit test checks the table too: update it with a
   dependency). The version number is one for everything (0.5.0 since plan item 70).
 - The installer from the repository: `target\debug\ropeway.exe install|uninstall|status --package <release folder>
-  [--skip server,clients,scripts,plugin,blender]`. Against the real setup ask first, for `status` too: it starts the
-  real Blenders. Tests add `--home <temp> --content-dir <temp> --daz-plugins <temp>` and set `CLAUDE_CONFIG_DIR`,
+  [--skip server,clients,scripts,plugin,blender]` (`uninstall` without a console needs `--yes`). Against the real
+  setup ask first, for `status` too: it starts the real Blenders. Tests add `--home <temp> --content-dir <temp> --daz-plugins <temp>` and set `CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`, `DSH_HOME` and `BLENDER_USER_RESOURCES`; a step whose location is not redirected is refused.
 - `accept install` installs, uses, repairs and removes the release zip in throwaway homes (into `work\install-runs\`;
   isolated Daz runs without `--no-daz`). Its Daz part, `accept menu` and `accept link --installed` exit 2 unless the

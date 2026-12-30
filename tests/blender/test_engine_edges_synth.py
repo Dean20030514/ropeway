@@ -572,6 +572,9 @@ def put_on(o, *mats, tile=(0, 0)):
 
 
 def coloured(name, colour):
+    was = bpy.data.materials.get(name)
+    if was is not None:  # the figure's own
+        was.name = f"{name} from Daz"
     m = E.Made(name)
     return m.surface(m.shader(Base_Color=colour))
 

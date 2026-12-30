@@ -18,27 +18,17 @@ DAZ Studio 6 和 Blender 5.2+ 之间的索道，一个发布包，两样用处�
 
 ## 安装、使用和卸载
 
-解除 `Ropeway-<版本>.zip` 的锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`：直接按回车全装，选 2 只装互传，选 3 检查哪里不对，选 4 卸载。步骤、更新、手动安装、检查和排错、每个功能怎么用，见[《安装与使用》](docs/安装与使用.md)（发布包里也有）。
+解除 `Ropeway-<版本>.zip` 的锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`：直接按回车全装，选 2 只装互传，选 3 检查哪里不对，选 4 卸载。怎么装、怎么开始、出了问题怎么办，见[《安装与使用》](docs/安装与使用.md)；每个选项的细节、已知局限和手动安装见[《参考》](docs/参考.md)。两份发布包里都有。
 
-DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码签名：Windows 11 的 Smart App Control（智能应用控制）开着时会拦下它们，见《安装与使用》第 8 节。
+DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码签名：Windows 11 的 Smart App Control（智能应用控制）开着时会拦下它们，见《安装与使用》5.1 节。
 
 ## 互传
 
-支持哪些人物（男女都是；Genesis 2 和更早的没有试过）：
-
-| 功能 | Genesis 9 | Genesis 8.1、8 | Genesis 3 |
-|---|---|---|---|
-| 人物、衣服、姿势、表情和姿势滑块、材质送到 Blender | 支持 | 支持 | 支持 |
-| 动画、只发姿势、补发滑块、更新体形和材质 | 支持 | 支持 | 支持 |
-| 雕刻、姿势、动画回到 DAZ | 支持 | 支持 | 支持 |
-| 套用 Mixamo、BVH 动作 | 支持 | 支持 | 支持 |
-| Blender 里做的衣服回到 DAZ | 支持 | 支持，投影模板少 | 支持，投影模板少 |
-| Rigify 控制骨架 | 支持 | 支持 | 支持 |
-| ARKit 52 个名字、面捕、烘形态键 | 支持 | 8.1 支持；8 只是接近，51 个 | 只是接近，50 个 |
+Genesis 9、8.1、8、3 的男女人物都支持，个别功能在 8 和 3 上差一些，见[《参考》](docs/参考.md) 7.3 节；Genesis 2 和更早的没有试过。
 
 **DAZ → Blender**（DAZ 里 `File > Send To > Send to Blender...`）
 
-- Genesis 9、8.1、8、3 人物（见下面的表）连同贴合的衣服、眼睛、睫毛、口腔、眉毛：网格、骨骼、姿势、材质（Iray Uber / PBRSkin 换成 Cycles、EEVEE 都能用的节点）。
+- 人物连同贴合的衣服、眼睛、睫毛、口腔、眉毛：网格、骨骼、姿势、材质（Iray Uber / PBRSkin 换成 Cycles、EEVEE 都能用的节点）。
 - 形变变成形态键；随姿势变化的修正形变（JCM）由驱动自动拨动，Blender 里摆姿势时和 DAZ 算出的一致。
 - 表情和身体的姿势控制（如 Smile、Blink）在 Blender 里做成能拨的滑块；另有 ARKit 的面捕名字（Genesis 9、8.1 全部 52 个，8 和 3 用相近的控制项拼）。
 - Geograft 和隐藏面、外壳头发和描边、dForce 生成头发和 Strand-Based Hair、HD 形变（多级精度修改器）。
@@ -63,69 +53,20 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 
 **导出到 Unity、Unreal**
 
-- 把人物写成 FBX：DAZ 的骨骼、现在的体形、焊好的 Geograft、52 个面捕形态和关节修正形态，另附一个说明修正形态怎么带动的 JSON；可带动画。材质烘成基础色、法线和遮罩贴图（2K 或 4K，按引擎的通道排法）。还没有在两个引擎里试过（见《安装与使用》4.4 节）。
+- 把人物写成 FBX：DAZ 的骨骼、现在的体形、焊好的 Geograft、52 个面捕形态和关节修正形态，另附一个说明修正形态怎么带动的 JSON；可带动画。材质烘成基础色、法线和遮罩贴图（2K 或 4K，按引擎的通道排法）。还没有在两个引擎里试过（见《参考》4.4 节）。
 
 ## AI 助手的工具
 
-两边都有 `list_instances`（列出开着的 DAZ Studio 或 Blender）和 `use_instance`（同时开着几个时选定一个；只开一个时不用选），以及 `get_app_info`（连接和版本信息；DAZ 还列出内容目录）。
+两个服务器，`daz` 和 `blender`。你用平常的话说要做什么，AI 自己挑工具：
 
-超过约 50 秒还没完成的调用（比如长渲染）会先返回 `running` 和一个 `job`，再用两边都有的 `wait_for_job` 取结果，每次最多等 45 秒；这样 dsh、Cursor 命令行版这些每次调用只等 60 秒的客户端也不会超时。支持 MCP Tasks 的客户端（Claude Code、Codex 0.180.0 起）改用协议自己的任务：它自己等结果，AI 不用反复来取。DAZ 的渲染任务可以用 `wait_for_job` 加 `cancel` 中止（文件里留着已经渲染出的画面）；Blender 的渲染只有用 Cycles、`max_seconds` 超过 50 时能中止，别的会渲染完。
+- **看**：列出场景、查一个物体的细节、截视口、找属性和滑块、在内容库里搜素材（可以带预览图）、检查 Blender 场景。
+- **改**：载入素材、调属性和滑块、打关键帧、改材质、加灯光和相机、对准相机、把道具挂到手上、设环境、存姿势。
+- **出**：渲染、导出 FBX、OBJ、glTF 或 USD、存场景。
+- **互传**：一次调用把人物从 DAZ 送到 Blender，或者送回来。
 
-**DAZ Studio（服务器 `daz`）**
+每个工具做什么见[《参考》](docs/参考.md) 6.1 节。
 
-| 工具 | 做什么 |
-|---|---|
-| `get_scene_summary` | 按树的顺序列出场景里的节点：人物、道具、相机、灯光、组，骨骼只计数。 |
-| `get_node_details` | 一个节点的父子、变换、对象和属性（默认只列改过的）。 |
-| `capture_viewport` | 截视口画面，按 `max_size` 缩小后返回图片。 |
-| `run_daz_script` | 执行一段 DAZ Script，整段一步撤销。默认关，要你在 DAZ 菜单 Connect > Ropeway 里自己打开，只管本次运行。 |
-| `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；加 `previews` 能附上前几条的预览图（最多 12 张，默认不带）；在服务器里跑，不占 DAZ。 |
-| `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
-| `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
-| `set_keyframes` | 给数字属性（形变、骨骼旋转、位移等）在指定帧打关键帧，或删掉一段帧里的关键帧；可一起设帧率、动画范围和当前帧，插值默认 TCB，可选线性、常量。 |
-| `find_properties` | 按词找属性（标签、内部名、分组、形变所在的修改器名），给出能交给 `set_properties`、`set_keyframes` 的写法。 |
-| `set_surface` | 查看、修改材质表面的数值、颜色和贴图，一步撤销。 |
-| `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
-| `set_parent` | 把东西挂到骨骼（例如手）或别的节点上，跟着一起动；也能取下。默认留在原地，也可以给出相对手的位置和角度。 |
-| `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
-| `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。渲染时报告准备阶段、迭代次数和收敛百分比。 |
-| `export_to_blender` | 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果（可以先跑模拟）；只给衣服时单独送，到 Blender 挂到已导入的人物上；`update` 只送姿势或补滑杆组，更新 Blender 里已有的同一人物。 |
-| `load_from_blender` | 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
-| `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
-| `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |
-| `save_scene` | 把场景存成 `.duf`（等于“另存为”），或存回原处。 |
-| `save_pose` | 把人物当前这一帧的姿势（连同表情）存成姿势预设，能套到同一代的别的人物上；不含人物站的位置、体形和手里的东西。 |
-| `delete_nodes` | 删除节点，连同挂在它下面的骨骼、道具和穿着的衣物。 |
-| `send_to_blender` | 一次调用送到 Blender：先在 DAZ 里 `export_to_blender`，再让 Blender `import_daz_package`。 |
-
-**Blender（服务器 `blender`）**
-
-| 工具 | 做什么 |
-|---|---|
-| `get_scene_summary` | 文件、帧范围、渲染设置、选择和按树的顺序列出的物体。 |
-| `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据；`sliders` 按名字或分组找 DAZ 人物的滑块和 ARKit 名字，给出路径、当前值和范围。 |
-| `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。后台运行的 Blender（没有窗口）也能截：直接画出来，没有标题栏和操作手柄；要有能用的显卡。 |
-| `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 Ropeway 页里自己打开，只管本次运行。 |
-| `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
-| `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置、DAZ 人物的滑块）。 |
-| `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、DAZ 人物的滑块、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
-| `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
-| `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
-| `edit_shader` | 查看或补丁式修改材质的着色节点，先在副本上试，全部成功才改。 |
-| `set_modifiers` | 加、改、删、排序修改器，或应用一个修改器（先预览，再确认）。 |
-| `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
-| `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
-| `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
-| `import_daz_package` | 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上；`update_figure`、`update_materials` 更新已有人物的体形、材质，不另外多造一个。 |
-| `export_to_daz` | 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服、当道具的网格。 |
-| `apply_motion` | 把 `.bvh`、`.fbx` 动作（Mixamo 等）套到导入的人物上：按名字认骨骼，每帧一个关键帧，有 Rigify 控制骨架时转到控制器上；可以只预览认出的骨骼，也可以手动改对应。送回 DAZ 用 `export_to_daz` 的动画。 |
-| `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |
-| `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |
-| `save_file` | 存 `.blend`（另存为，或存副本），或存回原处。 |
-| `delete_objects` | 删除物体（默认连同子物体）。 |
-| `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
-
-会改场景的工具每次调用都可以一步撤销；覆盖文件、删除和应用修改器分两步，先预览、再带一次性令牌确认；Claude Code 这类能显示表单的客户端直接弹表单问你。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)第 6 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
+会改场景的工具每次调用都可以一步撤销；覆盖文件、删除和应用修改器分两步，先预览、再带一次性令牌确认；Claude Code 这类能显示表单的客户端直接弹表单问你。撤销的例外、确认的细节和哪些文件夹不能写，见《参考》6.2 节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 用的就是上面的互传；`send_to_*` 要 DAZ 和 Blender 都开着。
 
 ## 数据和隐私
 

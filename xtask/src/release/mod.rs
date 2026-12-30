@@ -40,8 +40,9 @@ const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 const NOTICES: &str = "THIRD-PARTY-NOTICES.md";
 
 /// package path: repository path
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
     (GUIDE, "docs/安装与使用.md"),
+    ("参考.md", "docs/参考.md"), // the two link to each other
     ("更新日志.md", CHANGELOG),
     ("LICENSE", "LICENSE"),
     ("LICENSE-EXCEPTION.txt", "LICENSE-EXCEPTION.txt"),

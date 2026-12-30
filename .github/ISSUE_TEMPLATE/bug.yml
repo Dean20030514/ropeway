@@ -69,7 +69,7 @@ body:
     id: sac
     attributes:
       label: Smart App Control（智能应用控制）
-      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ropeway 的 DAZ 插件加载不了（见《安装与使用.md》的“检查和排错”）。
+      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ropeway 的 DAZ 插件加载不了（见《安装与使用》的“出了问题”）。
       options:
         - 关
         - 评估

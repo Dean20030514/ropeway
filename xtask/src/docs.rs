@@ -186,6 +186,58 @@ fn what_is_cited_is_there() {
     assert!(bad.is_empty(), "{} citations:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// The users' two guides (root plan item 129).
+const GUIDES: [&str; 2] = ["docs/安装与使用.md", "docs/参考.md"];
+/// Where the words on the screen come from.
+const SCREENS: [&str; 4] = ["blender/ropeway/", "daz/scripts/", "daz/plugin/src/", "crates/installer/src/"];
+
+/// What `text` writes between 「 and 」: the names of buttons, menus and options.
+fn names(text: &str) -> BTreeSet<&str> {
+    around(text, "「").filter_map(|(_, after)| after.split_once('」')).map(|(name, _)| name).collect()
+}
+
+/// The rows (Chinese, English) of the table of names at the end of the reference.
+fn translated(text: &str) -> Vec<(&str, &str)> {
+    let table = text.split_once("| 本文里 | 英文界面 |\n|---|---|\n").map_or("", |(_, t)| t);
+    table.lines().filter_map(|l| l.strip_prefix("| ")?.strip_suffix(" |")?.split_once(" | ")).collect()
+}
+
+/// The names among `names` that no literal of the programs starts with (`&` marks a button's key).
+fn not_on_the_screen<'a>(names: &BTreeSet<&'a str>, sources: &str) -> Vec<&'a str> {
+    let there = |n: &str| ["\"", "'", "\"&"].iter().any(|q| sources.contains(&format!("{q}{n}")));
+    names.iter().copied().filter(|n| !there(n)).collect()
+}
+
+/// The review of 2026-12-29 found four names in the guide that the programs no longer had.
+#[test]
+fn the_guides_name_what_is_on_the_screen() {
+    let files = texts();
+    let sources: String =
+        files.iter().filter(|(p, _)| SCREENS.iter().any(|s| p.starts_with(s))).map(|(_, t)| t.as_str()).collect();
+    // "English":\n    "Chinese" as on one line
+    let flat = sources.split_whitespace().collect::<Vec<_>>().join(" ");
+    for guide in GUIDES {
+        let text = &files.iter().find(|(p, _)| p == guide).unwrap_or_else(|| panic!("no {guide}")).1;
+        let names = names(text);
+        assert!(names.len() > 20, "{guide}: {} names", names.len());
+        assert_eq!(not_on_the_screen(&names, &sources), Vec::<&str>::new(), "{guide}");
+    }
+    let table = translated(&files.iter().find(|(p, _)| p == GUIDES[1]).unwrap().1);
+    assert!(table.len() > 50, "{}", table.len());
+    let wrong: Vec<_> = table.iter().filter(|(zh, en)| !flat.contains(&format!("\"{en}\": \"{zh}\""))).collect();
+    assert!(wrong.is_empty(), "not translated so: {wrong:?}");
+}
+
+#[test]
+fn a_name_the_programs_do_not_have_is_named() {
+    let text = "点「发送到 DAZ」，再点「&Load」以外的「Load」和「姿势名称」。\n| 本文里 | 英文界面 |\n|---|---|\n| 动画 | Animation |\n";
+    let names = names(text);
+    assert_eq!(names.len(), 4);
+    let sources = "\"发送到 DAZ\", \"&Load\", \"姿态名称\"";
+    assert_eq!(not_on_the_screen(&names, sources), ["姿势名称"]);
+    assert_eq!(translated(text), [("动画", "Animation")]);
+}
+
 /// The names the environment variables had in the two products before this one. A clean-up from a list missed one of the
 /// five and about twenty places (root plan item 120); a test instance that sets only an old one listens on the user's own
 /// mailbox.

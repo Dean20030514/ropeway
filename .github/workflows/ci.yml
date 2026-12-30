@@ -16,7 +16,8 @@ on:
       - "spec/**" # crates/dbb-format/tests/spec_sync.rs and xtask/src/spec_sync.rs read the specifications
       - "spec/MAILBOX.md" # crates/mailbox/src/records.rs reads it
       - "CHANGELOG.md" # xtask's release tests read its version
-      - "docs/安装与使用.md" # and look for the guide the package ships
+      - "docs/安装与使用.md" # and look for the two guides the package ships
+      - "docs/参考.md"
   schedule:
     - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early
   workflow_dispatch:

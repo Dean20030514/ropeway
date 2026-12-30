@@ -137,6 +137,9 @@ one at a time (below).
   `history.md` under the next letter.
 - No line of a document is longer than 500 characters: Claude Code's Grep leaves longer ones out. `xtask/src/docs.rs`
   checks that, and that every file, plan item and answer a document or a comment names is there.
+- The users' guides are `docs/安装与使用.md` (how to start, what to do when something fails) and `docs/参考.md` (every
+  option, the limits). What stands between 「 and 」 there is a name on the screen: `xtask/src/docs.rs` looks for it in
+  the sources, so rename it there too.
 - Heavy work (Daz Studio or Blender runs, headless `blender -b` too, native builds) runs one group at a time, never in
   subagents.
 

@@ -1310,7 +1310,13 @@ const cases = {
         globalThis.DzFileIOSettings = class { setStringValue(k, v) { options[k] = v; } };
         globalThis.DzNodeSupportAssetFilter = class {
             setNode() {} getDefaultOptions() {}
-            doSave(s, to) { fs.writeFileSync(to, "{}"); return { valueOf: () => 0 }; }
+            doSave(s, to) {
+                fs.writeFileSync(to, "{}");
+                const dir = lib + "/data/Me/Clothing/" + options.ItemName;
+                fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(dir + "/Skirt.dsf", "{}");
+                return { valueOf: () => 0 };
+            }
         };
         const clothes = () => scene.nodes.filter((n) => n.getFollowTarget && n.getFollowTarget() === figure).map((n) => n.getLabel());
         const load = (selected) => {
@@ -1329,6 +1335,8 @@ const cases = {
             first.setLabel("The red one"); // the user's name for it stays
             removed.length = 0;
             assert.deepEqual(load(first), ["The red one", true, ["Mine", "Hat", "The red one"]]);
+            // Daz Studio would show the mesh it read from that file before (root plan item 147)
+            assert.equal(options.ItemName, "Skirt_2/2");
             // what the fit made goes unrecorded, the older one recorded: undo brings it back
             assert.deepEqual([removed.length, removed[0][1], removed[1]], [2, true, [first.came, false]]);
             assert.ok(others.every((n) => scene.nodes.indexOf(n) >= 0));
@@ -1485,6 +1493,94 @@ const cases = {
         assert.equal(scene.nodes.length, 4);
     },
 
+    "it says when an animation stays here"() {
+        const moves = (values) => keyed("YRotate", values);
+        const of = (n, ...props) => Object.assign(n, { getNumProperties: () => props.length, getProperty: (i) => props[i] });
+        const still = (n, options) => { scene.selected = [n]; const r = send([n], options); assert.ok(r.ok); return r.still; };
+        assert.equal(still(node("Shirt")), false);
+        assert.equal(still(of(node("Chair"), moves([0, 45, 90]))), true);
+        assert.equal(still(of(node("Stool"), moves([45, 45, 45]))), false);
+        assert.equal(still(of(node("Table"), moves([0, 45, 90])), { animation: true }), false); // it goes
+        // what holds it does not go as animation, so nothing is said of it either: the light goes as it is either way
+        assert.equal(still(node("Lamp", { cls: "DzPointLight", keyed: [moves([0, 45, 90])] })), false);
+        assert.equal(still(of(camera("Camera 1"), moves([0, 45, 90]))), true);
+        // a bone and a pose control of a figure, whole or its pose alone; not when only controls are added to it
+        const hand = node("Hand", { cls: "DzBone" });
+        const figure = person("Genesis 9");
+        figure.o.bones.push(hand);
+        assert.equal(still(figure), false);
+        hand.o.keyed.push(moves([0, 0, 5]));
+        assert.deepEqual([still(figure), still(figure, { poseOnly: true }), still(figure, { slidersOnly: true, sliders: [ARMS] })],
+            [true, true, false]);
+        hand.o.keyed.pop();
+        figure.o.modifiers[1].o.keys = { 0: 0, [STEP]: 1, [2 * STEP]: 0 };
+        assert.equal(still(figure), true);
+    },
+    // one-click sends say it, those from the dialog do not: its tick was seen there
+    "a one-click send says that only this frame went"() {
+        const group = appSettings["DazBlenderBridge/SendToBlender"];
+        const [sends, root, build] = [link.sendPackage, link.root, dialog.build];
+        const said = "Only this frame went. For the animation: File > Send To > Send to Blender..., Export the animation of the "
+            + "play range";
+        const chair = node("Chair");
+        const turn = keyed("YRotate", [0, 45, 90]);
+        scene.selected = [chair];
+        link.root = () => "";
+        const click = (args, answer) => {
+            scene.status.length = scene.shown.length = 0;
+            link.sendPackage = () => answer || IMPORTED;
+            run("Send to Blender.dsa", args);
+            return scene.status.concat(scene.shown).join("\n");
+        };
+        try {
+            appSettings["DazBlenderBridge/SendToBlender"] = { folderParent: folder("exports") };
+            const quick = [{ quick: true, contentDirs: [] }];
+            assert.ok(!click(quick).includes("Only this frame"));
+            Object.assign(chair, { getNumProperties: () => 1, getProperty: () => turn });
+            const quiet = click(quick);
+            assert.ok(quiet.startsWith("Send to Blender: Blender imported it. ") && quiet.endsWith(". " + said), quiet);
+            const report = click(quick, { state: "not_listening" });
+            assert.ok(report.endsWith("\n\n" + said), report);
+            appSettings["DazBlenderBridge/SendToBlender"] = {}; // the dialog was never seen: both
+            assert.ok(click(quick).includes(". " + said + ". This went with the standard settings."));
+            appSettings["DazBlenderBridge/SendToBlender"] = { folderParent: folder("exports"), animation: true };
+            assert.ok(!click(quick).includes("Only this frame"));
+            dialog.build = () => ({ dlg: { exec: () => true }, accept: () => ({ folder: folder("package"), send: true }) });
+            assert.ok(!click([]).includes("Only this frame"));
+        } finally {
+            [link.sendPackage, link.root, dialog.build] = [sends, root, build];
+            appSettings["DazBlenderBridge/SendToBlender"] = group;
+            fs.rmSync(TMP + "/documents/Ropeway", { recursive: true, force: true });
+        }
+    },
+    "what did not reach Blender: one way to take it in by hand"() {
+        const [sends, root, build] = [link.sendPackage, link.root, dialog.build];
+        const click = "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway).";
+        const pick = "In Blender: File > Import > From Daz Studio, then pick manifest.json.";
+        link.root = () => "";
+        scene.selected = [node("Shirt")];
+        const after = (answer, options) => { // what the report says between the list of objects and the time
+            link.sendPackage = () => answer;
+            dialog.build = () => ({ dlg: { exec: () => true }, accept: () => Object.assign({ folder: folder("package"), send: true }, options) });
+            scene.shown.length = 0;
+            run("Send to Blender.dsa");
+            return scene.shown[0].split("\n\n")[2].split("\nTime: ")[0].split("\n").slice(1);
+        };
+        try {
+            for (const options of [{}, { updateFigure: true }, { updateMaterials: true }, { updateFigure: true, updateMaterials: true }]) {
+                assert.deepEqual(after({ state: "error", message: "no folder" }, options), [pick]);
+            }
+            assert.deepEqual(after({ state: "cancelled" }), [pick]);
+            assert.deepEqual(after({ state: "not_listening", kept: true }), [click]);
+            assert.deepEqual(after({ state: "not_listening", kept: false }), [pick]);
+            // Blender would refuse the same package again
+            assert.deepEqual(after({ state: "replied", reply: { ok: false, error: { message: "It has no figure." } }, otherVersions: [] }), []);
+            assert.ok(scene.shown[0].includes("\n\nIt has no figure.\nTime: "), scene.shown[0]);
+        } finally {
+            [link.sendPackage, link.root, dialog.build] = [sends, root, build];
+        }
+    },
+
     // ---- the dialog
     "for an update the lists show what the figure was last sent with"() {
         const figure = person("Genesis 9");
@@ -1541,10 +1637,10 @@ const cases = {
         const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
         const d = dialog.build(groups, settings);
         d.widgets.folder.text = folder("exports") + "/Shirt";
-        assert.deepEqual([d.widgets.advanced.checked, d.widgets.send.checked, d.accept().send], [false, true, true]);
-        d.widgets.send.checked = false;
-        assert.equal(d.accept().send, false);
-        assert.equal(dialog.build(groups, settings).widgets.advanced.checked, true); // under Advanced, open while it is off
+        // nothing asks whether to send any more (root plan item 147), and what was said to that before counts no more
+        settings.setBoolValue("send", false);
+        assert.deepEqual([d.widgets.send, d.widgets.advanced.checked, d.accept().send], [undefined, false, true]);
+        assert.equal(dialog.build(groups, settings).widgets.advanced.checked, false);
         assert.equal(dialog.saved(groups, settings, false).send, true);
         const along = (options) => dialog.along(groups, Object.assign({ morphs: [] }, options));
         assert.equal(along({}), "");

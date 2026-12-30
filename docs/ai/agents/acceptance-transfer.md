@@ -523,8 +523,8 @@ the content folders they name are still in `work`.
 
 ## Root plan item 131, several packages, a garment sent again
 
-- Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 19 checks, under two minutes)
-- Exit: 0 Load All loads what waits, each as an undo step and (root plan item 143) on the figure of its name; a garment sent again takes the older one's place, what hung on that stays within 0.001 cm on the new one, one undo swaps them back, redo too; an automatic load prefers the label. Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
+- Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 20 checks, under two minutes)
+- Exit: 0 Load All loads what waits, each as an undo step and (root plan item 143) on the figure of its name; a garment sent again takes the older one's place with its new mesh (item 147: measured by its height), what hung on that stays within 0.001 cm on the new one, one undo swaps them back, redo too; an automatic load prefers the label. Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
 
 ## Root plan item 132, what goes to Daz is what Blender shows
 
@@ -551,7 +551,7 @@ the content folders they name are still in `work`.
 
 ## Plan item 80, the options dialog, progress and Cancel, a package nobody took
 
-- Run: `cargo xtask daz-run transfer --script tests\daz\send_dialog.dsa --instance SendDialog --timeout 1200` (self-checking, 25 checks since item 100, about two minutes; Genesis 9 read only;
+- Run: `cargo xtask daz-run transfer --script tests\daz\send_dialog.dsa --instance SendDialog --timeout 1200` (self-checking, 28 checks since item 147, about two minutes; Genesis 9 read only;
   look at its `dialog-*.png`) and `cargo xtask daz-run ai --script tests\daz\send_dialog_shown.dsa --instance DialogShown --prompts --no-listen --timeout 300` (4 checks, the dialog on the screen, no Daz content); then `cargo xtask accept quick-dialog`, `accept link --quick` and `accept link-camera`. Blender's side: `tests/blender/test_fewer_clicks_synth.py`
 - Exit: 0 the three choices export the same with and without the progress callback; cancelled before the files are written nothing is left, later the package is whole; the exporter against the one before a change: `same_scripts.dsa` (item 34)
 
@@ -763,3 +763,10 @@ the content folders they name are still in `work`.
 - Run: generated data: `cargo xtask blender-run --version all tests/blender/test_figure_again_synth.py` (the two buttons, when there are none, clothing at the rest pose), `node tests/daz_transfer.js` ("last sent");
   live, Genesis 9 read only, two minutes: `daz-run transfer --script tests\daz\last_sent.dsa --instance LastSent --timeout 1200`; the dialog: `send_dialog.dsa` (item 80's section)
 - Exit: 0 all (15 checks live): a figure sent with one group of pose controls left out is recognized by Blender's marks (`update_of`) only when the later packages leave it out too, which they do from the note, also after the scene was saved and opened again; a copy has no note
+
+## Plan item 147, fewer steps in the sidebar and the dialogs
+
+- Run: generated data: `cargo xtask blender-run --version all tests/blender/test_send_again_synth.py tests/blender/test_send_details_synth.py`, `node tests/daz_transfer.js` ("it says when an animation stays here", "a one-click send says that only this frame went", "what did not reach Blender: one way to take it in by hand");
+  live, a garment on a real Genesis 9 sent twice, 1.1 times as wide the second time: `cargo xtask blender-run --version all tests/blender/send_twice_g9.py -- --src <a send_dialog.dsa run>/a/whole --out work/sent-twice`,
+  then `cargo xtask daz-run transfer --script tests\daz\sent_twice.dsa --instance SentTwice --job work\sent-twice\job.json --timeout 600` (6 checks, under a minute); the dialog and `still`: `send_dialog.dsa` (item 80's section)
+- Exit: 0 the dialog opens once, the second click sends without it, and Daz Studio shows the new width in place of the older garment

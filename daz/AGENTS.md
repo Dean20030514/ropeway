@@ -48,7 +48,8 @@ changing its parameters or its result's structure, changes the tools in the same
 - `dbb_export.js`: `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, simulate,
   poseOnly, slidersOnly, allCameras, allLights, view, asSent, contentDirs, progress})` and its result (`ok`, `folder`, `objects[]` with
   `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, with the reason first when `ok` is false;
-  `timings.total`, `animation`, `simulation` with `ran`, `seconds`, `objects` (labels, none when no cache could be
+  `timings.total`; `still`, true when keys in the play range move what went and `animation` was off; `animation`,
+  `simulation` with `ran`, `seconds`, `objects` (labels, none when no cache could be
   read), null when dForce did not run and nothing went as simulated; `cameras[]` with `id`, `label`, `animated`,
   `lights[]` with `id`, `label`, `groups[]` with `id`, `label`, `instances[]` with `id`, `label`, `of`, `count`;
   `figures[]` with `key` (the node's `elementID`), `label`, `sliders`, `morphs`, `activeMorphs`, what each figure went

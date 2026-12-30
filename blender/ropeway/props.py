@@ -176,6 +176,7 @@ def note_sent(objects):
     for obj in objects:
         if can_go(obj) and obj.library is None:
             obj[SENT] = obj.name
+            obj.pop(sent.CLOTHING, None)  # not the way it went the last time any more
 
 
 def export_props(context, objects, content_dir, package_dir, **options):

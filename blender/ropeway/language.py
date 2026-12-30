@@ -219,6 +219,8 @@ MESSAGES = {
     "Wrote {,}, but could not send it ({}). In Daz: Load from Blender, then pick {}":
         "已写出{0}，但发送不出去（{1}）。在 DAZ 里运行 Load from Blender，选 {2}",
     "Wrote {,}. {*}": "已写出{0}。{1}",
+    "Only this frame went; for the animation: Send with Options... > Animation":
+        "只送了当前这一帧；要把动画一起送：带选项发送... > 动画",
     "{*} into {}": "{0}（存到 {1}）",
     "morph {}": "形变 {0}",
     "pose {}": "姿势 {0}",

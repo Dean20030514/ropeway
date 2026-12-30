@@ -24,6 +24,7 @@ File > Export > Daz Figure for Unity or Unreal: an FBX file, what drives its cor
 (engine_textures.py).
 """
 
+import contextlib
 import json
 import os
 import time
@@ -413,6 +414,13 @@ def content_target(prefs, mesh):
     return found, "package" if found else ""
 
 
+def figure_package_dir(mesh):
+    """Where a package of the figure `mesh` goes by default: beside the one it came in, or where those without one go."""
+    if mesh.get("dbb_package"):
+        return os.path.join(mesh["dbb_package"], "to-daz")
+    return os.path.join(link.package_root(), exporter.safe_folder(mesh.get("dbb_label") or mesh.name))
+
+
 def export_defaults(context, obj, prefs):
     """Content directory, package folder, shape key and pose name an export starts from. `left_out`: why the active
     shape key is not the one to send ("" when it is, or none is active): one of Daz's own, or one that moves nothing
@@ -425,17 +433,12 @@ def export_defaults(context, obj, prefs):
     # it costs seconds), so that one waits for the box in the dialog
     sculpt = any(m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER for m in mesh.modifiers)
     content_dir, content_from = content_target(prefs, mesh)
-    out = {"content_dir": content_dir, "content_from": content_from, "package_dir": "", "shape_key": "",
+    out = {"content_dir": content_dir, "content_from": content_from, "package_dir": figure_package_dir(mesh), "shape_key": "",
            "pose_name": exporter.figure_label(mesh, arm) + " pose", "export_pose": arm is not None,
            "bake_detail": sculpt, "left_out": "", "basis_name": ""}
     if any(sculpts.on_basis(o) is not None for o in exporter.welded_group(mesh)):
         out["basis_name"] = sculpts.free_name(exporter.welded_group(mesh), bpy.path.abspath(content_dir or ""),
                                               dson.DEFAULT_AUTHOR)
-    if mesh.get("dbb_package"):
-        out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
-    else:
-        out["package_dir"] = os.path.join(link.package_root(),
-                                          exporter.safe_folder(mesh.get("dbb_label") or mesh.name))
     keys = mesh.data.shape_keys
     active = mesh.active_shape_key
     if keys and active and active != keys.reference_key:
@@ -809,7 +812,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     map_size: EnumProperty(name="Map Size", default="2048", description="Width and height of each displacement map",
                            items=[(str(s), f"{s} px", "") for s in bake.SIZES])
     send: BoolProperty(
-        name="Send to Daz Studio", default=True,
+        name="Send to Daz Studio", default=True, options={"SKIP_SAVE"},
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
     cameras: BoolProperty(
         name="Selected Cameras", default=True,
@@ -821,6 +824,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         return _can_send(cls, context, own=False)
 
     def invoke(self, context, event):
+        named = self.properties.is_property_set("shape_key")
         try:
             defaults = export_defaults(context, context.active_object, _prefs(context))
         except exporter.ExportError_ as e:
@@ -837,13 +841,16 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         self.start_from({"group": self._group})
         self.start_dir(defaults["content_dir"])
         self.export_pose = self.export_pose and defaults["export_pose"]
-        self._left_out = defaults["left_out"]
+        # ticked are those that Send to Daz sends without asking (root plan item 147)
+        going, left = ([self.shape_key], []) if named else exporter.keys_at_once(mesh, self.shape_key, self.bake_detail)
+        self._left_out = [why for why in (defaults["left_out"], *left) if why]
         if not self.keys:
             for name in exporter.sendable_keys(mesh):
                 item = self.keys.add()
-                item.name, item.send = name, name == self.shape_key
-                if item.send:  # the list then marks the ticked one, not its first
-                    self.keys_index = len(self.keys) - 1
+                item.name, item.send = name, name in going
+            # the list marks the active one, or the first that is ticked
+            ticked = [i for i, item in enumerate(self.keys) if item.send]
+            self.keys_index = min(ticked, key=lambda i: self.keys[i].name != self.shape_key, default=0)
         self.start_range(context)
         return context.window_manager.invoke_props_dialog(self, width=520)
 
@@ -855,8 +862,8 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             layout.label(text="Shape Keys")
             layout.template_list(DBB_UL_keys_to_send.bl_idname, "", self, "keys", self, "keys_index",
                                  rows=min(max(len(self.keys), 2), 8))
-        if self._left_out:
-            layout.label(text=ui(self._left_out), icon="INFO", translate=False)
+        for why in self._left_out:
+            layout.label(text=ui(why), icon="INFO", translate=False)
         if self._sculpted:
             row = layout.row()
             row.prop(self, "basis")
@@ -887,7 +894,6 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
             sub.prop(self, "map_size", text="")
         if _selected_cameras(context):
             layout.prop(self, "cameras")
-        layout.prop(self, "send")
         more = self.draw_advanced(layout, "dbb_export_advanced")
         if more is not None:
             more.prop(self, "group")
@@ -983,14 +989,16 @@ def _is_own_mesh(obj):
     return obj is not None and props.can_go(obj)
 
 
-# what an export of clothing takes from the dialog, and Send at Rest Pose from the export that was refused
-CLOTHING = ("figure", "content_dir", "package_dir", "projection", "save_asset", "smoothing", "smoothing_type",
-            "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups", "content_type", "send")
+# what an export of clothing takes from the dialog, and Send at Rest Pose from the export that was refused; the choices
+# among them are noted on the mesh for the next send (clothing.note_sent)
+CHOICES = ("projection", "save_asset", "smoothing", "smoothing_type", "smoothing_iterations", "collide",
+           "collision_iterations", "keep_face_groups", "content_type")
+CLOTHING = ("figure", "content_dir", "package_dir", *CHOICES, "send")
 
 
-def _export_clothing(op, context, obj, chosen):
-    """Export the mesh `obj` as clothing as `chosen` (it has CLOTHING) says, and send it. Returns what the operator `op`
-    returns."""
+def _export_clothing(op, context, obj, chosen, at_rest):
+    """Export the mesh `obj` as clothing as `chosen` (it has CLOTHING) says, `at_rest` with the figure shown at its rest
+    pose meanwhile, and send it. Returns what the operator `op` returns."""
     content_dir = bpy.path.abspath(chosen.content_dir).rstrip("\\/")
     smoothing = None
     if chosen.smoothing:
@@ -998,10 +1006,13 @@ def _export_clothing(op, context, obj, chosen):
                      "collision_iterations": chosen.collision_iterations if chosen.collide else 0}
 
     def export(package_dir):
-        result = clothing.export_clothing(
-            context, obj, bpy.data.objects.get(chosen.figure), content_dir, package_dir,
-            projection=chosen.projection, save_asset=chosen.save_asset, smoothing=smoothing,
-            face_groups="blender" if chosen.keep_face_groups else "figure", content_type=chosen.content_type)
+        figure = bpy.data.objects.get(chosen.figure)
+        with clothing.at_rest(context, clothing.figure_of(figure)[1]) if at_rest else contextlib.nullcontext():
+            result = clothing.export_clothing(
+                context, obj, figure, content_dir, package_dir,
+                projection=chosen.projection, save_asset=chosen.save_asset, smoothing=smoothing,
+                face_groups="blender" if chosen.keep_face_groups else "figure", content_type=chosen.content_type)
+        clothing.note_sent(obj, result["owner"], at_rest=at_rest, **{name: getattr(chosen, name) for name in CHOICES})
         op.keep_dir(context, content_dir)
         return result
 
@@ -1014,6 +1025,14 @@ def _export_clothing(op, context, obj, chosen):
             **{name: getattr(chosen, name) for name in CLOTHING}})
         return why
     return _send(op, export, chosen.package_dir, chosen.send, content_dir, refused=refused)
+
+
+def _last_clothing(context):
+    """clothing.last_sent of the active mesh for Send to Daz, None when that button opens the dialog: also when several
+    meshes made in Blender are selected, and it is not clear what of them is meant."""
+    last = clothing.last_sent(context, context.active_object)
+    several = [o for o in context.selected_objects if o != context.active_object and props.can_go(o)]
+    return last if last and not several and last[1].keys() == {"at_rest", *CHOICES} else None
 
 
 class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
@@ -1063,8 +1082,9 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     content_type: EnumProperty(name="Daz Content Type", default="Follower/Wardrobe", items=list(clothing.CONTENT_TYPES),
                                description="The kind of clothing, as Daz's content library sorts it")
     send: BoolProperty(
-        name="Send to Daz Studio", default=True,
+        name="Send to Daz Studio", default=True, options={"SKIP_SAVE"},
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
+    at_rest: BoolProperty(options={"SKIP_SAVE", "HIDDEN"})  # show the figure at its rest pose meanwhile, as was asked for before
 
     @classmethod
     def poll(cls, context):
@@ -1072,19 +1092,20 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
 
     def invoke(self, context, event):
         obj = context.active_object
-        fig = clothing.default_figure(context, obj)
+        last = _last_clothing(context)
+        fig = last[0] if last else clothing.default_figure(context, obj)
         self.start_from({"figure": fig.name if fig is not None else ""})
+        if last:
+            self.start_from({"kind": "clothing", **{name: last[1][name] for name in CHOICES}})
         if not self.figures:
             for o in clothing.figures(context):
                 self.figures.add().name = o.name
         prefs = _prefs(context)
         fig = bpy.data.objects.get(self.figure)
-        defaults = None
-        if fig is not None and clothing.is_figure(fig):
-            defaults = export_defaults(context, fig, prefs)
-        self.start_from({"package_dir": defaults["package_dir"] if defaults else props_package_dir(),
-                         "kind": "prop" if fig is None or props.sent_before([obj]) else "clothing"})
-        self.start_dir(defaults["content_dir"] if defaults else (prefs.content_dir if prefs else ""))
+        mesh = clothing.figure_of(fig)[0] if fig is not None and clothing.is_figure(fig) else None
+        self.start_from({"package_dir": figure_package_dir(mesh) if mesh else props_package_dir(),
+                         "kind": "prop" if fig is None or not last and props.sent_before([obj]) else "clothing"})
+        self.start_dir(content_target(prefs, mesh)[0])
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -1102,7 +1123,6 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
             draw_text(layout, context, "No figure from Daz Studio is in this scene: send it as a prop", "ERROR")
         layout.prop(self, "content_type")
         layout.prop(self, "save_asset")
-        layout.prop(self, "send")
         more = self.draw_advanced(layout, "dbb_clothing_advanced")
         if more is None:
             return
@@ -1129,12 +1149,11 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
                                        "there stays as it is", icon="INFO")
         self.draw_folders(layout, self.save_prop)
         layout.prop(self, "save_prop")
-        layout.prop(self, "send")
         self.draw_advanced(layout, "dbb_clothing_advanced", self.save_prop)
 
     def execute(self, context):
         if self.kind != "prop":
-            return _export_clothing(self, context, context.active_object, self)
+            return _export_clothing(self, context, context.active_object, self, self.at_rest)
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
 
         def export(package_dir):
@@ -1160,15 +1179,7 @@ class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
     def execute(self, context):
         chosen = link.at_rest()
         self._offered = chosen["offered"]
-        shown = bpy.data.objects[chosen["armature"]].data
-        was = shown.pose_position
-        shown.pose_position = "REST"
-        try:
-            context.view_layer.update()
-            done = _export_clothing(self, context, bpy.data.objects[chosen["mesh"]], types.SimpleNamespace(**chosen))
-        finally:
-            shown.pose_position = was
-            context.view_layer.update()
+        done = _export_clothing(self, context, bpy.data.objects[chosen["mesh"]], types.SimpleNamespace(**chosen), True)
         if "FINISHED" in done and link.at_rest() is chosen:  # written, not sent: the refusal is no news any more
             link.no_message()
         return done
@@ -1206,8 +1217,9 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
     frame_end: IntProperty(name="End", default=250, min=0, options={"SKIP_SAVE"},
                            description="Last frame to export")
     send: BoolProperty(
-        name="Send to Daz Studio", default=True,
+        name="Send to Daz Studio", default=True, options={"SKIP_SAVE"},
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
+    note: StringProperty(options={"SKIP_SAVE", "HIDDEN"})  # what Send to Daz adds to the result
 
     @classmethod
     def poll(cls, context):
@@ -1230,7 +1242,6 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
         sub.enabled = self.animation and not self.scene_range
         sub.prop(self, "frame_start")
         sub.prop(self, "frame_end")
-        layout.prop(self, "send")
         self.draw_advanced(layout, "dbb_cameras_advanced", False)
 
     def execute(self, context):
@@ -1239,7 +1250,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
                 context, _selected_cameras(context), package_dir, animation=self.animation,
                 frame_start=None if self.scene_range else self.frame_start,
                 frame_end=None if self.scene_range else self.frame_end)
-        return _send(self, export, self.package_dir or cameras_package_dir(), self.send, None)
+        return _send(self, export, self.package_dir or cameras_package_dir(), self.send, None, self.note)
 
 
 def _run(op, export, *how, **options):
@@ -1252,6 +1263,20 @@ def _run(op, export, *how, **options):
         op.report({"ERROR"}, str(e).strip().removeprefix("Error: "))
         return {"CANCELLED"}
     return {"CANCELLED"} if "CANCELLED" in done else {"FINISHED"}
+
+
+STILL = "Only this frame went; for the animation: Send with Options... > Animation"
+
+
+def _left_still(context, arm=None):
+    """STILL when keys move what Send to Daz sends as it is now, in the frames the dialog's Animation would send: the figure
+    of the armature `arm`, by its own keys or those of its Rigify rig, or a selected camera; else ""."""
+    first, last = exporter.scene_frame_range(context.scene)
+    moving = [(part, ()) for cam in _selected_cameras(context) for part in (cam, cam.data)]
+    if arm is not None:
+        rig = rigify_rig.control_rig(arm)
+        moving += [(rig, ()), (arm, {(fc.data_path, fc.array_index) for fc in rigify_rig.native_curves(arm)} if rig else ())]
+    return STILL if any(rigify_rig.changes(part, first, last, but) for part, but in moving) else ""
 
 
 class DBB_OT_send_to_daz(bpy.types.Operator):
@@ -1267,11 +1292,17 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
 
     def execute(self, context):
         prefs = _prefs(context)
-        if _is_own_mesh(context.active_object):  # made in Blender: clothing or a prop, which the dialog asks
-            return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "INVOKE_DEFAULT", True)
+        if _is_own_mesh(context.active_object):  # made in Blender: clothing or a prop, which the dialog asks the first time
+            last = _last_clothing(context)
+            mesh = clothing.figure_of(last[0])[0] if last else None
+            content_dir = content_target(prefs, mesh)[0]
+            if last is None or content_trouble(content_dir):
+                return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "INVOKE_DEFAULT", True)
+            return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "EXEC_DEFAULT", kind="clothing", figure=last[0].name,
+                        content_dir=content_dir, package_dir=figure_package_dir(mesh), send=True, **last[1])
         if context.active_object.type == "CAMERA":  # cameras alone: at the current frame (the dialog keys them)
             return _run(self, bpy.ops.export_scene.dbb_cameras_to_daz, "EXEC_DEFAULT",
-                        package_dir=cameras_package_dir(), animation=False, send=True)
+                        package_dir=cameras_package_dir(), animation=False, send=True, note=_left_still(context))
         try:
             d = export_defaults(context, context.active_object, prefs)
         except exporter.ExportError_ as e:
@@ -1283,28 +1314,34 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return _run(self, bpy.ops.export_scene.dbb_to_daz, "INVOKE_DEFAULT", True)
         if d["left_out"]:
             _say(self, "INFO", d["left_out"])
-        keys, left = exporter.keys_at_once(exporter.figure_parts(context.active_object)[0], d["shape_key"],
-                                           d["bake_detail"])
+        mesh, arm = exporter.figure_parts(context.active_object)
+        keys, left = exporter.keys_at_once(mesh, d["shape_key"], d["bake_detail"])
+        still = _left_still(context, arm)
         return _run(
             self, bpy.ops.export_scene.dbb_to_daz, "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"],
             keys=[{"name": k, "send": True} for k in keys], export_pose=d["export_pose"], pose_name=d["pose_name"],
             bake_detail=d["bake_detail"], animation=False, basis=bool(d["basis_name"]), basis_name=d["basis_name"],
-            send=True, note="; ".join(left))
+            send=True, note="; ".join([*left, still] if still else left))
 
 
 def _options_dialog(context):
     """The operator whose dialog has the options of what Send to Daz would send now, None when that button opens the
-    dialog itself (clothing, props) or can send nothing."""
+    dialog itself (props, and clothing that did not go before) or can send nothing."""
     obj = context.active_object
-    if _is_own_mesh(obj) or cannot_send(context):
+    if _is_own_mesh(obj):
+        return DBB_OT_export_clothing.bl_idname if _last_clothing(context) else None
+    if cannot_send(context):
         return None
     return DBB_OT_cameras_to_daz.bl_idname if obj.type == "CAMERA" else DBB_OT_export_to_daz.bl_idname
 
 
 def _send_target(context, prefs):
-    """The content directory Send to Daz would save the active figure into, "" when it would ask, None when the active
-    object is no figure imported from Daz."""
+    """The content directory Send to Daz would save the active figure into, or clothing that goes without asking; "" when it
+    would ask, None when nothing is saved or it is not known what."""
     obj = context.active_object
+    if _is_own_mesh(obj):
+        last = _last_clothing(context)
+        return content_target(prefs, clothing.figure_of(last[0])[0])[0] if last and last[1]["save_asset"] else None
     if obj is None or not any(o.get("dbb_id") or o.get("dbb_figure") for o in (obj, obj.parent) if o):
         return None
     try:

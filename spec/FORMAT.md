@@ -591,7 +591,10 @@ An AssetEntry of `type` `clothing` lists it.
   does (`DzNodeSupportAssetFilter`): support files under `<content_dir>/data/<author>/Clothing/<file>/`, `<file>` being
   the name of `saved_path` without `.duf` and the author the prop's `asset_info.contributor.author`, and at `saved_path`
   a wearable `.duf` whose parent and `conform_target` are `name://@selection:`, so loading it with the figure selected
-  fits it again. When `content_dir` is one of Daz's content directories, the loader then loads that wearable and removes
+  fits it again. When `<file>/` holds a mesh already, the support files go into the first of `<file>/2/`, `<file>/3/` and so
+  on that is not there, and the wearable refers to them (root plan item 147, `tests/daz/waiting_packages.dsa`): Daz Studio
+  goes on showing the mesh it read from a file before, whatever is in the file by now, and a scene saved with the older item
+  keeps its mesh. When `content_dir` is one of Daz's content directories, the loader then loads that wearable and removes
   the item it was saved from: that load is recorded, so an undo takes the clothing off again.
 - Sent again (root plan item 131, user decision 2026-12-29): the new item takes the place of one fitted to the same
   figure that Ropeway made under the same node name, and gets its label. Ropeway's is one whose geometry is in

@@ -8,6 +8,8 @@ The mesh as the viewport shows it is written as a static prop .duf into the pack
 Daz script "Load from Blender" fits it to the figure with Daz's Transfer Utility and can save it as a content asset.
 """
 
+import contextlib
+import json
 import os
 import time
 
@@ -283,6 +285,40 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     if errors:  # options out of range (the dialog keeps them in range; scripts may not)
         raise ClothingError("; ".join(errors[:3]))
     return files, manifest, warnings
+
+
+@contextlib.contextmanager
+def at_rest(context, arm):
+    """Within it the figure of the armature `arm` is shown at its rest pose; no pose is cleared."""
+    was = arm.data.pose_position
+    arm.data.pose_position = "REST"
+    try:
+        context.view_layer.update()
+        yield
+    finally:
+        arm.data.pose_position = was
+        context.view_layer.update()
+
+
+def note_sent(obj, owner, **how):
+    """Remember how `obj` went, for the next time: to the figure with the id `owner` (sent.owner), as `how` says."""
+    if obj.library is None:
+        obj[sent.CLOTHING] = json.dumps({"name": obj.name, "figure": owner, "how": how})
+
+
+def last_sent(context, obj):
+    """(the armature of the figure `obj` went to the last time, how) as note_sent was told, or None: it never went, it is a
+    copy of the one that did, that figure is gone, or it is for another one now (default_figure)."""
+    try:
+        note = json.loads(obj.get(sent.CLOTHING) or "null")
+        if not note or note["name"] != obj.name:
+            return None
+        arm = next(o for o in figures(context) if str(o.get(sent.OWNER, "")).partition(" ")[0] == note["figure"]
+                   and not sent.is_copy(o))
+        now = default_figure(context, obj)
+        return (arm, dict(note["how"])) if now is None or figure_of(now)[1] == arm else None
+    except (StopIteration, ValueError, KeyError, TypeError):  # gone, or noted by another version
+        return None
 
 
 def export_clothing(context, obj, figure, content_dir, package_dir, **options):

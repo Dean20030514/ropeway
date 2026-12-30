@@ -2881,6 +2881,24 @@ function animatedProperties(element, into) {
     }
 }
 
+function animatedOn(node) {
+    // those of a node, its bones and its modifiers (morphs and pose controls)
+    const found = [];
+    animatedProperties(node, found);
+    if (node.getAllBones) {
+        node.getAllBones().forEach(function (b) { animatedProperties(b, found); });
+    }
+    const obj = node.getObject ? node.getObject() : null;
+    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        const c = m.getValueControl ? m.getValueControl() : null;
+        if (c && c.getNumKeys && c.getNumKeys() > 1) {
+            found.push(c);
+        }
+    }
+    return found;
+}
+
 // ---------------------------------------------------------------- vertex caches (spec/FORMAT.md "Vertex caches")
 
 const CACHE_DIR = "cache";
@@ -3521,19 +3539,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
     // what moves that the package cannot carry
     plans.concat(cameras.map(function (c) { return { node: c.node, label: String(c.node.getLabel()) }; }))
         .forEach(function (plan) {
-        const found = [];
-        animatedProperties(plan.node, found);
-        if (plan.node.getAllBones) {
-            plan.node.getAllBones().forEach(function (b) { animatedProperties(b, found); });
-        }
-        const obj = plan.node.getObject ? plan.node.getObject() : null;
-        for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
-            const m = obj.getModifier(i);
-            const c = m.getValueControl ? m.getValueControl() : null;
-            if (c && c.getNumKeys && c.getNumKeys() > 1) {
-                found.push(c);
-            }
-        }
+        const found = animatedOn(plan.node);
         // a figure's pose control is a node property aliasing its morph's value control, both keyed (Genesis 9's
         // body_ctrl_WaistBend, tests/daz/anim_g9.dsa): one property, carried when its target is
         const lost = [];
@@ -3869,6 +3875,12 @@ function exportPackageNow(opts, made) {
         return e && !e.reference ? e.id : null;
     }
     // read before anything below changes the scene: as the user sees it, at the current time
+    const range = Scene.getPlayRange(), asked = Date.now();
+    // root plan item 147: what goes moves in the play range, and only this frame of it was asked for
+    const still = !opts.animation && !slidersOnly && entries.concat(cameraEntries).some(function (e) {
+        return !e.reference && animatedOn(e.node).some(function (p) { return changesInRange(p, range); });
+    });
+    timings.still = Date.now() - asked;
     const cameraRecords = [];
     cameraEntries.forEach(function (c) {
         const rec = cameraRecord(c.node, c.id, exportedId, warnings);
@@ -4382,6 +4394,7 @@ function exportPackageNow(opts, made) {
         }),
         animation: anim && !anim.still ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
             objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null,
+        still: still,
         simulation: simulated || asSimulated.length ? { ran: !!simulated, seconds: simulated ? simulated.seconds : 0,
             objects: asSimulated } : null };
 }

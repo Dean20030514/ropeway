@@ -39,6 +39,7 @@ PLACE = "dbb_sent_place"  # on an armature: JSON, importer.place_of
 KEYS = "dbb_sent_keys"
 DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
 PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
+CLOTHING = "dbb_clothing_sent"  # on an object, JSON: how it went to Daz as clothing the last time (clothing.note_sent)
 OWNER = "dbb_owner"  # on a figure's armature (its mesh when it has none) or a prop: "<id> <name of the object>" (owner)
 SUMS = 32  # how many numbers `sums` gives
 
@@ -148,7 +149,7 @@ def marks(objects):
     out = {}
     for obj in objects:
         found = {(KEYS, n): v for n, v in sculpts(obj).items()}
-        found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP) if key in obj)
+        found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP, CLOTHING) if key in obj)
         if found:
             out[obj.session_uid] = found
     return out

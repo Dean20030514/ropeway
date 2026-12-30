@@ -279,7 +279,6 @@
             const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
             st.setStringValue("folderParent", dir + "/quick");
             st.setBoolValue("animation", false);
-            st.setBoolValue("send", true);
             run("Send to Blender.dsa", { quick: true, mailbox: mailbox });
         } finally {
             timer.stop();

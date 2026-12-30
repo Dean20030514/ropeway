@@ -99,7 +99,6 @@
             st.setBoolValue("hd", false);
             st.setBoolValue("animation", false);
             st.setBoolValue("simulation", true);
-            st.setBoolValue("send", true);
             st.setStringValue("slidersOff", "");
             st.setBoolValue("allCameras", plan.allCameras);
             st.setBoolValue("allLights", plan.allLights);

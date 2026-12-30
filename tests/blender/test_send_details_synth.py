@@ -15,7 +15,8 @@
 
 And plan item 99:
 
-8. the export dialog lists the shape keys that can go, the active one ticked, and sends every ticked one;
+8. the export dialog lists the shape keys that can go, ticked those that one click would send (root plan item 147), and
+   sends every ticked one;
 9. the clothing dialog keeps what few people change folded away;
 10. a figure sent whole that is in the scene already: the result says that it is another one, and how to change the first.
 
@@ -49,6 +50,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _layout  # noqa: E402
+from _layout import dialog_of  # noqa: E402
 import _synth as synth  # noqa: E402
 from dbb_format import package  # noqa: E402
 
@@ -252,12 +254,12 @@ def refused_or_asked(tmp, checks, info):
 
 
 PER_OBJECT = {"dbb_to_daz": ("content_dir", "package_dir", "shape_key", "pose_name", "export_pose", "bake_detail",
-                             "group", "frame_start", "frame_end"),
-              "dbb_clothing_to_daz": ("content_dir", "package_dir", "figure"),
-              "dbb_cameras_to_daz": ("package_dir", "frame_start", "frame_end")}
-REMEMBERED = {"dbb_to_daz": ("animation", "scene_range", "map_size", "send", "cameras"),
-              "dbb_clothing_to_daz": ("projection", "save_asset", "smoothing", "content_type", "send"),
-              "dbb_cameras_to_daz": ("animation", "scene_range", "send")}
+                             "group", "frame_start", "frame_end", "send"),
+              "dbb_clothing_to_daz": ("content_dir", "package_dir", "figure", "send"),
+              "dbb_cameras_to_daz": ("package_dir", "frame_start", "frame_end", "send")}
+REMEMBERED = {"dbb_to_daz": ("animation", "scene_range", "map_size", "cameras"),
+              "dbb_clothing_to_daz": ("projection", "save_asset", "smoothing", "content_type"),
+              "dbb_cameras_to_daz": ("animation", "scene_range")}
 
 
 def not_remembered(tmp, checks, info):
@@ -282,51 +284,13 @@ def not_remembered(tmp, checks, info):
     last = bpy.context.window_manager.operator_properties_last("export_scene.dbb_to_daz")
     info["last"] = {n: getattr(last, n) for n in ("group", "pose_name", "shape_key", "export_pose")}
 
-    _cls, op = dialog_of("DBB_OT_export_to_daz")
+    _cls, op = dialog_of(module("daz").DBB_OT_export_to_daz)
     checks["dialog_starts_from_this_figure"] = op.shape_key == "Bulge" and op.pose_name.endswith(" pose") \
         and op.export_pose is True and op.bake_detail is False
-    _cls, op = dialog_of("DBB_OT_export_to_daz", export_pose=False, bake_detail=True, pose_name="Given", shape_key="",
-                         frame_start=3, frame_end=9)
+    _cls, op = dialog_of(module("daz").DBB_OT_export_to_daz, export_pose=False, bake_detail=True, pose_name="Given",
+                         shape_key="", frame_start=3, frame_end=9)
     checks["dialog_keeps_what_the_caller_gave"] = [op.export_pose, op.bake_detail, op.pose_name, op.shape_key,
                                                    op.frame_start, op.frame_end] == [False, True, "Given", "", 3, 9]
-
-
-def dialog_of(op, **values):
-    """An export operator as its dialog is open: filled in by its invoke(), with the caller's `values`."""
-    daz = module("daz")
-    cls = getattr(daz, op)
-
-    class Dialog:
-        def __init__(self):
-            rna = getattr(bpy.ops.export_scene, cls.bl_idname.split(".")[1]).get_rna_type()
-            for p in rna.properties:
-                if p.identifier != "rna_type":
-                    setattr(self, p.identifier, values.get(p.identifier, getattr(p, "default", "")))
-            self.keys, self.figures, self.reports = Items(), Items(), []
-            self.properties = types.SimpleNamespace(is_property_set=lambda k: k in values)
-
-        def report(self, kind, text):
-            self.reports.append([next(iter(kind)), text])
-
-        def __getattr__(self, name):  # the operator's own methods and class attributes
-            own = getattr(cls, name)
-            return types.MethodType(own, self) if callable(own) else own
-
-    class Items(list):  # a collection property
-        def add(self):
-            self.append(types.SimpleNamespace(name="", send=False))
-            return self[-1]
-
-        def clear(self):
-            del self[:]
-
-    context = types.SimpleNamespace(
-        active_object=bpy.context.active_object, scene=bpy.context.scene, preferences=bpy.context.preferences,
-        view_layer=bpy.context.view_layer, selected_objects=[],
-        window_manager=types.SimpleNamespace(invoke_props_dialog=lambda _op, **_k: {"RUNNING_MODAL"}))
-    dialog = Dialog()
-    cls.invoke(dialog, context, None)
-    return cls, dialog
 
 
 class Drawn(Layout):
@@ -376,8 +340,10 @@ def several_keys(tmp, checks, info):
     for i, name in enumerate(("Bulge", "\u5fae\u7b11", "Dent")):
         mesh.shape_key_add(name=name, from_mix=False).points[8].co.z += 0.01 * (i + 1)
     mesh.shape_key_add(name="Still", from_mix=False)
+    keys = mesh.data.shape_keys.key_blocks
+    keys["Bulge"].mute = True
     bpy.context.view_layer.objects.active = mesh
-    mesh.active_shape_key_index = mesh.data.shape_keys.key_blocks.find("Dent")
+    mesh.active_shape_key_index = keys.find("Dent")
     content = os.path.join(tmp, "content-keys")
     os.makedirs(content)
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
@@ -392,23 +358,29 @@ def several_keys(tmp, checks, info):
             info[folder] = [sorted(cls.execute(dialog, bpy.context)), dialog.reports]
         return [a["name"] for a in package.read_package(out).manifest["assets"] if a["type"] == "morph"]
 
-    cls, op = dialog_of("DBB_OT_export_to_daz")
+    cls, op = dialog_of(module("daz").DBB_OT_export_to_daz)
     listed = [(k.name, k.send) for k in op.keys]
     info["listed"] = listed, daz_keys
+    # ticked are those that one click sends (root plan item 147), and it says why another is not
     checks["dialog_lists_what_can_go"] = op.keys_index == 2 and listed == [
-        ("Bulge", False), ("\u5fae\u7b11", False), ("Dent", True)]
+        ("Bulge", False), ("\u5fae\u7b11", True), ("Dent", True)]
     checks["dialog_shows_the_list"] = "keys" in drawn(cls, op)
-    checks["the_active_one_goes"] = sent("keys-active", op, cls) == ["Dent"]
+    checks["dialog_says_what_stays"] = "Not sent, as they are muted: Bulge" in op.layout.labels
+    checks["what_one_click_sends_goes"] = len(sent("keys-active", op, cls)) == 2
     for k in op.keys:
         k.send = k.name != "Dent"
     names = sent("keys-two", op, cls)
     checks["every_ticked_one_goes"] = len(names) == 2 and names[0] == "Bulge" and names[1].startswith("Morph_")
     # one a script names is the ticked one, also in the dialog; none is active: none ticked
-    cls, op = dialog_of("DBB_OT_export_to_daz", shape_key="Bulge")
+    cls, op = dialog_of(module("daz").DBB_OT_export_to_daz, shape_key="Bulge")
     checks["the_callers_key_is_ticked"] = [k.name for k in op.keys if k.send] == ["Bulge"]
     mesh.active_shape_key_index = 0
-    cls, op = dialog_of("DBB_OT_export_to_daz")
+    keys["Bulge"].mute = False
+    cls, op = dialog_of(module("daz").DBB_OT_export_to_daz)
     checks["none_active_none_ticked"] = len(op.keys) == 3 and not any(k.send for k in op.keys)
+    keys["Dent"].points[3].co.x += 0.01
+    cls, op = dialog_of(module("daz").DBB_OT_export_to_daz)
+    checks["a_changed_one_is_ticked"] = [k.name for k in op.keys if k.send] == ["Dent"] and op.keys_index == 2
     checks["a_script_names_several"] = sent("keys-script", keys=[
         {"name": "Bulge", "send": True}, {"name": "Dent", "send": True}]) == ["Bulge", "Dent"]
     checks["a_script_names_one"] = sent("keys-one", shape_key="Bulge") == ["Bulge"]
@@ -422,14 +394,14 @@ def clothing_folded(tmp, checks, info):
     scarf = bpy.data.objects.new("Scarf", me)
     bpy.context.scene.collection.objects.link(scarf)
     bpy.context.view_layer.objects.active = scarf
-    cls, op = dialog_of("DBB_OT_export_clothing")
+    cls, op = dialog_of(module("daz").DBB_OT_export_clothing)
     folded = {"smoothing", "smoothing_type", "smoothing_iterations", "collide", "collision_iterations", "keep_face_groups",
               "projection", "package_dir"}
     closed, opened = drawn(cls, op), drawn(cls, op, True)
     info["clothing_dialog"] = closed, opened
     checks["clothing_advanced_is_folded"] = "closed at first" in closed and not folded & set(closed)
     checks["clothing_advanced_has_it_all"] = folded <= set(opened) and len(closed) + len(folded) == len(opened) \
-        and {"content_type", "content_dir", "save_asset", "send"} <= set(closed)
+        and {"content_type", "content_dir", "save_asset"} <= set(closed)
 
 
 def import_dialog(_tmp, checks, info):
@@ -483,7 +455,7 @@ def folders_folded(tmp, checks, info):
         pass
 
     def seen(op, open_=False, **values):
-        cls, dialog = dialog_of(op, **values)
+        cls, dialog = dialog_of(getattr(module("daz"), op), **values)
         first = drawn(cls, dialog, open_)
         return cls, dialog, first, dialog.layout.labels
 
@@ -492,6 +464,7 @@ def folders_folded(tmp, checks, info):
                      ("DBB_OT_cameras_to_daz", "cameras")):
         closed, opened = seen(op, **good), seen(op, True, **good)
         info[f"folders_{name}"] = closed[2], opened[2]
+        checks[f"{name}_asks_not_whether_to_send"] = "send" not in opened[2]  # root plan item 147
         checks[f"{name}_folders_are_folded"] = not {"content_dir", "package_dir"} & set(closed[2]) \
             and opened[2].index("package_dir") > opened[2].index("closed at first") \
             and ("content_dir" in opened[2]) == (name != "cameras")
@@ -514,6 +487,7 @@ def folders_folded(tmp, checks, info):
     # props are saved nowhere unless asked for
     cls, dialog, shown, _labels = seen("DBB_OT_export_clothing", True, kind="prop", content_dir="",
                                        package_dir=good["package_dir"])
+    checks["prop_asks_not_whether_to_send"] = "send" not in shown
     dialog.save_prop = True
     checks["props_need_it_only_to_be_saved"] = "content_dir" not in shown and "content_dir" in drawn(cls, dialog)
 
@@ -716,7 +690,7 @@ def figure_asked(tmp, checks, info):
 
     def shown():
         bpy.context.view_layer.objects.active = scarf
-        cls, op = dialog_of("DBB_OT_export_clothing", kind="clothing")
+        cls, op = dialog_of(module("daz").DBB_OT_export_clothing, kind="clothing")
         names = drawn(cls, op)
         seen.append([names, op.figure, [i.name for i in op.figures], op.layout.labels])
         return seen[-1]

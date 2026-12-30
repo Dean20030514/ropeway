@@ -15,6 +15,8 @@
 //   Send to Blender asks Blender to update the figure's shape, its materials or both (plan item 100; the request's
 //   options update_figure and update_materials).
 // - Nobody listens: the package is noted for Blender's sidebar (rule M20); a cancelled wait takes the request back.
+// - The export knows when an animation stays here (root plan item 147); the one-click Send to Blender then says so, in a
+//   message box, as nobody listens: Daz's log has it ("MessageBox::... :: Send to Blender"). info.still: how long that took.
 // Self-checking: result.json's ok is the verdict, failed lists the checks that failed.
 // Run: cargo xtask daz-run transfer --script tests\daz\send_dialog.dsa --instance SendDialog --timeout 1200
 (function () {
@@ -149,7 +151,7 @@
         out.info.options = options;
         c.accepted = options.folder === dir + "/dlg/whole" && options.sliders.length === 1 && options.replaceLook
             && !options.poseOnly && !options.slidersOnly && !options.updateFigure && !options.updateMaterials && !options.animation
-            && !options.simulation && !options.simulate && options.send;
+            && !options.simulation && !options.simulate && options.send && !w.send; // root plan item 147: nothing asks that
         const again = dialog.saved(dbb, settings, true);
         c.kept = again.folder === dir + "/dlg/Genesis 9 Pose" && same(again.sliders, options.sliders) && again.poseOnly
             && !again.replaceLook && !again.updateFigure && !again.updateMaterials && !again.simulate;
@@ -255,7 +257,33 @@
             && !new DzFile(link.requestPath(root, "blender", request.id)).exists();
     });
 
+    step("still", function () { // the last: it leaves keys
+        const arm = Scene.findNode("Genesis9").findBone("l_upperarm").getZRotControl();
+        const known = [];
+        function still(name, options) {
+            const o = { folder: dir + "/still/" + name, contentDirs: ["C:/none"] };
+            Object.keys(options).forEach(function (k) { o[k] = options[k]; });
+            const r = dbb.exportPackage(o);
+            known.push([name, r.ok, r.still, !!r.animation, r.timings.still, r.timings.total]);
+            return r.ok && r.still;
+        }
+        function click() {
+            const script = new DzScript();
+            return script.loadFromFile(job.dazScripts + "/Send to Blender.dsa")
+                && script.execute([{ quick: true, mailbox: dir + "/still-mail", exports: dir + "/still", contentDirs: ["C:/none"] }]);
+        }
+        const c = out.checks;
+        c.nothing_moves = still("none", {}) === false && still("none-pose", { poseOnly: true }) === false;
+        out.info.clicks = [click()];
+        arm.setValue(10 * Scene.getTimeStep(), 35);
+        settle();
+        c.an_arm_moves = still("moves", {}) === true && still("moves-pose", { poseOnly: true }) === true;
+        c.sent_with_it = still("animated", { poseOnly: true, animation: true }) === false && known[4][3];
+        out.info.clicks.push(click());
+        out.info.still = known;
+    });
+
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 25 && !out.failed.length;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 28 && !out.failed.length;
     h.finish(util, dir, out);
 })();

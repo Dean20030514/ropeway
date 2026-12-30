@@ -1165,6 +1165,26 @@ def all_curves(id_data):
     return out
 
 
+def changes(id_data, first, last, but=()):
+    """Whether keys that play on `id_data` change anything between the frames `first` and `last`: those of its action and of
+    its NLA strips, without the muted ones and those of `but`, {(data path, array index)} of its own action's."""
+    ad = getattr(id_data, "animation_data", None)
+    if ad is None:
+        return False
+    played = [(ad.action, ad.action_slot, first, last, but)]
+    played += [(s.action, s.action_slot, s.action_frame_start, s.action_frame_end, ())
+               for t in (ad.nla_tracks if ad.use_nla else ()) if not t.mute
+               for s in t.strips if not s.mute and s.frame_start <= last and s.frame_end >= first]
+    for action, slot, start, end, left in played:
+        bag = anim_utils.action_get_channelbag_for_slot(action, slot) if action is not None and slot is not None else None
+        for fc in bag.fcurves if bag else ():
+            if not fc.mute and (fc.data_path, fc.array_index) not in left:
+                at = [fc.evaluate(f) for f in (start, end, *(k.co.x for k in fc.keyframe_points if start < k.co.x < end))]
+                if max(at) - min(at) > 1e-6:
+                    return True
+    return False
+
+
 def _bone_of(data_path):
     return data_path.split('"')[1] if data_path.startswith('pose.bones["') else None
 

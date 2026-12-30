@@ -9,8 +9,8 @@
 2. a package nobody took (rule M20) is offered in the sidebar and imported with its options by one click; not when it is
    older than a day, broken or gone; importing it by hand takes the offer away, importing another package does not; one
    that cannot be imported stays;
-3. the sidebar has "Send with Options..." for figures and cameras, not for a mesh made in Blender (its button opens the
-   dialog anyway), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
+3. the sidebar has "Send with Options..." for figures and cameras, not for a mesh made in Blender that was never sent (its
+   button opens the dialog anyway; test_send_again_synth.py: one that was), and "Add Rigify Control Rig" for a Genesis 9 figure without one;
 4. Add Rigify Control Rig works from the figure's mesh and takes the animation along, unless told not to; a figure
    without keys keeps its pose and the scales of its bones (plan item 90), and one at rest leaves the controls alone;
    when it fails half-way nothing of it stays (plan item 88), and it can be tried again;

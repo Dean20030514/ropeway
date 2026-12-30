@@ -74,20 +74,12 @@
         }
     }
 
-    function linkText(l, opts) {
-        const manual = l && l.kept
+    // what Blender made of the package `l` (send()), and how to take it in by hand when it did not get there. A package
+    // that Blender refused it would refuse again: the reason alone
+    function linkText(l) {
+        const manual = l.kept
             ? "When Blender is ready, click Import Sent Package there (3D View sidebar > Ropeway)."
-            : opts.updateFigure && opts.updateMaterials
-            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Body Shape and Materials, then pick "
-                + "manifest.json."
-            : opts.updateFigure
-            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Body Shape, then pick manifest.json."
-            : opts.updateMaterials
-            ? "In Blender: File > Import > From Daz Studio, choose Update Figures with Materials, then pick manifest.json."
             : "In Blender: File > Import > From Daz Studio, then pick manifest.json.";
-        if (!l) {
-            return manual;
-        }
         const versions = l.otherVersions && l.otherVersions.length
             ? "\nVersions differ (Blender " + l.otherVersions.join(", ") + ", Daz Studio " + dbb.PLUGIN_VERSION
                 + "): close both programs, run ropeway.exe of the newer package and choose 1."
@@ -95,7 +87,7 @@
         if (l.state === "replied") {
             const warnings = l.reply.warnings || [];
             return link.replyText(l.reply) + (warnings.length ? "\nBlender's warnings:\n" + link.warningLines(warnings) : "")
-                + (l.reply.ok ? "" : "\n" + manual) + versions;
+                + versions;
         }
         if (l.state === "not_listening") {
             return "Blender is not listening (3D View sidebar > Ropeway > Listen for Daz Studio).\n" + manual;
@@ -117,7 +109,7 @@
         return "dForce took " + simulation.seconds + " s; its result stays in this scene (Clear Simulation Data removes it)";
     }
 
-    function report(r, opts, more) {
+    function report(r, more) {
         if (!r.ok) {
             MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), TITLE, "&OK", "");
             return;
@@ -159,7 +151,7 @@
             lines.push(ranText(r.simulation));
         }
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
-            + "\n\n" + linkText(r.link, opts)
+            + "\n\n" + linkText(r.link)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         const warnings = link.realWarnings(r);
         if (warnings.length) {
@@ -214,8 +206,8 @@
             poseOnly: !!opts.poseOnly, slidersOnly: !!opts.slidersOnly, asSent: !!opts.asSent, allCameras: !!opts.allCameras,
             allLights: !!opts.allLights, view: !!opts.samePicture,
             contentDirs: opts.contentDirs || null, progress: progress ? progress.at : null });
-        // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
-        if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
+        // from another script: only with send: true (a test must not reach a real Blender)
+        if (result.ok && opts.send === true) {
             result.link = send(result, opts, progress);
         }
         if (result.ok) {
@@ -235,13 +227,16 @@
             + "the scene; Clear Simulation Data removes it" : ": cancelled, nothing was exported"), true);
         return;
     }
+    // what a one-click send did that the user could not see and may want otherwise
+    const hints = [quick && result.still ? "Only this frame went. For the animation: File > Send To > Send to Blender..., "
+        + "Export the animation of the play range" : "", standard].filter(function (t) { return t; });
     if (link.quietSend(result)) {
         result.notes.forEach(function (n) { print(TITLE + ": " + n); }); // for the log
         App.statusLine(TITLE + (along ? " (with " + along + ")" : "") + ": " + link.replyText(result.link.reply) + ". Exported in "
             + (result.timings.total / 1000).toFixed(1) + " s to " + result.folder
             + (result.simulation && result.simulation.ran ? ". " + ranText(result.simulation) : "")
-            + (standard ? ". " + standard : ""), true);
+            + hints.map(function (t) { return ". " + t; }).join(""), true);
         return;
     }
-    report(result, opts, standard);
+    report(result, hints.join("\n"));
 })();

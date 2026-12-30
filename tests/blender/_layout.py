@@ -6,6 +6,8 @@
 
 import types
 
+import bpy
+
 
 class Layout:
     """`drawn`: what was put down, in order: (what, name, text, icon), `what` being "label", "operator" (`name`: its id),
@@ -67,3 +69,39 @@ def drawn(cls, context, unfold=False, **values):
     layout = Layout(unfold)
     cls.draw(types.SimpleNamespace(layout=layout, **values), context)
     return layout
+
+
+def dialog_of(cls, **values):
+    """(cls, an operator of the class `cls` as its dialog is open): filled in by its invoke(), with the caller's `values`."""
+
+    class Dialog:
+        def __init__(self):
+            rna = getattr(bpy.ops.export_scene, cls.bl_idname.split(".")[1]).get_rna_type()
+            for p in rna.properties:
+                if p.identifier != "rna_type":
+                    setattr(self, p.identifier, values.get(p.identifier, getattr(p, "default", "")))
+            self.keys, self.figures, self.reports = Items(), Items(), []
+            self.properties = types.SimpleNamespace(is_property_set=lambda k: k in values)
+
+        def report(self, kind, text):
+            self.reports.append([next(iter(kind)), text])
+
+        def __getattr__(self, name):  # the operator's own methods and class attributes
+            own = getattr(cls, name)
+            return types.MethodType(own, self) if callable(own) else own
+
+    class Items(list):  # a collection property
+        def add(self):
+            self.append(types.SimpleNamespace(name="", send=False))
+            return self[-1]
+
+        def clear(self):
+            del self[:]
+
+    context = types.SimpleNamespace(
+        active_object=bpy.context.active_object, scene=bpy.context.scene, preferences=bpy.context.preferences,
+        view_layer=bpy.context.view_layer, selected_objects=[],
+        window_manager=types.SimpleNamespace(invoke_props_dialog=lambda _op, **_k: {"RUNNING_MODAL"}))
+    dialog = Dialog()
+    cls.invoke(dialog, context, None)
+    return cls, dialog

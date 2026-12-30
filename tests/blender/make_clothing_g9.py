@@ -267,4 +267,5 @@ def main():
         raise RuntimeError(f"failed: {info}")
 
 
-main()
+if __name__ == "__main__":  # send_twice_g9.py takes a garment from here
+    main()

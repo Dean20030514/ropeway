@@ -900,18 +900,33 @@ function setContentType(item, type, warnings) {
     }
 }
 
+// Where in `clothing` the mesh of the garment `name` is saved: `name`, when it was saved before the first of `name`/2,
+// `name`/3 and so on that is not there. Daz Studio goes on showing the mesh it read from a file, whatever is in it by now
+// (measured, tests/daz/sent_twice.dsa), and a scene saved with the older garment keeps that one.
+function freeMeshFolder(clothing, name) {
+    const dir = new DzDir(clothing + name);
+    if (!dir.exists() || !dir.entryList(["*.dsf"], DzDir.Files).length) {
+        return name;
+    }
+    let n = 2;
+    while (new DzDir(clothing + name + "/" + n).exists()) { n++; }
+    return name + "/" + n;
+}
+
 function saveClothing(item, asset, author, warnings) {
     // as File > Save As > Support Asset > Figure/Prop Assets: data/<author>/Clothing/<name>/ and the wearable .duf at
     // saved_path, which fits the item to the selected figure when loaded; <name> is the .duf's (Blender chose one that no
     // other figure's clothing has)
     const cm = App.getContentMgr();
     const itemName = String(asset.saved_path).replace(/^.*\//, "").replace(/\.duf$/i, "");
+    const clothing = asset.content_dir + "/data/" + author + "/Clothing/";
+    const folder = freeMeshFolder(clothing, itemName);
     if (!cm.contentDirectoryIsMapped(asset.content_dir)) {
         warnings.push(asset.name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not find "
             + "the saved clothing's files; add it in Edit > Preferences > Content > Content Directory Manager");
     }
     new DzDir(dbb.folderOf(asset.saved_path)).mkpath(dbb.folderOf(asset.saved_path));
-    const places = [asset.saved_path, asset.content_dir + "/data/" + author + "/Clothing/" + itemName];
+    const places = [asset.saved_path, clothing + folder];
     const stamp = function (path) {
         const f = new DzFileInfo(path);
         return f.exists() ? String(f.lastModified()) : "";
@@ -925,7 +940,7 @@ function saveClothing(item, asset, author, warnings) {
     s.setStringValue("BaseDataPath", asset.content_dir);
     s.setStringValue("VendorName", author);
     s.setStringValue("ProductName", "Clothing");
-    s.setStringValue("ItemName", itemName);
+    s.setStringValue("ItemName", folder);
     const err = filter.doSave(s, asset.saved_path, "");
     const code = err && err.valueOf ? err.valueOf() : err;
     if (code || !new DzFileInfo(asset.saved_path).exists()) {

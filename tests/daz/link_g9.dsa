@@ -209,7 +209,6 @@
                 st.setBoolValue("hd", false);
                 st.setBoolValue("animation", false);
                 st.setBoolValue("simulation", true);
-                st.setBoolValue("send", true);
                 st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
                 const s = new DzScript();
                 if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }

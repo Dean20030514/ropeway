@@ -606,7 +606,10 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   wins, the item's `.dsf` names the other id, and it loads without a mesh ("UV Set definition not found ... Material not
   created"). `DzUVSet.assetId`, an id of our own and saving twice did not help reliably; loading a copy with a new name
   does. Daz gives a UV set a new id (`Blender UVs-0xab87283`) at each save.
-- A file changed at a path already loaded shows the old mesh while an item from it is in the scene.
+- A file changed at a path already loaded shows the old mesh while an item from it is in the scene: a garment saved over its
+  own files and loaded again had the shape of the first time, three times in a row, also 2.5 s later or with other packages
+  in between (root plan item 147, run 20261230-010150-Again). `DzNodeSupportAssetFilter` takes an `ItemName` with a slash:
+  each time in a folder of its own (`<item>/2`) it has the new shape, and undo and redo change the shapes too.
 
 ## Daz: props made in Blender (DS 6.26, Blender 5.2.6 and 5.3.1, root plan item 101, `tests/daz/props.dsa`)
 

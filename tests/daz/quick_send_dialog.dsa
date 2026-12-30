@@ -31,7 +31,6 @@
     st.setBoolValue("activeMorphs", false);
     st.setBoolValue("hd", false);
     st.setBoolValue("animation", false);
-    st.setBoolValue("send", true);
     st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
     out.folderParent = String(st.getStringValue("folderParent", ""));
     dbb.writeText(dir + "/before.json", dbb.asciiJson(out, true));

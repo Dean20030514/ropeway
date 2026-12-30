@@ -1,0 +1,64 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 147, live, step 2 of 2: the two packages of tests/blender/send_twice_g9.py (a garment sent, made wider and
+// sent again with one click) loaded one after the other on Genesis 9 (read only), those of each Blender in a scene of
+// their own and with a content directory of their own, mapped for this session. The garment of the second is in the
+// place of the first, fitted, and wider.
+// Self-checking: result.json's ok is the verdict, its failed lists the checks that failed.
+// Run: cargo xtask daz-run transfer --script tests\daz\sent_twice.dsa --instance SentTwice --job work\sent-twice\job.json --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const step = h.stepper(out, "info");
+
+    function garments() { // of the scene: [{ fitted, wide (cm) }]
+        processEvents();
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!n.getObject() || n.inherits("DzBone") || String(n.getName()) !== job.name) { continue; }
+            const obj = n.getObject();
+            obj.forceCacheUpdate(n, false);
+            const g = obj.getCachedGeom();
+            let low = 1e9, high = -1e9;
+            for (let k = 0; k < g.getNumVertices(); k++) {
+                low = Math.min(low, g.getVertex(k).x);
+                high = Math.max(high, g.getVertex(k).x);
+            }
+            const to = n.getFollowTarget ? n.getFollowTarget() : null;
+            r.push({ fitted: !!to && String(to.getName()) === "Genesis9", wide: high - low });
+        }
+        return r;
+    }
+
+    Object.keys(job.sent).forEach(function (tag) {
+        step("from" + tag, function () {
+            App.getContentMgr().addContentDirectory(job.root + "/" + tag + "/content", false);
+            Scene.clear();
+            processEvents();
+            App.getContentMgr().openFile(G9, false);
+            Scene.selectAllNodes(false);
+            const loads = job.sent[tag].map(function (manifest) {
+                const r = dbbIn.loadOrPutBack({ manifest: manifest, undo: "Load" });
+                return { ok: r.ok, warnings: r.warnings, replaced: r.ok && !!r.clothing[0].replaced, garments: garments() };
+            });
+            const a = loads[0], b = loads[1];
+            out.checks["first" + tag] = a.ok && !a.replaced && a.garments.length === 1 && a.garments[0].fitted;
+            out.checks["second" + tag] = b.ok && b.replaced && b.garments.length === 1 && b.garments[0].fitted;
+            out.checks["wider" + tag] = Math.abs(b.garments[0].wide / a.garments[0].wide - 1.1) < 0.01;
+            return loads;
+        });
+    });
+
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 3 * Object.keys(job.sent).length && !out.failed.length;
+    h.finish(dbb, dir, out);
+})();

@@ -102,7 +102,7 @@ function saved(dbb, settings, poseOnly) {
         allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
         allLights: !poseOnly && settings.getBoolValue("allLights", false),
         poseOnly: poseOnly, slidersOnly: false, asSent: poseOnly, updateFigure: false, updateMaterials: false,
-        samePicture: false, replaceLook: false, send: true }; // whatever the dialog was told: it is what the item is for
+        samePicture: false, replaceLook: false, send: true };
 }
 
 function along(dbb, options) {
@@ -269,9 +269,8 @@ function build(dbb, settings) {
     const morphNames = String(settings.getStringValue("morphs", ""));
     const allCameras = settings.getBoolValue("allCameras", false);
     const allLights = settings.getBoolValue("allLights", false);
-    const sends = settings.getBoolValue("send", true);
     const advanced = checkBox(dlg, "Advanced options (HD detail, cameras, lights, morphs, folder)",
-        settings.getBoolValue("advanced", false) || hd || allCameras || allLights || activeMorphs || !sends
+        settings.getBoolValue("advanced", false) || hd || allCameras || allLights || activeMorphs
             || !!parseList(morphNames).length);
     dlg.addWidget(advanced);
     const more = new DzGroupBox(dlg);
@@ -311,8 +310,6 @@ function build(dbb, settings) {
         const picked = FileDialog.doDirectoryDialog("Package folder", "", folderEdit.text, dlg);
         if (picked) { folderEdit.text = picked; }
     });
-    // the one-click items import right away whatever this says
-    const sendBox = put(checkBox(more, "Import in Blender right away when Blender is listening", sends));
     more.visible = advanced.checked;
     dlg.addWidget(more);
     connect(advanced, "toggled(bool)", function (shown) {
@@ -397,7 +394,6 @@ function build(dbb, settings) {
         const mine = lists === "" ? chosenNow() : own;
         settings.setBoolValue("activeMorphs", mine.active);
         settings.setStringValue("morphs", mine.morphs);
-        settings.setBoolValue("send", sendBox.checked);
         settings.setBoolValue("hd", hdBox.checked);
         settings.setBoolValue("allCameras", camBox.checked);
         settings.setBoolValue("allLights", lightBox.checked);
@@ -428,13 +424,13 @@ function build(dbb, settings) {
             samePicture: picture, allCameras: picture || (camBox.checked && whole), allLights: picture || (lightBox.checked && whole),
             poseOnly: kind === "pose", slidersOnly: slidersOnly, updateFigure: kind === "shape" && updateShape.checked,
             updateMaterials: kind === "shape" && updateMaterials.checked,
-            replaceLook: picture || (lookBox.checked && whole), send: sendBox.checked };
+            replaceLook: picture || (lookBox.checked && whole), send: true };
     }
 
     return { dlg: dlg, accept: accept, follow: follow, widgets: { whole: wholeButton, pose: poseButton, sliders: slidersButton,
         shape: shapeButton, updateShape: updateShape, updateMaterials: updateMaterials, whatText: whatText,
         animation: animBox, dforceBox: dforceBox, dforce: dforceList, dforceText: dforceText, picture: pictureBox, cameras: camBox, lights: lightBox,
-        poseGroups: poseGroups, shapeGroups: shapeGroups, send: sendBox, advanced: advanced, more: more, hd: hdBox,
+        poseGroups: poseGroups, shapeGroups: shapeGroups, advanced: advanced, more: more, hd: hdBox,
         look: lookBox, active: activeBox, morphs: morphEdit, folder: folderEdit } };
 }
 

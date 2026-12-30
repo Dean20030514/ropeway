@@ -133,6 +133,7 @@
 - **第 144 项** AI 工具：中途失败时真的退回原样（曲线、旋转、没打关键帧的数值），驱动器或动画占着的属性不再报成功，贴图按实际用途判断颜色还是数据。全文 `archive/plan-144.md`
 - **第 145 项** 引擎导出：带顶点组的修正形态照权重导出，同名材质分得开，叫 root 的骨骼改名；嵌套太深的 JSON 报错而不是让 Blender 退出；超过 63 字节的形变名照样能动。全文 `archive/plan-145.md`
 - **第 146 项** 安装程序：换掉别的程序的登记前总会存一份并点名，登记没变就不碰文件，dsh 里关掉的服务器更新后仍是关的，只卸一个 Blender 时不忘记其余的，写记录时等杀毒软件放手。全文 `archive/plan-146.md`
+- **第 147 项** 侧栏和对话框少几步：送过的衣服再送不弹对话框，只送了一帧时说一句，「带选项发送...」默认勾上一键会送的，“立即发送”的勾去掉；还修了改过形状的衣服再送、DAZ 仍显示旧网格。全文 `archive/plan-147.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

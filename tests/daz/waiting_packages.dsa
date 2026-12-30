@@ -52,6 +52,14 @@
         }
         return m;
     }
+    function tall(node) { // cm, of its mesh whatever the pose
+        const m = node.getObject().getCurrentShape().getGeometry(), y = [];
+        for (let i = 0; i < m.getNumVertices(); i++) { y.push(m.getVertex(i).y); }
+        return Math.max.apply(null, y) - Math.min.apply(null, y);
+    }
+    function isLonger(b, a) { // b is a's garment 1.3 times as long: the new mesh, not the one Daz read before
+        return Math.abs(b / a - 1.3) < 0.001;
+    }
     function skirts() {
         const r = [];
         for (let i = 0; i < Scene.getNumNodes(); i++) {
@@ -64,12 +72,13 @@
         processEvents();
         const s = skirts();
         return { skirts: s.length, label: s.length ? String(s[0].getLabel()) : null, points: s.length ? points(s[0]) : [],
+            tall: s.length ? tall(s[0]) : 0,
             follows: s.length > 0 && !!s[0].getFollowTarget(), bones: s.length ? s[0].getAllBones().length : 0,
             arm: Scene.findNode("Genesis9").findBone(job.bones[0].bone).getZRotControl().getValue(),
             undo: UndoStack.getNumUndoItems() };
     }
     function told(s, reference) { // for result.json
-        return { skirts: s.skirts, label: s.label, far: s.skirts ? far(s.points, reference) : null, follows: s.follows,
+        return { skirts: s.skirts, label: s.label, tall: s.tall, far: s.skirts ? far(s.points, reference) : null, follows: s.follows,
             bones: s.bones, arm: s.arm, undo: s.undo };
     }
     function scene() {
@@ -153,10 +162,10 @@
         c.and_the_pose = Math.abs(loaded.arm - job.bones[0].rotation[2]) < 0.01;
         const differ = u1.skirts === 1 ? far(u1.points, loaded.points) : 0;
         c.undo_brings_the_older_one_back = u1.skirts === 1 && u1.follows && u1.bones === loaded.bones && differ > 5
-            && u1.arm === loaded.arm;
+            && isLonger(loaded.tall, u1.tall) && u1.arm === loaded.arm;
         c.undo_the_pose = u2.skirts === 1 && Math.abs(u2.arm) < 0.01;
         c.undo_the_first_garment = u3.skirts === 0 && u3.undo === 0;
-        c.redo_all = r1.skirts === 1 && far(r1.points, u2.points) < FAR && r2.skirts === 1
+        c.redo_all = isLonger(r3.tall, r1.tall) && r1.skirts === 1 && far(r1.points, u2.points) < FAR && r2.skirts === 1
             && far(r2.points, u1.points) < FAR && r3.skirts === 1 && far(r3.points, loaded.points) < FAR && r3.undo === 3;
         link.offers(box).forEach(function (o) { link.claim(o.path); });
         return { waits: waits, replies: replies.map(link.replyText), differ: differ,
@@ -170,7 +179,7 @@
         const two = now();
         const back = undo();
         out.checks.unsaved_replaced = !first.clothing[0].replaced && again.clothing[0].replaced && one.skirts === 1
-            && two.skirts === 1 && far(one.points, two.points) > 5;
+            && two.skirts === 1 && isLonger(two.tall, one.tall);
         // the fit is not recorded: undo brings the older one back beside the new one
         out.checks.unsaved_undo_keeps_both = back.skirts === 2;
         return { one: told(one, one.points), two: told(two, one.points), back: told(back, one.points) };
@@ -305,10 +314,10 @@
                     n.getZRotControl()].map(function (c) { return c.getNumKeys(); }).join();
             }).join(" ");
         }
-        const before = state(), hadKeys = keys();
+        const before = state(), hadKeys = keys(), was = tall(old);
         const t = Date.now();
         const r = load(pack("clothing", saved(longer(1.3))));
-        const ms = Date.now() - t, after = state();
+        const ms = Date.now() - t, after = state(), is = tall(skirts()[0]);
         UndoStack.undo();
         const undone = state();
         UndoStack.redo();
@@ -321,6 +330,7 @@
         c.locks_limits_and_keys_stay = things.Pin.getXPosControl().isLocked() && x.isClamped()
             && keys() === hadKeys;
         c.nothing_to_say_of_them = r.warnings.length === 0;
+        c.hung_on_the_new_shape = isLonger(is, was);
         c.hung_undone = same(before, undone) && undone.skirt === before.skirt && undone.left === before.left && undone.undo === 0;
         c.hung_redone = same(after, redone) && redone.skirt === after.skirt && redone.left === after.left;
         c.hung_undone_again = same(before, again) && again.left === before.left;
@@ -330,6 +340,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 19 && out.failed.length === 0;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 20 && out.failed.length === 0;
     h.finish(dbb, dir, out);
 })();

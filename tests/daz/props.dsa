@@ -9,7 +9,7 @@
 //   loaded      with an object of one of the names in the scene, at a frame in the middle of the timeline: one undo step,
 //               which takes everything away again, and redo brings back;
 //   moved       negative control: a prop moved by 0.002 cm is seen;
-//   again       loaded a second time: others, the first stay;
+//   again       loaded a second time: these, the first are gone (root plan item 149, props_again.dsa);
 //   reopened    the scene saved, the package's scene files taken away, the scene opened again;
 //   library     the props saved into the (temporary) content directory, opened from there in an empty scene.
 // No Daz content is used.
@@ -21,11 +21,11 @@
     const job = h.readJob(dir);
     const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const lib = require(job.repoRoot + "/tests/daz/props_lib.js");
     const dbb = require(job.dazScripts + "/dbb_export.js");
     const dbbIn = require(job.dazScripts + "/dbb_import.js");
     const out = { ok: false, timings: {}, tags: {}, errors: {} };
     const step = h.stepper(out);
-    const LIMIT_CM = 0.001;
 
     function settle() { for (let i = 0; i < 3; i++) { processEvents(); } }
     function nodes() {
@@ -40,95 +40,7 @@
     }
     function added(known) { return nodes().filter(function (n) { return !known[String(n.elementID)]; }); }
     function clear() { Scene.clear(); settle(); }
-
-    // What a node shows, compared with what Blender said of it.
-    function look(node, want, materials) {
-        const o = node.getObject();
-        o.forceCacheUpdate(node, false);
-        const cached = o.getCachedGeom(), shape = o.getCurrentShape(), mesh = shape.getGeometry();
-        const r = { label: String(node.getLabel()), name: String(node.getName()), vertices: mesh.getNumVertices(),
-            faces: mesh.getNumFacets(), problems: [] };
-        const bad = function (what) { if (r.problems.length < 6) { r.problems.push(what); } };
-        if (r.vertices !== want.vertices.length || r.faces !== want.faces.length) {
-            bad("other numbers of vertices or faces");
-            return r;
-        }
-        r.cm = 0;
-        for (let i = 0; i < r.vertices; i++) {
-            const v = cached.getVertex(i), w = want.vertices[i];
-            r.cm = Math.max(r.cm, Math.abs(v.x - w[0]), Math.abs(v.y - w[1]), Math.abs(v.z - w[2]));
-        }
-        const at = node.getWSPos(); // of its origin, the point it turns about
-        r.origin_cm = Math.max(Math.abs(at.x - want.origin[0]), Math.abs(at.y - want.origin[1]), Math.abs(at.z - want.origin[2]));
-        const scale = node.getWSScale();
-        r.scale = [scale.m11, scale.m22, scale.m33].map(function (x) { return Math.round(x * 1e6) / 1e6; });
-        const parent = node.getNodeParent();
-        r.parent = parent ? String(parent.getLabel()) : null;
-        const uvs = mesh.getUVs();
-        r.uv = 0;
-        for (let i = 0; i < r.faces; i++) {
-            const f = mesh.getFacet(i), w = want.faces[i];
-            const quad = f.vertIdx4 >= 0 && f.vertIdx4 !== f.vertIdx3;
-            let corners = [[f.vertIdx1, f.uvwIdx1], [f.vertIdx2, f.uvwIdx2], [f.vertIdx3, f.uvwIdx3]]
-                .concat(quad ? [[f.vertIdx4, f.uvwIdx4]] : []);
-            let first = 0;
-            corners.forEach(function (c, k) { if (c[0] < corners[first][0]) { first = k; } });
-            corners = corners.slice(first).concat(corners.slice(0, first));
-            if (corners.map(function (c) { return c[0]; }).join() !== w.map(function (c) { return c[0]; }).join()) {
-                bad("face " + i + " goes " + corners.join(" ") + " instead of " + w.join(" "));
-                continue;
-            }
-            corners.forEach(function (c, k) {
-                const p = uvs.getPnt2Vec(c[1]);
-                r.uv = Math.max(r.uv, Math.abs(p.x - w[k][1]), Math.abs(p.y - w[k][2]));
-            });
-            const surface = String(shape.getMaterial(f.materialIndex).getName());
-            if (surface !== want.materials[i]) { bad("face " + i + " is " + surface + " instead of " + want.materials[i]); }
-        }
-        r.surfaces = {};
-        for (let i = 0; i < shape.getNumMaterials(); i++) {
-            const m = shape.getMaterial(i), is = {}, should = materials[String(m.getName())];
-            iray.propsOf(m).forEach(function (p) {
-                const key = String(p.getName());
-                if (!should || (should[key] === undefined && !(should.picture && should.picture[0] === key))) { return; }
-                const c = p.inherits("DzColorProperty") ? p.getColorValue() : null;
-                is[key] = c ? [c.red, c.green, c.blue] : p.getValue();
-                const map = p.getMapValue ? p.getMapValue() : null;
-                const file = map ? String(map.getFilename()).replace(/\\/g, "/") : "";
-                if (file) { is[key + " picture"] = file; }
-                if (should[key] !== undefined && [].concat(should[key]).some(function (x, j) {
-                    return Math.abs(x - [].concat(is[key])[j]) > (c ? 1.01 : 1e-5);
-                })) { bad(m.getName() + " " + key + " is " + is[key] + " instead of " + should[key]); }
-                if (should.picture && should.picture[0] === key
-                    && !(file.indexOf(should.picture[1]) >= 0 && new DzFileInfo(file).exists())) {
-                    bad(m.getName() + " " + key + " shows " + (file || "no picture"));
-                }
-            });
-            Object.keys(should || {}).forEach(function (key) {
-                if (is[key === "picture" ? should.picture[0] : key] === undefined) { bad(m.getName() + " has no " + key); }
-            });
-            r.surfaces[String(m.getName())] = { values: is, shader: String(m.className()) };
-        }
-        if (r.cm > LIMIT_CM) { bad("a vertex is " + r.cm + " cm off"); }
-        if (r.origin_cm > LIMIT_CM) { bad("its origin is " + r.origin_cm + " cm off"); }
-        if (r.uv > 1e-5) { bad("a UV is " + r.uv + " off"); }
-        if (r.parent !== want.parent) { bad("it is in " + r.parent + " instead of " + want.parent); }
-        return r;
-    }
-    // Daz calls a second one of a label "<label> (2)".
-    // Of the props among `list`: { ok, cm (the worst), props: [look()] }.
-    function compare(list, exp) {
-        const r = { ok: true, cm: 0, uv: 0, props: [] };
-        Object.keys(exp.props).forEach(function (label) {
-            const n = list.filter(function (x) { return x.getObject() && String(x.getLabel()).replace(/ \(\d+\)$/, "") === label; })[0];
-            const one = n ? look(n, exp.props[label], exp.materials) : { label: label, problems: ["missing"] };
-            r.props.push(one);
-            r.ok = r.ok && !one.problems.length;
-            r.cm = Math.max(r.cm, one.cm || 0, one.origin_cm || 0);
-            r.uv = Math.max(r.uv, one.uv || 0);
-        });
-        return r;
-    }
+    function compare(list, exp) { return lib.compare(list, exp, iray); }
 
     job.tags.forEach(function (tag) {
         const r = { };
@@ -181,8 +93,8 @@
         step(tag + "_again", function () {
             const first = ids();
             r.again = load("pkg", "again");
-            r.again.labels = added(first).map(function (n) { return [String(n.getName()), String(n.getLabel())]; });
-            r.first_after_again = compare(nodes().filter(function (n) { return first[String(n.elementID)] && !known[String(n.elementID)]; }), exp).ok;
+            r.again.added = added(first).length;
+            r.again.is = compare(added(known), exp);
         });
         step(tag + "_reopened", function () {
             clear();
@@ -217,7 +129,8 @@
         });
         clear();
         r.ok = !!(r.load && r.load.ok && r.loaded && r.loaded.ok && r.redone && r.redone.ok && r.after_undo.left.length === 0
-            && r.moved && r.moved.length === 1 && r.moved[0][0] === "Knob" && r.again.ok && r.first_after_again
+            && r.moved && r.moved.length === 1 && r.moved[0][0] === "Knob" && r.again.ok && r.again.is.ok
+            && r.again.added === 5 && added(known).length === 0
             && r.hidden && r.reopened && r.reopened.ok && r.library && r.library.ok);
     });
     out.ok = h.noErrors(out) && job.tags.length > 0 && job.tags.every(function (t) { return out.tags[t].ok; });

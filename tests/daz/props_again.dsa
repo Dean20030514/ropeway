@@ -1,0 +1,303 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 149 acceptance, step 2 of 2 (step 1: tests/blender/make_props.py): five props of Blender's (a crate, a lid
+// on it, a knob on that, a post on the crate, a stool) sent, changed in Daz Studio, then sent again after changes in Blender
+// (moved, turned, another shape, another roughness). Per Blender version and case: how many there are, where they stand, and
+// that one undo brings the older ones back as they were and redo the new ones:
+//   untouched   everything is Blender's;
+//   moved       the crate moved, turned, keyed, its Y locked in Daz Studio: it stays there; its lid, post and the stool are
+//               Blender's; moved_thrice: a third time too;
+//   hand        the stool hung on a hand of Genesis 9 (read from the user's library), then the arm raised: it stays in the hand;
+//               hung_on_a_hand_only: nothing moved after that: it hangs on the hand, where Blender has it;
+//   hung        a lamp (keyed) and an instance hang on and show the lid: both turn to the new one;
+//   copied      the crate copied with all on it: those are added with a warning, the stool is replaced;
+//   renamed     the crate's label from Daz Studio stays;
+//   reopened    the scene saved and opened in between: the same as untouched;
+//   forgotten   negative control: without the notes everything comes a second time.
+// Run: cargo xtask daz-run transfer --script tests\daz\props_again.dsa --instance PropsAgain --job work\props\job.json
+//   --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const lib = require(job.repoRoot + "/tests/daz/props_lib.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const dbbIn = require(job.dazScripts + "/dbb_import.js");
+    const G9_BASE = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, timings: {}, tags: {}, errors: {} };
+    const step = h.stepper(out);
+    const NOTE = "RopewayProp";
+    const FAR = 0.001; // cm, or one of the numbers of a matrix
+
+    function settle() { for (let i = 0; i < 3; i++) { processEvents(); } }
+    function nodes() { // but for the figure's bones and what it wears
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!n.inherits("DzBone") && !n.inherits("DzFigure")) { r.push(n); }
+        }
+        return r;
+    }
+    function rows(n) {
+        const m = n.getWSTransform();
+        return [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34];
+    }
+    function named(label) {
+        const all = nodes().filter(function (n) { return String(n.getLabel()) === label; });
+        if (all.length !== 1) { throw new Error(all.length + " nodes are called " + label); }
+        return all[0];
+    }
+    function apart(a, b) { return Math.max.apply(null, a.map(function (v, i) { return Math.abs(v - b[i]); })); }
+    // every node: its id, label, parent, place at three frames, keys and locks of Y
+    function state() {
+        const now = Scene.getTime(), r = nodes().map(function (n) {
+            const p = n.getNodeParent();
+            return { id: n.elementID, label: String(n.getLabel()), on: p ? p.elementID : null, note: !!n.findDataItem(NOTE),
+                keys: n.getXPosControl().getNumKeys(), locked: n.getYPosControl().isLocked(), at: [] };
+        });
+        [0, 5, 10].forEach(function (f) {
+            Scene.setTime(f * Scene.getTimeStep());
+            settle();
+            nodes().forEach(function (n, i) { r[i].at = r[i].at.concat(rows(n)); });
+        });
+        Scene.setTime(now);
+        settle();
+        return r.sort(function (a, b) { return a.id - b.id; });
+    }
+    function one(label) { return state().filter(function (n) { return n.label === label; })[0]; }
+    function own(label) { // its ten transform channels
+        const n = named(label);
+        return ["XPos", "YPos", "ZPos", "XRot", "YRot", "ZRot", "XScale", "YScale", "ZScale", "Scale"].map(function (c) {
+            return n["get" + c + "Control"]().getRawValue(); });
+    }
+    function roughness(label) {
+        const shape = named(label).getObject().getCurrentShape();
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            if (String(shape.getMaterial(i).getName()) === "Wood") {
+                return Math.round(iray.propsOf(shape.getMaterial(i)).filter(function (p) {
+                    return String(p.getName()) === "Glossy Roughness"; })[0].getValue() * 1e6) / 1e6;
+            }
+        }
+        return null;
+    }
+    function sameState(a, b) {
+        return a.length === b.length && a.every(function (x, i) {
+            const y = b[i];
+            return x.id === y.id && x.label === y.label && x.on === y.on && x.note === y.note && x.keys === y.keys
+                && x.locked === y.locked && apart(x.at, y.at) <= FAR;
+        });
+    }
+
+    job.tags.forEach(function (tag) {
+        const exp = g9.readJson(job.root + "/" + tag + "/expected.json");
+        const materials = JSON.parse(JSON.stringify(exp.materials));
+        materials.Wood["Glossy Roughness"] = exp.later_roughness;
+        const later = { props: exp.later, materials: materials };
+        const cases = out.tags[tag] = {};
+        const load = function (which) {
+            const r = dbbIn.loadOrPutBack({ manifest: exp.packages[which], undo: "Load props" });
+            settle();
+            if (!r.ok) { throw new Error(r.failures.join("; ")); }
+            return { props: r.props.map(function (p) { return [p.label, p.parent, p.replaced, p.stays]; }), warnings: r.warnings };
+        };
+        // those named, as Blender has them after the changes, whatever they hang on
+        const isLater = function (labels, parents) {
+            const want = { props: {}, materials: materials };
+            labels.forEach(function (l) {
+                want.props[l] = Object.assign({}, exp.later[l], parents && parents[l] ? { parent: parents[l] } : {});
+            });
+            const c = lib.compare(nodes(), want, iray);
+            return c.ok ? true : c.props.filter(function (p) { return p.problems.length; })
+                .map(function (p) { return [p.label, p.problems]; });
+        };
+        const ALL = Object.keys(exp.later);
+        const local = {}; // label -> its ten channels when nothing was changed in Daz Studio
+        // the first load, `change` in Daz Studio, the second, what `look` finds, undo, redo
+        const run = function (name, change, look) {
+            step(tag + "_" + name, function () {
+                Scene.clear();
+                settle();
+                Scene.setAnimRange(new DzTimeRange(0, 10 * Scene.getTimeStep()));
+                Scene.setPlayRange(new DzTimeRange(0, 10 * Scene.getTimeStep()));
+                Scene.setTime(0);
+                const r = cases[name] = { checks: {} };
+                r.first = load("pkg");
+                r.checks.first_are_new = r.first.warnings.length === 0 && r.first.props.every(function (p) { return !p[2]; });
+                const kept = change ? change() : null;
+                settle();
+                clearUndoStack();
+                const before = state();
+                r.second = load("later");
+                r.checks.one_undo_step = UndoStack.getNumUndoItems() === 1;
+                look(r, kept, before);
+                const after = state();
+                r.count = [before.length, after.length];
+                UndoStack.undo();
+                settle();
+                r.checks.undo = sameState(state(), before);
+                UndoStack.redo();
+                settle();
+                r.checks.redo = sameState(state(), after);
+                r.ok = Object.keys(r.checks).every(function (k) { return r.checks[k] === true; });
+            });
+        };
+        const counted = function (r, before, n) { r.checks.count = nodes().length === before.length + (n || 0); };
+        const replaced = function (r, stays) {
+            r.checks.replaced = r.second.warnings.length === 0 && r.second.props.length === 5 && r.second.props.every(function (p) {
+                return p[2] && p[3] === (stays.indexOf(p[0]) >= 0); });
+        };
+
+        run("untouched", null, function (r, _kept, before) {
+            counted(r, before);
+            replaced(r, []);
+            r.checks.as_blender_has_it = isLater(ALL);
+            const ids = before.map(function (n) { return n.id; });
+            r.checks.new_nodes = nodes().every(function (n) { return ids.indexOf(n.elementID) < 0; });
+            ALL.forEach(function (l) { local[l] = own(l); });
+        });
+        run("moved", function () {
+            const c = named("Crate");
+            c.setWSTransform(new DzVec3(60, 5, -40), new DzQuat(0.1, 0.2, 0.3, 0.927), new DzMatrix3(true));
+            c.getXPosControl().setValue(10 * Scene.getTimeStep(), 90);
+            c.getYPosControl().lock(true);
+            settle();
+            return one("Crate");
+        }, function (r, kept, before) {
+            const there = function () {
+                const n = one("Crate");
+                return apart(n.at, kept.at) <= FAR && n.keys === kept.keys && n.keys === 2 && n.locked && n.id !== kept.id;
+            };
+            counted(r, before);
+            replaced(r, ["Crate"]);
+            r.checks.the_crate_stays = there();
+            r.checks.its_shape_is_new = named("Crate").getObject().getCurrentShape().getGeometry().getNumVertices()
+                === exp.later.Crate.vertices.length && roughness("Crate") === exp.later_roughness;
+            r.checks.the_stool_is_blenders = isLater(["Stool"]);
+            r.checks.what_is_on_it_is_blenders = apart(own("Lid.001"), local["Lid.001"]) <= FAR
+                && apart(own("Post"), local.Post) <= FAR;
+        });
+        run("moved_thrice", function () {
+            named("Crate").getXPosControl().setValue(123);
+            settle();
+            load("later");
+            return one("Crate");
+        }, function (r, kept, before) { // Blender's place of the second time is not taken for the user's
+            counted(r, before);
+            replaced(r, ["Crate"]);
+            r.checks.the_crate_stays = apart(one("Crate").at, kept.at) <= FAR;
+        });
+        let figure = null;
+        const hand = function (raise) {
+            const known = {};
+            for (let i = 0; i < Scene.getNumNodes(); i++) { known[Scene.getNode(i).elementID] = true; }
+            Scene.selectAllNodes(false);
+            App.getContentMgr().openFile(G9_BASE, true);
+            settle();
+            figure = Scene.getSkeletonList().filter(function (s) { return !known[s.elementID] && !s.getFollowTarget(); })[0];
+            const palm = figure.findBone("r_hand");
+            if (palm.addNodeChild(named("Stool"), true) !== 0) { throw new Error("the stool does not hang on the hand"); }
+            settle();
+            if (raise) { figure.findBone("r_upperarm").getZRotControl().setValue(-40); }
+            settle();
+            return one("Stool");
+        };
+        const inHand = function () {
+            const p = named("Stool").getNodeParent();
+            return !!p && String(p.getName()) === "r_hand";
+        };
+        run("hand", function () { return hand(true); }, function (r, kept, before) {
+            counted(r, before);
+            replaced(r, ["Stool"]);
+            r.checks.in_the_hand = inHand() && apart(one("Stool").at, kept.at) <= FAR;
+            r.checks.the_others_are_blenders = isLater(ALL.filter(function (l) { return l !== "Stool"; }));
+        });
+        run("hung_on_a_hand_only", function () { return hand(false); }, function (r, kept, before) {
+            counted(r, before);
+            replaced(r, []);
+            r.checks.in_the_hand = inHand();
+            r.checks.as_blender_has_it = isLater(ALL, { Stool: String(figure.findBone("r_hand").getLabel()) });
+        });
+        run("hung", function () {
+            const lid = named("Lid.001"), lamp = new DzNode(), ghost = new DzInstanceNode();
+            lamp.setLabel("Lamp");
+            Scene.addNode(lamp);
+            lamp.setWSTransform(new DzVec3(10, 150, 20), new DzQuat(0.1, 0.2, 0.3, 0.927), new DzMatrix3(true));
+            lid.addNodeChild(lamp, true);
+            lamp.getXPosControl().setValue(10 * Scene.getTimeStep(), 33);
+            ghost.setLabel("Ghost");
+            Scene.addNode(ghost);
+            ghost.getTargetControl().setValue(lid);
+            settle();
+            return { lamp: own("Lamp"), id: lamp.elementID, ghost: ghost, lid: lid.elementID };
+        }, function (r, kept, before) {
+            counted(r, before);
+            replaced(r, []);
+            const lid = named("Lid.001"), lamp = named("Lamp");
+            r.checks.the_lamp_is_on_the_lid = lamp.elementID === kept.id && lamp.getNodeParent().elementID === lid.elementID
+                && lid.elementID !== kept.lid && apart(own("Lamp"), kept.lamp) <= FAR && lamp.getXPosControl().getNumKeys() === 2;
+            r.checks.the_instance_shows_the_lid = kept.ghost.getTarget().elementID === lid.elementID;
+            r.checks.as_blender_has_it = isLater(ALL);
+        });
+        run("copied", function () {
+            const crate = named("Crate");
+            Scene.selectAllNodes(false);
+            crate.select(true);
+            Scene.setPrimarySelection(crate);
+            settle();
+            MainWindow.getActionMgr().findAction("DzDuplicateNodeHierarchyAction").trigger();
+            settle();
+            return nodes().filter(function (n) { return n.findDataItem(NOTE); }).length;
+        }, function (r, kept, before) {
+            r.checks.the_copies_have_notes = kept === 9;
+            counted(r, before, 4);
+            r.checks.said = r.second.warnings.length === 4 && r.second.warnings.every(function (w) {
+                return /: the scene has 2 of it, copied in Daz Studio; they stay as they are, and the one that came is another/.test(w);
+            });
+            r.checks.the_stool_is_blenders = isLater(["Stool"]) && r.second.props.filter(function (p) { return p[2]; }).length === 1;
+            const there = state();
+            r.checks.the_copies_stay = before.filter(function (n) { return n.label !== "Stool"; }).every(function (n) {
+                return there.some(function (m) { return m.id === n.id && m.label === n.label && apart(m.at, n.at) <= FAR; });
+            });
+        });
+        run("renamed", function () { named("Crate").setLabel("My box"); }, function (r, _kept, before) {
+            counted(r, before);
+            replaced(r, []);
+            r.checks.the_name_stays = r.second.props[0][0] === "My box" && named("My box").getNumNodeChildren() === 2;
+            r.checks.as_blender_has_it = isLater(["Stool", "Lid.001", "Post", "Knob"], { "Lid.001": "My box", Post: "My box" });
+        });
+        run("reopened", function () {
+            const file = dir + "/again-" + tag + ".duf";
+            const error = String(Scene.saveScene(file));
+            Scene.clear();
+            settle();
+            App.getContentMgr().openFile(file, false);
+            settle();
+            return error;
+        }, function (r, kept, before) {
+            r.saved = kept;
+            counted(r, before);
+            replaced(r, []);
+            r.checks.as_blender_has_it = isLater(ALL);
+        });
+        run("forgotten", function () {
+            nodes().forEach(function (n) {
+                const note = n.findDataItem(NOTE);
+                if (note) { n.deleteDataItem(note); }
+            });
+        }, function (r, _kept, before) {
+            counted(r, before, 5);
+            r.checks.said = r.second.warnings.length === 5 && r.second.props.every(function (p) { return !p[2]; });
+        });
+        Scene.clear();
+        settle();
+    });
+    out.ok = h.noErrors(out) && job.tags.length > 0 && job.tags.every(function (t) {
+        return Object.keys(out.tags[t]).length === 10 && Object.keys(out.tags[t]).every(function (k) { return out.tags[t][k].ok; });
+    });
+    h.finish(dbb, dir, out);
+})();

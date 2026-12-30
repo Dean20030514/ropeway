@@ -1141,7 +1141,12 @@ function moveOver(old, item, warnings) {
                 + " cm from where it was (locked or limited channels?)");
         }
     });
-    // what is fitted to it, instances of it, what keeps off it: a node property each
+    pointAt(own, theirs, spot);
+}
+
+// What points at one of `own` (elementKey -> node), which go, points at spot(it): what is fitted to it, instances of it,
+// what keeps off it, a node property each. Not that of the nodes themselves, nor of `theirs`, which take their places.
+function pointAt(own, theirs, spot) {
     const turn = function (element) {
         for (let i = 0; i < element.getNumProperties(); i++) {
             const p = element.getProperty(i);
@@ -1213,14 +1218,162 @@ function loadClothing(fig, asset, warnings) {
     return fitted.info;
 }
 
-// ---------------------------------------------------------------- props (plan item 101, spec/FORMAT.md "Props")
+// ---------------------------------------------------------------- props (plan items 101 and 149, spec/FORMAT.md "Props")
 
-function loadProps(path, assets, warnings) {
+// A data item on a prop, saved with the scene: `owner`, which of Blender's objects it is; `sent` and `label`, its name there
+// and the label it got; `parent`, the owner of what it hung on ("" for nothing, "other" for something of the user's);
+// `place` and `world`, JSON, its channels and its place in the world when Blender put it there the last time.
+const PROP_NOTE = "RopewayProp";
+const MOVED = 0.001; // cm, degrees, or one of the numbers of a scale or a matrix
+
+function propNote(node) {
+    const note = node ? node.findDataItem(PROP_NOTE) : null;
+    if (!note) {
+        return null;
+    }
+    const s = note.getSettings();
+    const text = function (k) { return String(s.getStringValue(k, "")); };
+    return { owner: text("owner"), sent: text("sent"), label: text("label"), parent: text("parent"),
+        place: JSON.parse(text("place")), world: JSON.parse(text("world")) };
+}
+
+// The props in the scene by the object of Blender's they are ("=" + owner -> nodes): more than one when the user copied it.
+function sentProps() {
+    const by = {};
+    sceneNodes().forEach(function (n) {
+        const note = n.inherits("DzBone") ? null : propNote(n);
+        if (note) {
+            (by["=" + note.owner] = by["=" + note.owner] || []).push(n);
+        }
+    });
+    return by;
+}
+
+function placeChannels(node) {
+    return [node.getXPosControl(), node.getYPosControl(), node.getZPosControl(), node.getXRotControl(), node.getYRotControl(),
+        node.getZRotControl(), node.getXScaleControl(), node.getYScaleControl(), node.getZScaleControl(), node.getScaleControl()];
+}
+
+function placeOf(node) {
+    return placeChannels(node).map(function (c) { return c.getRawValue(); });
+}
+
+function worldOf(node) {
+    const m = node.getWSTransform();
+    return [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34];
+}
+
+function near(a, b) {
+    return a.every(function (v, i) { return Math.abs(v - b[i]) <= MOVED; });
+}
+
+// The owner of what `node` hangs on, as a note says it.
+function hangsOn(node) {
+    const up = node.getNodeParent();
+    const note = propNote(up);
+    return !up ? "" : note ? note.owner : "other";
+}
+
+// `pairs` ([{ node, old, asset }]) are props just merged and the ones in the scene, sent before, whose places they take
+// (root plan item 149): where the user moved the old one in Daz Studio, keyed or locked it, the new one stands there, else
+// where Blender has it. What the user hung it on, hung on it, and its name stay. `owners` ("=" + owner) are in the package.
+// Sets each pair's `stays`: whether Daz Studio's place counts.
+function takePlaces(pairs, owners) {
+    const own = {}, theirs = {}, heir = {};
+    pairs.forEach(function (p) {
+        own[elementKey(p.old)] = p.old;
+        theirs[elementKey(p.node)] = true;
+        heir[elementKey(p.old)] = p.node;
+    });
+    const spot = function (n) { return heir[elementKey(n)] || n; };
+    const below = function (n, top) { // whether `n` is `top` or hangs from it
+        for (let up = n; up; up = up.getNodeParent()) {
+            if (elementKey(up) === elementKey(top)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    pairs.forEach(function (p) {
+        const was = propNote(p.old), up = p.old.getNodeParent(), on = hangsOn(p.old);
+        const same = on === was.parent && on !== "other";
+        const pinned = placeChannels(p.old).some(function (c) { return c.isLocked() || animatedProp(c); });
+        const stands = near(worldOf(p.old), was.world);
+        // sent without its parent, which is not in the package either: it goes on hanging there
+        const alone = same && !!up && !p.node.getNodeParent() && !owners["=" + on];
+        p.was = was;
+        p.up = up ? spot(up) : null;
+        const turned = !!up && below(p.up, p.node); // what it hangs on in Daz Studio hangs from it now: as Blender has them
+        p.stays = !turned && (pinned || (same ? !near(placeOf(p.old), was.place) || (alone && !stands) : !stands));
+        p.asSent = turned || (same && !alone && !p.stays);
+        p.depth = 0;
+        for (let n = up; n; n = n.getNodeParent()) {
+            p.depth++;
+        }
+    });
+    const change = function (p, inPlace) { // never straight from one parent to another
+        const from = p.node.getNodeParent();
+        if (from) {
+            from.removeNodeChild(p.node, inPlace);
+        }
+        if (p.up) { // Daz Studio refuses one that hangs from the node itself
+            p.up.addNodeChild(p.node, inPlace);
+        }
+    };
+    // first those that stand where Blender has them, while the others still do too
+    pairs.filter(function (p) { return !p.asSent && !p.stays; }).forEach(function (p) { change(p, true); });
+    pairs.filter(function (p) { return p.stays; }).forEach(function (p) {
+        change(p, false);
+        const from = placeChannels(p.old);
+        placeChannels(p.node).forEach(function (c, i) {
+            c.copyFrom(from[i]); // keys and limits too, not the lock (platform-facts.md "Daz: parenting")
+            c.lock(from[i].isLocked());
+        });
+    });
+    pairs.forEach(function (p) {
+        p.old.getNodeChildren(false).forEach(function (n) {
+            if (!own[elementKey(n)] && !theirs[elementKey(n)]) {
+                p.old.removeNodeChild(n, false);
+                p.node.addNodeChild(n, false);
+            }
+        });
+    });
+    pointAt(own, theirs, spot);
+    pairs.slice().sort(function (a, b) { return b.depth - a.depth; }).forEach(function (p) { // removing one takes its children
+        const label = String(p.old.getLabel());
+        const renamed = label !== p.was.label; // in Daz Studio
+        Scene.removeNode(p.old);
+        if (renamed || p.asset.target_label === p.was.sent) {
+            p.node.setLabel(label);
+        }
+        p.renamed = renamed;
+    });
+}
+
+// Notes on `node` which of Blender's objects it is, and what tells the next time what the user changed since: what the user
+// moved or renamed (`pair` of takePlaces) keeps the note it had.
+function noteProp(node, asset, pair) {
+    const kept = pair ? pair.was : null;
+    const note = new DzSimpleElementData(PROP_NOTE, true);
+    const s = note.getSettings();
+    const stays = !!kept && pair.stays, renamed = !!kept && pair.renamed;
+    s.setStringValue("owner", asset.owner);
+    s.setStringValue("sent", renamed ? kept.sent : asset.target_label);
+    s.setStringValue("label", renamed ? kept.label : String(node.getLabel()));
+    s.setStringValue("parent", stays ? kept.parent : hangsOn(node));
+    s.setStringValue("place", JSON.stringify(stays ? kept.place : placeOf(node)));
+    s.setStringValue("world", JSON.stringify(stays ? kept.world : worldOf(node)));
+    unrecorded(function () { node.addDataItem(note); });
+}
+
+function loadProps(path, assets, owners, warnings) {
     // The scene file `path`, which holds a prop and what is parented to it, merged as File > Merge does; `assets` are
-    // the props in it. Returns a row of the report for each.
+    // the props in it, `owners` ("=" + owner) those of the package. One that the scene has already, once, from the same
+    // object of Blender's takes its place (takePlaces). Returns a row of the report for each.
     if (!new DzFileInfo(path).exists()) {
         throw new Error("the prop file " + path + " is missing: send it from Blender again");
     }
+    const before = sentProps();
     const known = {};
     const labels = {};
     sceneNodes().forEach(function (n) {
@@ -1236,31 +1389,44 @@ function loadProps(path, assets, warnings) {
     if (!added.length) {
         throw new Error("Daz did not load " + path + " (see Help > Troubleshooting > View Log File)");
     }
-    return assets.map(function (asset) {
+    const loaded = assets.map(function (asset) {
         const node = added.filter(function (n) { return n.getObject() && String(n.getName()) === asset.name; })[0];
         if (!node) {
             throw new Error("Daz did not load " + asset.target_label + " from " + path);
         }
+        const there = asset.owner ? before["=" + asset.owner] || [] : [];
         const label = String(node.getLabel());
-        if (labels["=" + asset.target_label]) {
+        if (there.length > 1) {
+            warnings.push(asset.target_label + ": the scene has " + there.length + " of it, copied in Daz Studio; they stay as "
+                + "they are, and the one that came is another" + (label === asset.target_label ? "" : ", " + label));
+        } else if (!there.length && labels["=" + asset.target_label]) {
             warnings.push(asset.target_label + ": there was one of this name in the scene already; it stays as it is, "
                 + "and the one that came is another" + (label === asset.target_label ? "" : ", " + label));
         }
-        const shape = node.getObject().getCurrentShape();
-        const parent = node.getNodeParent();
-        return { name: asset.name, label: label, vertices: shape.getGeometry().getNumVertices(),
+        return { asset: asset, node: node, old: there.length === 1 ? there[0] : null, stays: false };
+    });
+    takePlaces(loaded.filter(function (p) { return p.old; }), owners);
+    return loaded.map(function (p) { // the parents come first
+        if (p.asset.owner) {
+            noteProp(p.node, p.asset, p.old ? p : null);
+        }
+        const shape = p.node.getObject().getCurrentShape();
+        const parent = p.node.getNodeParent();
+        return { name: p.asset.name, label: String(p.node.getLabel()), vertices: shape.getGeometry().getNumVertices(),
             surfaces: shape.getNumMaterials(), parent: parent ? String(parent.getLabel()) : null,
-            saved: asset.saved_path || null };
+            saved: p.asset.saved_path || null, replaced: !!p.old, stays: p.stays };
     });
 }
 
 // The props of a package, each of its files once.
 function loadPropFiles(assets, result, failed) {
     const files = [];
+    const owners = {};
     assets.forEach(function (a) {
         if (files.indexOf(a.path) < 0) {
             files.push(a.path);
         }
+        owners["=" + a.owner] = true;
         const dir = a.content_dir;
         if (a.saved_path && !App.getContentMgr().contentDirectoryIsMapped(dir)) {
             const text = dir + " is not a Daz content directory, so Daz does not list the props saved there; add it in "
@@ -1273,7 +1439,7 @@ function loadPropFiles(assets, result, failed) {
     files.forEach(function (path) {
         const here = assets.filter(function (a) { return a.path === path; });
         try {
-            result.props = result.props.concat(loadProps(path, here, result.warnings));
+            result.props = result.props.concat(loadProps(path, here, owners, result.warnings));
         } catch (e) {
             failed(here[0].target_label, e);
         }
@@ -1885,8 +2051,12 @@ function contents(manifest) {
     for (let i = 0; i < Scene.getNumNodes(); i++) {
         labels["=" + Scene.getNode(i).getLabel()] = true;
     }
+    const sent = sentProps();
     const maps = manifest.assets.filter(function (a) { return a.type === "displacement"; }).length;
     return manifest.assets.filter(function (a) { return a.type !== "displacement"; }).map(function (a) {
+        if (a.type === "prop" && a.owner && (sent["=" + a.owner] || []).length === 1) {
+            return "A prop: " + a.target_label + " (in place of the one in the scene)";
+        }
         if (a.type === "prop") {
             return labels["=" + a.target_label] ? "A prop: " + a.target_label + " (the scene has one of this name: this "
                 + "will be another)" : "A prop: " + a.target_label;

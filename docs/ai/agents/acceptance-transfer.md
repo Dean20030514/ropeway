@@ -631,7 +631,7 @@ the content folders they name are still in `work`.
 
 - Run: `cargo xtask blender-run --version all tests/blender/make_props.py -- --out work/props`, then `daz-run transfer --script tests\daz\props.dsa --instance Props --job work\props\job.json --timeout 600` (no Daz content; under a minute);
   generated data: `tests/blender/test_props_synth.py`, `cargo test -p dbb-format --test dson props`, `node tests/daz_transfer.js` ("props, one of the same name in the scene")
-- Exit: 0 `ok` for both Blender versions: five props, three deep, three materials, mirrored and skewed, a packed picture; vertices and origins within 0.00002 cm (limit 0.001), UVs within 5e-7, material values and pictures equal; one undo step takes them all, a second load adds others, the saved scene and the files in the content folder open the same; a prop moved by 0.002 cm is found
+- Exit: 0 `ok` for both Blender versions: five props, three deep, three materials, mirrored and skewed, a packed picture; vertices and origins within 0.00002 cm (limit 0.001), UVs within 5e-7, material values and pictures equal; one undo step takes them all, a second load takes their place (item 149), the saved scene and the files in the content folder open the same; a prop moved by 0.002 cm is found
 
 ## Plan item 88, dForce only for what is sent
 
@@ -770,3 +770,9 @@ the content folders they name are still in `work`.
   live, a garment on a real Genesis 9 sent twice, 1.1 times as wide the second time: `cargo xtask blender-run --version all tests/blender/send_twice_g9.py -- --src <a send_dialog.dsa run>/a/whole --out work/sent-twice`,
   then `cargo xtask daz-run transfer --script tests\daz\sent_twice.dsa --instance SentTwice --job work\sent-twice\job.json --timeout 600` (6 checks, under a minute); the dialog and `still`: `send_dialog.dsa` (item 80's section)
 - Exit: 0 the dialog opens once, the second click sends without it, and Daz Studio shows the new width in place of the older garment
+
+## Plan item 149, a prop sent again takes the older one's place
+
+- Run: `cargo xtask blender-run --version all tests/blender/make_props.py -- --out work/props`, then `cargo xtask daz-run transfer --script tests\daz\props_again.dsa --instance PropsAgain --job work\props\job.json --timeout 600` (a minute and a half; Genesis 9 read only, for its hand) and `props.dsa` (item 101's section);
+  generated data: `test_props_synth.py`, `node tests/daz_transfer.js` ("a prop sent again takes the older one's place"), `cargo test -p dbb-format --test schema_rules rule_38`
+- Exit: 0 ten cases for the packages of both Blenders, each sent twice: untouched, moved (keyed and locked), moved and sent a third time, in a hand, only hung on a hand, things hung on it, copied, renamed, saved and opened between; places within 0.001 cm, one undo brings the older ones back, redo the new ones; without the notes all five come a second time (negative control)

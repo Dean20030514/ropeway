@@ -16,7 +16,7 @@ fn dforce() {
 
 #[test]
 fn transfer() {
-    passes("daz_transfer.js", 47);
+    passes("daz_transfer.js", 48);
 }
 
 /// `tests/<name>` passes with this many cases.

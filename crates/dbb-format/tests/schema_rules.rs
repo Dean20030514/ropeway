@@ -418,6 +418,13 @@ fn rule_38_props() {
     };
     assert_manifest_valid(&package(vec![prop("Crate", free), prop("Lid", free)]), "two in a file");
     assert_manifest_valid(&package(vec![prop("Crate", kept)]), "saved");
+    // root plan item 149: which of Blender's objects it is
+    let mut known = prop("Crate", free);
+    set(&mut known, "owner", st("0123456789abcdef0123456789abcdef"));
+    assert_manifest_valid(&package(vec![known]), "with an owner");
+    let mut morph = get(&fx("b2d_shape"), "assets/0").clone();
+    set(&mut morph, "owner", st("0123456789abcdef0123456789abcdef"));
+    reported_in(&manifest_errors(&package(vec![morph])), "owner is only for prop assets", "another asset's owner");
     let mut other = prop("Crate", free);
     set(&mut other, "path", st("C:/Pkg/props/Crate-2.duf"));
     assert_manifest_valid(&package(vec![prop("Crate", free), other]), "one name in two files");

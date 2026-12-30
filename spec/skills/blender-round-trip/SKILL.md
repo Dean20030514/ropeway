@@ -60,7 +60,8 @@ Name what to send for only a part of it, for what "not_sent" lists, and for mesh
 - Morphs, poses, maps and clothing are saved in the folder that the sidebar uses; the result's `content_dir` names it. For
   another one give `content_dir`: one of the folders the Daz server's `get_app_info` lists, the user's main library only
   when they ask for it.
-- A prop sent again is another one in Daz Studio: tell the user to delete the old one, or to keep both.
+- A prop sent again takes the place of the older one in Daz Studio, with Blender's shape and materials. Where the user moved
+  it there, it stays there. With copies of it in the scene, it is added and a warning says so.
 - A call that names something needs `replace` to overwrite what an earlier round saved: ask before you use it.
 
 ## 5. Check

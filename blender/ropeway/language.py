@@ -721,13 +721,22 @@ MESSAGES = {
         "{0}：它的父级 {1} 不发送；到了 DAZ 里位置不变，但不跟着别的物体动",
     "{}: the instances its geometry nodes make are not sent; add a Realize Instances node to send them":
         "{0}：几何节点生成的实例没有发送；要发送请加一个“实现实例”节点",
-    "{} went to Daz as a prop before: this is another one, the one there stays as it is":
-        "{0} 之前已经作为道具发到 DAZ：这次会多出一份，DAZ 里原来那份不动",
     "To send: {}": "要发送：{0}",
-    "Sent before: {}. Daz gets another one, and the one there stays as it is":
-        "以前发送过：{0}。DAZ 里会多出一份，原来那份不动",
+    "Sent before: {}. The new one takes its place in Daz; one that you moved there stays where you put it":
+        "以前发送过：{0}。新的会换掉 DAZ 里那个；你在 DAZ 里挪过的，位置照 DAZ 的",
     "prop {}": "道具 {0}",
     "prop {} (saved)": "道具 {0}（已保存）",
+    "prop {} in place of the older one (with Blender's materials)": "道具 {0}（换掉了旧的，材质用 Blender 的）",
+    "prop {} in place of the older one (with Blender's materials, where it was in Daz Studio)":
+        "道具 {0}（换掉了旧的，材质用 Blender 的，位置照 DAZ 里的）",
+    "prop {} (saved) in place of the older one (with Blender's materials)":
+        "道具 {0}（已保存，换掉了旧的，材质用 Blender 的）",
+    "prop {} (saved) in place of the older one (with Blender's materials, where it was in Daz Studio)":
+        "道具 {0}（已保存，换掉了旧的，材质用 Blender 的，位置照 DAZ 里的）",
+    "{}: the scene has {#} of it, copied in Daz Studio; they stay as they are, and the one that came is another":
+        "{0}：场景里有 {1} 个它（在 DAZ 里复制过），它们没有变；这次来的是另一份",
+    "{}: the scene has {#} of it, copied in Daz Studio; they stay as they are, and the one that came is another, {}":
+        "{0}：场景里有 {1} 个它（在 DAZ 里复制过），它们没有变；这次来的是另一份，叫 {2}",
     "{}: there was one of this name in the scene already; it stays as it is, and the one that came is another":
         "{0}：场景里原来就有同名的物体，它没有变；这次来的是另一份",
     "{}: there was one of this name in the scene already; it stays as it is, and the one that came is another, {}":
@@ -902,6 +911,10 @@ MESSAGES = {
     "clothing {} on {}": "服装 {0}（{1}）",
     "clothing {} (saved)": "服装 {0}（已保存）",
     "clothing {} (saved) on {}": "服装 {0}（{1}，已保存）",
+    "clothing {} in place of the older one": "服装 {0}（换掉了旧的）",
+    "clothing {} in place of the older one on {}": "服装 {0}（{1}，换掉了旧的）",
+    "clothing {} (saved) in place of the older one": "服装 {0}（已保存，换掉了旧的）",
+    "clothing {} (saved) in place of the older one on {}": "服装 {0}（{1}，已保存，换掉了旧的）",
     "camera {} (new)": "相机 {0}（新建）",
     "camera {} ({#} frames)": "相机 {0}（{1} 帧）",
     "camera {} (new) ({#} frames)": "相机 {0}（新建，{1} 帧）",

@@ -1437,7 +1437,7 @@ const cases = {
             assert.equal(r.ok, true, JSON.stringify(r));
             assert.deepEqual(opened, [[files[0], true], [files[1], true]]); // merged, each file once
             const row = (name, label, parent, saved) => ({ name: name, label: label, vertices: 4, surfaces: 1, parent: parent,
-                saved: saved });
+                saved: saved, replaced: false, stays: false });
             assert.deepEqual(dbbIn.contents({ assets: all.concat([{ type: "morph", name: "Smile" }, { type: "shape", name: "Tall" },
                 { type: "pose", name: "Walk" }, { type: "clothing", name: "Shirt" }]), cameras: [{ label: "Camera 1" }] }), [
                 "A prop: Crate (the scene has one of this name: this will be another)", "A prop: Lid 1 (the scene has one of this "
@@ -1464,6 +1464,202 @@ const cases = {
             write([prop("Other", "Other", files[1])]);
             assert.equal(dbbIn.failureText(dbbIn.loadOrPutBack({ manifest: manifest })), "Daz Studio could not load the "
                 + "package: Other: Daz did not load Other from " + files[1] + ". The scene was put back.");
+        } finally {
+            globalThis.App = app;
+            Scene.removeNode = removeNode;
+        }
+    },
+
+    // root plan item 149
+    "a prop sent again takes the older one's place"() {
+        const dir = folder("props-again");
+        fs.mkdirSync(dir);
+        const manifest = dir + "/manifest.json";
+        const app = globalThis.App, removeNode = Scene.removeNode;
+        // a thing that stands on a line: `x` from what it hangs on; its ten channels as measured in Daz Studio
+        // (tests/daz/props_again.dsa): copyFrom() takes keys and limits along, not the lock
+        const channel = (name, value) => {
+            const c = kind("DzFloatProperty", { v: value, keys: [], locked: false, limits: [-10000, 10000], getName: () => name,
+                getValue: () => c.v, getRawValue: () => c.v, isLocked: () => c.locked, lock: (on) => { c.locked = on; },
+                setValue: (v) => { c.v = c.locked ? c.v : v; }, getNumKeys: () => c.keys.length, getKeyTime: (i) => i,
+                copyFrom: (o) => { Object.assign(c, { v: o.v, keys: o.keys.slice(), limits: o.limits }); } });
+            c.getValue = (t) => t === undefined ? c.v : c.keys[t];
+            return c;
+        };
+        const thing = (label, name, x, parent, options) => {
+            const n = node(label, options);
+            const ways = {};
+            [["Rot", 0], ["Pos", 0], ["Scale", 1]].forEach(([w, rest]) => ["X", "Y", "Z"].forEach((a) => {
+                ways["get" + a + w + "Control"] = channel(a + w, rest);
+            }));
+            ways.getScaleControl = channel("Scale", 1);
+            Object.keys(ways).forEach((k) => { n[k] = () => ways[k]; });
+            const own = ways.getXPosControl;
+            own.v = x;
+            let shown = label;
+            Object.assign(n, { getName: () => name, getLabel: () => shown, setLabel: (l) => { shown = l; }, own: own,
+                stands: () => own.v + (n.o.parent ? n.o.parent.stands() : 0), keep: (v) => own.setValue(v),
+                getWSTransform: () => Object.assign({}, IDENTITY, { m14: n.stands() }) });
+            Object.defineProperty(n.o, "x", { get: () => n.stands() });
+            n.o.parent = parent;
+            if (parent) {
+                parent.o.children.push(n);
+            }
+            return n;
+        };
+        // each file: [[name, x in its parent, index of the parent or null]], what Blender sends now
+        const files = {};
+        Scene.removeNode = (n) => {
+            assert.ok(scene.nodes.includes(n), n.getLabel() + " was removed before");
+            const gone = [n].concat(n.getNodeChildren(true));
+            scene.nodes = scene.nodes.filter((o) => !gone.includes(o));
+            if (n.o.parent) { n.o.parent.o.children = n.o.parent.o.children.filter((o) => o !== n); }
+            return true;
+        };
+        globalThis.App = Object.assign({}, app, { getContentMgr: () => Object.assign(app.getContentMgr(), {
+            openFile: (path) => {
+                const came = [];
+                files[path].forEach(([name, x, up]) => {
+                    const taken = scene.nodes.some((n) => n.getLabel() === name);
+                    came.push(thing(taken ? name + " (2)" : name, name, x, up === null ? null : came[up]));
+                });
+                return true;
+            } }) });
+        // one load: `trees` as in `files`, `more` changes the assets; what the scene holds after it
+        const send = (trees, more) => {
+            const assets = [];
+            trees.forEach((tree) => {
+                const path = dir + "/" + (++made) + ".duf";
+                fs.writeFileSync(path, "{}");
+                files[path] = tree;
+                tree.forEach(([name]) => assets.push(Object.assign({ type: "prop", name: name, target_label: name, path: path,
+                    owner: "id-" + name }, more && more[name])));
+            });
+            fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange", format_version: dbb.FORMAT_VERSION,
+                direction: "blender_to_daz", assets: assets, cameras: [] }));
+            const says = dbbIn.contents({ assets: assets });
+            const r = dbbIn.loadOrPutBack({ manifest: manifest });
+            assert.deepEqual(r.failures, []);
+            return Object.assign(r, { says: says, summary: r.props.map((p) => [p.label, p.parent, p.replaced, p.stays]) });
+        };
+        const named = (label) => {
+            const all = scene.nodes.filter((n) => n.getLabel() === label);
+            assert.equal(all.length, 1, label + ": " + all.length);
+            return all[0];
+        };
+        const at = (label) => { const n = named(label); return [n.stands(), n.o.parent ? n.o.parent.getLabel() : null]; };
+        const fresh = () => { scene.nodes = []; };
+        const crate = (x, lid) => [["Crate", x, null], ["Lid", lid === undefined ? 5 : lid, 0]];
+        try {
+            // left alone in Daz Studio: where Blender has it now, each once
+            let r = send([crate(10)]);
+            assert.deepEqual([r.summary, r.warnings], [[["Crate", null, false, false], ["Lid", "Crate", false, false]], []]);
+            const olds = scene.nodes.slice();
+            r = send([crate(30, 7)]);
+            assert.deepEqual(r.says, ["A prop: Crate (in place of the one in the scene)", "A prop: Lid (in place of the one in the "
+                + "scene)"]);
+            assert.deepEqual([r.summary, r.warnings], [[["Crate", null, true, false], ["Lid", "Crate", true, false]], []]);
+            assert.deepEqual([at("Crate"), at("Lid"), scene.nodes.length], [[30, null], [37, "Crate"], 2]);
+            assert.ok(olds.every((n) => !scene.nodes.includes(n)));
+            // moved in Daz Studio: there it stays, with its keys, limits and lock, and the next time too; its lid is Blender's
+            const c = named("Crate").own;
+            Object.assign(c, { v: 100, keys: [100, 120], limits: [90, 130], locked: true });
+            for (let again = 0; again < 2; again++) {
+                r = send([crate(40, 9)]);
+                assert.deepEqual(r.summary, [["Crate", null, true, true], ["Lid", "Crate", true, false]]);
+                assert.deepEqual([at("Crate"), at("Lid"), scene.nodes.length], [[100, null], [109, "Crate"], 2]);
+                const is = named("Crate").own;
+                assert.deepEqual([is.keys, is.limits, is.locked], [[100, 120], [90, 130], true]);
+            }
+            // the lid moved as well: from its crate, which has moved in Blender
+            fresh();
+            send([crate(10)]);
+            named("Lid").own.v = 6;
+            send([crate(20)]);
+            assert.deepEqual([at("Crate"), at("Lid")], [[20, null], [26, "Crate"]]);
+            // in a hand: it goes on hanging there, at Blender's place while it only was hung there, else where it is in the hand
+            fresh();
+            send([crate(10)]);
+            const hand = thing("Hand", "hand", 100, null);
+            hand.addNodeChild(named("Crate"), true);
+            send([crate(12)]);
+            assert.deepEqual([at("Crate"), at("Lid"), named("Crate").own.v], [[12, "Hand"], [17, "Crate"], -88]);
+            hand.own.v = 200;
+            r = send([crate(14)]);
+            assert.deepEqual([at("Crate"), r.summary[0]], [[112, "Hand"], ["Crate", "Hand", true, true]]);
+            // the lid in the hand, its crate not
+            fresh();
+            send([crate(10)]);
+            const lid = named("Lid"), palm = thing("Palm", "palm", 50, null);
+            lid.o.parent.removeNodeChild(lid, true);
+            palm.addNodeChild(lid, true);
+            send([crate(20)]);
+            assert.deepEqual([at("Crate"), at("Lid")], [[20, null], [25, "Palm"]]);
+            send([crate(30)]);
+            assert.deepEqual(at("Lid"), [35, "Palm"]);
+            // what hangs on it goes along, an instance of it shows the new one
+            fresh();
+            send([crate(10)]);
+            const lamp = thing("Lamp", "lamp", 3, named("Lid"));
+            let target = named("Crate");
+            const points = kind("DzNodeProperty", { getNumKeys: () => 0, getValue: () => target, setValue: (n) => { target = n; } });
+            const ghost = node("Ghost");
+            Object.assign(ghost, { getNumProperties: () => 1, getProperty: () => points });
+            send([crate(20)]);
+            assert.deepEqual([at("Lamp"), scene.nodes.length], [[28, "Lid"], 4]);
+            assert.ok(named("Lamp") === lamp && target === named("Crate"));
+            // only the lid, and only the crate: each takes the other as it is
+            send([[["Lid", 90, null]]]);
+            assert.deepEqual([at("Lid"), at("Crate"), at("Lamp"), scene.nodes.length], [[90, "Crate"], [20, null], [93, "Lid"], 4]);
+            send([[["Crate", 21, null]]]);
+            assert.deepEqual([at("Lid"), at("Crate"), scene.nodes.length], [[91, "Crate"], [21, null], 4]);
+            // the crate was moved in Daz Studio, the lid went with it
+            named("Crate").own.v = 500;
+            r = send([[["Lid", 90, null]]]);
+            assert.deepEqual([at("Lid"), r.summary], [[570, "Crate"], [["Lid", "Crate", true, true]]]);
+            // taken off the crate in Blender: two files now
+            fresh();
+            send([crate(10)]);
+            send([[["Crate", 10, null]], [["Lid", 60, null]]]);
+            assert.deepEqual([at("Lid"), at("Crate"), scene.nodes.length], [[60, null], [10, null], 2]);
+            // turned round in Blender while the lid was moved in Daz Studio: nothing hangs from itself
+            fresh();
+            send([crate(10)]);
+            named("Lid").own.v = 6;
+            send([[["Lid", 15, null], ["Crate", -5, 0]]]);
+            assert.deepEqual([at("Lid"), at("Crate"), scene.nodes.length], [[15, null], [10, "Lid"], 2]);
+            // copied in Daz Studio: nothing is replaced, and it is said; with one left, that one is
+            fresh();
+            send([[["Crate", 10, null]]]);
+            const copy = thing("Crate copy", "Crate", 70, null);
+            copy.addDataItem(named("Crate").findDataItem("RopewayProp"));
+            r = send([[["Crate", 20, null]]]);
+            assert.deepEqual([r.summary, r.warnings, at("Crate")], [[["Crate (2)", null, false, false]], ["Crate: the scene has 2 of it, "
+                + "copied in Daz Studio; they stay as they are, and the one that came is another, Crate (2)"], [10, null]]);
+            Scene.removeNode(named("Crate"));
+            Scene.removeNode(named("Crate (2)"));
+            r = send([[["Crate", 30, null]]]);
+            assert.deepEqual([r.summary, at("Crate copy"), scene.nodes.length], [[["Crate copy", null, true, true]], [70, null], 1]);
+            // the name: the user's stays; else a new one in Blender counts; "(2)" stays too
+            const rename = { Crate: { owner: "id-Crate", target_label: "Box" } };
+            r = send([[["Crate", 30, null]]], rename);
+            assert.deepEqual(r.summary.map((s) => s[0]), ["Crate copy"]);
+            fresh();
+            thing("Crate", "Other", 0, null);
+            assert.equal(send([[["Crate", 1, null]]]).summary[0][0], "Crate (2)"); // a stranger's label: another one, said
+            r = send([[["Crate", 2, null]]]);
+            assert.deepEqual([r.summary, r.warnings, scene.nodes.length], [[["Crate (2)", null, true, false]], [], 2]);
+            named("Crate (2)").setLabel("My crate");
+            assert.equal(send([[["Crate", 2, null]]]).summary[0][0], "My crate");
+            assert.equal(send([[["Crate", 2, null]]], rename).summary[0][0], "My crate");
+            // renamed in Blender only
+            fresh();
+            send([[["Crate", 1, null]]]);
+            r = send([[["Box", 2, null]]], { Box: { owner: "id-Crate" } });
+            assert.deepEqual([r.summary, scene.nodes.length], [[["Box", null, true, false]], 1]);
+            // from an earlier Ropeway, or the package says nothing: as before
+            r = send([[["Box", 3, null]]], { Box: { owner: undefined } });
+            assert.deepEqual([r.summary, r.warnings.length, scene.nodes.length], [[["Box (2)", null, false, false]], 1, 2]);
         } finally {
             globalThis.App = app;
             Scene.removeNode = removeNode;

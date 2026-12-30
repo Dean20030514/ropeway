@@ -96,7 +96,8 @@
         });
         (r.props || []).forEach(function (p) {
             lines.push("Prop " + p.label + (p.parent ? " in " + p.parent : "") + ": " + p.vertices + " vertices, "
-                + p.surfaces + " surfaces");
+                + p.surfaces + " surfaces" + (p.replaced ? ", in place of the older one, with Blender's materials"
+                + (p.stays ? ", where it was in Daz Studio" : "") : ""));
         });
         (r.cameras || []).forEach(function (c) {
             lines.push("Camera " + c.label + (c.created ? " (new)" : " (updated)")

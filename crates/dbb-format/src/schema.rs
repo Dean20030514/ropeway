@@ -383,6 +383,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("content_type", "string"),
         no("shown", "map<array<number>>"),
         no("in_world", "boolean"),
+        no("owner", "string"),
     ]),
     ("Smoothing", &[yv("type", "string", &SMOOTHING_TYPES), y("iterations", "integer"), y("collide", "boolean"),
         y("collision_iterations", "integer"), no("collision_item", "string|null")]),
@@ -1743,6 +1744,9 @@ fn clothing_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
 /// Rule 38: a prop is a node in a .duf of the package, saved into a content directory too or not.
 fn prop_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
     if s(asset, "type") != "prop" {
+        if asset.as_dict().expect("a record").contains("owner") {
+            errors.push(format!("{path}: owner is only for prop assets"));
+        }
         return;
     }
     if !f(asset, "target_geometry_url").is_null() || !f(asset, "value").is_null() {

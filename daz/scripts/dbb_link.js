@@ -504,7 +504,10 @@ function summary(r) {
     });
     const first = r.morphs[0] || (r.shapes || [])[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];
     const on = first ? first.figure : "";
-    const props = (r.props || []).map(function (p) { return "prop " + p.label + (p.saved ? " (saved)" : ""); });
+    const props = (r.props || []).map(function (p) {
+        return "prop " + p.label + (p.saved ? " (saved)" : "") + (p.replaced ? " in place of the older one (with Blender's "
+            + "materials" + (p.stays ? ", where it was in Daz Studio" : "") + ")" : "");
+    });
     const cams = (r.cameras || []).map(function (c) {
         return "camera " + c.label + (c.created ? " (new)" : "") + (c.animated ? " (" + c.frames + " frames)" : "");
     });

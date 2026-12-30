@@ -133,6 +133,7 @@ def main():
     os.makedirs(lib)
     objects = _props.make(os.path.join(tmp, "pictures"))
     everything = list(objects.values())
+    owners = {}  # the name of an object -> which one it is, as the package says
 
     def together():  # a package that is not saved
         pkg = os.path.join(tmp, "pkg")
@@ -176,6 +177,10 @@ def main():
         manifest = manifest_of(pkg)
         checks["package"] = manifest["direction"] == "blender_to_daz" and manifest["assets"] == r["assets"]
         checks["sent"] = props.sent_before(everything) == everything
+        # each says which object it is, its children too (root plan item 149)
+        owners.update({a["target_label"]: a["owner"] for a in manifest["assets"]})
+        checks["each_has_its_owner"] = len(set(owners.values())) == 5 and all(
+            len(v) == 32 and objects[k]["dbb_owner"].split(" ")[0] == v for k, v in owners.items())
 
     def alone():  # the lid without the crate, a second time, saved
         pkg = os.path.join(tmp, "pkg2")
@@ -186,7 +191,8 @@ def main():
         want = {"Lid.001": dict(_props.expected({"Lid.001": lid})["Lid.001"], parent=None)}
         checks["stands_on_its_own"] = apart(read_props(asset["path"]), want) == {} and any(
             w == "Lid.001: Crate, its parent, is not sent; in Daz it stands where it is, on its own" for w in r["warnings"])
-        checks["a_second_time_is_said"] = any(w.startswith("Lid.001 went to Daz as a prop before") for w in r["warnings"])
+        checks["a_second_time_is_the_same_one"] = asset["owner"] == owners["Lid.001"] and not any(
+            "before" in w for w in r["warnings"])
         checks["saved"] = asset["saved_path"] == lib.replace("\\", "/") + "/Props/DazBlenderBridge/Lid_001.duf" and \
             asset["content_dir"] == lib.replace("\\", "/") and apart(read_props(asset["saved_path"]), want) == {} and \
             dson.read_dson(asset["saved_path"])["asset_info"]["id"] == "/Props/DazBlenderBridge/Lid_001.duf"
@@ -205,6 +211,12 @@ def main():
         checks["names_differ"] = len({x["name"].lower() for x in r["assets"]}) == 3 == len({x["path"].lower() for x in r["assets"]})
         copy = a.copy()
         checks["a_copy_is_new"] = props.sent_before([a, copy]) == [a]
+        bpy.context.scene.collection.objects.link(copy)
+        a_id = {x["target_label"]: x["owner"] for x in r["assets"]}["A.b"]
+        a.name = "Renamed"
+        r = props.export_props(bpy.context, [a, copy], "", os.path.join(tmp, "pkg6"))
+        got = {x["target_label"]: x["owner"] for x in r["assets"]}
+        checks["renamed_it_is_the_same_one_a_copy_is_not"] = got["Renamed"] == a_id != got[copy.name]
 
     def refused():
         def message(objs, *more, **options):
@@ -417,11 +429,11 @@ def main():
         new = _props.block("New", (0.1, 0.1, 0.1), (), (0,) * 6)
         for k in (0, 1):
             info[f"new{k}"] = call(props=["New"], folder=os.path.join(tmp, f"new{k}"))["warnings"]
-        checks["assistant_notes_it"] = props.sent_before([new]) == [new] and info["new0"] == [] and len(info["new1"]) == 1
+        checks["assistant_notes_it"] = props.sent_before([new]) == [new] and info["new0"] == [] == info["new1"]
         checks["assistant"] = r["kind"] == "props" and r["content_dir"] is None and [
             (a["type"], a["name"], a["target"]) for a in r["assets"]] == [("prop", "Crate", "Crate"), (
                 "prop", "Lid_001", "Lid.001")] and manifest_of(folder)["assets"][1]["name"] == "Lid_001" and not r[
-            "next"].endswith("scene)") and any("went to Daz as a prop before" in w for w in r["warnings"])
+            "next"].endswith("scene)") and not any("before" in w for w in r["warnings"])
 
         def refusal(**a):
             try:

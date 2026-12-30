@@ -104,7 +104,8 @@ A package is a folder:
   `instanced_only` (rule 37; see "Groups and instances"), and (root plan item 132) `Camera.owner` and
   `AssetEntry.in_world` of a pose without a timeline (rules 30 and 28); a 0.12 reader that does not know them ignores them. And (root
   plan item 101) props: `AssetEntry.type` `prop` (rule 38; see "Props"), which a 0.12 loader that does not know it leaves
-  out: a package of props has nothing it loads, and it says so.
+  out: a package of props has nothing it loads, and it says so. And (root plan item 149) `AssetEntry.owner` of a prop
+  (rule 38; see "Props"): a loader that does not know it adds another one.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -664,8 +665,23 @@ Meshes made in Blender (not imported from Daz) reach Daz as objects of their own
   is therefore in `to-daz/props` beside the `.blend`, or in `Ropeway/to-daz/props` in the user's documents while the
   `.blend` is not saved, never in a temporary folder.
 - The Daz loader merges each file once, as File > Merge does, after the clothing and before the cameras. A prop that did
-  not come in fails the load. Nothing in the scene is replaced: when it has an object of the prop's name already, the
-  prop is another one, with a warning. The load is one undo step.
+  not come in fails the load. The load is one undo step.
+- `owner` says which object of Blender's it is, by the id that also signs what it saves (see "Names in the content
+  library"): its own for a copy of the object, the same after a new name. The loader notes it on the prop's node, in a
+  data item `RopewayProp` that is saved with the scene, with the label it got and the place it came to.
+- A prop sent again takes the place of the one in the scene with its `owner` (root plan item 149), when there is exactly
+  one. There, what the user did in Daz Studio counts for its place, name and hierarchy, and Blender for the rest:
+  - Its place is the older one's (its ten transform channels with their keys, limits and locks) when the user moved,
+    turned or scaled it, keyed it to more than one value or locked a channel. Else it is where Blender has it.
+  - It hangs on what the user hung it on. One that hangs where it came goes where the package has it; sent without its
+    parent, it stays on that one.
+  - Its label is the older one's, unless only the Blender object got a new name.
+  - What hung on it hangs on the new one, with the same channels, and what pointed at it (an instance, Point At) points at
+    the new one.
+  - Its materials and mesh are the package's; anything else set on the older one in Daz Studio (a modifier, how it is
+    subdivided, its visibility) goes with it. The report has `replaced` and, for a place kept from Daz Studio, `stays`.
+- With several of that `owner` in the scene (the user copied it, and the data item goes along) nothing is replaced: the
+  prop is another one, with a warning. So it is, when none has it but the scene has an object of the prop's name.
 
 ## Controls
 
@@ -1637,6 +1653,7 @@ One node of Daz Studio that draws another one again, or a node that does so many
 | `content_type` | string | no | | Clothing only: the fitted item's content type, `Follower/Wardrobe` or under it (see "Clothing"). |
 | `shown` | map<array<number>> | no | | Poses only: preset URL of a channel -> what Daz should show, where that differs from the preset's own value (formulas add to it): one value, or one per frame of the `timeline` (see "DSON assets written by Blender to Daz"). |
 | `in_world` | boolean | no | | Poses only: true when the preset moves the figure node itself and Blender has nothing from Daz that holds the figure, so that these channels are its place in the world. When the figure hangs on something that is moved in Daz Studio (a group that was not sent), the loader warns that they are off by that. |
+| `owner` | string | no | | Props only: which of Blender's objects it is, to find it in Daz Studio when it is sent again (see "Props"). |
 
 ### Smoothing
 
@@ -1771,7 +1788,8 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     Instance's target is an Object or a Group, and its parent and parent bone are as a Camera's (rule 30).
 38. Props: a `prop` asset has `target_geometry_url` and `value` null; `name` uses letters, digits and `_` only, and two
     props with the same `path` have different names; `path` ends in `.duf`; `saved_path` is a `.duf` path inside
-    `content_dir`, or null with an empty `content_dir`. It has none of the other fields of rules 20 and 21.
+    `content_dir`, or null with an empty `content_dir`. It has none of the other fields of rules 20 and 21; no other
+    asset has an `owner`.
 
 ## DSON assets written by "Blender to Daz"
 

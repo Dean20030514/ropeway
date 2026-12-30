@@ -623,6 +623,10 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - A scene saved after the merge holds the props' geometry itself: it opens the same when the package's `.duf` files are
   gone. Its pictures are still paths into the package folder.
 - A child node's `translation` is in its parent's space, the parent's rotation applied; the exporter writes parents first.
+- `DzProperty.copyFrom(other)` (root plan item 149) takes over the value, all keys, the limits and whether they are on, not
+  the lock. `setLabel()` lets two nodes have one label. A prop whose place another takes in one hold (parent, channels,
+  children moved, the older one removed) comes back whole on undo, and redo gives the new one (`tests/daz/props_again.dsa`).
+- `addDataItem()` is not recorded for undo. Edit > Duplicate copies the item with the node, and a saved scene keeps it.
 - A picture at `Cutout Opacity` (root plan item 133, `tests/daz/leaf.dsa`, run 20261229-212013-Leaf): Iray reads its colours
   as grey and never its alpha. The colour picture of a leaf there, whose alpha runs from 0 to 1, showed 6 to 12 % everywhere
   (0.95 off at worst); its alpha as a 16-bit grey picture of its own showed 0, 0.254, 0.502, 0.748, 1 where Blender shows 0,

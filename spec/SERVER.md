@@ -536,7 +536,7 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   Dimensions is on and `point_at` naming the node its Point At aims it at, each of these two also a warning), props
   (root plan item 101; up to 50, each with its node's name, its label, which is another one than in Blender when the
   scene had an object of that name, vertices, surfaces, the label of its parent and the file saved in the content
-  directory), `scene`
+  directory; one sent before takes the older one's place, `FORMAT.md` "Props", which these rows do not say), `scene`
   when `set_camera` put a camera into the viewport (its name, the render size set and `before`: the viewport camera's
   label and name, image size, aspect ratio, aspect lock, Constrain Proportions, render type and renderer as they
   were), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
@@ -1029,7 +1029,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   when that goes too (`props.plan_props`, `FORMAT.md` "Props"). It takes `folder` (required), `save_props` (default
   false: true also writes them into `content_dir` under `Props/DazBlenderBridge`, their pictures under
   `Runtime/Textures`), `replace`, and no other option; `save_props` true applies to props only. What went is noted on
-  the objects (`props.note_sent`), so that sending one again gets a warning: Daz Studio gets another one. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in
+  the objects (`props.note_sent`); sent again, a prop takes the place of the one in Daz Studio (`FORMAT.md` "Props"). With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in
   Daz Studio by the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. Clothing also takes
   `smoothing`, the fitted item's mesh smoothing modifier (true, the default, gives the exporter's own default, which is
   what Daz's own clothing has: `base_shape_matching`, 2 iterations, colliding with the figure, 3 collision iterations;

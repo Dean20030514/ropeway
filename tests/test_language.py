@@ -200,9 +200,13 @@ class MessagesTest(unittest.TestCase):
         parts = ["morph A", "morph A (updated)", "shape A (3 sliders)", "pose A (3 channels)",  # dbb_link.js, summary()
                  "pose A (3 channels, 2 frames)", "displacement map on A", "clothing A", "clothing A (saved)"]
         cameras = ["camera A", "camera A (new)", "camera A (2 frames)", "camera A (new) (2 frames)"]
-        for loaded in parts + [f"{p} on G9" for p in parts] + cameras + [f"morph A on G9, {c}" for c in cameras]:
+        parts += [f"{p} in place of the older one" for p in ("clothing A", "clothing A (saved)")]
+        props = [f"prop A{saved}{more}" for saved in ("", " (saved)") for more in (
+            "", " in place of the older one (with Blender's materials)",
+            " in place of the older one (with Blender's materials, where it was in Daz Studio)")]
+        for loaded in parts + [f"{p} on G9" for p in parts] + cameras + props + [f"morph A on G9, {c}" for c in cameras + props]:
             shown = language.chinese(f"Daz Studio loaded {loaded}")
-            self.assertRegex(shown, r"^DAZ Studio 已载入[^a-z]+$", loaded)
+            self.assertRegex(shown.replace("Blender", ""), r"^DAZ Studio 已载入[^a-z]+$", loaded)
 
 
 class SentencesTest(unittest.TestCase):

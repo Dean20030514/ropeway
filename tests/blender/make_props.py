@@ -2,12 +2,13 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Root plan item 101 acceptance, step 1 of 2: the objects of tests/blender/_props.py exported as props, once as they
-are and once saved into a temporary content directory, and what Daz Studio must show.
+"""Root plan items 101 and 149, acceptance, step 1 of 2: the objects of tests/blender/_props.py exported as props, once as
+they are, once saved into a temporary content directory and once more after changes, and what Daz Studio must show.
 
 Run: cargo xtask blender-run --version all tests/blender/make_props.py -- --out work/props
-Writes <out>/<52 or 53>/: pkg/ and pkg-saved/ (packages), content/, expected.json (parent, origin, vertices, faces with
-UVs, material per face, in Daz's world, and the materials' values) and <out>/job.json for tests/daz/props.dsa.
+Writes <out>/<52 or 53>/: pkg/, pkg-saved/ and pkg-later/ (packages), content/, expected.json (parent, origin, vertices,
+faces with UVs, material per face, in Daz's world, and the materials' values) and <out>/job.json for tests/daz/props.dsa and
+props_again.dsa.
 """
 
 import importlib
@@ -39,12 +40,26 @@ def main():
     saved = props.export_props(bpy.context, list(objects.values()), os.path.join(out, "content"),
                                os.path.join(out, "pkg-saved"), save_asset=True)
     info["warnings"] = first["warnings"], saved["warnings"]
-    checks["two_files_each"] = all(len({a["path"] for a in r["assets"]}) == 2 for r in (first, saved))
-    slash = lambda p: p.replace("\\", "/")  # noqa: E731
     expected = _props.expected(objects)
+    # the same ones changed in Blender and sent again (root plan item 149): moved, turned, another shape, another material
+    crate, lid, stool = (objects[n] for n in ("Crate", "Lid.001", "Stool"))
+    crate.location.x += 0.3
+    crate.rotation_euler.z += 0.4
+    lid.location.z += 0.1
+    stool.location.y -= 0.25
+    crate.data.vertices[6].co *= 0.8
+    wood = next(n for n in bpy.data.materials["Wood"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    wood.inputs["Roughness"].default_value = 0.35
+    bpy.context.view_layer.update()
+    later = props.export_props(bpy.context, list(objects.values()), "", os.path.join(out, "pkg-later"))
+    checks["two_files_each"] = all(len({a["path"] for a in r["assets"]}) == 2 for r in (first, saved, later))
+    checks["the_same_ones"] = [a["owner"] for a in first["assets"]] == [a["owner"] for a in later["assets"]]
+    slash = lambda p: p.replace("\\", "/")  # noqa: E731
     with open(os.path.join(out, "expected.json"), "w", encoding="utf-8") as f:
-        json.dump({"props": expected, "packages": {"pkg": slash(os.path.join(out, "pkg", "manifest.json")),
-                                                   "saved": slash(os.path.join(out, "pkg-saved", "manifest.json"))},
+        json.dump({"props": expected, "later": _props.expected(objects), "later_roughness": 0.35,
+                   "packages": {"pkg": slash(os.path.join(out, "pkg", "manifest.json")),
+                                "saved": slash(os.path.join(out, "pkg-saved", "manifest.json")),
+                                "later": slash(os.path.join(out, "pkg-later", "manifest.json"))},
                    "content": slash(os.path.join(out, "content")),
                    "saved_files": sorted({a["saved_path"] for a in saved["assets"]}),
                    # Daz's colour channels are 8-bit with gamma 2.2: worked out by hand from the linear values

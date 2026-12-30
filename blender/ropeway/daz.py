@@ -1145,8 +1145,8 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         draw_text(layout, context, f"To send: {some([o.name for o in going])}", icon="MESH_DATA")
         again = props.sent_before(going)
         if again:
-            draw_text(layout, context, f"Sent before: {some([o.name for o in again])}. Daz gets another one, and the one "
-                                       "there stays as it is", icon="INFO")
+            draw_text(layout, context, f"Sent before: {some([o.name for o in again])}. The new one takes its place in Daz; "
+                                       "one that you moved there stays where you put it", icon="INFO")
         self.draw_folders(layout, self.save_prop)
         layout.prop(self, "save_prop")
         self.draw_advanced(layout, "dbb_clothing_advanced", self.save_prop)

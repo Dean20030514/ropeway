@@ -85,7 +85,8 @@ a live run needs the DLL of that version installed.
   Accepted and recorded (`spec/SERVER.md` D12, the tool's description); the acceptance asserts it. Since 2026-12-29 undo
   takes saved clothing off (root plan item 131).
 - 2026-12-29 (root plan item 131, answer BI): a garment sent again takes the place of the one Ropeway put on the same
-  figure under that name.
+  figure under that name. 2026-12-29 (item 149, answer BJ): so does a prop, told by our own note only and only when there
+  is exactly one; what the user did to its place, parent and name in Daz stays, materials are Blender's.
 - 2026-12-05 (Ferry 8): Blender to Daz never writes `.dhdm` (PA-only feature, reverse-engineered format, EULA clause):
   base-resolution morph plus baked normal or displacement maps.
 - 2026-12-07 (Ferry 11): the scripts go into Daz's first content directory; the plugin adds the menu items under

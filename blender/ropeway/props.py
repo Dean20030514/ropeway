@@ -6,7 +6,8 @@
 
 Each selected mesh becomes a prop: as the viewport shows it (modifiers applied), where it is, turned as it is, with its
 origin as the point Daz turns it about, on the selected mesh that is its parent. Its scale goes into its vertices, so
-that a mirrored or skewed one looks the same in Daz. A prop and what hangs from it are one scene file.
+that a mirrored or skewed one looks the same in Daz. A prop and what hangs from it are one scene file. Each says which
+object it is (sent.owner): one that Daz has already, once, gives its place to the new one.
 """
 
 import os
@@ -108,8 +109,6 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
         raise PropError("Choose a package folder")
     else:
         content_dir, package_dir = "", os.path.abspath(package_dir)
-    warnings += [f"{o.name} went to Daz as a prop before: this is another one, the one there stays as it is"
-                 for o in sent_before(meshes)]
     stamp, taken, stored, files, assets = time.strftime("%Y%m%d-%H%M%S"), set(), set(), {}, []
 
     def free(text):
@@ -162,7 +161,7 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
             saved = saved.replace("\\", "/")
         assets += [{"type": "prop", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                     "name": name, "target_geometry_url": None, "target_label": obj.name, "value": None,
-                    "saved_path": saved} for (obj, _up), name in zip(tree, names)]
+                    "saved_path": saved, "owner": sent.owner(obj)} for (obj, _up), name in zip(tree, names)]
     manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, exporter.PLUGIN_VERSION,
                                     assets=assets)
     errors = schema.validate_manifest(manifest)

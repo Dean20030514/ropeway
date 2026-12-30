@@ -571,7 +571,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_class::<MonoNode>()?;
     m.add_class::<QuotientNode>()?;
     m.add("QUOTIENT_FLOOR", M::QUOTIENT_FLOOR)?;
-    m.add("RECIPE_VERSION", M::RECIPE_VERSION)?;
     m.add("BUMP_PIXELS", M::BUMP_PIXELS)?;
     m.add_function(wrap_pyfunction!(constant, &m)?)?;
     m.add_function(wrap_pyfunction!(mean, &m)?)?;

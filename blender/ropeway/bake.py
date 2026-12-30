@@ -79,7 +79,7 @@ def _shape_key_values(obj):
     keys = obj.data.shape_keys
     if keys is None:
         return []
-    imported = {m["name"]: m.get("value") for m in obj.get("dbb_morphs", [])}
+    imported = {m["name"]: float(m["value"]) for m in obj.get("dbb_morphs", [])}
     driven = set()
     if keys.animation_data is not None:
         for fc in keys.animation_data.drivers:
@@ -89,11 +89,8 @@ def _shape_key_values(obj):
     for kb in keys.key_blocks[1:]:
         if kb.name in driven or kb.mute:
             continue
-        want = imported[kb.name] if kb.name in imported else 0.0
-        if want is None:  # imported before the values were recorded: keep what it shows
-            continue
         saved.append((kb, kb.value))
-        kb.value = float(want)
+        kb.value = imported.get(kb.name, 0.0)
     return saved
 
 

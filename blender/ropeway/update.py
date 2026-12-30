@@ -328,9 +328,7 @@ def apply_slider_updates(context, pkg, report):
                 continue
             kept = importer.kept_formulas(obj)
             if kept is None:
-                raise importer.ImportError_(f"{frec['label']}: {obj.name} came in without the formulas sliders are "
-                                            f"added to (an older version of Ropeway). Send the whole figure from Daz "
-                                            f"Studio once")
+                raise importer.ImportError_(f"{frec['label']}: {importer.OLDER}")
             members.append((frec, obj, merge_formulas(kept, frec)))
         problem = _formula_problem(rig, members)
         if problem:

@@ -512,9 +512,6 @@ const DEFAULT_RADIUS: [f64; 3] = [1.0, 0.2, 0.1];
 const DEFAULT_SSS_SCALE_M: f64 = 0.005;
 const MIN_SSS_SCALE_M: f64 = 0.0001;
 const MAX_SSS_SCALE_M: f64 = 0.02;
-/// Plan item 18.2: the version of these recipes, kept on each material (`dbb_recipe`); materials are built at import
-/// only, so a scene keeps what it was imported with. 3: emission in Iray's measured units (plan item 19.2).
-pub const RECIPE_VERSION: i64 = 3;
 /// Daz's reflectivity sliders (0-1) are MDL normal reflectances up to 0.08 (pbr_skin.mdl specularlevel's hard range;
 /// Iray Uber's 0.5 is 4 %, the Principled BSDF's 0.5 at IOR 1.5)
 const REFLECTIVITY_F0: f64 = 0.08;

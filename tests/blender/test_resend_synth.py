@@ -696,58 +696,29 @@ def main():
     checks["deleted_key_stays_away"] = "BrandNew" not in body.data.shape_keys.key_blocks
 
     # -- G: a figure from an older version
-    def forget(f):
+    def forget(f, part):
         for o in f["meshes"].values():
-            del o.data[sent.REST]
-            o["dbb_morphs"] = [{k: v for k, v in m.items() if k != "sent"} for m in o.get("dbb_morphs", [])]
-        del f["arm"][sent.SCALES]
+            if "rest" in part:
+                del o.data[sent.REST]
+            if "sums" in part:
+                o["dbb_morphs"] = [{k: v for k, v in m.items() if k != "sent"} for m in o.get("dbb_morphs", [])]
+        if "scales" in part:
+            del f["arm"][sent.SCALES]
 
-    fresh_file()
-    f = load(None)
-    forget(f)
-    body = f["meshes"]["ShapeFigure"]
-    make_mine(f)
-    before = mine_state(f)
-    folder = body["dbb_package"]
-    moved_away = folder + "-gone"
-    os.rename(folder, moved_away)
-    state = everything()
-    try:
-        update(v1)
-        info["older_without_package"] = "taken"
-    except resend.Unsure as e:
-        info["older_without_package"] = str(e)
-    checks["older_without_package_asks"] = "older version" in info["older_without_package"] and everything() == state
-    shutil.copytree(write(synth.shape_figure_package(synth.random_shape(rng))), folder)  # the folder was used again
-    try:
-        update(v1)
-        info["older_with_another_package"] = "taken"
-    except resend.Unsure as e:
-        info["older_with_another_package"] = str(e)
-    checks["older_with_another_package_asks"] = everything() == state
-    shutil.rmtree(folder)
-    os.rename(moved_away, folder)
-    checks["older_with_package"] = update(v1).get("update") == "shape"
-    info["older_changed"] = differs(before, mine_state(f))
-    checks["older_mine_kept"] = not info["older_changed"]
-    g = load(v1)
-    new, want = rest_state(f), rest_state(g)
-    info["older_bones"] = state_error({k: v for k, v in new.items() if k.startswith(("bone", "center", "sent"))
-                                       and "Handle" not in k},
-                                      {k: v for k, v in want.items() if k.startswith(("bone", "center", "sent"))})
-    checks["older_as_imported"] = info["older_bones"][0] < REST_TOL_CM
-    remove(g)
-    fresh_file()
-    f = load(None)
-    forget(f)
-    shutil.rmtree(f["meshes"]["ShapeFigure"]["dbb_package"])
-    for kb in f["meshes"]["ShapeFigure"].data.shape_keys.key_blocks:  # a sculpt on the Basis that is lost
-        kb.data[0].co.x += 0.01
-    r = update(v1, lose_sculpts=True)
-    g = load(v1)
-    info["older_forced"] = state_error(rest_state(f), rest_state(g))
-    checks["older_forced_as_imported"] = info["older_forced"][0] < REST_TOL_CM
-    remove(g)
+    for part in (("rest",), ("sums",), ("scales",), ("rest", "sums", "scales")):
+        fresh_file()
+        f = load(None)
+        forget(f, part)
+        make_mine(f)
+        state = everything()
+        for options in ({}, {"update_materials": True}):
+            name = "older_" + "_".join((*part, *options))
+            try:
+                update(v1, **options)
+                info[name] = "taken"
+            except importer.ImportError_ as e:
+                info[name] = str(e)
+            checks[name] = info[name] == "Shape Figure: " + importer.OLDER and everything() == state
 
     # -- H: one undo step
     fresh_file()
@@ -794,12 +765,10 @@ def main():
                     m["deltas"] = [[i, look, 0.0, 0.0] for i in range(24, 28)]
         return edit
 
-    def edited(older=False):
+    def edited():
         """A figure whose BendFixTall the user edited: point 9 half a centimetre along X; its Basis is sculpted too."""
         fresh_file()
         f = load(None)
-        if older:
-            forget(f)
         body = f["meshes"]["ShapeFigure"]
         push(body, 0.01)
         body.data.shape_keys.key_blocks["BendFixTall"].data[9].co.x += 0.005
@@ -831,17 +800,6 @@ def main():
     r = update(v1, edit=morphs_changed(3.5, 3.0))
     checks["edited_key_stays_again"] = said(r) == (["BendFixTall"], ["BendFixTall"], []) and \
         close(moves(body, "BendFixTall", range(8, 12)), mine)
-    body = edited(older=True)  # what it came with is in its package
-    r = update(v1, edit=morphs_changed(2.5, 3.0))
-    checks["older_edited_key_stays"] = said(r) == (["BendFixTall"], ["BendFixTall"], ["LookTall"]) and \
-        close(moves(body, "BendFixTall", range(8, 12)), mine)
-    body = edited(older=True)  # nobody knows what it came with: Update Anyway
-    shutil.rmtree(body["dbb_package"])
-    r = update(v1, edit=morphs_changed(2.5, 3.0), lose_sculpts=True)
-    info["forced_edited_key"] = [said(r), r["warnings"]]
-    checks["forced_edited_key_stays"] = said(r) == (["BendFixTall, LookTall"], ["BendFixTall", "LookTall"], []) and \
-        close(moves(body, "BendFixTall", range(8, 12)), mine) and \
-        close(moves(body, "LookTall", (24, 27)), [[2.0, 0.0, 0.0]] * 2)
 
     # -- K: the user's own driver on a shape slider
     fresh_file()
@@ -885,7 +843,7 @@ def main():
         real = getattr(target, name)
         setattr(target, name, stand_in(real))
         try:
-            update(far, kind, lose_sculpts=True)
+            update(far, kind)
         finally:
             setattr(target, name, real)
         g = load(far, kind)
@@ -902,32 +860,9 @@ def main():
         info["negative_" + label] = out
         return out
 
-    def rest_forgotten(mine):
-        """The sculpt (cm) an update loses when the rest shape was never kept."""
-        fresh_file()
-        n = load(None)
-        plain = np.array(key_state(n["meshes"]["ShapeFigure"])["mesh"])
-        mine(n)
-        sculpt = np.array(key_state(n["meshes"]["ShapeFigure"])["mesh"]) - plain
-        update(far, lose_sculpts=True)
-        g = load(far)
-        off = [np.array(key_state(x["meshes"]["ShapeFigure"])["mesh"]) for x in (n, g)]
-        info["negative_rest_not_kept"] = float(np.abs(off[0] - sculpt - off[1]).max())
-        return info["negative_rest_not_kept"]
-
     far = {synth.TALL: -0.9, synth.HEAD_SIZE: 0.95, synth.SIZE: -0.6}
     good = negative("none", resend, "SAME", lambda real: real)
     checks["negative_none_is_right"] = max(good.values()) < 2 * REST_TOL_CM
-    # neither in the .blend nor from the package: the sculpt is taken for Daz's shape
-    package_shape = resend._Packages.shape
-    resend._Packages.shape = lambda *_: None
-    kept = importer.sent.put_rest
-    importer.sent.put_rest = lambda me, points: None
-    try:
-        checks["negative_rest_not_kept"] = rest_forgotten(make_mine) > RED
-    finally:
-        resend._Packages.shape, importer.sent.put_rest = package_shape, kept
-
     def reference_only(real):
         def move(obj, shift):
             keys = obj.data.shape_keys

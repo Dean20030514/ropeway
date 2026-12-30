@@ -133,7 +133,7 @@ The first is the one to run, the others look at part of it. Tests without either
 ## Plan item 11 acceptance
 
 - About: long calls with the server's real 50 s; heavy: Cycles renders of 90 s. An Iray render past them is in item 29d's
-- Run: `cargo xtask accept blender 11 [--versions 5.2,5.3] [--seconds 90]`, and with Claude Code `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]` (one `claude -p`, temporary MCP config; uses Claude quota; `--tasks`: plan item 64, the render as an MCP task, rule S22)
+- Run: `cargo xtask accept blender 11 [--versions 5.2,5.3] [--seconds 90]`
 
 ## Plan item 12 acceptance
 

@@ -370,8 +370,9 @@ MESSAGES = {
     # ---- updates of figures in the scene (update.py, sliders.rs)
     "{*}. Send the whole figure from Daz Studio first": "{0}。请先从 DAZ Studio 发送整个人物",
     "{}: the package updates {} twice": "{0}：交换包里有两份对 {1} 的更新",
-    "{}: {} came in without the formulas sliders are added to (an older version of Ropeway). Send the whole figure from "
-    "Daz Studio once": "{0}：{1} 导入时没有保存加滑块要用的公式（旧版 Ropeway 导入的）。请从 DAZ Studio 重新发送一次整个人物",
+    "{}: an older version of Ropeway imported it, and this one can neither update it nor send it back: send the whole "
+    "figure from Daz Studio again, as a new one":
+        "{0}：这个人物是旧版 Ropeway 导入的，现在的版本不能更新它，也不能把它发回去：请从 DAZ Studio 重新发送整个人物，当作新的导入",
     "{*}; nothing changed. Send the whole figure from Daz Studio": "{0}；什么都没有改动。请从 DAZ Studio 发送整个人物",
     "{}: new sliders need helper bones on {}, which is hidden or cannot be selected; show it and send again":
         "{0}：新滑块要在 {1} 上加辅助骨骼，但它被隐藏或不能选中；请让它显示出来再发送",
@@ -402,11 +403,6 @@ MESSAGES = {
         "还有别的物体和 {0} 共用同一份网格：请先让它成为独立用户",
     "the package lacks its sliders {}: tick the same groups in Daz Studio":
         "包里缺少它的滑块 {0}：请在 DAZ Studio 里勾选同样的滑块组",
-    "it came from an older version of Ropeway, and the package it came in ({}) is gone or was written again since, so "
-    "what was sculpted on the Basis of {} cannot be kept (shape keys can). Update Anyway in Blender's sidebar goes on "
-    "without it":
-        "它是旧版 Ropeway 导入的，当时的交换包（{0}）已经不在，或者后来被重新写过，所以直接雕在 {1} 的基准形状（Basis）上的"
-        "改动保不住（形态键不受影响）。点 Blender 侧栏里的“照样更新”可以不管它继续",
     "{}: not updated ({*})": "{0}：没有更新（{1}）",
     "it is not on the figure in this scene, or has another mesh": "场景里的人物身上没有它，或者它的网格不同",
     "{} has {#} vertices, its Daz mesh {#}": "{0} 有 {1} 个顶点，它的 DAZ 网格有 {2} 个",
@@ -430,8 +426,8 @@ MESSAGES = {
         "{0}：上面长着发丝，DAZ 里隐藏的部位在这里照样显示",
     "{}: not kept out of {}, parts of which are hidden": "{0}：没有加碰撞，{1} 有隐藏的部位",
     "{}: shape keys keep the values you gave them: {}": "{0}：你调过的形态键保持原值：{1}",
-    "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender, or from an older version of "
-    "Ropeway): {}": "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过，或者来自旧版本的 Ropeway）：{1}",
+    "{}: shape keys keep their shape, not the one Daz Studio sends now (edited in Blender): {}":
+        "{0}：这些形态键保持现在的形状，没有换成 DAZ 现在发来的（在 Blender 里改过）：{1}",
     "{}: morphs this shape does not use any more are at 0: {}": "{0}：新体形不再用到的形变已设为 0：{1}",
     "{}: not in the package, so not fitted to the new shape: {}": "{0}：包里没有，所以没有贴合新体形：{1}",
     "{}: not from Daz Studio, so not fitted to the new shape: {}": "{0}：不是从 DAZ Studio 来的，所以没有贴合新体形：{1}",
@@ -445,8 +441,6 @@ MESSAGES = {
     "not in this scene, so not updated: {}": "这个场景里没有，所以没更新：{0}",
     "{}: materials you edited in Blender stay as they are, not as in Daz Studio now: {}":
         "{0}：你在 Blender 里改过的材质留着，没有换成 DAZ Studio 现在的：{1}",
-    "{}: materials from an older version of Ropeway stay as they are, as they may be edited in Blender: {}":
-        "{0}：旧版本 Ropeway 导入的材质看不出在 Blender 里有没有改过，所以留着：{1}",
     "{}: these surfaces have another material in Blender, which stays: {}":
         "{0}：这些表面在 Blender 里换成了别的材质，留着没动：{1}",
     "{}: materials linked from another file stay as they are: {}": "{0}：从别的文件链接来的材质留着没动：{1}",
@@ -586,11 +580,10 @@ MESSAGES = {
         "{0}：{1} 个滑块写不进 DAZ 姿势预设，在 DAZ 里保持原来的值，例如 {2}",
     "{}: {#} shape sliders cannot be named in a Daz shape preset and keep their value in Daz, e.g. {}":
         "{0}：{1} 个体形滑块写不进 DAZ 体形预设，在 DAZ 里保持原来的值，例如 {2}",
-    "{} was imported without its formulas (before version 0.3.0): its pose preset holds what Blender shows, and Daz adds "
-    "what formulas give (twist bones, eyes, sliders' parts) when the preset is loaded on its own; \"Load from Blender\" "
-    "corrects it. Send the figure from Daz again":
-        "{0} 导入时没有带公式（0.3.0 以前的版本）：姿势预设里是 Blender 显示的姿势，单独载入预设时 DAZ 会再加上公式给的部分"
-        "（扭转骨骼、眼睛、滑块带动的部分）；用 Load from Blender 载入会自动改正。请从 DAZ 重新发送人物",
+    "{}: its figure's mesh is not in the scene, so its pose preset holds what Blender shows, and Daz adds what formulas "
+    "give (twist bones, eyes, sliders' parts) when the preset is loaded on its own; \"Load from Blender\" corrects it":
+        "{0}：场景里没有这个人物的身体网格，所以姿势预设里是 Blender 显示的姿势，单独载入预设时 DAZ 会再加上公式给的部分"
+        "（扭转骨骼、眼睛、滑块带动的部分）；用 Load from Blender 载入会自动改正",
     "{}: the formulas' parts stay in the pose preset ({*})": "{0}：公式给的部分留在了姿势预设里（{1}）",
     "Choose a package folder": "请选一个交换包文件夹",
     "put the package folder outside the content directory (Daz would list it as content)":

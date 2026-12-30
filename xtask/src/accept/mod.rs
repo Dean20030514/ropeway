@@ -13,7 +13,6 @@
 
 mod blender102;
 mod blender11;
-mod blender11claude;
 mod blender13;
 mod blender22;
 mod blender29;
@@ -71,8 +70,6 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 9a: set_world, export_file, save_file, delete_objects and the confirmation (rules B15-B18, S16)
   blender 11 [--versions 5.2,5.3] [--seconds 90]
       plan item 11: a Cycles render past 50 s answers a job, wait_for_job gives its result (rule S17, B2, B11)
-  blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]
-      plan item 11 with Claude Code: one claude -p (uses Claude quota) waits for the render's job
   blender 13 [--only window,background] [--versions 5.2,5.3]
       plan item 13: set_keyframes, read back through bpy and undone in one step (rule B19, with B3, B6, B8)
   blender 22 [--only window,background] [--versions 5.2,5.3]
@@ -153,7 +150,6 @@ fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
         ("blender", "5d") => blender5d::main,
         ("blender", "9a") => blender9a::main,
         ("blender", "11") => blender11::main,
-        ("blender", "11-claude") => blender11claude::main,
         ("blender", "13") => blender13::main,
         ("blender", "22") => blender22::main,
         ("blender", "29") => blender29::main,

@@ -14,8 +14,8 @@ the figure since can be told from it:
 - on a mesh with an HD shape whose rest shape changed since, HD_REST: the one the HD shape came with (bake.py measures
   sculpted detail there).
 
-Figures from before that have none of it: resend.py reads it from the package they came from. (For one day, 2026-12-24,
-"sent" was a checksum, text: it counts as missing.)
+A figure without them came in with an older version of Ropeway: it can be neither updated nor sent back
+(importer.OLDER).
 """
 
 import functools

@@ -239,6 +239,10 @@ def add_shape_keys(obj, rec, rest=None):
             sent.put_sculpt(obj, s["name"], s["name"], values[s["name"]], True)
 
 
+# why a figure without the notes every import makes now (sent.py, store_formulas) is neither updated nor sent back
+OLDER = ("an older version of Ropeway imported it, and this one can neither update it nor send it back: send the whole "
+         "figure from Daz Studio again, as a new one")
+
 FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are made from (plan item 14.3), JSON
 
 
@@ -1722,7 +1726,7 @@ def what_imported(result):
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
                    set_camera=True, set_world=True, match_colors=True, collision=True, update_figure=False,
-                   update_materials=False, lose_sculpts=False, onto=None):
+                   update_materials=False, onto=None):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
@@ -1741,10 +1745,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     the result then has "collision", what it is kept out of).
 
     `update_figure`: the figures of a whole package give their shape to those already in the scene instead of coming in
-    (resend.update_figures; the options above do not matter then); `lose_sculpts`: also when what was sculpted on their
-    Basis cannot be told from Daz's shape. `update_materials`: their materials, those edited in Blender left out (plan
-    item 100), with `update_figure` or alone. `onto`: which figures those are, {record id: (figure mesh, armature)} (root
-    plan item 125; else the package's names, labels and what is selected say it).
+    (resend.update_figures; the options above do not matter then). `update_materials`: their materials, those edited in
+    Blender left out (plan item 100), with `update_figure` or alone. `onto`: which figures those are, {record id: (figure
+    mesh, armature)} (root plan item 125; else the package's names, labels and what is selected say it).
 
     The result's "again" lists the figures that were in the scene already and came in once more (again.py asks about
     them): the "record" id, the new "armature", the names of the mesh and armature "meant" by the same figure there (None:
@@ -1764,7 +1767,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             return update.apply_updates(context, pkg, report, animation, set_timeline)
         if update_figure or update_materials:  # root plan items 83 and 100
             from . import resend  # it imports this module
-            return resend.update_figures(context, pkg, report, lose_sculpts, update_figure, update_materials, onto)
+            return resend.update_figures(context, pkg, report, update_figure, update_materials, onto)
     except Exception as e:
         e.changed = report.changing  # for rollback.py: figures of the scene may be partly changed
         raise

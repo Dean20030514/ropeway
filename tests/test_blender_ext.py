@@ -259,9 +259,6 @@ class BlenderExtensionTest(unittest.TestCase):
                          {**dict.fromkeys(on, True), **dict.fromkeys(off, False)})
         self.assertLessEqual({*on, *off}, parameters("importer.py", "import_package"))
         self.assertIn("options = {k: a.get(k, k not in UPDATE_OPTIONS) for k in IMPORT_OPTIONS + UPDATE_OPTIONS}", text)
-        # what an update would lose is the user's to give up: no argument does it, the sidebar offers it (item 102)
-        self.assertNotIn("lose_sculpts", text)
-        self.assertIn('link.note_unsure(os.path.join(folder, "manifest.json"), e, options["update_materials"])', text)
         sent = next(t for t in tooldefs.tools("daz") if t["name"] == "send_to_blender")["inputSchema"]["properties"]
         self.assertEqual(sent["import"]["properties"], {k: v for k, v in schema["properties"].items() if k != "manifest"})
         # the taking back is the extension's, for all three ways in (plan item 75): only rollback.py calls the importer

@@ -70,15 +70,14 @@ def why_not(rig):
 
 def _members(rig):
     """[(mesh object, kept formulas)] of the meshes `rig` deforms that kept their formulas, the figure's first and each
-    fitted figure after the one it is fitted to; each kept dict gets its id, label and conform_target (one fitted to
-    a figure the record does not name, or imported before conform_target was kept, is the armature's figure's)."""
+    fitted figure after the one it is fitted to; each kept dict gets its label and conform_target (one fitted to
+    a figure the record does not name is the armature's figure's)."""
     root = rig.get("dbb_id")
     found = []
     for o in importer.deformed_meshes(rig):
         kept = importer.kept_formulas(o)
         if kept is None:
             continue
-        kept["id"] = kept.get("id") or o.get("dbb_id")
         kept["label"] = o.get("dbb_label") or o.name
         found.append((o, kept))
     ids = [k["id"] for _o, k in found]

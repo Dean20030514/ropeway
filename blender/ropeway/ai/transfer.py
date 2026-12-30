@@ -162,7 +162,6 @@ def import_daz_package(call):
     try:
         report = rollback.import_package(snapshot, folder, context, **options)
     except rollback.Failed as e:
-        link.note_unsure(os.path.join(folder, "manifest.json"), e, options["update_materials"])  # the user's choice
         if not e.clean:  # what stayed can be undone
             tools.push_undo(f"{UNDO_NAME} (failed)")
         raise ToolError("failed", "Ropeway could not import the package: "

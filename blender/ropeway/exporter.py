@@ -173,7 +173,7 @@ def sendable_keys(obj):
 
 def unsent_keys(obj):
     """Names of the shape keys of `obj` that could go (sendable_keys) and that Daz Studio does not have as they are now:
-    never sent, or changed since. One noted before its shape was (sent.key_sums) counts as sent."""
+    never sent, or changed since. One noted without its shape (sculpts.follow) counts as sent."""
     had = {note["key"]: note.get("sums") for note in sent.sculpts(obj).values()}
     keys, count = obj.data.shape_keys, len(obj.data.vertices)
     return [name for name in sendable_keys(obj) if name not in had
@@ -356,8 +356,8 @@ def keys_sent(report):
 
 
 def figure_formulas(arm):
-    """What the importer kept of the formulas of the armature's figure (importer.kept_formulas), or None for a figure
-    imported without them."""
+    """What the importer kept of the formulas of the armature's figure (importer.kept_formulas), or None when its mesh
+    is not in the scene any more."""
     for obj in bpy.data.objects:
         if obj.type == "MESH" and obj.get("dbb_id") == arm.get("dbb_id") and \
                 (obj.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in obj.modifiers)):
@@ -371,9 +371,9 @@ def own_channels(arm, formulas, shown):
     """(The pose `shown` (pose_channels) with the own values a pose preset holds, warning or None): Daz adds what the
     figure's formulas give (sliders.own_pose). Without `formulas` the pose stays as shown."""
     if formulas is None:
-        return shown, (f"{arm.name} was imported without its formulas (before version 0.3.0): its pose preset holds what "
-                       "Blender shows, and Daz adds what formulas give (twist bones, eyes, sliders' parts) when the "
-                       "preset is loaded on its own; \"Load from Blender\" corrects it. Send the figure from Daz again")
+        return shown, (f"{arm.name}: its figure's mesh is not in the scene, so its pose preset holds what Blender shows, "
+                       "and Daz adds what formulas give (twist bones, eyes, sliders' parts) when the preset is loaded on "
+                       "its own; \"Load from Blender\" corrects it")
     try:
         bones = sliders.own_pose(shown, formulas, slider_own_values(arm))[0]
     except formula.FormulaError as e:
@@ -660,6 +660,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
     label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
+    if arm is not None and arm.get("dbb_id") and sent.scales(arm) is None:
+        raise ExportError_(f"{label}: {importer.OLDER}")
     if shape_keys and getattr(mesh, "use_dynamic_topology_sculpting", False):  # only true in Sculpt mode
         check_mesh(mesh)
     # Edit and Sculpt mode keep their changes outside the mesh data until Object mode

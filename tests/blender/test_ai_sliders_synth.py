@@ -287,7 +287,7 @@ def main():
 
     def update():
         """update_figure and update_materials (rule B13): the figure in the scene gets the package's shape; without them
-        the package comes in as another figure; one whose sculpts would be lost is refused, and the user asked."""
+        the package comes in as another figure; one that an older version imported is refused."""
         manifest, objects = synth.cube_figure_package(sliders=True)
         moved = [[x + 1.0, y, z] for x, y, z in objects["CubeFigure"]["mesh"]["vertices"]]
         objects["CubeFigure"]["mesh"]["vertices"] = moved
@@ -307,25 +307,17 @@ def main():
         info["both"] = both["updated"]
         checks["updated_materials"] = both["update"] == "shape and materials" and isinstance(
             both["updated"][0]["keys"]["Cube Figure Mesh"]["rewritten"], int)
-        # one from an older version whose package is gone
-        link = importlib.import_module(_ext.MODULE + ".link")
-        for o in bpy.data.objects:
-            if o.type == "MESH":
-                for key in [k for k in o.data.keys() if k.startswith("dbb_rest")]:
-                    del o.data[key]
-                if o.get("dbb_package"):
-                    o["dbb_package"] = os.path.join(tmp, "gone")
-        shutil.rmtree(src)
-        link.show_message("nothing")
+        # one from an older version
+        del mesh.data["dbb_rest"]
         before = np.array([v.co for v in mesh.data.vertices])
         try:
             sent(update_figure=True)
             said = "TAKEN"
         except refused as e:
             said = str(e)
-        info["unsure"] = said, link.unsure()
-        checks["sculpts_are_the_users"] = "Update Anyway in Blender's sidebar" in said and "nothing was changed" in said and \
-            np.array_equal(before, np.array([v.co for v in mesh.data.vertices])) and bool(link.unsure())
+        info["older"] = said
+        checks["an_older_one"] = "an older version of Ropeway imported it" in said and "nothing was changed" in said and \
+            np.array_equal(before, np.array([v.co for v in mesh.data.vertices]))
         r = sent()
         checks["without_it_another_one"] = r.get("update") is None and r["objects_total"] >= 2
 

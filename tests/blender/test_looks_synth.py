@@ -13,7 +13,7 @@ On generated data (the cube figure with its shirt, shell, geograft and hair; pic
      material, a file saved, packed and opened again);
   4. a slot with another material, a material linked from another file, clothing that is not there;
   5. a picture in the package: by its contents, not its name;
-  6. a figure from before (no record): compared with the package it came in, and left alone without that;
+  6. a figure an older version imported (a material without its record) is refused, and nothing changes;
   7. shape and materials together, what the request answers, and one undo step for all of it.
 """
 
@@ -276,29 +276,16 @@ def main():
         checks["picture_written_over"] = changed(r) == [m.name] and abs(now.pixels[0] - 0.5) < 0.01
 
     def before():  # 6
-        for case in ("untouched", "edited", "gone", "other_recipe"):
-            importer, objs = load()
-            for m in bpy.data.materials:
-                del m["dbb_sent"]
-            m = mat(objs, ("CubeFigure", 0))
-            if case == "edited":
-                bsdf(m).inputs["Roughness"].default_value += 0.01
-            if case == "gone":
-                shutil.rmtree(objs["CubeFigure"]["dbb_package"])
-            if case == "other_recipe":
-                m["dbb_recipe"] = 1
-            blocks = len(bpy.data.materials), len(bpy.data.images)
-            r = update(importer, write({("CubeFigure", 0): [0.1, 0.2, 0.7], ("CubeHair", 0): [0.9, 0.9, 0.2]}))
-            info["before_" + case] = changed(r), r["warnings"]
-            checks["before_" + case] = (len(bpy.data.materials), len(bpy.data.images)) == blocks and {
-                "untouched": len(changed(r)) == 2 and not r["warnings"],
-                "edited": m.name not in changed(r) and len(changed(r)) == 1 and "Skin" in r["warnings"][0],
-                "gone": changed(r) == [] and len(r["warnings"]) == 1 and "older version" in r["warnings"][0],
-                "other_recipe": m.name not in changed(r) and len(changed(r)) == 1}[case]
-            if case == "untouched":  # it has its record now
-                bsdf(m).inputs["Roughness"].default_value += 0.01
-                r = update(importer, write({("CubeFigure", 0): [0.1, 0.9, 0.7], ("CubeHair", 0): [0.9, 0.9, 0.2]}))
-                checks["noted_since"] = changed(r) == [] and "you edited" in r["warnings"][0]
+        importer, objs = load()
+        del mat(objs, ("CubeHair", 0))["dbb_sent"]
+        looks = [module("looks").state(m) for m in bpy.data.materials]
+        try:
+            update(importer, write({("CubeFigure", 0): [0.1, 0.2, 0.7]}))
+            info["before"] = "taken"
+        except importer.ImportError_ as e:
+            info["before"] = str(e)
+        checks["before_refused"] = info["before"] == "Cube Figure: " + importer.OLDER and \
+            looks == [module("looks").state(m) for m in bpy.data.materials]
 
     def together():  # 7
         importer, objs = load()

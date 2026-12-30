@@ -8,9 +8,6 @@ Every material from Daz Studio keeps what it was built as (NOTE: its nodes, thei
 linked) and which Daz material it was built from. An update then changes, in place, only the materials that Daz changed
 and nobody edited in Blender since; an edited one stays and is named. So names, what a material is assigned to and what
 else uses it stay too. A record rather than a checksum: a later Blender gives old nodes new inputs, which are no edit.
-
-A material from before has no record: it is built once more from the package it came in, to compare it with. When that
-is gone, or this version builds materials another way, it counts as edited.
 """
 
 import hashlib
@@ -22,7 +19,6 @@ import bpy
 
 from . import shading
 from .dbb_format import looks as L
-from .dbb_format import material as M
 from .dbb_format import package
 
 NOTE = "dbb_sent"  # on a material: zlib of the JSON {"daz": digest(...), "built": state(...)}
@@ -150,13 +146,13 @@ class Update:
     def __init__(self, folder, report):
         self.folder, self.report = folder, report
         self.jobs = []  # {"object", "slot", "material", "record", ...}: to be built again
-        self.kept = {"edited": [], "unknown": [], "other": [], "linked": []}  # why -> "object / material"
+        self.kept = {"edited": [], "other": [], "linked": []}  # why -> "object / material"
         self.images = {}
         self.seen = set()
 
-    def plan(self, obj, rec, old=None, uv_names=None, strands=False):
-        """Compare the materials of the object `obj` in the scene with those of its record `rec`. `old`: gives
-        (package folder, the record `obj` came with) or None; `uv_names`: the UV maps its textures read."""
+    def plan(self, obj, rec, uv_names=None, strands=False):
+        """Compare the materials of the object `obj` in the scene with those of its record `rec`; False when one of them
+        has no record of what it was built as (from an older version). `uv_names`: the UV maps its textures read."""
         if uv_names is None:
             uv_names = [] if strands else [u.name for u in obj.data.uv_layers]
         slots, owner = [], obj.get("dbb_label") or rec["label"]  # the label it was imported with
@@ -176,19 +172,20 @@ class Update:
             self.seen.add(mat)
             job = {"object": obj, "slot": i, "material": mat, "record": m, "label": mat["dbb_owner"],
                    "strands": strands, "uv_names": uv_names}
-            was, now, touched = noted(mat), digest(m, self.folder), "edited"
+            was = noted(mat)
             if was is None:
-                was, touched = self._before(job, old() if old is not None else None), "unknown"
-            edited = was is None or _animated(mat) or not same(was["built"], state(mat))
-            changed = was is None or was["daz"] != now
+                return False
+            edited = _animated(mat) or not same(was["built"], state(mat))
+            changed = was["daz"] != digest(m, self.folder)
             if not edited:
                 self._share(mat)
             if changed and (mat.library or mat.override_library):
                 self.kept["linked"].append(name)
             elif changed and edited:
-                self.kept[touched].append(name)
+                self.kept["edited"].append(name)
             elif changed:
                 self.jobs.append(job)
+        return True
 
     def _share(self, mat):
         """The pictures of an untouched material need not be loaded again; those in a package may be others now."""
@@ -199,24 +196,6 @@ class Update:
             if path and not exporter.is_inside(path, self.folder):
                 key = (os.path.normcase(path), img.colorspace_settings.name == "Non-Color")
                 self.images.setdefault(key, img)
-
-    def _before(self, job, old):
-        """What note() would have kept on the material of `job` when it came in, or None."""
-        if old is None or job["material"].get("dbb_recipe") != M.RECIPE_VERSION:
-            return None
-        folder, rec = old
-        m = next((m for m in rec["materials"] if m["name"] == job["record"]["name"]), None)
-        if m is None:
-            return None
-        images = set(bpy.data.images)
-        mat = bpy.data.materials.new(m["name"])
-        try:
-            self._build(job, mat, m, type(self.report)(folder), {})
-            return {"daz": digest(m, folder), "built": state(mat)}
-        finally:
-            bpy.data.materials.remove(mat)
-            for img in set(bpy.data.images) - images:
-                bpy.data.images.remove(img)
 
     @staticmethod
     def _build(job, mat, m, report, images):

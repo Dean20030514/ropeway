@@ -180,7 +180,6 @@ TRANSLATIONS = {
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
      "Blender, instead of importing them again (only Materials matters then)"):
         "把场景里已有人物的体形换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时别的选项里只有“材质”起作用）",
-    "Update Anyway": "照样更新",
     "Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay":
         "照样更新人物，直接雕在基型上的改动会丢；形态键、材质和动画都保留",
     "Import the last package Daz Studio sent while this Blender was closed, busy or not listening":
@@ -661,7 +660,6 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
                                              match_colors=self.match_colors, collision=self.collision,
                                              update_figure=self.update_figure, update_materials=self.update_materials)
         except rollback.Failed as e:  # said in the UI instead of a traceback
-            link.note_unsure(os.path.join(folder, "manifest.json"), e, self.update_materials)
             _say(self, "ERROR", str(e))
             return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
@@ -686,9 +684,9 @@ class DBB_OT_import_package(_StartsFresh, bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
-def _import_request(op, request, **options):
+def _import_request(op, request):
     """An operator's import of the package a request of Daz Studio's names."""
-    ok, message, warnings = link.import_request(request, **options)
+    ok, message, warnings = link.import_request(request)
     _say_import(op, ok, message, warnings, link.last_notes())
     if ok:
         link.forget_unsent(link.mailbox_root(), request["manifest"])
@@ -708,21 +706,6 @@ class DBB_OT_import_sent(bpy.types.Operator):
             _say(self, "ERROR", "The package from Daz Studio is gone: send it again")
             return {"CANCELLED"}
         return _import_request(self, found[0])
-
-
-class DBB_OT_update_anyway(bpy.types.Operator):
-    """Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay"""
-
-    bl_idname = "import_scene.dbb_update_anyway"
-    bl_label = "Update Anyway"
-    bl_options = {"REGISTER"}  # link.import_request adds the undo step
-
-    @classmethod
-    def poll(cls, context):
-        return link.unsure() is not None
-
-    def execute(self, context):
-        return _import_request(self, link.unsure(), lose_sculpts=True)
 
 
 class DBB_OT_update_old(bpy.types.Operator):
@@ -1382,12 +1365,8 @@ def _draw_said(layout, context):
     asks = link.asks()
     if asks is not None:  # root plan item 125
         draw_text(layout, context, asks.text, "QUESTION")
-    answers = layout.row(align=True)
-    if link.unsure() is not None:  # root plan item 83
-        answers.operator(DBB_OT_update_anyway.bl_idname, icon="FILE_REFRESH")
-    elif asks is not None:
+        answers = layout.row(align=True)
         answers.operator(DBB_OT_update_old.bl_idname, icon="FILE_REFRESH")
-    if asks is not None:
         answers.operator(DBB_OT_keep_both.bl_idname)
     if DBB_OT_clothing_at_rest.poll(context):
         layout.operator(DBB_OT_clothing_at_rest.bl_idname, icon="ARMATURE_DATA")
@@ -2089,7 +2068,7 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_KeyToSend, DBB_UL_keys_to_send,
-           DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_anyway, DBB_OT_update_old, DBB_OT_keep_both,
+           DBB_OT_import_package, DBB_OT_import_sent, DBB_OT_update_old, DBB_OT_keep_both,
            DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_clothing_at_rest,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz, DBB_OT_dismiss, DBB_OT_use_cycles,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,

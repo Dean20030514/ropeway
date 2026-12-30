@@ -116,6 +116,7 @@
 - **第 127 项** 给 agent 看的文档瘦身（2026-12-29；文2）：做完的项一项一个文件放进 `archive/`，每行不超过 500 个字符，出处能不能找到由 `xtask/src/docs.rs` 的测试看着。全文 `archive/plan-127.md`
 - **第 128 项** 删掉没有文件再提到的 103 次隔离 DAZ 测试输出（5.1 GB），`target\debug` 没有动全文 `archive/plan-128.md`
 - **第 129 项** 说明书分成两份：《安装与使用》（上手，17 KB）和《参考》（细节，93 KB）；测试核对「」里的名字全文 `archive/plan-129.md`
+- **第 130 项** 旧版导入的人物用一句话拒绝（`importer.OLDER`），为它留的兼容代码删掉；`accept blender 11-claude` 删掉。全文 `archive/plan-130.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

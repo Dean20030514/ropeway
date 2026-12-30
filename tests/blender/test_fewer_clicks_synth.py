@@ -17,8 +17,8 @@
 5. the content directory goes into the preferences only when the user chose another one in the dialog;
 6. the AI Assistants panel starts closed;
 7. a figure sent again (root plan item 83) is updated by the request that says so and by File > Import when it is
-   ticked; when that would lose a sculpt on the Basis the sidebar offers Update Anyway, until there is another message
-   (File > Import's too) or another file is opened; one that fails half-way says so; an import that brings more warnings
+   ticked; one that an older version imported is refused in one sentence, whether it is updated or sent back; an update
+   that fails half-way says so; what is said is gone once another file is opened; an import that brings more warnings
    than its operator reports says how many.
 
 Run: cargo xtask blender-run --version all tests/blender/test_fewer_clicks_synth.py
@@ -212,7 +212,7 @@ def buttons(tmp, checks, info):
 
 
 def sent_again(tmp, checks, info):
-    """Root plan item 83: Daz's "Update the shape", by its request, by File > Import, and Update Anyway."""
+    """Root plan item 83: Daz's "Update the shape", by its request and by File > Import."""
     os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
     importer = fresh()
     link, resend, sent, rollback = (module(n) for n in ("link", "resend", "sent", "rollback"))
@@ -231,14 +231,11 @@ def sent_again(tmp, checks, info):
     def height():
         return max(v.co.z for v in cube.data.vertices)
 
-    def anyway():
-        return "import_scene.dbb_update_anyway" in panel().buttons, bpy.ops.import_scene.dbb_update_anyway.poll()
-
     was = height()
     ok, message, warnings = link.import_request({"manifest": grown("up5", 5.0), "options": {"update_figure": True}})
     info["sent_again"] = [ok, message, warnings]
     checks["request_updates"] = ok and message == f"Blender updated the shape of {cube.name}" and \
-        abs(height() - was - 0.05) < 1e-6 and len(bpy.data.objects) == objects and anyway() == (False, False)
+        abs(height() - was - 0.05) < 1e-6 and len(bpy.data.objects) == objects
     ok, _message, _warnings = link.import_request({"manifest": grown("again", 5.0), "options": {}})
     checks["request_without_it_imports"] = ok and len(bpy.data.objects) > objects
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -249,59 +246,48 @@ def sent_again(tmp, checks, info):
     checks["file_import_updates"] = r == {"FINISHED"} and abs(height() - was - 0.07) < 1e-6 and \
         len(bpy.data.objects) == objects
 
-    # from an older version of Ropeway, and its package is gone
-    def older():
-        if sent.REST in cube.data:
-            del cube.data[sent.REST]
-        cube["dbb_package"] = os.path.join(tmp, "gone")
-
-    older()
+    # from an older version of Ropeway: one sentence, and nothing changed
+    noted = cube.parent[sent.SCALES]
+    del cube.parent[sent.SCALES]
     ok, message, _warnings = link.import_request({"manifest": grown("up2", 2.0), "options": {"update_figure": True}})
     info["older"] = message
-    checks["older_asks"] = not ok and "Update Anyway" in message and message.endswith("nothing was changed") and \
-        abs(height() - was - 0.07) < 1e-6 and anyway() == (True, True)
-    r = bpy.ops.import_scene.dbb_update_anyway()
-    checks["anyway_updates"] = r == {"FINISHED"} and abs(height() - was - 0.02) < 1e-6 and anyway() == (False, False)
-    older()
+    checks["older_refused"] = not ok and message.count(importer.OLDER) == 1 and \
+        message.endswith("nothing was changed") and abs(height() - was - 0.07) < 1e-6
     try:
         bpy.ops.import_scene.dbb_package(filepath=grown("up3", 3.0), update_figure=True)
         info["older_file_import"] = "no error"
     except RuntimeError as e:
         info["older_file_import"] = str(e)
-    checks["older_file_import_asks"] = "Update Anyway" in info["older_file_import"] and anyway() == (True, True)
-    ok, _message, _warnings = link.import_request({"manifest": os.path.join(tmp, "none", "manifest.json"), "options": {}})
-    checks["another_message_takes_it_away"] = not ok and anyway() == (False, False)
+    checks["older_file_import_refused"] = importer.OLDER in info["older_file_import"] and \
+        abs(height() - was - 0.07) < 1e-6
+    exporter, library = module("exporter"), os.path.join(tmp, "older-library")
+    os.makedirs(library)
+    try:
+        exporter.export_to_daz(bpy.context, cube, library, os.path.join(tmp, "older-to-daz"), export_pose=True)
+        info["older_sent_back"] = "no error"
+    except exporter.ExportError_ as e:
+        info["older_sent_back"] = str(e)
+    checks["older_not_sent_back"] = info["older_sent_back"] == f"Cube Figure: {importer.OLDER}" and \
+        not os.listdir(library) and not os.path.exists(os.path.join(tmp, "older-to-daz"))
+    cube.parent[sent.SCALES] = noted
 
     # a failure half-way: the figure may be partly changed, and Blender says so
     real = resend._said
     resend._said = lambda *_: 1 / 0
     try:
-        rollback.import_package(rollback.Snapshot(bpy.context), os.path.dirname(first), bpy.context, update_figure=True,
-                                lose_sculpts=True)
+        rollback.import_package(rollback.Snapshot(bpy.context), os.path.dirname(first), bpy.context, update_figure=True)
     except rollback.Failed as e:
         info["half_way"] = [str(e), e.clean]
         checks["half_way_said"] = "may be partly changed" in str(e) and not e.clean
     finally:
         resend._said = real
 
-    # what came in by hand is another message, and nothing is left of it in another file
-    older()
-    try:
-        bpy.ops.import_scene.dbb_package(filepath=grown("up4", 4.0), update_figure=True)
-    except RuntimeError:
-        pass
-    offered = anyway()
-    r = bpy.ops.import_scene.dbb_package(filepath=first)
-    info["file_import_message"] = link.last_message()
-    checks["file_import_takes_it_away"] = offered == (True, True) and r == {"FINISHED"} and \
-        anyway() == (False, False) and link.last_message().startswith("Imported ")
-    link.show_message("Blender could not import it", ["A warning"], ["A note"], {"manifest": first, "options": {}})
-    offered = anyway()
+    # nothing is left of what was said in another file
+    link.show_message("Blender could not import it", ["A warning"], ["A note"])
     path = os.path.join(tmp, "another.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     bpy.ops.wm.open_mainfile(filepath=path)
-    checks["another_file_takes_it_away"] = offered == (True, True) and anyway() == (False, False) and \
-        link.last_message() == "" and link.last_warnings() == [] == link.last_notes()
+    checks["another_file_takes_it_away"] = link.last_message() == "" and link.last_warnings() == [] == link.last_notes()
 
     said = []
     op = types.SimpleNamespace(report=lambda kind, text: said.append((*kind, text)))

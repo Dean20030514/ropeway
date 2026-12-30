@@ -628,7 +628,6 @@ def fill_material(mat, rec, owner_label, report, images, uv_names=(), strands=Fa
     mat["dbb_shader"] = rec["shader"]
     mat["dbb_owner"] = owner_label
     mat["dbb_kind"] = M.describe(r) + ("/strands" if strands else "")
-    mat["dbb_recipe"] = M.RECIPE_VERSION  # plan item 18.2: what the material was built with
     uv_set = (r.get("uv") or {}).get("set")
     if uv_set and uv_set in uv_names:
         mat["dbb_uv_set"] = uv_set  # the UV map its textures read; bake.py bakes its displacement map in it

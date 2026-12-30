@@ -33,7 +33,7 @@ import _layout  # noqa: E402
 import _synth as synth  # noqa: E402
 from dbb_format import package, sliders  # noqa: E402
 
-UPDATE, KEEP, ANYWAY = "import_scene.dbb_update_old", "wm.dbb_keep_both", "import_scene.dbb_update_anyway"
+UPDATE, KEEP = "import_scene.dbb_update_old", "wm.dbb_keep_both"
 AT_REST = "export_scene.dbb_clothing_at_rest"
 count = [0]
 
@@ -240,19 +240,14 @@ def refused(tmp, checks, info):
     old.hide_set(False)
     checks["then_it_works"] = click(UPDATE) == "FINISHED" and rigs() == [old.name]
 
-    # from an older version, its package gone: Update Anyway goes on with the same question
+    # from an older version: refused, and both stay
     fresh()
     sent = module("sent")
     _ok, _m, _w, old = send(tmp, shape())
-    for o in old.children_recursive:
-        o["dbb_package"] = os.path.join(tmp, "nowhere")
-        if sent.REST in o.data:
-            del o.data[sent.REST]
+    del old[sent.SCALES]
     send(tmp, shape(random.Random(3)))
-    info["unsure"] = click(UPDATE)
-    buttons = panel().buttons
-    checks["unsure_asks"] = ANYWAY in buttons and KEEP in buttons and UPDATE not in buttons and len(rigs()) == 2
-    checks["anyway"] = click(ANYWAY) == "FINISHED" and rigs() == [old.name] and KEEP not in panel().buttons
+    info["older"] = click(UPDATE)
+    checks["older_refused"] = "an older version of Ropeway imported it" in info["older"] and len(rigs()) == 2
 
 
 def not_asked(tmp, checks, info):

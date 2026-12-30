@@ -1884,7 +1884,7 @@ fn test_load_from_blender() {
                                   "replaced": null}],
                         "clothing": [{"name": "Cape", "label": "Cape", "figure": "Genesis 9", "vertices": 900, "bones": 80,
                                       "template": null, "fit_error": 0.123456789, "saved": saved, "smoothing": null,
-                                      "content_type": null},
+                                      "content_type": null, "replaced": true},
                                      // the loader reads the smoothing and the content type back (D12)
                                      {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
                                       "bones": 60, "template": "dress_loose", "fit_error": 0.05, "saved": null,
@@ -1916,7 +1916,9 @@ fn test_load_from_blender() {
     same!(r.k("clothing").i(1), {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
                                  "bones": 60, "fit_error_cm": 0.05, "saved": null,
                                  "smoothing": result.k("clothing").i(1).k("smoothing"),
-                                 "content_type": "Follower/Wardrobe/Skirt"});
+                                 "content_type": "Follower/Wardrobe/Skirt", "replaced": false});
+    // root plan item 131: the first took the place of the one loaded before
+    same!(pluck(r.k("clothing"), "replaced"), [true, false, false]);
     same!(json!([r.k("clothing").i(2).k("smoothing"), r.k("clothing").i(2).k("content_type")]), [null, null]);
     same!(r.k("props"), [{"name": "Lid_001", "label": "Lid.001 (2)", "vertices": 8, "surfaces": 2, "parent": "Crate",
                           "saved": null}]);

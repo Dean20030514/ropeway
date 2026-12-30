@@ -571,13 +571,22 @@ An AssetEntry of `type` `clothing` lists it.
   <Kind>/`, Kind `Bodysuit Loose`, `Bodysuit Tight`, `Dress Loose`, `Dress Tight`, `Footwear` or `Long Gloves`
   (Genesis 9: `G9 Dress Loose/G9LooseDressTemplate.dsf`). Without such a template the loader warns and uses `figure`.
 - `saved_path`: unless null, the fitted item is saved as Daz's File > Save As > Support Asset > Figure/Prop Assets
-  does (`DzNodeSupportAssetFilter`): support files under `<content_dir>/data/<author>/Clothing/<name>/`, the author
-  being the prop's `asset_info.contributor.author`, and at `saved_path` a wearable `.duf` whose parent and
-  `conform_target` are `name://@selection:`, so loading it with the figure selected fits it again.
-- Undo: loading clothing is not undoable; the loader records nothing of this step, so the fitted item stays after an
-  undo. Daz Studio 6.26's Transfer Utility drops every undo item recorded before it in the enclosing hold: recorded,
-  an undo brought the unfitted prop back at the scene root, left the figure in its rest pose and did not undo the
-  morphs, pose and maps loaded before it. The pose and what the caller records in the same hold undo and redo as
+  does (`DzNodeSupportAssetFilter`): support files under `<content_dir>/data/<author>/Clothing/<file>/`, `<file>` being
+  the name of `saved_path` without `.duf` and the author the prop's `asset_info.contributor.author`, and at `saved_path`
+  a wearable `.duf` whose parent and `conform_target` are `name://@selection:`, so loading it with the figure selected
+  fits it again. When `content_dir` is one of Daz's content directories, the loader then loads that wearable and removes
+  the item it was saved from: that load is recorded, so an undo takes the clothing off again.
+- Sent again (root plan item 131, user decision 2026-12-29): the new item takes the place of one fitted to the same
+  figure that Ropeway made under the same node name, and gets its label. Ropeway's is one whose geometry is in
+  `/data/<author>/Clothing/`, or one with the data item `RopewayClothing`, which the loader gives an item that was not
+  saved, or that stays as fitted. Clothing of others with that name stays.
+- Daz keeps the mesh of a file it loaded, in the next scene too, and gives it one more UV set each time the file is loaded:
+  an item saved from it has two UV sets that go into one file, and comes back without its mesh (measured in Daz Studio
+  6.26). The loader therefore merges a copy of `path` with a name of its own and deletes the copy.
+- Undo: the fit itself is not undoable; the loader records nothing of it, so an item that was not saved stays after an
+  undo (and the one it took the place of comes back beside it). Daz Studio 6.26's Transfer Utility drops every undo item
+  recorded before it in the enclosing hold: recorded, an undo brought the unfitted prop back at the scene root, left the
+  figure in its rest pose and did not undo the morphs, pose and maps loaded before it. The pose and what the caller records in the same hold undo and redo as
   recorded (`tests/daz/undo_clothing.dsa`); "Load from Blender" makes the whole load one undo step, and when part of
   the package does not load it puts the scene back, the fitted item included (`tests/daz/failed_load.dsa`).
 - Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_clothing.dsa`): the prop keeps the vertex order, the UVs
@@ -623,8 +632,11 @@ Meshes made in Blender (not imported from Daz) reach Daz as objects of their own
   node's own space: every node has scale 1, and the vertices of a mirrored object have the faces turned round.
 - Materials are as clothing's. What Daz does not get of a material is a warning that names it.
 - `saved_path`: with "Save in the Content Library" the Blender side writes the same scene also into
-  `<content_dir>/Props/<author>/<name>.duf` (`name` of the prop without a parent), its new images into
-  `Runtime/Textures/<author>/<name>`. The Daz side loads `path` in either case.
+  `<content_dir>/Props/<author>/<name>.duf` (`name` of the prop without a parent; see "Names in the content library"),
+  its new images into `Runtime/Textures/<author>/<name>`. The Daz side loads `path` in either case.
+- What is not saved keeps its pictures in the package, where Daz Studio's scene goes on reading them. The package of props
+  is therefore in `to-daz/props` beside the `.blend`, or in `Ropeway/to-daz/props` in the user's documents while the
+  `.blend` is not saved, never in a temporary folder.
 - The Daz loader merges each file once, as File > Merge does, after the clothing and before the cameras. A prop that did
   not come in fails the load. Nothing in the scene is replaced: when it has an object of the prop's name already, the
   prop is another one, with a warning. The load is one undo step.
@@ -1783,6 +1795,20 @@ geometry inside. What follows is there once for each prop:
   `current_value` of `translation` (centimetres in the parent's space) and `rotation` (degrees, order XYZ).
 - Ids are unique in the file: the materials and UV sets of `prop` assets are named `<name>-<material>` and `<name>-<uv
   map>`, those of a clothing asset as in Blender.
+
+Names in the content library (root plan item 131): the exporter writes over nothing there that another figure or another
+project saved.
+
+- What it saves says who did, in `asset_info.ropeway_owner`: 32 hex digits the figure's armature (its mesh when it has
+  none) or the prop got on its import or first export, noted on it as `dbb_owner` with the object's name, so that a copy
+  of the object gets digits of its own. For clothing, which Daz Studio saves, the exporter writes them into
+  `<content_dir>/data/<author>/Clothing/<file>/ropeway.json`.
+- A name is free when nothing of that name is there, or when all of it has the same owner. Otherwise it gets the first of
+  `_2`, `_3` and so on that is; a warning says so the first time. Clothing without a `ropeway.json` counts as another's.
+  A morph that Daz Studio already has from this figure under its name ("Sculpts") keeps the name, also when its file is
+  from before there were owners.
+- A shape preset, or a pose preset of the other kind (animated or not), that a package Daz Studio has still to load needs
+  is not written over either: the new one gets the next number.
 
 What the Blender exporter writes:
 

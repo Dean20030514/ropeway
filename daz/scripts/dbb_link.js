@@ -8,9 +8,10 @@
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Send to Blender when nobody took it: link.keepUnsent(root, "blender", manifest), Blender's sidebar offers it (M20)
-// - Load from Blender: link.newestPending(root) for the question, then link.loadOffered(root, that); without one
-//   link.loadNewestPending(root); a request the plugin claimed: link.handleClaimed(root, claimed). What Blender sent while
-//   no Daz Studio listened, or for a figure that was not in the scene, waits in unsent/daz, which no listener reads (M20)
+// - Load from Blender: link.offers(root) for the question, then link.loadOffered(root, one of them); without a question
+//   link.loadNewestPending(root); a request the plugin claimed: link.handleClaimed(root, claimed, true). What Blender sent
+//   while no Daz Studio listened, or for a figure that was not in the scene, waits in unsent/daz, which no listener reads
+//   (M20)
 // A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
 // one program wins; a rename or a delete is not exclusive on Windows.
 // A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
@@ -498,7 +499,9 @@ function summary(r) {
             + ")");
     });
     (r.maps || []).forEach(function (m) { parts.push("displacement map on " + m.material); });
-    (r.clothing || []).forEach(function (c) { parts.push("clothing " + c.label + (c.saved ? " (saved)" : "")); });
+    (r.clothing || []).forEach(function (c) {
+        parts.push("clothing " + c.label + (c.saved ? " (saved)" : "") + (c.replaced ? " in place of the older one" : ""));
+    });
     const first = r.morphs[0] || (r.shapes || [])[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];
     const on = first ? first.figure : "";
     const props = (r.props || []).map(function (p) { return "prop " + p.label + (p.saved ? " (saved)" : ""); });
@@ -510,11 +513,11 @@ function summary(r) {
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed
 // load is put back before the reply says so; when its figure was not in the scene (the plugin takes a package whenever
-// Daz Studio is idle) the package is kept for the user (`result.kept`, M20).
+// Daz Studio is idle) the package is kept for the user (`result.kept`, M20). `auto`: the plugin claimed it, not the user.
 // Returns { reply, result, message } (result: loadPackage's report, or null when the request could not be read;
 // message: the reply's; reply: null when it could not be written, which changes nothing of what was loaded and is one
 // more of result's warnings).
-function handleClaimed(rootPath, claimedPath) {
+function handleClaimed(rootPath, claimedPath, auto) {
     const t0 = Date.now();
     let code = "internal";
     let message = "";
@@ -535,7 +538,8 @@ function handleClaimed(rootPath, claimedPath) {
         code = "failed";
         const opts = request.options || {};
         const dbbIn = require("./dbb_import.js");
-        result = dbbIn.loadOrPutBack({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        result = dbbIn.loadOrPutBack({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false,
+            auto: !!auto });
         warnings = result.warnings;
         if (result.ok) {
             code = null;
@@ -561,30 +565,27 @@ function handleClaimed(rootPath, claimedPath) {
     return { reply: reply, result: result, message: message };
 }
 
-// The newest request for Daz that waits and can be read, not claimed (for asking the user; loadOffered() then loads that
-// one), or null: { path, request, manifest: the text of its package's manifest now, null without one }.
-function newestPending(rootPath) {
-    const paths = waiting(rootPath);
-    for (let i = 0; i < paths.length; i++) {
+// The requests for Daz that wait and can be read, not claimed, oldest first, each with its path: for the question to the
+// user; loadOffered() then loads one. `manifest`: only those of this package. One whose files are gone is none (M20).
+function offers(rootPath, manifest) {
+    const same = function (p) { return slashes(p).toLowerCase(); };
+    const out = [];
+    waiting(rootPath).reverse().forEach(function (path) {
         try {
-            const request = readMessage(paths[i]);
-            const manifest = request ? util.readText(request.manifest) : null;
-            if (request && (manifest !== null || paths[i].indexOf("/" + UNSENT + "/daz/") < 0)) { // M20: its files gone
-                return { path: paths[i], request: request, manifest: manifest };
+            const request = readMessage(path);
+            if (new DzFile(request.manifest).exists() && (!manifest || same(request.manifest) === same(manifest))) {
+                out.push({ path: path, request: request });
             }
         } catch (e) {
             // skip what cannot be read; the user can still pick a file
         }
-    }
-    return null;
+    });
+    return out;
 }
 
-// Claim and load the request of `offer` (newestPending()'s, which the user was asked about) and never another one:
+// Claim and load the request of `offer` (offers()), which the user was asked about, and never another one:
 // handleClaimed()'s answer, or { gone: why it was not loaded, for the user }.
 function loadOffered(rootPath, offer) {
-    if (util.readText(offer.request.manifest) !== offer.manifest) {
-        return { gone: "Blender has written this package again since you were asked: run Load from Blender again" };
-    }
     const claimed = claim(offer.path);
     return claimed ? handleClaimed(rootPath, claimed)
         : { gone: "The package is not waiting any more: another Daz Studio loaded it, or Blender took it back" };
@@ -629,7 +630,7 @@ module.exports = {
     finish: finish,
     writeReply: writeReply,
     handleClaimed: handleClaimed,
-    newestPending: newestPending,
+    offers: offers,
     loadOffered: loadOffered,
     loadNewestPending: loadNewestPending,
     requestPath: requestPath,

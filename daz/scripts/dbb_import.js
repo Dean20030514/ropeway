@@ -12,7 +12,8 @@
 //           shapes: [{ name, figure, channels, sliders, changed, unlocked }],
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
-//           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved, smoothing, content_type }],
+//           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved, smoothing, content_type,
+//                        replaced }],
 //           props: [{ name, label, vertices, surfaces, parent, saved }],
 //           cameras: [{ id, name, label, created, animated, frames, problems }],
 //           timeline, scene: { camera, render_size } (camera: the viewport's now, unless camera: false),
@@ -26,8 +27,8 @@
 // value (limited: held by their limits) from their first such frame on.
 // Undo: wrapped in one hold (UndoStack.beginHold() / accept(), as loadOrPutBack does) the load is one undo step
 // (checked with pose presets, animated ones and their timeline included: undo gives the frame rate, ranges and time
-// back, tests/daz/undo_timeline.dsa); without a hold Daz records only its own file loads, one entry each. Clothing is
-// not undoable and stays after undo (loadClothing); so does a morph, at 0.
+// back, tests/daz/undo_timeline.dsa); without a hold Daz records only its own file loads, one entry each. Clothing that
+// is not saved in the content library stays after undo (loadClothing); so does a morph, at 0.
 //   dbbIn.loadOrPutBack({...}) is the same as one undo step, and puts the scene back when not all of it loads.
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/platform-facts.md):
@@ -123,23 +124,19 @@ function geometryUri(node) {
     }
 }
 
-function findTarget(asset, preferred) {
+function findTarget(asset, preferred, auto) {
     // the figure a morph or pose belongs to: same geometry asset (morphs; fitted figures such as geografts too), then
-    // the selected figure or the one fitted to it, the same label, or the only candidate
+    // the selected figure or the one fitted to it, the same label, or the only candidate. `auto`: the user did not ask
+    // for it now, and what is selected may have to do with something else: the label comes first
     const byGeometry = !!asset.target_geometry_url;
     const cands = figures(byGeometry).filter(function (n) {
         return !byGeometry || geometryUri(n) === asset.target_geometry_url;
     });
     const mine = preferred ? cands.filter(function (n) { return n === preferred || rootFigure(n) === preferred; }) : [];
-    if (mine.length === 1) {
-        return mine[0];
-    }
     const byLabel = cands.filter(function (n) { return String(n.getLabel()) === asset.target_label; });
-    if (byLabel.length === 1) {
-        return byLabel[0];
-    }
-    if (cands.length === 1) {
-        return cands[0];
+    const one = (auto ? [byLabel, mine, cands] : [mine, byLabel, cands]).filter(function (l) { return l.length === 1; })[0];
+    if (one) {
+        return one[0];
     }
     const e = new Error(cands.length === 0
         ? "no figure in the scene matches " + asset.target_label + " (load it first)"
@@ -157,9 +154,11 @@ function saveSelection() {
 }
 
 function restoreSelection(saved) {
+    const there = {}; // an older garment is not (loadClothing)
+    sceneNodes().forEach(function (n) { there[elementKey(n)] = true; });
     Scene.selectAllNodes(false);
-    saved.nodes.forEach(function (n) { n.select(true); });
-    if (saved.primary) {
+    saved.nodes.filter(function (n) { return there[elementKey(n)]; }).forEach(function (n) { n.select(true); });
+    if (saved.primary && there[elementKey(saved.primary)]) {
         Scene.setPrimarySelection(saved.primary);
     }
 }
@@ -868,14 +867,16 @@ function setContentType(item, type, warnings) {
 
 function saveClothing(item, asset, author, warnings) {
     // as File > Save As > Support Asset > Figure/Prop Assets: data/<author>/Clothing/<name>/ and the wearable .duf at
-    // saved_path, which fits the item to the selected figure when loaded
+    // saved_path, which fits the item to the selected figure when loaded; <name> is the .duf's (Blender chose one that no
+    // other figure's clothing has)
     const cm = App.getContentMgr();
+    const itemName = String(asset.saved_path).replace(/^.*\//, "").replace(/\.duf$/i, "");
     if (!cm.contentDirectoryIsMapped(asset.content_dir)) {
         warnings.push(asset.name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not find "
             + "the saved clothing's files; add it in Edit > Preferences > Content > Content Directory Manager");
     }
     new DzDir(dbb.folderOf(asset.saved_path)).mkpath(dbb.folderOf(asset.saved_path));
-    const places = [asset.saved_path, asset.content_dir + "/data/" + author + "/Clothing/" + asset.name];
+    const places = [asset.saved_path, asset.content_dir + "/data/" + author + "/Clothing/" + itemName];
     const stamp = function (path) {
         const f = new DzFileInfo(path);
         return f.exists() ? String(f.lastModified()) : "";
@@ -889,7 +890,7 @@ function saveClothing(item, asset, author, warnings) {
     s.setStringValue("BaseDataPath", asset.content_dir);
     s.setStringValue("VendorName", author);
     s.setStringValue("ProductName", "Clothing");
-    s.setStringValue("ItemName", asset.name);
+    s.setStringValue("ItemName", itemName);
     const err = filter.doSave(s, asset.saved_path, "");
     const code = err && err.valueOf ? err.valueOf() : err;
     if (code || !new DzFileInfo(asset.saved_path).exists()) {
@@ -900,6 +901,35 @@ function saveClothing(item, asset, author, warnings) {
     return asset.saved_path;
 }
 
+// Merge the file `path` as if Daz had never seen it. It keeps the mesh of a file it loaded, in another scene too, and
+// loading that file again adds the UV set to it once more: the garment saved from it then has two of one name, one file
+// for both, and comes from the library without its mesh (measured, tests/daz/waiting_packages.dsa "label").
+function mergeFresh(path) {
+    const copy = path.replace(/(\.[^.\/]*)?$/, "-" + new Date().getTime() + "$1");
+    const copied = new DzFile(path).copy(copy);
+    try {
+        App.getContentMgr().openFile(copied ? copy : path, true);
+        dbb.settle();
+    } finally {
+        if (copied) {
+            new DzFile(copy).remove();
+        }
+    }
+}
+
+const CLOTHING_NOTE = "RopewayClothing"; // a data item on a garment that is not one of the content library's
+
+// What Ropeway fitted to `fig` before under the name of the garment `asset`: that one takes its place.
+function olderGarments(fig, asset, author) {
+    const folder = ("/data/" + author + "/Clothing/").toLowerCase();
+    return figures(true).filter(function (n) {
+        const target = n.getFollowTarget();
+        return target && elementKey(target) === elementKey(fig) && String(n.getName()) === asset.name
+            && (decodeURIComponent(geometryUri(n)).toLowerCase().indexOf(folder) === 0 || !!n.findDataItem(CLOTHING_NOTE));
+    });
+}
+
+// Returns { item, older: what it takes the place of, info: its row of the report }.
 function fitClothing(fig, asset, warnings) {
     // spec/FORMAT.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
     // back, and save it when asked
@@ -930,18 +960,19 @@ function fitClothing(fig, asset, warnings) {
         warnings.push(asset.name + ": " + fig.getLabel() + " is parented to " + fig.getNodeParent().getLabel()
             + "; the clothing was placed for the figure at the origin");
     }
+    const older = olderGarments(fig, asset, author);
     const known = {};
     sceneNodes().forEach(function (n) { known[elementKey(n)] = true; });
     Scene.selectAllNodes(false);
-    App.getContentMgr().openFile(asset.path, true);
-    dbb.settle();
+    mergeFresh(asset.path);
     const added = sceneNodes().filter(function (n) { return !known[elementKey(n)] && !n.inherits("DzBone"); });
     const prop = added.filter(function (n) { return n.getObject() && String(n.getName()) === asset.name; })[0]
         || added.filter(function (n) { return n.getObject(); })[0];
     if (!prop) {
         throw new Error("Daz did not load " + asset.path + " (see Help > Troubleshooting > View Log File)");
     }
-    const label = String(prop.getLabel());
+    const cameAs = String(prop.getLabel());
+    const label = older.length ? String(older[0].getLabel()) : cameAs; // Daz numbers the second one of a name
     const saved = [];
     let item = null;
     let fitError = null;
@@ -957,7 +988,7 @@ function fitClothing(fig, asset, warnings) {
             item = sceneNodes().filter(function (n) {
                 const target = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
                 const l = String(n.getLabel());
-                return target && elementKey(target) === elementKey(fig) && (l === label || l === asset.name)
+                return target && elementKey(target) === elementKey(fig) && (l === cameAs || l === asset.name)
                     && !known[elementKey(n)];
             })[0] || null;
         }
@@ -969,7 +1000,7 @@ function fitClothing(fig, asset, warnings) {
             item.setName(asset.name); // the Transfer Utility appends the vertex count (DS 6.26)
         }
         if (String(item.getLabel()) !== label) {
-            item.setLabel(label); // and labels it with the prop's name: back to the Blender object's name
+            item.setLabel(label); // and labels it with the prop's name: back to the Blender object's (or the older one's)
         }
         // read while the smoothing modifier's Interactive Update is off: the shape without smoothing, as fitted
         fitError = maxDistance(worldPoints(item), modelled);
@@ -991,27 +1022,63 @@ function fitClothing(fig, asset, warnings) {
         name: asset.name, label: label, figure: String(fig.getLabel()), vertices: item.getObject().getCurrentShape()
             .getGeometry().getNumVertices(), bones: item.getAllBones ? item.getAllBones().length : 0, template: template,
         fit_error: fitError, saved: null, smoothing: smoothingOf(item),
-        content_type: item.getPresentation() ? String(item.getPresentation().type) : null,
+        content_type: item.getPresentation() ? String(item.getPresentation().type) : null, replaced: older.length > 0,
     };
     if (asset.saved_path) {
         info.saved = saveClothing(item, asset, author, warnings);
     }
-    return info;
+    return { item: item, older: older, info: info };
 }
 
-function loadClothing(fig, asset, warnings) {
-    // Not undoable: nothing of this step is recorded (spec/FORMAT.md "Clothing"). Daz Studio 6.26's Transfer Utility
-    // drops every undo item the enclosing hold recorded before it, so a recorded load undid into the unfitted prop
-    // back at the scene root and the figure in its rest pose, and left what was recorded earlier in the same hold
-    // (the package's morphs and pose, the caller's own changes) in place; its redo loses the fitted figure's bones.
-    // With the stack locked the rest of the hold undoes and redoes as recorded. lock() counts, so a caller's lock
-    // stays (docs/ai/agents/platform-facts.md "Daz: undo", tests/daz/undo_clothing.dsa).
+function unrecorded(fn) {
+    // fn()'s result, run with the undo stack locked; lock() counts, so a caller's lock stays
     UndoStack.lock();
     try {
-        return dbb.keepKeys(function () { return fitClothing(fig, asset, warnings); });
+        return fn();
     } finally {
         UndoStack.unlock();
     }
+}
+
+function loadClothing(fig, asset, warnings) {
+    // The fit is not recorded (spec/FORMAT.md "Clothing"). Daz Studio 6.26's Transfer Utility drops every undo item the
+    // enclosing hold recorded before it, so a recorded load undid into the unfitted prop back at the scene root and the
+    // figure in its rest pose, and left what was recorded earlier in the same hold (the package's morphs and pose, the
+    // caller's own changes) in place; its redo loses the fitted figure's bones. With the stack locked the rest of the
+    // hold undoes and redoes as recorded (docs/ai/agents/platform-facts.md "Daz: undo", tests/daz/undo_clothing.dsa).
+    // What is recorded: the saved wearable merged, which takes the place of what the fit made (the same within 0.0001
+    // cm), and the older garment removed. One undo step swaps them back (tests/daz/waiting_packages.dsa). Clothing that is
+    // not saved, or in a folder where Daz does not find its files, stays after undo.
+    const fitted = unrecorded(function () {
+        return dbb.keepKeys(function () { return fitClothing(fig, asset, warnings); });
+    });
+    const label = fitted.info.label;
+    let item = fitted.item;
+    let merged = null;
+    if (fitted.info.saved && App.getContentMgr().contentDirectoryIsMapped(asset.content_dir)) {
+        const known = {};
+        sceneNodes().forEach(function (n) { known[elementKey(n)] = true; });
+        // what a wearable is fitted to; recorded, undo would select what the fit made again, which is gone: Daz crashes
+        unrecorded(function () { selectOnly(fig); });
+        App.getContentMgr().openFile(fitted.info.saved, true);
+        dbb.settle();
+        merged = figures(true).filter(function (n) {
+            return !known[elementKey(n)] && n.getFollowTarget() && elementKey(n.getFollowTarget()) === elementKey(fig);
+        })[0];
+    }
+    unrecorded(function () {
+        if (merged) {
+            Scene.removeNode(item);
+            item = merged;
+        } else {
+            item.addDataItem(new DzSimpleElementData(CLOTHING_NOTE, true));
+        }
+    });
+    fitted.older.forEach(function (n) { Scene.removeNode(n); });
+    if (String(item.getLabel()) !== label) {
+        item.setLabel(label);
+    }
+    return fitted.info;
 }
 
 // ---------------------------------------------------------------- props (plan item 101, spec/FORMAT.md "Props")
@@ -1437,7 +1504,7 @@ function loadPackage(opts, replaced) {
             const loaded = [];
             manifest.assets.filter(function (a) { return a.type === type; }).forEach(function (asset) {
                 try {
-                    const fig = findTarget(asset, preferred);
+                    const fig = findTarget(asset, preferred, opts.auto);
                     if (type === "morph") {
                         const r = loadMorph(fig, asset, packageDir, result.warnings, replaced);
                         r.value = asset.value;
@@ -1617,7 +1684,7 @@ function putBack(state) {
     return problems;
 }
 
-// loadPackage as the user and the AI tools run it (Load from Blender, a package Blender sent, load_from_blender): one
+// loadPackage (`auto`: findTarget) as the user and the AI tools run it (Load from Blender, a package Blender sent, load_from_blender): one
 // undo step (named `undo`), or, when not all of the package loads, the scene as it was and no undo step. Never throws.
 // The result has `put_back` too: null when it loaded, else { problems: what could not be put back }; then `failures`
 // says why, `no_figure` whether one reason is that its figure is not in the scene, `saved_files` names what is left of clothing that could not be saved whole, and `warnings` is empty: they were

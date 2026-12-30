@@ -196,8 +196,8 @@ def main():
         checks["pictures_saved_with_it"] = os.path.isfile(wood) and wood.startswith(
             lib.replace("\\", "/") + "/Runtime/Textures/DazBlenderBridge/Stool/") and len(info["library"]) == 3
         again = props.plan_props(bpy.context, [objects["Stool"]], lib, os.path.join(tmp, "pkg4"), save_asset=True)
-        checks["replacing_is_said"] = any(w.endswith("Props\\DazBlenderBridge\\Stool.duf is replaced") or w.endswith(
-            "Props/DazBlenderBridge/Stool.duf is replaced") for w in again[2])
+        checks["saved_again_under_its_name"] = again[1]["assets"][0]["saved_path"].endswith("/Stool.duf") and not any(
+            "library" in w for w in again[2])  # another one's stays: test_library_names_synth.py
 
     def names():  # A.b and A b, and case; a copy is not the one that was sent
         a, b, c = (_props.block(n, (0.1, 0.1, 0.1), (), (0,) * 6) for n in ("A.b", "A b", "a_B"))

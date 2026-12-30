@@ -111,10 +111,20 @@ def main():
             sent = link.last_sent()
             return sent["request"]["id"], sent["state"]
 
+        notes = importlib.import_module(_ext.MODULE + ".sent")
+        crate = bpy.data.objects.new("Crate", bpy.data.meshes.new("Crate"))
+        crate.data.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+        bpy.context.scene.collection.objects.link(crate)
+
+        def noted(value):
+            """An export has noted on the crate that Daz Studio has it: the marks before and after it."""
+            before = notes.marks(bpy.data.objects)
+            crate[notes.PROP] = value
+            return before, notes.marks(bpy.data.objects)
+
         # rules M19 and M20: nobody listens -> out of the plugin's reach (it would take the package before the user has
-        # opened a scene), for Load from Blender; the same package written again takes its place
-        failed = []
-        state, text = link.send_to_daz(root, b2d, on_failed=lambda: failed.append("first"))
+        # opened a scene), for Load from Blender; a package with all it holds takes its place, another one does not
+        state, text = link.send_to_daz(root, b2d, marks=noted("first"), parts={"pose"})
         info["no_daz"] = [state, text]
         first = last()[0]
         checks["no_daz_is_set_aside"] = state == "pending" and "Load from Blender" in text \
@@ -122,9 +132,26 @@ def main():
         checks["nothing_new_yet"] = link.poll_sent() is None and link._poll_tick() == link.SLOW_POLL_S
         other = os.path.join(work, "other")
         shutil.copytree(b2d, other)
-        link.send_to_daz(root, other)
-        link.give_way(os.path.join(b2d, "manifest.json"))
-        checks["written_again_the_old_gives_way"] = failed == ["first"] and aside() == [last()[0]]
+        link.send_to_daz(root, other, parts={"morph"})
+        morph = last()[0]
+        checks["another_waits_beside_it"] = aside() == sorted((first, morph))
+        third = os.path.join(work, "third")
+        os.makedirs(os.path.join(work, "other-2", "photos"))  # a folder of the user's own in the way
+        own, os.environ[mb.ENV] = os.environ[mb.ENV], root
+        checks["its_folder_is_taken"] = [link.free_folder(f) for f in (b2d, other, third)] == [
+            b2d + "-2", other + "-3", third]
+        os.environ[mb.ENV] = own
+        shutil.copytree(b2d, third)
+        link.send_to_daz(root, third, marks=noted("third"), parts={"pose", "camera"})
+        checks["all_of_it_sent_again_it_gives_way"] = aside() == sorted((morph, last()[0])) and crate[notes.PROP] == "third"
+
+        # a .blend saved now does not say that Daz Studio has any of it: nobody waits for the answer when it is opened
+        saved = os.path.join(work, "saved.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=saved, copy=True)
+        with bpy.data.libraries.load(saved) as (_there, here):
+            here.objects = ["Crate"]
+        checks["saved_as_not_in_daz"] = notes.PROP not in here.objects[0] and crate[notes.PROP] == "third"
+        bpy.data.objects.remove(here.objects[0])
 
         # what Load from Blender answers in the end is heard: this one worked
         def daz_loads(ok=True, during=lambda _request: None, pid=424242):
@@ -138,7 +165,11 @@ def main():
         os.replace(os.path.join(root, "unsent", "daz", last()[0] + ".json"), mb.request_path(root, "daz", last()[0]))
         daz.tick()
         checks["loaded_later_is_heard"] = (link.poll_sent() or [""])[0] == "loaded" and last()[1] == "loaded" \
-            and link._poll_tick() is None
+            and link._poll_tick() == link.SLOW_POLL_S and crate[notes.PROP] == "third"
+        os.utime(os.path.join(root, "unsent", "daz", morph + ".json"), (1.0, 1.0))  # nobody loaded it, for a day
+        state, text = link.poll_sent()
+        checks["nobody_loaded_it"] = state == "failed" and "send it again" in text and link._poll_tick() is None
+        os.remove(os.path.join(root, "unsent", "daz", morph + ".json"))
 
         # a Daz that takes nothing (it is busy): told after the claim wait, and heard when it takes it after all
         t0 = time.monotonic()
@@ -164,15 +195,14 @@ def main():
                 said.append(link.poll_sent())
                 time.sleep(0.1)
 
-        failed.clear()
         daz = daz_loads(False, looks)
-        link.send_to_daz(root, b2d, on_failed=lambda: failed.append("late"))
+        link.send_to_daz(root, b2d, marks=noted("late"))
         daz.tick()
         state, text = settle()
         link.REPLY_WAIT_S = was
         info["slow_daz"] = [said, state, text]
         checks["late_failure_is_heard"] = [s and s[0] for s in said].count("no_reply") == 1 and state == "failed" \
-            and "matches X" in text and failed == ["late"] and link.poll_sent() is None
+            and "matches X" in text and crate[notes.PROP] == "third" and link.poll_sent() is None
 
         # one whose scene has not got the figure keeps the package: still to be loaded, nothing goes back
         def keep(request):
@@ -181,14 +211,13 @@ def main():
 
         daz.stop()
         daz = daz_loads(False, keep, 424243)
-        link.send_to_daz(root, b2d, on_failed=lambda: failed.append("kept"))
+        link.send_to_daz(root, b2d, marks=noted("kept"), parts={"pose"})
         state, text = settle(daz.tick)
-        checks["kept_by_daz_is_not_lost"] = state == "pending" and "matches X" in text and failed == ["late"] \
+        checks["kept_by_daz_is_not_lost"] = state == "pending" and "matches X" in text and crate[notes.PROP] == "kept" \
             and aside() == [last()[0]] and link._poll_tick() == link.SLOW_POLL_S
 
         # Daz is closed with one waiting: that one is set aside too
-        link.give_way(os.path.join(b2d, "manifest.json"))
-        link.send_to_daz(root, b2d)
+        link.send_to_daz(root, b2d, marks=noted("closed"), parts={"pose"})
         checks["waits_in_the_inbox"] = len(mb.pending(root, "daz")) == 1 and aside() == []
         daz.stop()
         state, text = link.poll_sent()
@@ -198,6 +227,7 @@ def main():
         link.forget()  # another file is opened
         checks["another_file_waits_for_nothing"] = link._poll_tick() is None and link.sent_status() is None
         mb.forget_unsent(root, "daz", os.path.join(b2d, "manifest.json"))
+        del crate[notes.PROP]
 
         # the operator: export, then send (no Daz listening in this mailbox after the presence is removed)
         prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
@@ -218,6 +248,41 @@ def main():
         info["operator"] = {"result": list(r), "request": req}
         checks["operator_sent"] = r == {"FINISHED"} and req is not None and aside() == [req["id"]] \
             and req["manifest"] == os.path.join(out, "manifest.json").replace("\\", "/")
+
+        # the next one into that folder, while the first waits (this one has not got its pose): beside it
+        first_files = {n: open(os.path.join(out, n), "rb").read() for n in os.listdir(out)
+                       if os.path.isfile(os.path.join(out, n))}
+        r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="Lift", export_pose=False,
+                                            send=True)
+        both = [mb.read_message(os.path.join(root, "unsent", "daz", i + ".json"), "Request")["manifest"] for i in aside()]
+        checks["the_first_stays_whole"] = r == {"FINISHED"} and sorted(os.path.dirname(m) for m in both) == [
+            out.replace("\\", "/"), out.replace("\\", "/") + "-2"] and first_files == {
+            n: open(os.path.join(out, n), "rb").read() for n in first_files}
+        # one that is refused changes nothing
+        try:
+            bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="None", send=True)
+        except RuntimeError as e:
+            info["refused"] = str(e)
+        checks["refused_changes_nothing"] = "None" in info.get("refused", "") and len(aside()) == 2
+        # a mailbox that cannot be written: said in one message, and nothing is noted as being in Daz
+        os.environ[mb.ENV] = os.path.join(out, "manifest.json", "mailbox")
+        before = notes.marks(bpy.data.objects)
+        bpy.ops.object.select_all(action="DESELECT")
+        crate.select_set(True)
+        bpy.context.view_layer.objects.active = crate
+        panel, said = importlib.import_module(_ext.MODULE + ".daz"), []
+        say = panel._say
+        panel._say = lambda op, level, text, *more: (said.append((level, text)), say(op, level, text, *more))
+        r = bpy.ops.export_scene.dbb_clothing_to_daz(kind="prop", package_dir=os.path.join(work, "props"), send=True)
+        panel._say = say
+        bpy.context.view_layer.objects.active = mesh
+        info["no_mailbox"] = said
+        checks["no_mailbox_is_said"] = r == {"FINISHED"} and [s[0] for s in said] == ["WARNING"] \
+            and "could not send it" in said[0][1] and notes.marks(bpy.data.objects) == before
+        os.environ[mb.ENV] = root
+        for m in both:
+            mb.forget_unsent(root, "daz", m)
+        link.forget()
 
         # plan item 12.3: with a Daz listening, the operator returns before Daz answers; Daz (faked in the loop below)
         # takes the request after 1 s and answers after 3 s, and only the timer function settles the send
@@ -264,10 +329,6 @@ def main():
         daz.stop()
 
         # plan item 108: what a send notes on the objects (what Daz has now) goes back when Daz could not load it
-        notes = importlib.import_module(_ext.MODULE + ".sent")
-        crate = bpy.data.objects.new("Crate", bpy.data.meshes.new("Crate"))
-        crate.data.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
-        bpy.context.scene.collection.objects.link(crate)
         seen = {}
         for ok, value in ((True, 0.2), (False, 0.4), (True, 0.6)):
             daz = mb.Listener(root, "daz", DAZ, importer=lambda _request, ok=ok: (ok, "answer", []), pid=444444)
@@ -286,8 +347,8 @@ def main():
                 settle(daz.tick)
             daz.stop()
             seen.setdefault(ok, []).append((before, notes.marks(bpy.data.objects)))
-        info["marks"] = {str(k): v for k, v in seen.items()}
-        lift = lambda marks: next(k["value"] for k in marks[mesh.name][notes.KEYS] if k["key"] == "Lift")  # noqa: E731
+        info["marks"] = str(seen)
+        lift = lambda marks: marks[mesh.name][notes.KEYS, "Lift"]["value"]  # noqa: E731
         (_, first), (again, last) = seen[True]
         checks["loaded_is_noted"] = first["Crate"][notes.PROP] == "Crate" and lift(last) > lift(first)
         checks["failed_is_not"] = seen[False][0][0] == seen[False][0][1] == again == first

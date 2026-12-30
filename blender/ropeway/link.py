@@ -13,13 +13,16 @@ shows it, however late it comes (root plan item 118). Background Blender (blende
 poll_sent() directly.
 """
 
+import ctypes
+import json
 import os
+import sys
 import tempfile
 import time
 
 import bpy
 
-from . import again, exporter, importer, picture, rollback
+from . import again, exporter, importer, picture, rollback, sent
 from .ai import tools
 from .dbb_format import mailbox
 from .language import some
@@ -35,7 +38,7 @@ _state = {"last": "", "warnings": [], "notes": [], "asks": None, "at_rest": None
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # what send_to_daz waits for: request id -> {"root", "manifest", "started", "claimed": when it was seen claimed, "kept":
-# it is set aside for Load from Blender, "told": the user knows that it takes long, "claim_wait_s", "on_failed"}
+# it is set aside for Load from Blender, "told": the user knows that it takes long, "claim_wait_s", "marks", "parts"}
 _waits = {}
 
 
@@ -56,6 +59,21 @@ def package_root():
     if os.environ.get(mailbox.ENV):
         return os.path.join(os.path.dirname(mailbox_root()), "to-daz")
     return os.path.join(tempfile.gettempdir(), "Ropeway", "to-daz")
+
+
+def lasting_root():
+    """Where a package goes whose pictures Daz Studio's scene goes on reading: beside the .blend, or in the user's
+    documents while it is not saved."""
+    if bpy.data.filepath:
+        return os.path.join(os.path.dirname(bpy.data.filepath), "to-daz")
+    if os.environ.get(mailbox.ENV):
+        return package_root()
+    documents = os.path.join(os.path.expanduser("~"), "Documents")
+    if sys.platform == "win32":  # it may be another folder (OneDrive)
+        found = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, found) == 0:  # CSIDL_PERSONAL
+            documents = found.value
+    return os.path.join(documents, "Ropeway", "to-daz")
 
 
 def last_message():
@@ -224,22 +242,90 @@ def forget_unsent(root, manifest):
 WAITING_TEXT = "Waiting for Daz Studio to load it"
 
 
-def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, on_failed=None):
+def _to_load(root):
+    """The manifest of each package Blender sent that Daz Studio has still to load or is loading (rules M18 and M20)."""
+    out = []
+    for folder in (mailbox.inbox_path(root, "daz"), os.path.join(root, "unsent", "daz")):
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            path = os.path.join(folder, name)
+            try:
+                if name.endswith(".json") and time.time() - os.path.getmtime(path) < UNSENT_S:
+                    out.append(mailbox.read_message(path, "Request")["manifest"])
+            except (OSError, KeyError, mailbox.MailboxError):
+                pass  # loaded meanwhile, or nothing Daz Studio could read either
+    return out
+
+
+def _plain(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def free_folder(folder):
+    """The folder for a new package: `folder`, or one beside it with a number while a package that Daz Studio has still
+    to load is there. That package stays whole, whatever becomes of the new one."""
+    used = {_plain(os.path.dirname(manifest)) for manifest in _to_load(mailbox_root())}
+    out, n = folder, 1
+    while _plain(out) in used or n > 1 and not _is_ours(out):
+        n += 1
+        out = f"{folder}-{n}"
+    return out
+
+
+def _is_ours(folder):
+    """Whether a package may be written to `folder`: one is there, or nothing."""
+    return not os.path.lexists(folder) or os.path.isdir(folder) and (
+        os.path.isfile(os.path.join(folder, "manifest.json")) or not os.listdir(folder))
+
+
+def waiting_files(root):
+    """{path: "shape", "pose" or "animation"} of the presets that packages Daz Studio has still to load need: they are in
+    the content library, where the next export would write the same names (exporter.plan_export)."""
+    out = {}
+    for manifest in _to_load(root):
+        try:
+            with open(manifest, encoding="utf-8") as f:
+                package = json.load(f)
+            pose = "animation" if package.get("timeline") else "pose"
+            out.update((os.path.normcase(os.path.normpath(a["path"])), "shape" if a["type"] == "shape" else pose)
+                       for a in package["assets"] if a["type"] in ("shape", "pose"))
+        except (OSError, ValueError, KeyError):
+            pass  # its files are gone
+    return out
+
+
+def parts(result):
+    """What the package of an export's `result` puts into Daz Studio, to tell whether a later one has all of it again
+    (send_to_daz). Two shapes are never the same: one says only what differs from the last."""
+    who, animated = result.get("owner"), bool(result.get("animation"))
+
+    def what(a):
+        return {"pose": animated, "shape": a["path"], "displacement": a.get("material"),
+                "prop": a["target_label"]}.get(a["type"], a["name"])
+    return frozenset({(a["type"], who, a["target_geometry_url"], what(a)) for a in result["assets"]}
+                     | {("camera", c["id"], c["animated"]) for c in result.get("cameras", ())})
+
+
+def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, marks=None, parts=frozenset()):
     """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user, at once: "pending" (no Daz
     listens: it is set aside for Load from Blender, rule M20) or "waiting".
 
     poll_sent() (a timer in an interactive Blender) goes on looking at it until Daz has loaded it or could not, and
     last_sent(), sent_status() and last_message() say how it stands: "loaded" / "failed" (Daz replied), "pending" (none
-    claimed it in time, or it waits for Load from Blender), "no_reply" (claimed, no reply yet). `on_failed()` is called
-    when Daz replied that it could not load it, or when a later export writes over the package (give_way).
+    claimed it in time, or it waits for Load from Blender), "no_reply" (claimed, no reply yet). `marks`: what the export
+    noted as being in Daz (sent.marks before and after it), which goes back when Daz does not get it. An earlier package
+    all of whose `parts` are in this one waits no longer.
     """
     request = mailbox.send_request(root, "daz", manifest, sender(), options)
     rid, manifest = request["id"], request["manifest"]
-    mailbox.forget_unsent(root, "daz", manifest)  # it is this one now
+    marks = [marks] if marks else []
+    for old, w in list(_waits.items()):
+        if w["parts"] and w["parts"] <= parts and _withdraw(old, w):
+            del _waits[old]
+            marks = [*w["marks"], *marks]
     _sent.clear()
     _sent.update(request=request, state="waiting", text=WAITING_TEXT, reply=None)
     _waits[rid] = {"root": root, "manifest": manifest, "started": time.monotonic(), "claimed": None, "kept": False,
-                   "told": False, "claim_wait_s": claim_wait_s, "on_failed": on_failed}
+                   "told": False, "claim_wait_s": claim_wait_s, "marks": marks, "parts": parts}
     if not bpy.app.background and not bpy.app.timers.is_registered(_poll_tick):
         bpy.app.timers.register(_poll_tick, first_interval=POLL_S)
     if not mailbox.listeners(root, "daz") and mailbox.set_aside(root, "daz", rid):
@@ -249,18 +335,30 @@ def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S,
     return "waiting", WAITING_TEXT
 
 
-def give_way(manifest):
-    """The package at `manifest` is about to be written again: one sent before that Daz Studio has not taken is no longer
-    offered, and what its export noted as being in Daz goes back, so that the next has it."""
-    for rid, w in list(_waits.items()):
-        if os.path.normcase(os.path.abspath(w["manifest"])) != os.path.normcase(os.path.abspath(manifest)):
-            continue
-        if not w["kept"] and not mailbox.set_aside(w["root"], "daz", rid):
-            continue  # Daz Studio is loading it
-        mailbox.forget_unsent(w["root"], "daz", manifest)
-        del _waits[rid]
-        if w["on_failed"]:
-            w["on_failed"]()
+def _withdraw(rid, w):
+    """Daz Studio shall not get it any more. Whether that is so: it may have taken it."""
+    try:
+        w["kept"] = w["kept"] or mailbox.set_aside(w["root"], "daz", rid)
+        return w["kept"] and mailbox.forget_unsent(w["root"], "daz", w["manifest"]) > 0
+    except OSError:
+        return False
+
+
+def _take_back(w):
+    """Daz Studio has not got it: what its export noted, and those it took the place of, goes back."""
+    for before, noted in reversed(w["marks"]):
+        sent.take_back(bpy.data.objects, before, noted)
+
+
+def saving(saved):
+    """The .blend is about to be saved, or has been (`saved`). It says of nothing that it is in Daz Studio while Daz has
+    not answered: when it is opened again, nobody waits for the answer."""
+    for w in list(_waits.values()) if saved else reversed(list(_waits.values())):
+        if saved:
+            for before, noted in w["marks"]:
+                sent.take_back(bpy.data.objects, noted, before)
+        else:
+            _take_back(w)
 
 
 def poll_sent():
@@ -271,6 +369,7 @@ def poll_sent():
             news = _look(rid, w) or news
         except (OSError, mailbox.MailboxError) as e:  # an unreadable reply: say so instead of looking forever
             del _waits[rid]
+            _take_back(w)
             news = _tell(rid, "failed", f"cannot read Daz Studio's answer: {type(e).__name__}: {e}")
     return news
 
@@ -287,13 +386,15 @@ def _look(rid, w):
         del _waits[rid]
         if reply["ok"]:
             mailbox.forget_unsent(root, "daz", w["manifest"])
-        elif w["on_failed"]:
-            w["on_failed"]()
+        else:
+            _take_back(w)
         return _tell(rid, "loaded" if reply["ok"] else "failed", text, reply)
     if w["kept"]:
-        if not there:  # nobody loaded it: too old
-            del _waits[rid]
-        return None
+        if there:
+            return None
+        del _waits[rid]
+        _take_back(w)
+        return _tell(rid, "failed", "nobody loaded it in Daz Studio within a day: send it again")
     now = time.monotonic()
     if w["claimed"] is None and mailbox.is_claimed(root, "daz", rid):
         w.update(claimed=now, told=False)
@@ -314,7 +415,11 @@ def _look(rid, w):
 
 
 def _is_kept(root, rid):
-    return os.path.isfile(os.path.join(root, "unsent", "daz", f"{rid}.json"))
+    """Whether Load from Blender offers it."""
+    try:
+        return time.time() - os.path.getmtime(os.path.join(root, "unsent", "daz", f"{rid}.json")) < UNSENT_S
+    except OSError:
+        return False
 
 
 def _tell(rid, state, text, reply=None):

@@ -230,7 +230,7 @@ function camera(label, own, values) {
 function start() {
     scene = { nodes: [], time: 0, selected: [], simulate: () => {
         scene.nodes.forEach((n) => { if (n.o.type && !n.o.frozen) { n.o.draped = true; } });
-    }, asked: [], shown: [], status: [], answer: 0, loads: [], render: [] };
+    }, asked: [], shown: [], status: [], answer: 0, loads: [], render: [], locked: 0 };
     failing.clear();
 }
 
@@ -273,9 +273,14 @@ Object.assign(globalThis, {
             getViewCamera: (type) => type === DzCamera.PerspectiveCamera ? scene.view.perspective : null };
     } },
     DzCamera: { PerspectiveCamera: 6 },
-    MessageBox: { question: (text) => { scene.asked.push(text); return scene.onQuestion ? scene.onQuestion() : 0; },
+    MessageBox: { question: (text, title, first) => {
+        scene.asked.push(text);
+        scene.button = first;
+        return scene.onQuestion ? scene.onQuestion() : 0;
+    },
         information: (text) => { scene.shown.push(text); }, warning: (text) => { scene.shown.push(text); } },
-    UndoStack: { beginHold() {}, accept() {}, cancel() {}, lock() {}, unlock() {} },
+    FileDialog: { doFileDialog: () => scene.picked },
+    UndoStack: { beginHold() {}, accept() {}, cancel() {}, lock() { scene.locked++; }, unlock() { scene.locked--; } },
     DzProcess: class { systemEnvironment() { return ["ROPEWAY_MAILBOX=" + scene.mailbox]; } },
     DzSimpleElementData: class {
         constructor(name, persistent) {
@@ -346,15 +351,15 @@ function mailbox() {
         const dir = folder("sent-" + name);
         fs.mkdirSync(dir);
         const manifest = dir + "/manifest.json";
-        const write = (text) => fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange",
-            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", created: text, assets: [], cameras: [] }));
-        write("first");
+        const write = (assets) => fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange",
+            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: assets, cameras: [] }));
+        write([]);
         const id = "20261224T00000" + (++n) + "Z-blender-" + name;
         const file = root + "/inbox/daz/" + id + ".json";
         fs.writeFileSync(file, JSON.stringify({ format: "ropeway-mailbox", format_version: "0.1", id: id,
             created: "2026-12-24T00:00:0" + n + ".000Z", action: "import_package", manifest: manifest, options: {} }));
         fs.utimesSync(file, new Date(), new Date(Date.now() - 60000 + 1000 * n)); // newer than the one before
-        return { id: id, file: file, manifest: manifest, rewrite: () => write("second"),
+        return { id: id, file: file, manifest: manifest, fill: write,
             reply: () => { try { return JSON.parse(fs.readFileSync(root + "/replies/" + id + ".json", "utf8")); }
                 catch (e) { return null; } } };
     } };
@@ -686,7 +691,7 @@ const cases = {
             let newer = null;
             scene.onQuestion = () => { newer = mail.send("newer"); return 0; };
             run("Load from Blender.dsa");
-            assert.equal(scene.asked.length, 1);
+            assert.deepEqual([scene.asked.length, scene.button], [1, "&Load"]);
             assert.ok(scene.asked[0].includes(shown.manifest));
             assert.deepEqual(scene.loads, [shown.manifest]);
             assert.deepEqual([shown.reply().ok, fs.existsSync(shown.file)], [true, false]);
@@ -695,28 +700,82 @@ const cases = {
             undo();
         }
     },
-    "a package gone or changed while the question was open: nothing is loaded"() {
+    // root plan item 131: several wait. Oldest first, each a load of its own; one that is gone meanwhile is said
+    "Load All loads what waits, the oldest first"() {
         const undo = loads();
         try {
-            for (const [change, says] of [
-                [(p) => fs.unlinkSync(p.file), "The package is not waiting any more: another Daz Studio loaded it, or Blender "
-                    + "took it back"],
-                [(p) => p.rewrite(), "Blender has written this package again since you were asked: run Load from Blender again"],
-            ]) {
-                start();
-                const mail = mailbox();
-                const older = mail.send("older");
-                const shown = mail.send("shown");
-                scene.onQuestion = () => { change(shown); return 0; };
-                run("Load from Blender.dsa");
-                assert.deepEqual(scene.loads, []);
-                assert.deepEqual(box(), ["Nothing was loaded.", "", says]);
-                assert.deepEqual(fs.readdirSync(mail.root + "/inbox/daz").filter((f) => /claim/.test(f)), []);
-                assert.ok(fs.existsSync(older.file));
-            }
+            const mail = mailbox();
+            const [first, gone, last] = ["first", "gone", "last"].map((n) => mail.send(n));
+            scene.onQuestion = () => { fs.unlinkSync(gone.file); return 0; };
+            run("Load from Blender.dsa");
+            assert.deepEqual([scene.asked.length, scene.button], [1, "&Load All"]);
+            const at = [first, gone, last].map((p) => scene.asked[0].indexOf(p.manifest));
+            assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], scene.asked[0]);
+            assert.deepEqual(scene.loads, [first.manifest, last.manifest]);
+            assert.deepEqual([first.reply().ok, last.reply().ok], [true, true]);
+            assert.deepEqual(fs.readdirSync(mail.root + "/inbox/daz"), []);
+            const text = box();
+            assert.deepEqual(text.filter((l) => /^Package |^The package/.test(l)), ["Package 1 of 3:", "Package 2 of 3:",
+                "The package is not waiting any more: another Daz Studio loaded it, or Blender took it back", "Package 3 of 3:"]);
         } finally {
             undo();
         }
+    },
+    "Load All: what has no figure in the scene stays, and is named"() {
+        const mail = mailbox();
+        const pose = folder("pose") + ".duf";
+        fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
+        const sent = [["Genesis 9", "Walk"], ["Genesis 8 Female", "Sit"], ["Genesis 9", "Run"]].map(([label, name]) => {
+            const p = mail.send(name);
+            p.fill([{ type: "pose", name: name, target_label: label, path: pose, shown: {} }]);
+            return p;
+        });
+        node("Genesis 9", { cls: "DzFigure" });
+        node("Genesis 9 (2)", { cls: "DzFigure" });
+        run("Load from Blender.dsa");
+        assert.deepEqual(sent.map((p) => p.reply().ok), [true, false, true]);
+        assert.match(box().join("\n"), /several figures match Genesis 8 Female[^]*waiting: 1\. Run Load from Blender again/);
+        assert.deepEqual(link.offers(mail.root).map((o) => o.request.manifest), [sent[1].manifest]);
+    },
+    "a package picked by hand that was waiting waits no longer"() {
+        const undo = loads();
+        try {
+            const mail = mailbox();
+            const [older, newer] = [mail.send("older"), mail.send("newer")];
+            scene.onQuestion = () => 1; // Choose File
+            scene.picked = older.manifest.replace(/\//g, "\\").toUpperCase();
+            run("Load from Blender.dsa");
+            assert.deepEqual(scene.loads, [older.manifest]);
+            assert.deepEqual([older.reply().ok, fs.existsSync(older.file), fs.existsSync(newer.file)], [true, false, true]);
+            start();
+            scene.mailbox = mail.root;
+            scene.onQuestion = () => 1;
+            scene.picked = older.manifest; // again: nobody waits for it
+            run("Load from Blender.dsa");
+            assert.deepEqual([scene.loads, older.reply().ok, fs.existsSync(newer.file)], [[older.manifest], true, true]);
+        } finally {
+            undo();
+        }
+    },
+    "what the plugin loads by itself goes to the figure of that name, what the user loads to the selected one"() {
+        const mail = mailbox();
+        const pose = folder("pose") + ".duf";
+        fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
+        const load = (what) => {
+            const p = mail.send("pose");
+            p.fill([{ type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }]);
+            if (what === "plugin") {
+                run("Load from Blender.dsa", [{ claimed: link.claim(p.file), mailbox: mail.root }]);
+            } else {
+                run("Load from Blender.dsa");
+            }
+            return p.reply().ok ? p.reply().content[0].text.replace(/^.* on /, "") : p.reply().error.message;
+        };
+        node("Genesis 9", { cls: "DzFigure" });
+        scene.selected = [node("Genesis 9 (2)", { cls: "DzFigure" })];
+        assert.deepEqual([load("user"), load("plugin")], ["Genesis 9 (2)", "Genesis 9"]);
+        node("Genesis 9", { cls: "DzFigure" }); // two of that name: the selected one
+        assert.equal(load("plugin"), "Genesis 9 (2)");
     },
     "a reply that cannot be written: what was loaded is told as loaded"() {
         const mail = mailbox();
@@ -750,24 +809,22 @@ const cases = {
         const sent = mail.send("pose");
         const pose = folder("pose") + ".duf";
         fs.writeFileSync(pose, JSON.stringify({ scene: { animations: [] } }));
-        const manifest = JSON.parse(fs.readFileSync(sent.manifest, "utf8"));
-        manifest.assets = [{ type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }];
-        fs.writeFileSync(sent.manifest, JSON.stringify(manifest));
+        sent.fill([{ type: "pose", name: "Walk", target_label: "Genesis 9", path: pose, shown: {} }]);
         const first = link.handleClaimed(mail.root, link.claim(sent.file));
         assert.equal(first.reply.ok, false);
         assert.match(first.message, /no figure in the scene matches Genesis 9/);
-        const offer = link.newestPending(mail.root);
+        const offer = link.offers(mail.root)[0];
         assert.ok(offer, "nothing is offered any more");
         assert.equal(offer.request.manifest, sent.manifest);
         scene.selected = [node("Genesis 9", { cls: "DzFigure" })]; // the scene is open now
         const second = link.loadOffered(mail.root, offer);
         assert.deepEqual([second.result.ok, second.result.poses.length], [true, 1]);
-        assert.equal(link.newestPending(mail.root), null);
+        assert.deepEqual(link.offers(mail.root), []);
         assert.equal(sent.reply().ok, true); // Blender, which still looks for the answer to its request, hears of it
         assert.deepEqual(fs.readdirSync(mail.root + "/unsent/daz"), []);
     },
     // rule M20: what Blender set aside because no Daz Studio listened
-    "what waits for the user is offered with the rest, newest first"() {
+    "what waits for the user is offered with the rest, oldest first"() {
         const mail = mailbox();
         const undo = loads();
         try {
@@ -776,12 +833,10 @@ const cases = {
             [old, last, gone].forEach((s) => fs.renameSync(s.file, mail.root + "/unsent/daz/" + s.id + ".json"));
             fs.unlinkSync(gone.manifest); // its files are gone: not offered
             assert.equal(link.pending(mail.root, "daz", true).length, 1, "only the inbox's is a listener's");
-            const order = [];
-            for (let offer = link.newestPending(mail.root); offer; offer = link.newestPending(mail.root)) {
-                order.push(offer.request.id);
-                assert.equal(link.loadOffered(mail.root, offer).reply.ok, true);
-            }
-            assert.deepEqual(order, [last.id, middle.id, old.id]);
+            const waits = link.offers(mail.root);
+            assert.deepEqual(waits.map((o) => o.request.id), [old.id, middle.id, last.id]);
+            waits.forEach((o) => assert.equal(link.loadOffered(mail.root, o).reply.ok, true));
+            assert.deepEqual(link.offers(mail.root), []);
             assert.deepEqual(fs.readdirSync(mail.root + "/unsent/daz"), [gone.id + ".json"]);
         } finally {
             undo();
@@ -852,6 +907,11 @@ const cases = {
         // refused there: Blender has the one of before; taken without an answer: nobody knows
         assert.deepEqual(noted({ state: "replied", reply: { ok: false } }).sliders, [ARMS]);
         assert.equal(noted({ state: "withdrawn" }), null);
+        for (const link of [undefined, { state: "cancelled" }, { state: "error" }]) { // written: the user may import it by hand
+            assert.ok(noted(IMPORTED));
+            assert.deepEqual(noted(link, { poseOnly: true }).sliders, [FACE, POSES]);
+            assert.equal(noted(link), null, JSON.stringify(link));
+        }
         assert.equal(noted(IMPORTED, { slidersOnly: true }, more), null); // more than what?
         // every morph in use was asked for: one dialed in since then is no part of the rest shape either
         const every = noted(IMPORTED, {}, send([figure], { activeMorphs: true, morphs: ["Raise"], sliders: [POSES, FACE] }));
@@ -997,6 +1057,101 @@ const cases = {
                 + "Genesis 9: send it as a prop, then fit it with Edit > Object > Transfer Utility. The scene was put back.");
         } finally {
             globalThis.App = app;
+        }
+    },
+
+    // root plan item 131, as measured by tests/daz/probe_replace_clothing.dsa
+    "a garment sent again takes the older one's place"() {
+        const lib = folder("library");
+        fs.mkdirSync(lib);
+        const file = folder("skirt") + ".duf";
+        fs.writeFileSync(file, JSON.stringify({ asset_info: { contributor: { author: "Me" } } }));
+        const manifest = folder("clothing") + ".json";
+        const write = (dir, saved) => fs.writeFileSync(manifest, JSON.stringify({ format: "dazblender-exchange",
+            format_version: dbb.FORMAT_VERSION, direction: "blender_to_daz", assets: [{ type: "clothing", name: "Skirt",
+                target_label: "Genesis 9", path: file, projection: "figure", face_groups: "figure", content_dir: dir,
+                saved_path: saved ? dir + "/People/Skirt_2.duf" : null }], cameras: [] }));
+        const figure = node("Genesis 9", { cls: "DzFigure" }), other = node("Genesis 9 (2)", { cls: "DzFigure" });
+        const worn = (name, label, uri, on) => {
+            const n = node(name, { cls: "DzFigure", follow: on || figure });
+            let shown = label;
+            n.getObject().getCurrentShape().getGeometry().assetUri = uri;
+            return Object.assign(n, { getLabel: () => shown, setLabel: (l) => { shown = l; }, getPresentation: () => null,
+                came: ++nextId });
+        };
+        const of_ours = "/data/Me/Clothing/Skirt_2/Skirt_2.dsf#Skirt-geometry";
+        const app = globalThis.App, removeNode = Scene.removeNode;
+        const removed = [], copies = [];
+        let merges = true;
+        Scene.removeNode = (n) => {
+            removed.push([n.came, scene.locked > 0]);
+            scene.nodes = scene.nodes.filter((o) => o !== n);
+            return true;
+        };
+        globalThis.App = Object.assign({}, app, { getContentMgr: () => Object.assign(app.getContentMgr(), {
+            openFile: (path) => {
+                if (path !== lib + "/People/Skirt_2.duf") {
+                    // never the package's own file, which Daz Studio knows once it was loaded; the copy goes afterwards
+                    assert.ok(path !== file && path.indexOf(file.slice(0, -4) + "-") === 0 && fs.existsSync(path), path);
+                    copies.push(path);
+                    node("Skirt");
+                } else if (merges) {
+                    assert.deepEqual([path, scene.locked], [lib + "/People/Skirt_2.duf", 0]); // recorded
+                    worn("Skirt", "Skirt (3)", of_ours);
+                }
+                return true;
+            } }) });
+        globalThis.DzTransferUtility = class {
+            constructor() {
+                return new Proxy(this, { get: (t, k) => k === "doTransfer" ? () => {
+                    assert.equal(scene.locked, 1);
+                    scene.nodes = scene.nodes.filter((n) => n.className() !== "DzNode");
+                    return true;
+                } : k === "getTargetOutputFigure" ? () => worn("Skirt", "Skirt (2)", "#Skirt-geometry") : () => {} });
+            }
+        };
+        const options = {};
+        globalThis.DzFileIOSettings = class { setStringValue(k, v) { options[k] = v; } };
+        globalThis.DzNodeSupportAssetFilter = class {
+            setNode() {} getDefaultOptions() {}
+            doSave(s, to) { fs.writeFileSync(to, "{}"); return { valueOf: () => 0 }; }
+        };
+        const clothes = () => scene.nodes.filter((n) => n.getFollowTarget && n.getFollowTarget() === figure).map((n) => n.getLabel());
+        const load = (selected) => {
+            scene.selected = [selected || figure];
+            const r = dbbIn.loadOrPutBack({ manifest: manifest });
+            assert.equal(r.ok, true, JSON.stringify(r.failures));
+            return [r.clothing[0].label, r.clothing[0].replaced, clothes()];
+        };
+        try {
+            write(lib, true);
+            const others = [worn("Skirt", "Mine", "/data/Someone/Skirt.dsf#Skirt-geometry"), // the user's own of that name
+                worn("Hat", "Hat", "/data/Me/Clothing/Hat/Hat.dsf#Hat-geometry"), worn("Skirt", "Hers", of_ours, other)];
+            assert.deepEqual(load(), ["Skirt", false, ["Mine", "Hat", "Skirt"]]);
+            assert.deepEqual([options.ItemName, options.VendorName], ["Skirt_2", "Me"]); // the name Blender saw free
+            const first = scene.nodes[scene.nodes.length - 1];
+            first.setLabel("The red one"); // the user's name for it stays
+            removed.length = 0;
+            assert.deepEqual(load(first), ["The red one", true, ["Mine", "Hat", "The red one"]]);
+            // what the fit made goes unrecorded, the older one recorded: undo brings it back
+            assert.deepEqual([removed.length, removed[0][1], removed[1]], [2, true, [first.came, false]]);
+            assert.ok(others.every((n) => scene.nodes.indexOf(n) >= 0));
+            // not saved: what the fit made stays, noted as ours, and the next one takes its place
+            write(lib, false);
+            removed.length = 0;
+            assert.deepEqual([load(), load()], [["The red one", true, ["Mine", "Hat", "The red one"]],
+                ["The red one", true, ["Mine", "Hat", "The red one"]]]);
+            assert.deepEqual(removed.map((r) => r[1]), [false, false]);
+            // saved where Daz Studio does not find the files, or not merged: the same
+            write(TMP + "/unmapped", true);
+            assert.deepEqual(load(), ["The red one", true, ["Mine", "Hat", "The red one"]]);
+            write(lib, true);
+            merges = false;
+            assert.deepEqual(load(), ["The red one", true, ["Mine", "Hat", "The red one"]]);
+            assert.deepEqual([copies.length, copies.filter((p) => fs.existsSync(p))], [6, []]);
+        } finally {
+            globalThis.App = app;
+            Scene.removeNode = removeNode;
         }
     },
 

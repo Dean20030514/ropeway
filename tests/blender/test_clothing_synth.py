@@ -242,7 +242,8 @@ def pictures(tmp, checks, info, clothing, arm):
         k: (i.source, i.filepath, i.is_dirty, i.file_format, len(i.packed_files)) for k, i in images.items()}
     before = sorted(os.listdir(inside))
     files, _, _ = clothing.plan_clothing(bpy.context, quads, arm, content, os.path.join(tmp, "pkg-again"))
-    checks["sent_again_nothing_new"] = len(files) == 1 and sent("pkg-again", True)[1] == urls \
+    checks["sent_again_nothing_new"] = [os.path.basename(p) for p, _ in files[:-1]] == [
+        os.path.basename(files[0][0])] and files[-1][0].endswith(clothing.MARK) and sent("pkg-again", True)[1] == urls \
         and sorted(os.listdir(inside)) == before
     # not saved as a Daz asset: beside the package, not in the content library
     for name in before:
@@ -403,8 +404,8 @@ def main():
         info["warnings"] = r2["warnings"]
         checks["no_picture_left_out"] = not any("image" in w for w in r2["warnings"])
         checks["unsaved_has_null_path"] = r2["assets"][0]["saved_path"] is None
-        checks["only_the_picture_in_content"] = [f[:10] for _, _, files in os.walk(content) for f in files] == [
-            "generated_"]
+        checks["only_the_picture_and_the_mark_in_content"] = sorted(
+            f[:10] for _, _, files in os.walk(content) for f in files) == ["generated_", clothing.MARK[:10]]
         pictures(tmp, checks, info, clothing, arm)
         bpy.context.view_layer.objects.active = skirt
 

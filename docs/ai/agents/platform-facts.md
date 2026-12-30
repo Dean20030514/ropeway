@@ -578,6 +578,15 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   extends it (smoothing, content type, face groups, the G9 Base Shirt yardstick, the navel control): the fit
   needs a G9 rest package in the current format, so export it again after a format change.
 
+- A saved garment's geometry has `assetUri` `/data/<author>/Clothing/<item>/<item>.dsf#...`, one that is not saved
+  only `#<name>-geometry` (root plan item 131, as are the next two).
+- Daz keeps the mesh of a file it loaded, over a new scene too. Loading the same path again adds the file's UV set once
+  more; an item saved from that mesh has two sets of one name that go into one `UV Sets/.../Blender UVs.dsf`, the last one
+  wins, the item's `.dsf` names the other id, and it loads without a mesh ("UV Set definition not found ... Material not
+  created"). `DzUVSet.assetId`, an id of our own and saving twice did not help reliably; loading a copy with a new name
+  does. Daz gives a UV set a new id (`Blender UVs-0xab87283`) at each save.
+- A file changed at a path already loaded shows the old mesh while an item from it is in the scene.
+
 ## Daz: props made in Blender (DS 6.26, Blender 5.2.6 and 5.3.1, root plan item 101, `tests/daz/props.dsa`)
 
 - A `.duf`'s colours (`diffuse`, `[r, g, b]` 0 to 1) are what Daz's colour controls show, 8 bits a channel, and Iray
@@ -641,6 +650,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   redo as recorded, no prop comes back, no stray bones, the fit is the same (0.111465 cm from where modelled, equal
   to the digits before). The fitted item itself stays after undo: the loader does this (`dbb_import.js`
   `loadClothing`).
+- **A saved garment can be undone all the same** (root plan item 131, `tests/daz/waiting_packages.dsa`): merge its
+  wearable `.duf` recorded with only the figure selected, then remove the fitted item unrecorded. The merged one has the
+  same shape within 0.00005 cm, the same smoothing and content type, in about 0.3 s; it gets a numbered label ("... (3)").
+  An older garment removed in the same recorded hold comes back whole on undo, with its old shape, also when its files
+  were written over meanwhile (the mesh in the scene stays; the merged one has the new shape within 0.00003 cm).
+- A recorded selection change that names a node deleted unrecorded afterwards crashes Daz on undo: select the figure with
+  the stack locked before the merge.
 - `lock()` counts: after `lock()` twice and `unlock()` once nothing is recorded, after the second `unlock()` it is.
 - Rejected: taking the prop out unrecorded and adding it back recorded before the transfer (the drop takes it too);
   `setRemoveOriginalTarget(false)` with our own recorded removal (dropped too; with it unrecorded undo is clean, but
@@ -929,7 +945,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   (`QIODevice::NewOnly`) does it (`tests/daz/link_g9.dsa` step `claimMarker`).
   `new Date(new DzFileInfo(path).lastModified())` gives the file time (the 24-hour limit works on it).
 - `DzScript.execute()` gives no return value (see above), so tests call `dbb_link.js` (`sendPackage`,
-  `loadNewestPending`) for states and read the menu scripts' effects from the mailbox (requests gone, reply files).
+  `loadOffered`) for states and read the menu scripts' effects from the mailbox (requests gone, reply files).
 - Live round trip (run 20261205-054158-LinkG9): Send to Blender with export 11-13 s (Blender's import 1.0 s by its
   reply), Load from Blender of a pending package 0.26-0.37 s. Headless Blender never listens by itself
   (`link.start` writes the presence, no timer): `tests/blender/link_g9.py` polls with `refresh_presence` and

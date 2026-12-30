@@ -301,8 +301,8 @@ def _compare(files, manifest, ours, theirs):
     where = {_norm(a["path"], folders): a["path"] for a in mine["assets"]}
     wrong = []
     for path, data in files:
-        got = where.get(_norm(path.replace("\\", "/"), folders))
-        if got is None or not os.path.isfile(got):
+        got = where.get(_norm(path.replace("\\", "/"), folders), path)  # path: whose the clothing is, in the library
+        if got.startswith(theirs) or not os.path.isfile(got):
             wrong.append(["missing", path])
         elif isinstance(data, bytes):
             with open(got, "rb") as f:
@@ -434,7 +434,7 @@ fn clothing(t: &mut T5) {
              content directory, the package in to-daz/<name>-<time> next to the figure's import (rule B14)",
         at(&d, "kind") == "clothing" && at(&d, "object") == TOP && at(&d, "figure") == ARMATURE
             && types == [json!("clothing")]
-            && py_eq(at(&d, "files_written"), &json!(1))
+            && py_eq(at(&d, "files_written"), &json!(2))
             && saved.starts_with("People/")
             && saved.ends_with(&format!("/{TOP}.duf"))
             && folder.starts_with(&default)
@@ -442,14 +442,16 @@ fn clothing(t: &mut T5) {
         pick(&d, &["kind", "folder", "assets", "files_written", "warnings"]));
     let ours = normpath(at(&d, "folder"));
     let new = new_paths(&written(t), &w0);
-    t.check("it wrote only the package (the clothing is saved by Daz Studio when loaded) (rule B14)",
-        new.iter().all(|p| p.starts_with(&ours)) && new.len() >= 2, json!(new.iter().take(10).collect::<Vec<_>>()));
+    let mark = normpath(&json!(format!("{}/data/DazBlenderBridge/Clothing/{TOP}/ropeway.json", path_text(&t.content))));
+    let (inside, beside): (Vec<&String>, Vec<&String>) = new.iter().partition(|p| p.starts_with(&ours));
+    t.check("it wrote only the package, and in the content directory whose the clothing is that Daz Studio saves when it \
+             loads it (rule B14)", beside == [&mark] && inside.len() >= 2, json!(new.iter().take(10).collect::<Vec<_>>()));
     let planner = format!(
         "_files, _manifest, _w = sys.modules[_EXTENSION + '.clothing'].plan_clothing(C, D.objects[_TOP], D.objects[_ARM], \
          {}, @THEIRS@, projection='figure', save_asset=True)", literal(&t.content));
     let cmp = compare(t, &planner, &ours, "");
     t.check("the package holds what the exporter's plan_clothing builds for the same call (rule B14)",
-        same(&cmp, 1) && at(&cmp, "direction") == "blender_to_daz", cmp);
+        same(&cmp, 2) && at(&cmp, "direction") == "blender_to_daz", cmp);
     t.check("the scene is as it was (rule B14)", py_eq(&s1, &s0), first(diff(&s0, &s1, ""), 8));
     t.packages.insert("clothing".into(), at(&d, "manifest").clone());
     let asset = nth(at(&read_manifest(&py_str(at(&d, "manifest"))), "assets"), 0).clone();
@@ -583,7 +585,7 @@ fn figure(t: &mut T5) {
     t.check("with replace: true they are overwritten and listed as replaced (rule B14)",
         py_eq(at(&d2, "replaced_total"), &json!(2))
             && py_eq(at(&d2, "files_written"), &json!(2))
-            && !warnings.iter().any(|w| py_str(w).ends_with(" is replaced"))
+            && !warnings.iter().any(|w| py_str(w).contains("this one is saved as"))
             && !new_paths(&now, &w1).is_empty()
             && now != w1,
         pick(&d2, &["replaced", "replaced_total", "warnings"]));

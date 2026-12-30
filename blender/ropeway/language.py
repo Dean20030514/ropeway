@@ -281,6 +281,7 @@ MESSAGES = {
     "Daz Studio did not take the package within {#} s (busy?); it loads it when it can, or run Load from Blender":
         "DAZ Studio 在 {0} 秒内没有接手（可能正忙）；它空下来会载入，也可以在 DAZ 里运行 Load from Blender",
     "Daz Studio took the package but has not answered yet": "DAZ Studio 已接手，还没有回复",
+    "nobody loaded it in Daz Studio within a day: send it again": "一天之内没有在 DAZ Studio 里载入它：请重新发送",
     "Send to Daz: {*}": "发送到 DAZ：{0}",
     "cannot read Daz Studio's answer: {}": "读不了 DAZ Studio 的回复：{0}",
 
@@ -724,7 +725,8 @@ MESSAGES = {
     "poses)": "{0}：保留了 Blender 的面组，用投影模板时 DAZ 里的变形会不同（大幅度姿势下约 1 厘米）",
     "{}: shape keys not at the values Daz had ({}); Daz fits the clothing to the figure as Daz shows it":
         "{0}：有形态键的值和 DAZ 发来时不同（{1}）；DAZ 会按它自己显示的人物来穿衣服",
-    "{} is replaced": "{0} 已被替换",
+    "{}: Daz's library has {} from another figure or project, which stays as it is; this one is saved as {}":
+        "{0}：DAZ 内容库里已有别的人物或别的项目存的 {1}，它保持不变；这一个存成 {2}",
 
     # ---- motions (motion.py; the names of what is missing stay as they are)
     "{}: not a .bvh or .fbx file": "{0}：不是 .bvh 或 .fbx 文件",

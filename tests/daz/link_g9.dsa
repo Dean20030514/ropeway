@@ -245,7 +245,7 @@
                 return { request: { id: e.request_id, manifest: e.manifest }, reply: e.daz_reply, state: e.send_state };
             }
             return waitFor(function () {
-                const p = link.newestPending(job.mailbox);
+                const p = link.offers(job.mailbox).pop();
                 return p && p.request.sender.app === "Blender" && p.request.sender.app_version === rec.blender.version ? p : null;
             }, waitMs, "Blender sent nothing back");
         });

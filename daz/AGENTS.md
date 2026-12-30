@@ -59,8 +59,9 @@ changing its parameters or its result's structure, changes the tools in the same
   figure was last sent with, null unless all are known; `asSent` true exports with it instead of `sliders`, `morphs`
   and `activeMorphs`; the tools leave it out: they are told what to send);
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
-- `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., undo})` (`loadPackage` in one undo step named
-  `undo`, or the scene as it was) and its result (after a failure `warnings` is empty, they were about what was put
+- `dbb_import.js`: `loadOrPutBack({manifest, figure, morphs, pose, ..., auto, undo})` (`loadPackage` in one undo step named
+  `undo`, or the scene as it was; `auto`, which the tools leave out: nobody asked for it just now, so a figure's label comes
+  before the selection) and its result (after a failure `warnings` is empty, they were about what was put
   back, and `saved_files` lists what clothing saved in part left), `failureText(result)`, `readManifest`, `contents(manifest)`
   (a line for each part of the package), `FORMAT_VERSION`,
   `PLUGIN_VERSION`.
@@ -80,7 +81,10 @@ a live run needs the DLL of that version installed.
   exporter poses the figure). Accepted and recorded (`spec/SERVER.md` D11); do not remove them after the export.
 - 2026-12-06: undoing a `load_from_blender` step leaves the loaded morph on the figure and auto-follow morphs on fitted
   items, all at 0, and the fitted clothing (the loader fits clothing outside the undo history, Ferry commit `a087fd2`).
-  Accepted and recorded (`spec/SERVER.md` D12, the tool's description); the acceptance asserts it.
+  Accepted and recorded (`spec/SERVER.md` D12, the tool's description); the acceptance asserts it. Since 2026-12-29 undo
+  takes saved clothing off (root plan item 131).
+- 2026-12-29 (root plan item 131, answer BI): a garment sent again takes the place of the one Ropeway put on the same
+  figure under that name.
 - 2026-12-05 (Ferry 8): Blender to Daz never writes `.dhdm` (PA-only feature, reverse-engineered format, EULA clause):
   base-resolution morph plus baked normal or displacement maps.
 - 2026-12-07 (Ferry 11): the scripts go into Daz's first content directory; the plugin adds the menu items under

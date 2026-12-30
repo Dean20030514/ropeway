@@ -433,7 +433,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn("'Genesis 9' is a armature object, not a camera", str(caught.exception))
         # the options a package of cameras only passes on are plan_cameras' own, and those of a figure plan_export's
         self.assertLessEqual({*bridge["CAMERA_OPTIONS"], "report"}, parameters("exporter.py", "plan_cameras"))
-        figure = set(bridge["FIGURE_OPTIONS"]) - {"pose"} | {"export_pose", "report", "cameras"}
+        figure = set(bridge["FIGURE_OPTIONS"]) - {"pose"} | {"export_pose", "report", "cameras", "waiting"}
         self.assertLessEqual(figure, parameters("exporter.py", "plan_export"))
         # export_to_daz: the cameras go to plan_export with a figure, their warnings join the rest, and the result
         # lists them
@@ -481,9 +481,9 @@ class BlenderExtensionTest(unittest.TestCase):
         text = source("transfer.py")
         self.assertEqual(export_calls(text), ["plan_cameras", "plan_props", "plan_clothing", "plan_export", "lexists", "write_export"])
         # negative controls: writing before the check, and the exporter's own writing entry point, show up
-        early = text.replace("    # B14: files already in the content directory",
+        early = text.replace("    # B14: what this figure or prop saved",
                              "    exporter.write_export(files, manifest, folder)\n"
-                             "    # B14: files already in the content directory")
+                             "    # B14: what this figure or prop saved")
         self.assertEqual(export_calls(early), ["plan_cameras", "plan_props", "plan_clothing", "plan_export", "write_export", "lexists",
                                               "write_export"])
         direct = text.replace("exporter.write_export(files, manifest, folder)", "exporter.export_to_daz(context, obj)")

@@ -50,7 +50,6 @@ PROP_OPTIONS = ("save_props",)
 CLOTHING_DEFAULTED = ("smoothing", "face_groups", "content_type")
 SMOOTHING_TYPES = ("base_shape_matching", "generic")
 FACE_GROUPS = ("figure", "blender")
-AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the importer's, each default true
 IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world", "match_colors")
 UPDATE_OPTIONS = ("update_figure", "update_materials")  # default false (root plan items 83, 100 and 102)
@@ -413,7 +412,7 @@ def export_to_daz(call):
             folder = package_target(a.get("folder"), imported_package(mesh), name, content_dir)
             options = {"shape_keys": tuple(a.get("shape_keys", ())), "export_pose": bool(a.get("pose", False)),
                        "bake_detail": bool(a.get("bake_detail", False)), "map_size": a.get("map_size", 2048),
-                       "report": report}
+                       "report": report, "waiting": link.waiting_files(link.mailbox_root())}
             options.update((k, a[k]) for k in ("pose_name", "animation", "frame_start", "frame_end") if k in a)
             if cams:  # keyed over the pose's frames with animation
                 options["cameras"] = cams
@@ -433,13 +432,12 @@ def export_to_daz(call):
     finally:
         put_back(pose)
 
-    # B14: files already in the content directory are overwritten only with replace (the package's own are new)
+    # B14: what this figure or prop saved in the content directory before is overwritten only with replace (the package's
+    # own files are new, and what others saved there is never overwritten)
     assets = manifest.get("assets", [])
-    targets = [path for path, _ in files if content_dir is not None and exporter.is_inside(path, content_dir)]
-    for asset in assets:
-        if asset["type"] == "clothing" and asset["saved_path"]:  # the clothing Daz Studio saves: its .duf and its data folder
-            targets += [os.path.normpath(asset["saved_path"]),
-                        os.path.join(content_dir, "data", AUTHOR, "Clothing", asset["name"])]
+    targets = [path for path, _ in files if content_dir is not None and exporter.is_inside(path, content_dir)
+               and os.path.basename(path) != clothing.MARK]
+    targets += [os.path.normpath(a["saved_path"]) for a in assets if a["type"] == "clothing" and a["saved_path"]]
     existing = [p for p in dict.fromkeys(targets) if os.path.lexists(p)]
     if existing and not a.get("replace"):
         listed = ", ".join(shown(p, content_dir) for p in existing[:10])
@@ -459,7 +457,7 @@ def export_to_daz(call):
     props.note_sent(chosen)
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
-    warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
+    warnings = [tools.clip(w, 300) for w in warnings]
     out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
            "content_dir": content_dir.replace("\\", "/") if content_dir is not None else None,
            "format_version": manifest.get("format_version"), "bridge_version": exporter.PLUGIN_VERSION,

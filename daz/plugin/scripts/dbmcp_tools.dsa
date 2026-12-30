@@ -1796,7 +1796,6 @@
     // asset type: argument
     var LOAD_KINDS = {morph: "morphs", shape: "shape", pose: "pose", displacement: "maps", clothing: "clothing"};
     var LOAD_UNDO = "Ropeway load_from_blender";  // the undo step's name (D6)
-    var BRIDGE_AUTHOR = "DazBlenderBridge";  // the Blender exporter's author: the data folder clothing is saved in
 
     // an absolute manifest.json, or the folder that holds it
     function manifestFile(spec) {
@@ -1821,21 +1820,10 @@
         return slashes(a).replace(/\/+$/, "").toLowerCase() === slashes(b).replace(/\/+$/, "").toLowerCase();
     }
 
-    // the files saved clothing goes to (its .duf and its data folder) that exist already: overwritten only with
-    // replace (D12)
+    // the files saved clothing goes to that exist already: overwritten only with replace (D12)
     function clothingInTheWay(assets) {
-        var existing = [];
-        assets.forEach(function (a) {
-            if (a.type === "clothing" && a.saved_path) {
-                [slashes(a.saved_path), slashes(a.content_dir).replace(/\/+$/, "") + "/data/" + BRIDGE_AUTHOR +
-                 "/Clothing/" + a.name].forEach(function (p) {
-                    if (exists(p) && existing.indexOf(p) < 0) {
-                        existing.push(p);
-                    }
-                });
-            }
-        });
-        return existing;
+        return assets.filter(function (a) { return a.type === "clothing" && a.saved_path; })
+            .map(function (a) { return slashes(a.saved_path); }).filter(exists);
     }
 
     // the content directories the assets use, and whether Daz Studio has each mapped
@@ -1885,7 +1873,7 @@
     function clothingRow(c) {
         var row = record({name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices,
                           bones: c.bones, fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
-                          saved: c.saved ? clip(c.saved, 500) : null});
+                          saved: c.saved ? clip(c.saved, 500) : null, replaced: !!c.replaced});
         // D12: the mesh smoothing and content type the loader reads back from the fitted item (null: none)
         var s = c.smoothing;
         row.smoothing = s ? record({enabled: s.enabled, type: s.type, iterations: s.iterations,

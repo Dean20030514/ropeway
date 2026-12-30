@@ -210,6 +210,8 @@
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts, progress);
+        }
+        if (result.ok) {
             sent.remember(result, opts);
         }
     } catch (e) {

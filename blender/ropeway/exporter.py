@@ -13,6 +13,7 @@ Everything is checked before anything is written: a mesh whose vertices are no l
 refused with the likely cause.
 """
 
+import itertools
 import math
 import os
 import re
@@ -574,6 +575,50 @@ def is_inside(path, folder):
         return False
 
 
+# ------------------------------------------------------------------ names in the content library (root plan item 131)
+
+SIGNED = "ropeway_owner"  # in the asset_info of a file this saves in a content directory: who saved it (sent.owner)
+
+
+def signed(data, owner):
+    """The DSON file `data` with who saved it."""
+    data["asset_info"][SIGNED] = owner
+    return data
+
+
+def signer(path):
+    """Who saved the file `path`: "" when it does not say, None when there is none."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8192)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return ""
+    found = re.search(rb'"%s"\s*:\s*"([0-9a-f]+)"' % SIGNED.encode(), head)
+    return found.group(1).decode() if found else ""
+
+
+def library_name(base, whose, what, warnings, known=None, taken=()):
+    """The name for something saved in a content directory: `base`, or with a number the first that is not one of `taken`
+    and that `whose`(name) calls "new" (nothing is there) or "own"; before them `known`, the one it has in Daz Studio
+    already. What another figure or another project saved ("other") stays as it is: `warnings` get to know a new number
+    once, and `what` it is for."""
+    names = itertools.chain([known] if known else [], [base], (f"{base}_{n}" for n in itertools.count(2)))
+    name = next(n for n in names if n not in taken and whose(n) in ("new", "own"))
+    if name not in (base, known) and whose(name) == "new" and whose(base) == "other":
+        warnings.append(f"{what}: Daz's library has {base} from another figure or project, which stays as it is; this one "
+                        f"is saved as {name}")
+    return name
+
+
+def whose_files(paths, owner, known=False):
+    """For library_name: whose these files are, as `owner` sees it. `known`: Daz Studio has them under this name from
+    here, so those that do not say who saved them are its own too."""
+    by = {signer(p) for p in paths} - {None}
+    return "new" if not by else "own" if by <= ({owner, ""} if known else {owner}) else "other"
+
+
 def check_folders(content_dir, package_dir):
     """(content dir, package folder) as absolute paths: the content directory exists and holds no package."""
     if not content_dir or not os.path.isdir(content_dir):
@@ -651,9 +696,11 @@ def export_cameras(context, cameras, package_dir, **options):
 
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
-                report=None, animation=False, frame_start=None, frame_end=None, cameras=()):
+                report=None, animation=False, frame_start=None, frame_end=None, cameras=(), waiting=None):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
-    `report` (a dict) gets the bake's report. With `animation` the pose preset holds every frame from `frame_start`
+    `waiting`: {path: kind} of the shape and pose files that packages Daz Studio has still to load need (link.
+    waiting_files). `report` (a dict) gets "owner" (sent.owner), what the names in the library have to tell, and the
+    bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
     timeline (spec/FORMAT.md "Animation"). `cameras`: camera objects to send along (plan item 19.3), keyed over the
     same frames with `animation`; `report` then gets `cameras` and `camera_warnings`."""
@@ -669,10 +716,26 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     if active is not None and active.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     files, assets = [], []
+    owner, waiting, named = sent.owner(arm or mesh), waiting or {}, []
+    if report is not None:
+        report.update(owner=owner, name_warnings=named)
     if shape_keys:
         check_mesh(mesh, bake_detail)
         welded = welded_group(mesh)  # a geograft and its target get morphs of the same name
         seen, paths = set(), set()
+        in_daz = {note["key"]: name for name, note in sent.sculpts(mesh).items()}
+
+        def places(objects, name):
+            """[(path, asset id)] of the morph `name` of each object."""
+            out = []
+            for o in objects:
+                where = (content_dir, o["dbb_geometry_url"], name, author)
+                path, asset_id = dson.morph_asset_location(*where)
+                if os.path.normcase(path) in paths | {os.path.normcase(p) for p, _ in out}:  # two figures in one folder
+                    path, asset_id = dson.morph_asset_location(
+                        *where, f"{name}_{safe_name(o.get('dbb_name') or o.name)}")
+                out.append((path, asset_id))
+            return out
         for key_name in shape_keys:
             name = safe_name(key_name)
             if name in seen:
@@ -685,34 +748,52 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                 raise ExportError_(f"shape key {key_name!r} would replace {other!r} in Daz, both become {name!r}; "
                                    "rename one")
             daz_label = {m["name"]: m["label"] for m in mesh.get("dbb_morphs", [])}.get(key_name, key_name)
-            for obj, deltas, kb in welded_morphs(welded, key_name):
-                obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
+            morphs = welded_morphs(welded, key_name)
+            objects = [obj for obj, _deltas, _kb in morphs]
+            for obj in objects:
                 if obj != mesh:
                     check_mesh(obj, bake_detail)
                 if name in daz_morph_names(obj):
-                    raise ExportError_(f"{name!r} is already a Daz morph of {obj_label}; rename the shape key")
+                    raise ExportError_(f"{name!r} is already a Daz morph of "
+                                       f"{obj.get('dbb_label') or obj.get('dbb_name') or obj.name}; rename the shape key")
+            taken = {str(m["name"]) for o in objects for m in o.get("dbb_morphs", [])}
+            taken |= {n for o in objects for n in sent.sculpts(o)}
+            taken |= {safe_name(kb.name) for o in objects if o.data.shape_keys for kb in o.data.shape_keys.key_blocks}
+            known = in_daz.get(key_name)
+            name = library_name(name, lambda n: whose_files([p for p, _ in places(objects, n)], owner, n == known),
+                                f"Shape key {key_name!r}", named, known, taken - {name, known})
+            for (obj, deltas, kb), (path, asset_id) in zip(morphs, places(objects, name)):
+                obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
                 geometry_url = obj["dbb_geometry_url"]
-                path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author)
-                if os.path.normcase(path) in paths:  # two figures in one folder
-                    path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author,
-                                                               f"{name}_{safe_name(obj.get('dbb_name') or obj.name)}")
                 paths.add(os.path.normcase(path))
                 lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
                 data = dson.morph_dsf(asset_id, geometry_url, name, daz_label, group, int(obj["dbb_vertex_count"]),
                                       deltas, lo, hi, author=author)
-                files.append((path, data))
+                files.append((path, signed(data, owner)))
                 assets.append({"type": "morph", "path": path.replace("\\", "/"),
                                "content_dir": content_dir.replace("\\", "/"), "name": name,
                                "target_geometry_url": geometry_url, "target_label": obj_label,
                                "value": float(kb.value)})
                 if report is not None and kb.id_data == obj.data.shape_keys:
                     report.setdefault("sent_keys", []).append((obj.name, name, key_name, float(kb.value)))
+
+    def preset(folder, base, kind):
+        """(name, path) of a preset of the figure. A package that waits for Daz Studio keeps its own, but for a pose,
+        where this one is the newer."""
+        def path(n):
+            return os.path.join(content_dir, "People", safe_folder(label), folder, author, n + ".duf")
+
+        def whose(n):
+            kept = waiting.get(os.path.normcase(path(n)))
+            return "waiting" if kept and kept != kind else whose_files([path(n)], owner)
+        name = library_name(base, whose, label, named)
+        return name, path(name)
     if arm is not None:  # plan item 21.2c: the shape goes back first, the pose is for it
         by_name, given, warnings = shape_values(arm)
         if by_name:
-            name = safe_name(f"{label} shape")
-            path = os.path.join(content_dir, "People", safe_folder(label), "Shapes", author, name + ".duf")
-            files.append((path, dson.shape_duf(dson.content_asset_id(content_dir, path), by_name, author=author)))
+            name, path = preset("Shapes", safe_name(f"{label} shape"), None)
+            data = dson.shape_duf(dson.content_asset_id(content_dir, path), by_name, author=author)
+            files.append((path, signed(data, owner)))
             assets.append({"type": "shape", "path": path.replace("\\", "/"),
                            "content_dir": content_dir.replace("\\", "/"), "name": name, "target_geometry_url": None,
                            "target_label": label, "value": None})
@@ -725,8 +806,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     if export_pose:
         if arm is None:
             raise ExportError_(f"{mesh.name} has no armature to take a pose from")
-        name = safe_name(pose_name or f"{label} pose")
-        path = os.path.join(content_dir, "People", safe_folder(label), "Poses", author, name + ".duf")
+        name, path = preset("Poses", safe_name(pose_name or f"{label} pose"), "animation" if animation else "pose")
         asset_id = dson.content_asset_id(content_dir, path)
         if animation:
             scene = context.scene
@@ -750,7 +830,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         if report is not None:
             report["sliders"] = len(values)
             report["pose_warnings"] = warnings
-        files.append((path, data))
+        files.append((path, signed(data, owner)))
         # the preset holds own values; `shown` what Daz should show where formulas add to them (spec/FORMAT.md "DSON
         # assets written by Blender to Daz"), for the loader to check
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
@@ -785,8 +865,8 @@ def export_warnings(mesh, report, detail_how=None):
     the cameras' warnings."""
     out = [f"{mesh.name}: what is sculpted on {m.name} above the base level is not sent ({detail_how})"
            for m in mesh.modifiers if m.type == "MULTIRES"] if detail_how and mesh is not None else []
-    return [*out, *report.get("shape", {}).get("warnings", []), *report.get("pose_warnings", []),
-            *report.get("bake", {}).get("warnings", []), *report.get("camera_warnings", [])]
+    return [*out, *report.get("name_warnings", []), *report.get("shape", {}).get("warnings", []),
+            *report.get("pose_warnings", []), *report.get("bake", {}).get("warnings", []), *report.get("camera_warnings", [])]
 
 
 def export_to_daz(context, obj, content_dir, package_dir, basis_name="", **options):

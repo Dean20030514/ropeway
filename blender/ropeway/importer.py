@@ -391,6 +391,7 @@ def build_armature(context, rec, collection):
     arm_obj["dbb_id"] = rec["id"]
     arm_obj["dbb_name"] = rec["name"]
     arm_obj["dbb_label"] = rec["label"]
+    sent.owner(arm_obj)
     arm_obj["dbb_asset_url"] = rec["source"]["asset_url"] or ""
     if rec.get("node"):  # the figure node's channel frame, for animation back to Daz (spec/FORMAT.md "Animation")
         node = rec["node"]

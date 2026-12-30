@@ -483,8 +483,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   `daz_to_blender` package), a `figure` that is not a figure, a package with nothing left to load once `morphs`,
   `shape` (a shape preset, plan item 33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may
   be all it holds: Ferry plan item 19.3, plan item 34 here) (each default true, and each passed on to the loader) are
-  applied (props have no such argument: a package with props holds nothing else), and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's
-  content directory) already exists, unless `replace` is true. `figure` is passed on (without it the loader finds the
+  applied (props have no such argument: a package with props holds nothing else), and clothing whose saved `.duf`
+  already exists, unless `replace` is true. `figure` is passed on (without it the loader finds the
   figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step named `Ropeway
   load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose presets keyed at
   every frame, linear, and Daz Studio takes its frame rate, animation and play range and current frame, unless `pose`
@@ -499,9 +499,11 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   afterwards puts every value back, the keys, the time step, both ranges and the time included,
   with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A
   loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added to fitted items while the
-  pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing stays: Daz Studio's Transfer
-  Utility drops every undo item recorded before it in the enclosing hold, so the loader (from Ferry commit `a087fd2`)
-  opens, fits and saves clothing with the undo stack locked; the user deletes the clothing if it is not wanted. Undo
+  pose was on: Daz Studio's file merges do not go into the undo history. Clothing that is not saved,
+  or not in one of Daz Studio's content directories, stays: Daz Studio's Transfer Utility drops every undo item recorded
+  before it in the enclosing hold, so the loader (from Ferry commit `a087fd2`) opens, fits and saves clothing with the undo
+  stack locked; the user deletes the clothing if it is not wanted. Saved clothing the loader then loads from the library as
+  a recorded step, which undo takes back (root plan item 131). Undo
   does not take back the viewport camera and the render settings `set_camera` changed either: the result gives what
   they were. The result gives `manifest`, the format version, the transfer's version, up to 50 each of the morphs
   (name, label, figure, value, whether an existing one was updated, whether its content directory is mapped), the
@@ -510,7 +512,8 @@ by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask buil
   animated preset its frames, keys, up to 10 channels Daz Studio does not show at the preset's value, with the first
   such frame, how many frames, the value shown, the target and whether a limit is the reason, and their total), maps
   (figure, material, file, min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices,
-  bones, fit error in cm, the saved file and what the loader reads back from the fitted item: `smoothing`, the mesh
+  bones, fit error in cm, the saved file, whether it took the place of the one loaded before (`replaced`; that one comes
+  back on undo) and what the loader reads back from the fitted item: `smoothing`, the mesh
   smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
   without one, and `content_type`), cameras (up to 50, each with its package id, name, label, whether it was created
   and is animated, its frames, how many problems the loader's read-back found, `local_dimensions` when Use Local
@@ -970,9 +973,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   in the package the figure was imported from (`-2` and on when taken), and `folder` is required when there is none.
   It must be outside `content_dir`. Before anything is written it refuses as `invalid_arguments` what the exporter
   refuses (its `ExportError_`, `ClothingError`, `PropError` and `DsonError`, such as shape keys whose vertex count is not the
-  figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
-  `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
-  is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
+  figure's), and files that this figure or prop saved in `content_dir` before (with clothing's saved `.duf`), listing up to
+  10, unless `replace` is true; any mode but Object Mode is `failed`. What another figure or another project saved there is
+  never written over: the new file gets a number, with a warning (`FORMAT.md` "Names in the content library"), and presets
+  that a waiting package needs (`plan_export`'s `waiting`) are kept too. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
   `write_export`; `plan_cameras` for cameras alone, `plan_props` for props). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as the transfer's did

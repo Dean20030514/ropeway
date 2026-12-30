@@ -160,7 +160,10 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   user's own last step: Blender the data-blocks, the scene settings, the selection and what it changed on a figure's
   armature (`rollback.py`), Daz Studio the nodes, morphs, values, keys, maps, timeline, viewport camera, render size
   and selection (`dbb_import.js` `loadOrPutBack`). The `message` says so, and names what could not be put back:
-  figures a package of updates had partly changed, clothing files already saved.
+  figures a package of updates had partly changed, clothing files already saved. Which figure in Daz Studio's scene a
+  package is for: with Load from Blender the selected one that fits, else the only one with the label the package names,
+  else the only one that fits. When the plugin loads it by itself (root plan item 131) the label comes before the
+  selection, which may have to do with something else by then.
 - **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
   `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it (and tells its user
   what Blender is busy with, M13), and otherwise waits for the reply. Its user may cancel: an unclaimed request is
@@ -168,10 +171,11 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   presence lists `import_package`, its request stays in `inbox/daz` for the plugin, which takes it once Daz Studio is
   idle; the sidebar says so when that takes more than 10 s, or the reply more than 60 s, and Blender goes on looking
   for the reply, every 3 s from then on, until it is there or another file is opened. Without such a presence, at once
-  or later, the request is set aside (M20). When Daz Studio replies that it could not load the package, or the next
-  export writes over one that was not loaded, what the export noted on the objects as being in Daz Studio (shape
-  values, sculpts, props sent) goes back to what it was, so that the next send has it again (root plan items 108 and
-  118). Daz Studio's presence comes from its plugin; DAZ Script
+  or later, the request is set aside (M20). When Daz Studio has not got a package (it replied that it could not load it, the request could not be written, nobody
+  loaded it within 24 hours, or a later one took its place, M20), what the export noted on the objects as being in Daz
+  Studio (shape values, sculpts, props sent) goes back to what it was, so that the next send has it again (root plan items
+  108, 118 and 131). A `.blend` saved while the reply is still out says of none of it that it is in Daz Studio: nobody
+  waits for the reply when it is opened again. Daz Studio's presence comes from its plugin; DAZ Script
   cannot listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
 - **M20 Sent, not taken: to Blender.** When no Blender listened, or none claimed the package in time, Send to Blender writes the
   request to `unsent/blender.json` instead (an ordinary `import_package` Request, options included), so that Blender's
@@ -184,11 +188,17 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   `unsent/daz/<id>.json`, which no listener reads, when no Daz Studio listens, or when the one that did is gone before
   it replied; and a receiver that fails because the package's figure is not in the scene, or several could be meant,
   replies `failed` and puts the request there itself, so Blender counts that package as waiting, not as failed. Load
-  from Blender offers what waits there and in the inbox, the newest first, without asking for a file, and loads the one
-  it offered: nothing when that is gone, or its manifest was written again, by the time the user answers. It claims,
+  from Blender offers what waits there and in the inbox, all at once and without asking for a file (root plan item 131):
+  Load All loads them from the oldest to the newest, each an undo step of its own. It loads only what it offered: nothing
+  in the place of one that is gone, or whose manifest was written again, by the time the user answers. It claims,
   replies to and removes one as it does an inbox's (M7, M11), so Blender hears of it; one that fails for its figure
-  again stays. Several can wait, one for each package folder: writing a package again takes the older request of that
-  folder away. One older than 24 hours, or whose `manifest.json` is gone, is not offered.
+  again stays, and so do the others that failed or came meanwhile. A waiting package the user picks as a file is claimed
+  the same way. Several can wait. Each keeps its folder: while a package that Daz Studio has still to load is in the
+  folder an export would write to, the new one goes beside it (`<folder>-2` and on), and an export that is refused changes
+  nothing that waits. A new package takes an older one of the same Blender session away only when it has all of what that
+  one has: the same morphs, maps, clothing, props and cameras of the same figure, and a pose of the same kind (animated or
+  not); never one with a shape preset, which says only what differs from the last one sent. One older than 24 hours, or
+  whose `manifest.json` is gone, is not offered.
 - **M21 How far a render is.** While a tool that can stop (M17) runs, its program may write what it knows to
   `results/<id>/progress.json`, over and over: a JSON object with `stage` (string, the renderer's own word for what it
   prepares), `iterations` (integer) and `converged` (number, percent of the image), each only when known. It is written

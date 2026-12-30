@@ -45,7 +45,9 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - `-noPrompt` makes Daz exit as soon as a dialog window opens (a `DzBasicDialog` such as a script's options dialog;
   logged "ScriptBasicDialog(DzBasicDialog) displayed while -noPrompt is used"). A `MessageBox` does not: it is answered
   with its default button at once, the script goes on, and the log gets `MessageBox::<Information|Warning|...> ::
-  <caption> : <text>` (seen 2026-12-07, accept quick-dialog). So "Daz did not exit" proves no dialog window
+  <caption> : <text>` (seen 2026-12-07, accept quick-dialog). `MessageBox.question` is another matter: it ends Daz like a
+  dialog, logged "DzMessageBox::Question" (2026-12-29); a test answers it in a patched copy of the script
+  (`tests/daz/waiting_packages.dsa`). So "Daz did not exit" proves no dialog window
   opened, and "no `MessageBox::` line" proves no message box. Use it for scripted export/import checks; check dialogs
   without it (sibling).
 - A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it

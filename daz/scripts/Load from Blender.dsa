@@ -5,8 +5,8 @@
 
 // "Blender to Daz": loads the morphs, the pose, the clothing, the props and the cameras that the Ropeway Blender extension
 // wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
-// When Blender's Send to Daz left a package in the mailbox (spec/MAILBOX.md), it offers that one first;
-// otherwise, or on request, pick the package's manifest.json.
+// When Blender's Send to Daz left packages in the mailbox (spec/MAILBOX.md), it offers those first, each an undo step of
+// its own; otherwise, or on request, pick a package's manifest.json.
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
 //   { manifest, morphs, pose }   load that package;
@@ -20,6 +20,10 @@
     const link = require(here + "/dbb_link.js");
     const settings = new DzAppSettings("DazBlenderBridge/LoadFromBlender");
     const caption = "Load from Blender";
+    const SHOWN = 5; // packages the question describes
+    const args = getArguments();
+    const preset = args && args.length && args[0] && (args[0].manifest || args[0].pending || args[0].claimed) ? args[0] : null;
+    const rootPath = link.root(preset && preset.mailbox ? preset.mailbox : "");
 
     function pickFile() {
         let start = settings.getStringValue("lastManifest", "");
@@ -32,7 +36,9 @@
             return null;
         }
         settings.setStringValue("lastManifest", path);
-        return { manifest: String(path).replace(/\\/g, "/") };
+        const manifest = String(path).replace(/\\/g, "/");
+        const waits = link.offers(rootPath, manifest); // then it waits no longer, and Blender hears of it
+        return waits.length ? { offers: waits.slice(-1) } : { manifest: manifest };
     }
 
     function contents(manifestPath) {
@@ -44,21 +50,25 @@
     }
 
     // what Blender sent, if anything: load it, pick a file instead, or stop
-    function ask(rootPath) {
-        const p = link.newestPending(rootPath);
-        if (!p) {
+    function ask() {
+        const waits = link.offers(rootPath); // these, also when another one has come meanwhile
+        if (!waits.length) {
             return pickFile();
         }
-        const when = new Date(p.request.created).toLocaleString();
-        const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + contents(p.request.manifest)
-            + "\n\n" + p.request.manifest + "\n\nLoad it?", caption, "&Load", "&Choose File...", "&Cancel");
-        if (choice === 0) {
-            return { offer: p }; // this one, also when a newer one has come meanwhile
-        }
-        return choice === 1 ? pickFile() : null;
+        const told = waits.map(function (o) {
+            return "Blender sent a package at " + new Date(o.request.created).toLocaleString() + ":\n"
+                + contents(o.request.manifest) + "\n\n" + o.request.manifest;
+        });
+        const several = waits.length > 1;
+        const choice = MessageBox.question(told.slice(0, SHOWN).join("\n\n")
+            + (told.length > SHOWN ? "\n\n... and " + (told.length - SHOWN) + " more" : "")
+            + (several ? "\n\nLoad all of them? To load one, click Choose File." : "\n\nLoad it?"),
+        caption, several ? "&Load All" : "&Load", "&Choose File...", "&Cancel");
+        return choice === 0 ? { offers: waits } : choice === 1 ? pickFile() : null;
     }
 
-    function report(r) {
+    // what became of one package
+    function told(r) {
         const lines = [];
         r.morphs.forEach(function (m) {
             lines.push("Morph " + m.label + " on " + m.figure + (m.updated ? " (updated)" : "") + ": " + m.group + ", value " + m.value);
@@ -82,7 +92,7 @@
         });
         (r.clothing || []).forEach(function (c) {
             lines.push("Clothing " + c.label + " fitted to " + c.figure + ": " + c.vertices + " vertices, " + c.bones
-                + " bones" + (c.saved ? ", saved as " + c.saved : ""));
+                + " bones" + (c.saved ? ", saved as " + c.saved : "") + (c.replaced ? ", in place of the older one" : ""));
         });
         (r.props || []).forEach(function (p) {
             lines.push("Prop " + p.label + (p.parent ? " in " + p.parent : "") + ": " + p.vertices + " vertices, "
@@ -102,51 +112,62 @@
         if (r.warnings.length) {
             text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
         }
-        const more = r.ok ? link.waiting(rootPath).length : 0;
+        return text;
+    }
+
+    function report(results) {
+        let text = results.length === 1 ? told(results[0]) : results.map(function (r, i) {
+            return "Package " + (i + 1) + " of " + results.length + ":\n" + told(r);
+        }).join("\n\n");
+        const more = results.some(function (r) { return r.ok; }) ? link.offers(rootPath).length : 0;
         if (more) {
             text += "\n\nPackages from Blender still waiting: " + more + ". Run Load from Blender again for the next.";
         }
-        if (r.ok) {
+        if (results.every(function (r) { return r.ok; })) {
             MessageBox.information(text, caption, "&OK");
         } else {
             MessageBox.warning(text, caption, "&OK", "");
         }
     }
 
-    const args = getArguments();
-    const preset = args && args.length && args[0] && (args[0].manifest || args[0].pending || args[0].claimed) ? args[0] : null;
-    const rootPath = link.root(preset && preset.mailbox ? preset.mailbox : "");
-    const opts = preset || ask(rootPath);
+    const opts = preset || ask();
     if (!opts) {
         return;
     }
-    let result;
-    let handled = null;
-    setBusyCursor();
-    try { // the whole load is one undo step, a failed one is put back (dbb_import.js loadOrPutBack)
-        if (opts.claimed) {
-            handled = link.handleClaimed(rootPath, opts.claimed);
-        } else if (opts.offer) {
-            handled = link.loadOffered(rootPath, opts.offer);
-        } else if (opts.pending) {
-            handled = link.loadNewestPending(rootPath);
-            if (!handled) {
-                throw new Error("Blender has not sent anything (or another Daz Studio loaded it)");
+
+    // one load is one undo step, a failed one is put back (dbb_import.js loadOrPutBack): { result, reply }
+    function load(offer) {
+        try {
+            let handled = null;
+            if (opts.claimed) {
+                handled = link.handleClaimed(rootPath, opts.claimed, true);
+            } else if (offer) {
+                handled = link.loadOffered(rootPath, offer);
+            } else if (opts.pending) {
+                handled = link.loadNewestPending(rootPath);
+                if (!handled) {
+                    throw new Error("Blender has not sent anything (or another Daz Studio loaded it)");
+                }
+            } else {
+                return { result: dbbIn.loadOrPutBack({ manifest: opts.manifest, morphs: opts.morphs !== false,
+                    pose: opts.pose !== false }) };
             }
-        } else {
-            result = dbbIn.loadOrPutBack({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+            return { reply: handled.reply, result: handled.result || { ok: false, manifest: "", morphs: [], poses: [],
+                gone: handled.gone || null, warnings: handled.gone ? [] : [handled.message], timings: { total: 0 } } };
+        } catch (e) {
+            return { result: { ok: false, manifest: opts.manifest, morphs: [], poses: [], timings: { total: 0 },
+                warnings: ["loading failed: " + e.message + "; send it from Blender again"] } };
         }
-        if (handled) {
-            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], gone: handled.gone || null,
-                warnings: handled.gone ? [] : [handled.message], timings: { total: 0 } };
-        }
-    } catch (e) {
-        result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message + "; send it from Blender again"], timings: { total: 0 } };
+    }
+    let loaded;
+    setBusyCursor();
+    try {
+        loaded = (opts.offers || [null]).map(load);
     } finally {
         clearBusyCursor();
     }
     if (preset) {
-        return handled ? { result: result, reply: handled.reply } : result;
+        return loaded[0].reply === undefined ? loaded[0].result : loaded[0];
     }
-    report(result);
+    report(loaded.map(function (l) { return l.result; }));
 })();

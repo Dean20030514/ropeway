@@ -330,7 +330,7 @@
         step("mailbox", function () {
             const c = combos[0];
             const rootPath = link.root(c.data.mailbox.root);
-            const p = link.newestPending(rootPath);
+            const p = link.offers(rootPath).pop();
             if (!p) { throw new Error("nothing waits in " + rootPath); }
             const sc = scenario(c, c.data.mailbox.scenario);
             const tl = readJson(p.request.manifest).timeline;

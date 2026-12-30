@@ -21,7 +21,9 @@ A figure without them came in with an older version of Ropeway: it can be neithe
 import functools
 import json
 import math
+import uuid
 
+import bpy
 import numpy as np
 
 from .dbb_format import arrays
@@ -33,6 +35,7 @@ SCALES = "dbb_sent_scales"  # on an armature: JSON {"figure": [x, y, z], "bones"
 KEYS = "dbb_sent_keys"
 DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
 PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
+OWNER = "dbb_owner"  # on a figure's armature (its mesh when it has none) or a prop: "<id> <name of the object>" (owner)
 SUMS = 32  # how many numbers `sums` gives
 
 
@@ -113,30 +116,52 @@ def put_sculpt(obj, name, key, value, as_now=False):
 
 
 def marks(objects):
-    """What the marks of the last export say on each of `objects`: {name: {mark: its value, None without it}}."""
+    """What the marks of the exports say on each of `objects`: {name: {mark: its value}}; each sculpt is a mark of its
+    own, (KEYS, its name)."""
     out = {}
     for obj in objects:
-        keys = [{"name": n, **v} for n, v in sculpts(obj).items()] or None
-        found = {KEYS: keys, DAZ_SHAPE: obj.get(DAZ_SHAPE), PROP: obj.get(PROP)}
-        if any(v is not None for v in found.values()):
+        found = {(KEYS, n): v for n, v in sculpts(obj).items()}
+        found.update((key, obj[key]) for key in (DAZ_SHAPE, PROP) if key in obj)
+        if found:
             out[obj.name] = found
     return out
 
 
 def take_back(objects, before, noted):
-    """Daz Studio could not load a package: the marks its export made (`marks` before and after it) go back, so the next
-    one sends the same again. One changed since then stays."""
+    """Daz Studio has not got a package: the marks its export made (`marks` before and after it) go back, so the next
+    one sends the same again. One changed since then stays. With the two exchanged they are made again."""
     now = marks(objects)
-    none = {KEYS: None, DAZ_SHAPE: None, PROP: None}
     for obj in objects:
-        old, new, is_now = (m.get(obj.name, none) for m in (before, noted, now))
-        for key in none:
-            if old[key] == new[key] or is_now[key] != new[key] or obj.library is not None:
-                continue
-            if old[key] is None:
-                del obj[key]
+        old, new, is_now = (m.get(obj.name, {}) for m in (before, noted, now))
+        keys = [k for k in {**old, **new} if old.get(k) != new.get(k) and is_now.get(k) == new.get(k)]
+        if not keys or obj.library is not None:
+            continue
+        for key in keys:
+            if key in old:
+                is_now[key] = old[key]
             else:
-                obj[key] = old[key]
+                is_now.pop(key, None)
+        for key in {KEYS if isinstance(k, tuple) else k for k in keys}:
+            value = is_now.get(key) if key != KEYS else [{"name": k[1], **v} for k, v in is_now.items()
+                                                         if isinstance(k, tuple)]
+            if value:
+                obj[key] = value
+            elif key in obj:
+                del obj[key]
+
+
+def owner(obj):
+    """The id that tells the files `obj` saves in a Daz content directory from those of other figures and of other
+    projects (exporter.library_name). The import gives it, so it is in the .blend from the first save on; a copy of an
+    object gets one of its own."""
+    has = {o.name: str(o[OWNER]).partition(" ") for o in bpy.data.objects if OWNER in o}
+    value, _, name = has.get(obj.name, ("", "", ""))
+    if name != obj.name and any(n != obj.name and other[0] == value for n, other in has.items()):
+        value = ""
+    value = value or uuid.uuid4().hex
+    if obj.library is None:
+        obj[OWNER] = f"{value} {obj.name}"
+    return value
 
 
 def put_scales(rig, figure, bones):

@@ -520,6 +520,11 @@ the content folders they name are still in `work`.
 - Run: `cargo xtask accept make-job undo work/undo-job`, then `daz-run transfer --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900`, then `cargo xtask accept daz-check undo-clothing work/daz-runs/<run> [--baseline <run before a change>]`
 - Exit: 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package)
 
+## Root plan item 131, several packages, a garment sent again
+
+- Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 12 checks, about two minutes)
+- Exit: 0 Load All loads what waits, each as an undo step, a garment sent again takes the older one's place and one undo swaps them back, an automatic load prefers the label. Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
+
 ## Plan item 75, a load that fails, Blender's warnings in Daz
 
 - Run: `cargo xtask accept make-job failed-load work/failed-load`, then `cargo xtask daz-run transfer --script tests\daz\failed_load.dsa --instance FailedLoad --job work\failed-load\job.json --timeout 1200` (self-checking, 15 checks, about a minute; needs the G9 Base Shirt;

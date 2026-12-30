@@ -228,6 +228,9 @@ def mesh_as_shown(ev, to_space, warnings, pictures):
 
 # ------------------------------------------------------------------ export
 
+MARK = "ropeway.json"  # in the folder of what Daz saves of a piece of clothing: who saved it (exporter.signed)
+
+
 def plan_clothing(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True,
                   author=dson.DEFAULT_AUTHOR, smoothing=DEFAULT_SMOOTHING, face_groups="figure",
                   content_type="Follower/Wardrobe"):
@@ -269,11 +272,20 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
         data, _ = dson.prop_duf(dson.file_url(path), name, obj.name, mesh, materials, author=author)
     except dson.DsonError as e:
         raise ClothingError(f"{obj.name}: {e}") from None
-    saved = None
-    if save_asset:
-        saved = os.path.join(content_dir, "People", exporter.safe_folder(label), "Clothing", author, name + ".duf")
-        if os.path.exists(saved):
-            warnings.append(f"{saved} is replaced")
+    saved, files = None, [*pictures.files, (path, data)]
+    if save_asset:  # Daz Studio writes both when it has fitted it; the mark keeps the name until then
+        owner = sent.owner(arm)
+
+        def places(n):
+            return (os.path.join(content_dir, "data", author, "Clothing", n),
+                    os.path.join(content_dir, "People", exporter.safe_folder(label), "Clothing", author, n + ".duf"))
+
+        def whose(n):
+            folder, wearable = places(n)
+            whose = exporter.whose_files([os.path.join(folder, MARK)], owner)
+            return "other" if whose == "new" and (os.path.exists(folder) or os.path.exists(wearable)) else whose
+        folder, saved = places(exporter.library_name(name, whose, obj.name, warnings))
+        files.append((os.path.join(folder, MARK), {exporter.SIGNED: owner}))
         saved = saved.replace("\\", "/")
     asset = {"type": "clothing", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
              "name": name, "target_geometry_url": fig_mesh["dbb_geometry_url"], "target_label": label,
@@ -285,11 +297,12 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
     errors = schema.validate_manifest(manifest)
     if errors:  # options out of range (the dialog keeps them in range; scripts may not)
         raise ClothingError("; ".join(errors[:3]))
-    return [*pictures.files, (path, data)], manifest, warnings
+    return files, manifest, warnings
 
 
 def export_clothing(context, obj, figure, content_dir, package_dir, **options):
     """Write the prop and the package. Returns a report dict."""
     files, manifest, warnings = plan_clothing(context, obj, figure, content_dir, package_dir, **options)
     exporter.write_export(files, manifest, package_dir)
-    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings}
+    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings,
+            "owner": sent.owner(figure_of(figure)[1])}

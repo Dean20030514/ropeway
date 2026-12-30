@@ -36,7 +36,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import again, arkit_bake, bake, capture, clothing, engine, exporter, hdshape, importer, link, listen, live, motion, picture, props, \
     rigify_rig, rollback, sculpts, sent, shapes
 from .ai import tools
-from .dbb_format import dson, ifacialmocap, retarget
+from .dbb_format import dson, ifacialmocap, mailbox, retarget
 from .language import draw_text, some, ui
 
 # Simplified Chinese for the names, descriptions and fixed texts below (language.py: the other messages)
@@ -876,15 +876,12 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
-        package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
-        link.give_way(os.path.join(package_dir, "manifest.json"))
-        before = sent.marks(bpy.data.objects)
-        if self.basis and not self.basis_name.strip():
-            _say(self, "ERROR", "Give the sculpt on the Basis a name")
-            return {"CANCELLED"}
-        try:
+
+        def export(package_dir):
+            if self.basis and not self.basis_name.strip():
+                raise exporter.ExportError_("Give the sculpt on the Basis a name")
             result = exporter.export_to_daz(
-                context, context.active_object, content_dir, package_dir,
+                context, context.active_object, content_dir, package_dir, waiting=link.waiting_files(link.mailbox_root()),
                 basis_name=self.basis_name.strip() if self.basis else "",
                 shape_keys=[k.name for k in self.keys if k.send] if self.keys else [self.shape_key] if self.shape_key
                 else [], group=self.group,
@@ -893,14 +890,11 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
                 frame_start=None if self.scene_range else self.frame_start,
                 frame_end=None if self.scene_range else self.frame_end,
                 cameras=_selected_cameras(context) if self.cameras else ())
-        except Exception as e:  # every refusal is a message, not a traceback
-            _say(self, "ERROR", str(e))
-            return {"CANCELLED"}
-        if result["basis_moved"]:
-            tools.push_undo("Sculpt to Shape Key")
-        self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir, before, self.note)
-        return {"FINISHED"}
+            if result["basis_moved"]:
+                tools.push_undo("Sculpt to Shape Key")
+            self.keep_dir(context, content_dir)
+            return result
+        return _send(self, export, self.package_dir, self.send, content_dir, self.note)
 
 
 def _selected_cameras(context):
@@ -916,11 +910,19 @@ WRITTEN = {"morph": "morph {}", "pose": "pose {}", "displacement": "displacement
            "shape": "shape {}", "prop": "prop {}", "camera": "camera {}"}
 
 
-def _report_sent(op, result, send, content_dir, before, note=""):
-    """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
-    answer). `content_dir` None: nothing went into a content directory (cameras, or props that are not saved).
-    `before`: the marks (sent.marks) before the export, which come back when Daz cannot load it. `note`: a sentence to
-    add."""
+def _send(op, export, package_dir, send, content_dir, note="", refused=str):
+    """What every export to Daz Studio does: `export`(folder) writes the package into `package_dir`, or beside it while
+    one that Daz Studio has still to load is there, and returns its report; what it was refused for is a message (`refused`
+    makes it of the exception), and nothing that waits has changed. Then report what was written where and, with `send`,
+    ask Daz to load it (without waiting: the sidebar shows the answer). `content_dir` None: nothing went into a content
+    directory (cameras, or props that are not saved). `note`: a sentence to add. Returns what the operator `op` returns."""
+    before = sent.marks(bpy.data.objects)
+    package_dir = bpy.path.abspath(package_dir).rstrip("\\/")
+    try:
+        result = export(link.free_folder(package_dir) if package_dir else "")
+    except Exception as e:  # every refusal is a message, not a traceback
+        _say(op, "ERROR", refused(e))
+        return {"CANCELLED"}
     names = ", ".join([WRITTEN[a["type"]].format(a["target_label"] if a["type"] == "prop" else a["name"])
                        for a in result["assets"]]
                       + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])])
@@ -930,18 +932,19 @@ def _report_sent(op, result, send, content_dir, before, note=""):
     warnings = result.get("warnings", [])
     if not send:
         _say(op, "INFO", f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}", warnings)
-        return
+        return {"FINISHED"}
+    noted = sent.marks(bpy.data.objects)
     try:
-        noted = sent.marks(bpy.data.objects)
-        state, text = link.send_to_daz(link.mailbox_root(), manifest,
-                                       on_failed=lambda: sent.take_back(bpy.data.objects, before, noted))
-    except OSError as e:
+        state, text = link.send_to_daz(link.mailbox_root(), manifest, marks=(before, noted), parts=link.parts(result))
+    except (OSError, mailbox.MailboxError) as e:
+        sent.take_back(bpy.data.objects, before, noted)
         _say(op, "WARNING", f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
                             f"{manifest}", warnings)
-        return
+        return {"FINISHED"}
     if state == "waiting":
         text = "Sent to Daz Studio; the Ropeway tab in the sidebar shows its answer"
     _say(op, "WARNING" if state == "failed" else "INFO", f"Wrote {names}. {note + '. ' if note else ''}{text}", warnings)
+    return {"FINISHED"}
 
 
 def _chosen(context):
@@ -963,31 +966,28 @@ def _export_clothing(op, context, obj, chosen):
     """Export the mesh `obj` as clothing as `chosen` (it has CLOTHING) says, and send it. Returns what the operator `op`
     returns."""
     content_dir = bpy.path.abspath(chosen.content_dir).rstrip("\\/")
-    package_dir = bpy.path.abspath(chosen.package_dir).rstrip("\\/")
-    link.give_way(os.path.join(package_dir, "manifest.json"))
-    before = sent.marks(bpy.data.objects)
     smoothing = None
     if chosen.smoothing:
         smoothing = {"type": chosen.smoothing_type, "iterations": chosen.smoothing_iterations, "collide": chosen.collide,
                      "collision_iterations": chosen.collision_iterations if chosen.collide else 0}
-    try:
+
+    def export(package_dir):
         result = clothing.export_clothing(
             context, obj, bpy.data.objects.get(chosen.figure), content_dir, package_dir,
             projection=chosen.projection, save_asset=chosen.save_asset, smoothing=smoothing,
             face_groups="blender" if chosen.keep_face_groups else "figure", content_type=chosen.content_type)
-    except clothing.NotAtRest as e:  # root plan item 125
+        op.keep_dir(context, content_dir)
+        return result
+
+    def refused(e):
+        if not isinstance(e, clothing.NotAtRest):
+            return str(e)
         why = f"{e}. If it fits the figure at rest already, click Send at Rest Pose in the sidebar's Ropeway tab"
-        link.show_message(why, failed=True, at_rest={
+        link.show_message(why, failed=True, at_rest={  # root plan item 125
             "mesh": obj.name, "armature": e.armature.name, "offered": getattr(op, "_offered", None),
             **{name: getattr(chosen, name) for name in CLOTHING}})
-        _say(op, "ERROR", why)
-        return {"CANCELLED"}
-    except Exception as e:  # every refusal is a message, not a traceback
-        _say(op, "ERROR", str(e))
-        return {"CANCELLED"}
-    op.keep_dir(context, content_dir)
-    _report_sent(op, result, chosen.send, content_dir, before)
-    return {"FINISHED"}
+        return why
+    return _send(op, export, chosen.package_dir, chosen.send, content_dir, refused=refused)
 
 
 class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
@@ -1101,18 +1101,13 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         if self.kind != "prop":
             return _export_clothing(self, context, context.active_object, self)
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
-        package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
-        link.give_way(os.path.join(package_dir, "manifest.json"))
-        before = sent.marks(bpy.data.objects)
-        try:
+
+        def export(package_dir):
             result = props.export_props(context, _chosen(context), content_dir, package_dir, save_asset=self.save_prop)
-        except Exception as e:  # every refusal is a message, not a traceback
-            _say(self, "ERROR", str(e))
-            return {"CANCELLED"}
-        if self.save_prop:
-            self.keep_dir(context, content_dir)
-        _report_sent(self, result, self.send, content_dir if self.save_prop else None, before)
-        return {"FINISHED"}
+            if self.save_prop:
+                self.keep_dir(context, content_dir)
+            return result
+        return _send(self, export, self.package_dir, self.send, content_dir if self.save_prop else None)
 
 
 class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
@@ -1145,8 +1140,8 @@ class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
 
 
 def props_package_dir():
-    """Where a package of props goes by default."""
-    return os.path.join(link.package_root(), "props")
+    """Where a package of props goes by default: Daz Studio's scene goes on reading their pictures there."""
+    return os.path.join(link.lasting_root(), "props")
 
 
 def cameras_package_dir():
@@ -1204,19 +1199,12 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
         self.draw_advanced(layout, "dbb_cameras_advanced", False)
 
     def execute(self, context):
-        package_dir = bpy.path.abspath(self.package_dir or cameras_package_dir()).rstrip("\\/")
-        link.give_way(os.path.join(package_dir, "manifest.json"))
-        before = sent.marks(bpy.data.objects)
-        try:
-            result = exporter.export_cameras(
+        def export(package_dir):
+            return exporter.export_cameras(
                 context, _selected_cameras(context), package_dir, animation=self.animation,
                 frame_start=None if self.scene_range else self.frame_start,
                 frame_end=None if self.scene_range else self.frame_end)
-        except Exception as e:  # every refusal is a message, not a traceback
-            _say(self, "ERROR", str(e))
-            return {"CANCELLED"}
-        _report_sent(self, result, self.send, None, before)
-        return {"FINISHED"}
+        return _send(self, export, self.package_dir or cameras_package_dir(), self.send, None)
 
 
 def _run(op, export, *how, **options):
@@ -2085,6 +2073,20 @@ def _another_file(*_args):  # the figures of this one are gone
     link.forget()
 
 
+@bpy.app.handlers.persistent
+def _before_save(*_args):
+    link.saving(False)
+
+
+@bpy.app.handlers.persistent
+def _after_save(*_args):
+    link.saving(True)
+
+
+HANDLERS = (("load_pre", _another_file), ("save_pre", _before_save), ("save_post", _after_save),
+            ("save_post_fail", _after_save))
+
+
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
@@ -2102,15 +2104,17 @@ def register():
     bpy.types.Scene.dbb_ifm_port = IntProperty(
         name="Port", description="UDP port iFacialMocap sends to (the app's default: 49983)", default=ifacialmocap.PORT,
         min=1, max=65535)
-    bpy.app.handlers.load_pre.append(_another_file)
+    for when, what in HANDLERS:
+        getattr(bpy.app.handlers, when).append(what)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
 
 
 def unregister():
-    if _another_file in bpy.app.handlers.load_pre:
-        bpy.app.handlers.load_pre.remove(_another_file)
+    for when, what in HANDLERS:
+        if what in getattr(bpy.app.handlers, when):
+            getattr(bpy.app.handlers, when).remove(what)
     live.stop(keep_recording=False)
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)

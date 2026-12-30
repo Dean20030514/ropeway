@@ -151,11 +151,14 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
         files[path] = data
         saved = None
         if save_asset:
-            saved = os.path.join(content_dir, "Props", author, names[0] + ".duf")
-            if os.path.exists(saved):
-                warnings.append(f"{saved} is replaced")
+            owner = sent.owner(tree[0][0])
+
+            def place(n):
+                return os.path.join(content_dir, "Props", author, n + ".duf")
+            saved = place(exporter.library_name(names[0], lambda n: exporter.whose_files([place(n)], owner),
+                                                tree[0][0].name, warnings))
             info = {**data["asset_info"], "id": dson.content_asset_id(content_dir, saved)}
-            files[saved] = {**data, "asset_info": info}
+            files[saved] = exporter.signed({**data, "asset_info": info}, owner)
             saved = saved.replace("\\", "/")
         assets += [{"type": "prop", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                     "name": name, "target_geometry_url": None, "target_label": obj.name, "value": None,

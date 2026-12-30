@@ -10,8 +10,8 @@
 // CommonJS module: const sent = require("./dbb_sent.js");
 // - sent.of(node): { sliders: [group key], morphs: [name], activeMorphs }, as exportPackage's options; { unreadable: true }
 //   for a note this version cannot read; null without one, and for a copy of a figure
-// - sent.remember(result, options): after Send to Blender, with exportPackage's `result` and `result.link`: notes what
-//   Blender has now that it said it imported the package
+// - sent.remember(result, options): after Send to Blender, with exportPackage's `result` and `result.link` (none when it
+//   was not sent): notes what Blender has now that it said it imported the package
 //
 // Measured in Daz Studio 6.26 (docs/ai/agents/platform-facts.md): Edit > Duplicate and merging a saved scene copy the
 // note along with the figure, and a figure's label can be another one after the scene is opened again. Each note has an
@@ -85,15 +85,9 @@ function put(node, what) {
 }
 
 function remember(result, options) {
-    const link = result.link;
-    if (!link || options.poseOnly || (options.updateMaterials && !options.updateFigure)) {
+    const answered = result.link && result.link.state === "replied";
+    if (options.poseOnly || (options.updateMaterials && !options.updateFigure) || (answered && !result.link.reply.ok)) {
         return; // the figure in Blender keeps its rest shape and its sliders
-    }
-    const imported = link.state === "replied" && link.reply.ok;
-    // Blender may still import it, and does not say so then
-    const open = link.state === "not_listening" || link.state === "withdrawn" || link.state === "no_reply";
-    if (!imported && !open) {
-        return;
     }
     const byKey = {};
     figures().forEach(function (n) { byKey[String(n.elementID)] = n; });
@@ -102,7 +96,7 @@ function remember(result, options) {
         if (!node) {
             return;
         }
-        if (open) {
+        if (!answered) { // Blender may still import it (File > Import), and does not say so then
             put(node, null);
         } else if (!options.slidersOnly) {
             put(node, f);

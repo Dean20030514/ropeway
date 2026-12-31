@@ -143,6 +143,7 @@
 - **第 154 项** 删掉没有文件再提到的 115 次隔离 DAZ 测试输出（3.32 GB，2026-12-29 删的，2026-12-30 核对后归档）。全文 `archive/plan-154.md`
 - **第 155 项** 在 Blender 里按过撤销再发，DAZ 里也对：“DAZ 已经有它”的记号另记一份，撤销、重做以后写回去；从 DAZ 来的更新撤销后再发一次，也收得进来。现在：`blender/ropeway/sent.py`、《参考》3.3。全文 `archive/plan-155.md`
 - **第 156 项** 同名的链接物体和本地物体、中间改了名的道具、链接物体重开文件以后，都不再认错。现在：`blender/ropeway/sent.py`、`link.py`、《参考》3.7。全文 `archive/plan-156.md`
+- **第 158 项** 安装程序：Claude Code 的登记没变就不重新登记；换了服务程序照样提醒重开桌面版；`status` 照实说桌面版搬走前的旧配置。现在：`crates/installer/src/clients.rs`。全文 `archive/plan-158.md`
 - **第 159 项** 发过的道具再发时直接送，用上次的“存进内容库”选择，结果写明换掉了哪几个；改了第 101、148 项的弹框。现在：《参考》3.2、3.7。全文 `archive/plan-159.md`
 - **第 160 项** 「Load from Blender」全部顺利时不弹窗，状态栏写一句带数量的话。现在：`daz/scripts/dbb_link.js` 的 `quietLoad`、《参考》3.6。全文 `archive/plan-160.md`
 - **第 161 项** Rigify 骨架照 DAZ 的轴弯：Genesis 9 的手肘从差 1.1 cm 到 0.004 cm，各代手指离 DAZ 的轴 0.7° 以内；以前加的骨架不变。改了用户 2026-12-07 的“自转按 Rigify 的铰链”和第 106 项的“Genesis 9 不动”。现在：`accuracy.md`“手肘和手指的轴”。全文 `archive/plan-161.md`

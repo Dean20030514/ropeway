@@ -1027,6 +1027,34 @@ fn a_registration_that_is_there_leaves_the_file_alone() {
     assert!(!out.contains("备份") && !out.contains("Claude 桌面版开着"), "{out}");
 }
 
+/// An update leaves the registration as it is, but an open desktop app goes on with the program it has started.
+#[test]
+fn an_open_desktop_app_is_told_of_a_new_program() {
+    let mut c = Case::new();
+    let started = SystemTime::now() - Duration::from_secs(3600);
+    c.world.desktop = Some(started);
+    let env = c.env(&ALL);
+    let desktop = &configurations(&env)[1];
+    write(desktop, "");
+    let registers = || {
+        let (code, out) = run(&env, &REGISTER);
+        assert_eq!(code, 0, "{out}");
+        let opened_before = |note: &String| note.contains("改动之前打开的");
+        let notes = clients::Client::Desktop.registered(&env).unwrap().1;
+        (out.contains("登记没有变"), out.contains("Claude 桌面版开着：完全退出"), notes.iter().any(opened_before))
+    };
+    assert_eq!(registers(), (false, true, true));
+    // the app was started again since then, so nothing is left to say
+    let mut record = env.read_record();
+    let time = started.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+    assert!(record.insert("desktop_registered".into(), json!(time - 60)).is_some());
+    env.write_record(&record).unwrap();
+    assert_eq!(registers(), (true, false, false));
+    write(&env.exe, "MZ ropeway 9.9.9");
+    assert_eq!(registers(), (true, true, true));
+    assert_eq!(registers(), (true, false, true)); // `status` says it until the app is opened again
+}
+
 #[test]
 fn a_json_configuration_ends_as_it_did() {
     let c = Case::new();

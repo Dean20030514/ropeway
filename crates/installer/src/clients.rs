@@ -497,8 +497,8 @@ pub fn is_desktop_exe(path: &str) -> bool {
 
 /// The folders, of those that exist, a Claude desktop app keeps its configuration in, in this order: the MSIX
 /// app's %LOCALAPPDATA%\Claude-Data\claude_<id> (the one it reads, measured 2026-12-10), the package's
-/// LocalCache\Roaming\Claude (where it kept it before), and %APPDATA%\Claude (the setup program's, as Anthropic
-/// documents it).
+/// LocalCache\Roaming\Claude (where it kept it before; since 19.56994.1 of 2026-12-22 it starts the servers in there
+/// too, says its change log), and %APPDATA%\Claude (the setup program's, as Anthropic documents it).
 fn desktop_folders(env: &Env) -> Vec<PathBuf> {
     let (local, roaming) = (env.local(), env.roaming());
     let starting = |folder: &Path, prefix: &str| -> Vec<PathBuf> {
@@ -530,7 +530,7 @@ pub fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// (the configuration the desktop app reads, the other ones there are): of the folders' files the one changed last
+/// (the configuration to register in, the other ones there are): of the folders' files the one changed last
 /// (the first in order of those changed last), with none yet the first folder's; None without a folder.
 pub fn desktop_configs(env: &Env) -> Option<(PathBuf, Vec<PathBuf>)> {
     let folders = desktop_folders(env);
@@ -545,8 +545,9 @@ pub fn desktop_configs(env: &Env) -> Option<(PathBuf, Vec<PathBuf>)> {
     Some((chosen, others))
 }
 
-/// The install record's key for when `install` last changed the desktop app's registrations, in Unix seconds. The file's
-/// own time does not tell: the app rewrites it for its preferences, also seconds after it starts.
+/// The install record's key for when `install` last changed the desktop app's registrations or the program they start,
+/// in Unix seconds. The file's own time does not tell: the app rewrites it for its preferences, also seconds after it
+/// starts.
 const DESKTOP_REGISTERED: &str = "desktop_registered";
 
 const DESKTOP_RESTART: &str = "完全退出 Claude 桌面版（也退出任务栏通知区域里它的图标）再打开";
@@ -1156,7 +1157,7 @@ impl Client {
             Client::Codex => Ok(vec![self.folder(env).join("config.toml")]),
             Client::Cursor => Ok(vec![self.folder(env).join("mcp.json")]),
             Client::Claude => Ok(vec![self.folder(env).join(".claude.json")]),
-            // install: the one it reads; uninstall: every one there is
+            // install: the one changed last; uninstall: every one there is
             Client::Desktop => match desktop_configs(env) {
                 Some((chosen, _)) if create => Ok(vec![chosen]),
                 Some((chosen, others)) => Ok(Some(chosen).into_iter().chain(others).filter(|p| p.is_file()).collect()),
@@ -1237,8 +1238,14 @@ impl Client {
         Refused(format!("{why}，没有改动。\n    要手动登记就打开 {file}，{how}：\n{lines}"))
     }
 
-    /// Register the entries; returns notes for the user.
-    pub fn install(self, env: &Env, entries: &Entries, record: &mut Map<String, Value>) -> Step<Vec<String>> {
+    /// Register the entries; returns notes for the user. `new_exe`: this run replaces the program they start.
+    pub fn install(
+        self,
+        env: &Env,
+        entries: &Entries,
+        new_exe: bool,
+        record: &mut Map<String, Value>,
+    ) -> Step<Vec<String>> {
         if self == Client::Claude {
             return claude_install(env, entries);
         }
@@ -1252,7 +1259,7 @@ impl Client {
             }
         }
         let paths = self.paths(env, true)?;
-        let mut notes = together(paths.iter().map(|path| self.register(env, path, &entries, record)))?;
+        let mut notes = together(paths.iter().map(|path| self.register(env, path, &entries, new_exe, record)))?;
         if self == Client::Cursor && entries.iter().any(|(_, e)| e.command.contains(' ')) {
             notes.push(
                 "提醒：ropeway.exe 的路径带空格，且没有 8.3 短路径；Cursor 若报找不到命令，请手动登记一个不带空格的路径"
@@ -1263,24 +1270,34 @@ impl Client {
     }
 
     /// Registers the entries in one configuration, which is left alone when it has them already; what to say about it.
-    fn register(self, env: &Env, path: &Path, entries: &Entries, record: &mut Map<String, Value>) -> Step<Vec<String>> {
+    fn register(
+        self,
+        env: &Env,
+        path: &Path,
+        entries: &Entries,
+        new_exe: bool,
+        record: &mut Map<String, Value>,
+    ) -> Step<Vec<String>> {
         let read = read_text(path).and_then(|(text, bom)| Ok((self.transform(text.as_deref(), entries)?, text, bom)));
         let (new, text, bom) = read.map_err(|why| self.by_hand(path, entries, why))?;
         let file = show(path);
-        if text.as_ref() == Some(&new) {
-            return Ok(vec![format!("{file}（登记没有变，没有动它）")]);
-        }
-        let before = self.read_servers(text.as_deref().unwrap_or_default())?;
-        let theirs = |name: &&str| before.get(*name).is_some_and(|s| !is_ours(s));
-        let replaced = entries.iter().map(|(n, _)| n.as_str()).filter(theirs).collect::<Vec<_>>().join(", ");
-        let backup = write_text(env, path, text.as_deref(), &new, bom, !replaced.is_empty())?;
-        let backup = backup.and_then(|b| Some(b.file_name()?.to_string_lossy().into_owned()));
-        let mut notes = vec![match backup {
-            Some(b) if replaced.is_empty() => format!("{file}，备份 {b}"),
-            Some(b) => format!("{file}（替换了原来的 {replaced}，原来的登记存在 {b}）"),
-            None => file,
-        }];
-        if self == Client::Desktop {
+        let same = text.as_ref() == Some(&new);
+        let mut notes = if same {
+            vec![unchanged(path)]
+        } else {
+            let before = self.read_servers(text.as_deref().unwrap_or_default())?;
+            let theirs = |name: &&str| before.get(*name).is_some_and(|s| !is_ours(s));
+            let replaced = entries.iter().map(|(n, _)| n.as_str()).filter(theirs).collect::<Vec<_>>().join(", ");
+            let backup = write_text(env, path, text.as_deref(), &new, bom, !replaced.is_empty())?;
+            let backup = backup.and_then(|b| Some(b.file_name()?.to_string_lossy().into_owned()));
+            vec![match backup {
+                Some(b) if replaced.is_empty() => format!("{file}，备份 {b}"),
+                Some(b) => format!("{file}（替换了原来的 {replaced}，原来的登记存在 {b}）"),
+                None => file,
+            }]
+        };
+        // an open app goes on with the servers it has started, those of the old program too
+        if self == Client::Desktop && (new_exe || !same) {
             let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
             record.insert(DESKTOP_REGISTERED.to_string(), json!(now.as_secs()));
             if env.world.desktop_started().is_some() {
@@ -1344,18 +1361,13 @@ impl Client {
         if self == Client::Desktop {
             let Some((chosen, others)) = desktop_configs(env) else { return Ok((Vec::new(), Vec::new())) };
             let servers = self.servers_in(&chosen);
-            let mut notes: Vec<String> = others
-                .iter()
-                .map(|p| {
-                    format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它），不用处理", show(p))
-                })
-                .collect();
+            let mut notes: Vec<String> = others.iter().map(|path| self.another(path)).collect();
             let changed = env.read_record().get(DESKTOP_REGISTERED).and_then(Value::as_u64);
             if let (Some(started), Some(changed)) = (env.world.desktop_started(), changed)
                 && SystemTime::UNIX_EPOCH + Duration::from_secs(changed) > started
             {
                 notes.push(format!(
-                    "Claude 桌面版是在 {} 改动之前打开的：{DESKTOP_RESTART}后才会用上现在的登记",
+                    "Claude 桌面版是在 {} 或 {EXE} 改动之前打开的：{DESKTOP_RESTART}后才会用上现在的登记和程序",
                     show(&chosen)
                 ));
             }
@@ -1367,6 +1379,28 @@ impl Client {
         };
         Ok((self.paths(env, false)?.into_iter().map(read).collect(), Vec::new()))
     }
+
+    /// What the self-check says of a configuration that is not the one changed last: the app may start its servers too.
+    fn another(self, path: &Path) -> String {
+        let start = format!("另有一份 {}的配置 {}，不是最近改过的那份", self.label(), show(path));
+        let servers = match self.servers_in(path) {
+            Ok(servers) => servers,
+            Err(why) => return format!("{start}，没有检查：{}", why.text()),
+        };
+        let ours = NAMES.into_iter().filter(|n| servers.get(*n).is_some_and(is_ours)).collect::<Vec<_>>().join("、");
+        if ours.is_empty() {
+            return format!("{start}，里面没有 Ropeway 的登记，不用处理");
+        }
+        format!(
+            "{start}，里面还登记着 Ropeway 的 {ours}：桌面版从 19.56994.1 起也会启动那里的服务器。打开这个文件，\
+             删掉 mcpServers 里的 {ours}，再{DESKTOP_RESTART}"
+        )
+    }
+}
+
+/// What `install` says of a configuration that has the entries already.
+fn unchanged(path: &Path) -> String {
+    format!("{}（登记没有变，没有动它）", show(path))
 }
 
 /// [(configuration file, {name: its entry} or why it cannot be read)].
@@ -1490,9 +1524,15 @@ fn claude_replace(env: &Env, exe: &Path, name: &str, e: &Entry, old: Option<&Val
 fn claude_install(env: &Env, entries: &Entries) -> Step<Vec<String>> {
     let exe = claude_guard(env)?;
     let before = claude_servers(&claude_read(env)?);
-    let entries = carry_over(entries, &before, &JSON_KEYS);
+    let mut entries = carry_over(entries, &before, &JSON_KEYS);
+    // the CLI saves an entry as it is given (2.1.358), so one that is there can be told. Registered anew it would leave
+    // the servers of open sessions running (anthropics/claude-code#79740)
+    entries.retain(|(name, e)| before.get(name) != Some(&json_entry(e, true)));
     let mut notes =
         together(entries.iter().map(|(name, e)| claude_replace(env, &exe, name, e, before.get(name))))?;
+    if entries.is_empty() {
+        notes.push(unchanged(&claude_config(env)));
+    }
     notes.extend(claude_shadows(&claude_read(env)?));
     Ok(notes)
 }
@@ -1509,7 +1549,9 @@ mod tests {
     use super::*;
     use crate::report::Partly;
     use crate::tests::{Fake, temp};
+    use std::cell::RefCell;
     use std::collections::BTreeSet;
+    use std::rc::Rc;
 
     const SERVER_EXE: &str = r"C:\Users\张 三\.ropeway\server\ropeway.exe";
 
@@ -1824,12 +1866,12 @@ model = \"gpt-6-mini\"
         with(Some(now - minute), &|env| assert!(!said(env))); // no record of ours: nothing to compare with
         with(Some(now - minute), &|env| {
             let mut record = Map::new();
-            let notes = Client::Desktop.install(env, &ours(), &mut record).unwrap();
+            let notes = Client::Desktop.install(env, &ours(), false, &mut record).unwrap();
             assert!(notes.last().unwrap().starts_with("Claude 桌面版开着"), "{notes:?}");
             env.write_record(&record).unwrap();
             // the same registrations again: the app has them, whenever it started
             let mut again = Map::new();
-            let notes = Client::Desktop.install(env, &ours(), &mut again).unwrap();
+            let notes = Client::Desktop.install(env, &ours(), false, &mut again).unwrap();
             assert_eq!((notes, again), (vec![format!("{}（登记没有变，没有动它）", show(&config))], Map::new()));
         });
         // the app's own later write of the file changes nothing
@@ -1841,6 +1883,38 @@ model = \"gpt-6-mini\"
             }
         }
         with(None, &|env| assert_eq!(Client::Desktop.uninstall(env).unwrap(), vec![show(&config)]));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn desktop_configurations_beside_the_newest_are_looked_into() {
+        let home = temp("desktop older");
+        let (world, app_data) = (Fake::default(), home.join("AppData"));
+        let env = crate::tests::home_env(&world, &home);
+        let chosen = app_data.join("Local").join("Claude-Data").join("claude_x").join(DESKTOP_CONFIG);
+        let package = app_data.join("Local").join("Packages").join("Claude_x").join("LocalCache").join("Roaming");
+        let (package, classic) = (package.join("Claude").join(DESKTOP_CONFIG), app_data.join("Roaming").join("Claude"));
+        put(&chosen, "{}");
+        let said = |text: &str| {
+            put(&package, text);
+            fs::File::options().write(true).open(&package).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            let (found, notes) = Client::Desktop.registered(&env).unwrap();
+            assert_eq!(found.iter().map(|(path, _)| path).collect::<Vec<_>>(), [&chosen]);
+            assert!(notes.len() == 1 && notes[0].contains(&show(&package)), "{notes:?}");
+            assert!(!notes[0].contains("不读它"), "{notes:?}");
+            notes[0].clone()
+        };
+        // ours from an earlier release beside another program's
+        let left = json!({"mcpServers": {"daz": {"command": EARLIER}, "blender": blender_mcp()}}).to_string();
+        let note = said(&left);
+        assert!(note.contains("还登记着 Ropeway 的 daz：") && note.contains("删掉 mcpServers 里的 daz，"), "{note}");
+        assert!(!note.contains("不用处理"), "{note}");
+        let note = said(&desktop_text(None, &ours()).unwrap());
+        assert!(note.contains("删掉 mcpServers 里的 daz、blender，"), "{note}");
+        // none of ours, and one that cannot be read
+        assert!(said(&json!({"mcpServers": {"daz": blender_mcp()}}).to_string()).ends_with("，不用处理"));
+        assert!(said("{ // mine\n}").contains("，没有检查："));
+        assert!(!classic.exists());
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -2355,7 +2429,7 @@ tool_timeout_sec = 120
                 (Client::Dsh, dsh, "rows: ropeway.exe\n", DSH_OURS.to_string()),
             ] {
                 put(&path, text);
-                let Err(Refused(why)) = client.install(env, &ours(), &mut Map::new()) else { panic!("{text}") };
+                let Err(Refused(why)) = client.install(env, &ours(), false, &mut Map::new()) else { panic!("{text}") };
                 assert!(why.contains("，没有改动。") && why.contains(&show(&path)), "{why}");
                 assert_eq!(why.split_once("：\n").unwrap().1, lines.trim_end(), "{text}");
                 // a file that names our program cannot be taken for one without us
@@ -2383,7 +2457,9 @@ tool_timeout_sec = 120
                 put(&patch(name), "- id: ui-skin\n");
             }
             put(&patch("b"), "rows: ropeway.exe\n");
-            let Err(Partly { failed, done }) = Client::Dsh.install(env, &ours(), &mut Map::new()) else { panic!() };
+            let Err(Partly { failed, done }) = Client::Dsh.install(env, &ours(), false, &mut Map::new()) else {
+                panic!()
+            };
             assert!(failed.len() == 1 && failed[0].contains(&show(&patch("b"))), "{failed:?}");
             assert!(done[0].starts_with(&show(&patch("a"))) && done[1].starts_with(&show(&patch("c"))), "{done:?}");
             for name in ["a", "c"] {
@@ -2406,7 +2482,8 @@ tool_timeout_sec = 120
             put(&patch("empty"), "[]\n");
             put(&patch("comments"), "# mine\n[]\n");
             for entries in [from(EARLIER), ours()] {
-                Client::Dsh.install(env, &entries, &mut Map::new()).unwrap(); // the second time there is one to back up
+                // the second time there is one to back up
+                Client::Dsh.install(env, &entries, false, &mut Map::new()).unwrap();
             }
             assert_eq!(fs::read_to_string(patch("new")).unwrap(), DSH_OURS);
             assert_eq!(Client::Dsh.uninstall(env).unwrap().len(), 3);
@@ -2430,7 +2507,7 @@ tool_timeout_sec = 120
                 return eprintln!("not tested: this user may not make links (Windows: developer mode)");
             }
             let is_link = |path: &Path| fs::symlink_metadata(path).unwrap().file_type().is_symlink();
-            Client::Codex.install(env, &ours(), &mut Map::new()).unwrap();
+            Client::Codex.install(env, &ours(), false, &mut Map::new()).unwrap();
             assert!(is_link(&link));
             assert_eq!(fs::read_to_string(&file).unwrap(), format!("model = \"gpt-6\"\n\n{CODEX_OURS}"));
             assert_eq!(names_in(file.parent().unwrap()), ["codex.toml"]); // no temporary file left
@@ -2439,7 +2516,7 @@ tool_timeout_sec = 120
             assert_eq!(fs::read_to_string(&file).unwrap(), "model = \"gpt-6\"\n");
             // a link to a file that is not there yet, and nothing but ours in it afterwards
             fs::remove_file(&file).unwrap();
-            Client::Codex.install(env, &ours(), &mut Map::new()).unwrap();
+            Client::Codex.install(env, &ours(), false, &mut Map::new()).unwrap();
             assert_eq!(fs::read_to_string(&file).unwrap(), CODEX_OURS);
             Client::Codex.uninstall(env).unwrap();
             assert!(is_link(&link));
@@ -2471,7 +2548,7 @@ tool_timeout_sec = 120
             let path = home.join(".codex").join("config.toml");
             put(&path, "model = \"gpt-6\"\n");
             let held = fs::File::options().read(true).share_mode(1).open(&path).unwrap(); // others may read it
-            let Err(Refused(why)) = Client::Codex.install(env, &ours(), &mut Map::new()) else { panic!() };
+            let Err(Refused(why)) = Client::Codex.install(env, &ours(), false, &mut Map::new()) else { panic!() };
             assert!(why.starts_with(&show(&path)), "{why}");
             drop(held);
             assert_eq!(fs::read_to_string(&path).unwrap(), "model = \"gpt-6\"\n");
@@ -2554,7 +2631,7 @@ tool_timeout_sec = 120
             let entry = |path: &Path| serde_json::from_str::<Value>(&fs::read_to_string(path).unwrap()).unwrap();
             assert_eq!(entry(&saved("")), json!({"mcpServers": {"blender": blender_mcp()}}));
             // ours is no loss: installing again saves nothing
-            assert_eq!(claude_install(env, &ours()), Ok(vec![]));
+            assert_eq!(claude_install(env, &ours()), Ok(vec![unchanged(config)]));
             assert_eq!(names_in(config.parent().unwrap()).len(), 2);
             // another one on the same day does not go over the first; the same one is saved once
             for (other, last) in [(json!({"command": "x"}), "-2"), (blender_mcp(), "")] {
@@ -2564,6 +2641,28 @@ tool_timeout_sec = 120
                 assert_eq!(entry(&saved(last)), json!({"mcpServers": {"blender": other}}));
             }
             assert_eq!(names_in(config.parent().unwrap()).len(), 3);
+        });
+    }
+
+    #[test]
+    fn claude_is_left_alone_with_an_entry_it_has() {
+        // the CLI is not run for it: open sessions keep their servers
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let log = calls.clone();
+        let cli = move |verb: &str, name: &str, _: &str| {
+            log.borrow_mut().push(format!("{verb} {name}"));
+            Cli::Works
+        };
+        // as Claude Code may lay it out, with a variable the user added
+        let args = ["serve", "--app", "daz"];
+        let daz = json!({"args": args, "env": {"K": "v"}, "command": SERVER_EXE, "type": "stdio"});
+        let earlier = json!({"type": "stdio", "command": EARLIER, "args": ["serve", "--app", "blender"]});
+        with_claude(json!({"daz": daz, "blender": earlier}), cli, |env, config, servers| {
+            assert_eq!(claude_install(env, &ours()), Ok(vec![]));
+            assert_eq!(calls.take(), ["remove blender", "add-json blender"]); // the one that says something else
+            assert_eq!(servers(), json!({"daz": daz, "blender": typed("blender")}));
+            assert_eq!(claude_install(env, &ours()), Ok(vec![unchanged(config)]));
+            assert_eq!(calls.take(), Vec::<String>::new());
         });
     }
 

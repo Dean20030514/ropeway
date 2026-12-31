@@ -49,7 +49,7 @@ pub(crate) use dazblender_mailbox::{mailbox, text};
 
 use blender::Blenders;
 use clients::{CLIENTS, Client};
-use env::{BLENDER, DAZ_STUDIO, Env, Program, abspath, show};
+use env::{BLENDER, DAZ_STUDIO, Env, Program, abspath, same_bytes, show};
 use report::{Kind, Report};
 use serde_json::json;
 use std::cell::OnceCell;
@@ -379,6 +379,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
             || args.has("plugin") && daz::plugin_to_install(env, package)
     });
     let mut record = env.read_record();
+    let new_exe = !same_bytes(&env.installed_exe(), &env.exe); // replaced next, or by `keep` without the server's part
     if args.has("server") {
         if !report.step("AI 服务器", server::install(env)) {
             return 1;
@@ -388,7 +389,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, report: &mut Report) -> i
     let entries = clients::entries(env);
     let mut done = Vec::new();
     for client in here {
-        if report.step(&format!("登记到 {}", client.label()), client.install(env, &entries, &mut record)) {
+        if report.step(&format!("登记到 {}", client.label()), client.install(env, &entries, new_exe, &mut record)) {
             done.push(client.key().to_string());
         }
     }

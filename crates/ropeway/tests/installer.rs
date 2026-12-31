@@ -627,7 +627,7 @@ impl Flow {
         let dsh = home.join(".dsh").join("profiles").join("desktop").join("cordis.patch.yml");
         let (reads, older) = desktop_folders(&home);
         let desktop = reads.join("claude_desktop_config.json");
-        let desktop_old = older.join("claude_desktop_config.json"); // the desktop app no longer reads it
+        let desktop_old = older.join("claude_desktop_config.json"); // from before the desktop app moved
         for (path, text) in [(codex.clone(), CODEX.to_string()),
             (cursor.clone(), r#"{"mcpServers": {"other": {"command": "x"}}}"#.to_string()), (dsh.clone(), DSH.to_string()),
             (dsh.parent().unwrap().join("cordis.yml"), "[]\n".to_string()),
@@ -1182,7 +1182,12 @@ fn notes() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             let older = desktop_folders(&s.home).1.join("claude_desktop_config.json");
             write(&older, "{}");
             utime(&older, 1000.0);
-        }), "! 另有一份 Claude 桌面版的配置", "桌面版不读它），不用处理"),
+        }), "! 另有一份 Claude 桌面版的配置", "里面没有 Ropeway 的登记，不用处理"),
+        ("an older Claude desktop configuration with our servers in it", change(|s| {
+            let older = desktop_folders(&s.home).1.join("claude_desktop_config.json");
+            write(&older, &read(&s.path("desktop")));
+            utime(&older, 1000.0);
+        }), "! 另有一份 Claude 桌面版的配置", "删掉 mcpServers 里的 daz、blender，再完全退出 Claude 桌面版"),
         ("a Claude Code project registers its own daz", change(|s| {
             s.replace(&s.path("claude"), "\"mcpServers\"", r#""projects": {"E:/game": {"mcpServers": {"daz": {}}}}, "mcpServers""#);
         }), "! 项目 E:/game 的本地登记 daz 会盖住这次的登记", "claude mcp remove daz -s local"),

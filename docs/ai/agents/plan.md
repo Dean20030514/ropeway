@@ -41,14 +41,6 @@ AI 助手：
 
 验收：每处一个测试；`spec/SERVER.md` 的 B8、B14、S18 跟着改；`cargo xtask accept blender 4b`、`5b` 重跑。
 
-### 158. 安装程序 3 处（审22，加上调查时发现的一处）
-
-1. 换了服务程序而登记没变时，照样提醒把 Claude 桌面版完全退出再打开。
-2. Claude Code 的登记没有变化时不重新登记：正在用的会话不断开，也不留下多余的旧进程。2026-12-30 用一次性的配置核对过，它存下来的和我们写的逐字段相同，比得出来。
-3. `status` 说桌面版搬走前的旧配置“桌面版不读它，不用处理”，从桌面版 19.56994.1（2026-12-22）起不对了：那里的服务也会启动。改成照实说，里面还留着我们的 `daz`、`blender` 时提醒。
-
-验收：`cargo test -p dazblender-installer` 里各一个测试，旧代码上变红；`cargo xtask accept install --only fresh`。
-
 ### 163. 开发测试更快（验3）
 
 1. `test_ifacialmocap_synth.py` 的模拟流 60 → 20 秒；`test_rigify_hands_synth.py` 一个姿势同时转两只手；`test_foot_slide.py` 改名 `check_foot_slide.py`，不再跟着整套跑。

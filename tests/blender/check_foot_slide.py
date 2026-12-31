@@ -5,7 +5,7 @@
 """Plan item 35.0: how far planted feet slide, and sink into the ground, when a walk is retargeted (motion.py) onto a
 figure of other proportions. Generated data only.
 
-Run: cargo xtask blender-run --version all tests/blender/test_foot_slide.py
+Run: cargo xtask blender-run --version all tests/blender/check_foot_slide.py
 The walk (class Walk) has known footprints: in every stance the heel strikes, the sole lies flat, then the foot rolls
 off about the toe joint, which stays exactly where it is; the knees follow by two-bone inverse kinematics. It is
 written as a BVH file with Mixamo's names (synth.bvh_text) and put on Genesis 9 and Genesis 8 stick people

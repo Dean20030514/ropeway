@@ -33,7 +33,7 @@
 //! key are gone, this run's Daz Studio is closed, and nothing in a content directory Daz mapped (and the two default
 //! libraries) was created or changed since the run began (a root folder's own modification time is a note: Daz Studio
 //! touches it at start). Daz Studios other sessions start or stop meanwhile are notes, not failures. Daz's own welcome
-//! (sign-in) wizard is left unanswered: daz-run then kills this instance after 90 s. --repo-scripts runs the
+//! (sign-in) wizard is left unanswered: daz-run then kills this instance after 20 s. --repo-scripts runs the
 //! repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance).
 //! Writes work/daz-runs/item22-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 

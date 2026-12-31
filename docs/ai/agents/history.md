@@ -148,6 +148,7 @@
 - **第 160 项** 「Load from Blender」全部顺利时不弹窗，状态栏写一句带数量的话。现在：`daz/scripts/dbb_link.js` 的 `quietLoad`、《参考》3.6。全文 `archive/plan-160.md`
 - **第 161 项** Rigify 骨架照 DAZ 的轴弯：Genesis 9 的手肘从差 1.1 cm 到 0.004 cm，各代手指离 DAZ 的轴 0.7° 以内；以前加的骨架不变。改了用户 2026-12-07 的“自转按 Rigify 的铰链”和第 106 项的“Genesis 9 不动”。现在：`accuracy.md`“手肘和手指的轴”。全文 `archive/plan-161.md`
 - **第 162 项** 加了 Rigify 以后手指停在 DAZ 的限位，其余骨头的照旧关。现在：`importer.set_limits`、《参考》7.1。全文 `archive/plan-162.md`
+- **第 163 项** 开发测试更快：整套 Blender 测试从 420–490 秒降到 348 秒；`accept` 只组装一次扩展，跑验收时改 Rust 源码不再互相影响。现在：`acceptance-transfer.md`。全文 `archive/plan-163.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

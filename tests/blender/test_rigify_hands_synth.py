@@ -11,7 +11,8 @@ metacarpals, three segments each, the thumb from the hand).
 - The rig: version 3, the thumbs under ORG-hand, a "DBB finger twist" on the ten first segments.
 - Each hand bone (both hands: the hand, the metacarpals, every segment of the fingers and thumbs) turned by +30 and
   -30 degrees about each of its axes alone, sent as a pose update: the pose goes onto the controls (match_pose) and
-  the person shows what its Daz bones show without Rigify's constraints (1e-4 cm, float32 at 1.4 m).
+  the person shows what its Daz bones show without Rigify's constraints (1e-4 cm, float32 at 1.4 m). One update turns
+  a bone of both hands, which share no chain, and each half of the person is measured for its own.
 - A first segment twisted 30 degrees with the second bent 60 (index, pinky, thumb) as Daz shows it; negative
   control: the twist constraints muted (over 0.1 cm: the lost twist turns only the first segment's own vertices, the
   later segments follow their own controls).
@@ -101,23 +102,33 @@ def daz_only(arm, body):
             c.mute = False
 
 
-def sweep(importer, tmp, arm, body, poses, tag):
-    """{label: error cm} for each pose (label, bone -> Daz rotation) sent as an update onto the person with Rigify."""
+def sweep(importer, tmp, arm, body, poses, tag, parts=None):
+    """{label: error cm} for each pose (label, bone -> Daz rotation) sent as an update onto the person with Rigify; with
+    `parts` (side -> vertices of the person) an error for each of them, its side before the label."""
     out = {}
     for k, (label, rotations) in enumerate(poses):
         folder = write(tmp, f"{tag}-{k}", *synth.pose_update_package(*synth.person_package(rotations=rotations)))
         r = importer.import_package(folder, bpy.context)
         if (r["objects"]["StickPerson"].get("updated") or {}).get("rigify") is None:
-            out[label] = float("inf")
+            out.update({side + label: float("inf") for side in parts or [""]})
             continue
-        out[label] = max_error(evaluated_vertices(body), daz_only(arm, body))
+        got, want = evaluated_vertices(body), daz_only(arm, body)
+        for side, vertices in (parts or {"": range(len(got))}).items():
+            out[side + label] = max_error([got[i] for i in vertices], [want[i] for i in vertices])
     return out
 
 
 def one_turn(bone, axis, deg):
+    """The bone `bone` (its name without the side) turned in both hands."""
     rot = [0.0, 0.0, 0.0]
     rot["xyz".index(axis)] = deg
-    return f"{bone} {axis} {deg:+.0f}", {bone: rot}
+    return f"{bone} {axis} {deg:+.0f}", {side + bone: rot for side in ("l_", "r_")}
+
+
+def halves(body):
+    """{side: the vertices of that half of the person at rest}: every vertex is in one of the two."""
+    x = [v[0] for v in evaluated_vertices(body)]
+    return {"l_": [i for i, at in enumerate(x) if at >= 0.0], "r_": [i for i, at in enumerate(x) if at < 0.0]}
 
 
 def where(body, got, want):
@@ -175,14 +186,17 @@ def main():
         rest_error = max_error(evaluated_vertices(body), daz_only(arm, body))
         info["rest_error_cm"] = rest_error
         checks["rest_unchanged"] = rest_error < TOL_CM
+        sides = halves(body)
 
         # ---- each hand bone about each axis, +-TURN; a first segment twisted with the second bent
-        poses = [one_turn(b, a, d) for b in HAND_BONES for a in "xyz" for d in (TURN, -TURN)]
+        poses = [one_turn(b[2:], a, d) for b in HAND_BONES if b[:2] == "l_" for a in "xyz" for d in (TURN, -TURN)]
         t = time.monotonic()
-        errors = sweep(importer, tmp, arm, body, poses, "sweep")
-        info["sweep"] = {"poses": len(poses), "seconds": round(time.monotonic() - t, 1), **worst(errors)}
-        checks["each_hand_bone_each_axis"] = len(errors) == len(poses) == 2 * 20 * 6 and \
-            max(errors.values()) < TOL_CM
+        errors = sweep(importer, tmp, arm, body, poses, "sweep", sides)
+        info["sweep"] = {"poses": len(poses), "errors": len(errors), "vertices": [len(s) for s in sides.values()],
+                         "seconds": round(time.monotonic() - t, 1), **worst(errors)}
+        turned = {f"{b} {a} {d:+.0f}" for b in HAND_BONES for a in "xyz" for d in (TURN, -TURN)}
+        checks["each_hand_bone_each_axis"] = set(errors) == turned and len(errors) == 2 * len(poses) == 2 * 20 * 6 and \
+            all(sides.values()) and max(errors.values()) < TOL_CM
         bent = [(f"{f}1 x {TURN:+.0f}, {f}2 z +60", {f + "1": [TURN, 0.0, 0.0], f + "2": [0.0, 0.0, 60.0]})
                 for f in ("l_index", "r_pinky", "l_thumb")]
         twisted = sweep(importer, tmp, arm, body, bent, "bent")

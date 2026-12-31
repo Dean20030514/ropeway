@@ -16,7 +16,7 @@ Rule: spec/SERVER.md B13 (named by xtask/src/accept/blender5a.rs, which checks w
 
 import json
 import os
-import subprocess
+import shutil
 import sys
 import tomllib
 import traceback
@@ -40,8 +40,10 @@ def install():
     if not os.path.normcase(os.path.abspath(mailbox)).startswith(os.path.normcase(os.path.join(ROOT, "work", ""))):
         raise RuntimeError(f"ROPEWAY_MAILBOX must be a scratch folder of this run, not {mailbox!r}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
-    # the repository's extension, assembled by cargo xtask (plan item 36)
-    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
+    # the repository's extension, assembled once for the whole run (xtask/src/live/blender.rs)
+    source, dest = os.environ["ROPEWAY_EXTENSION"], os.path.join(repo, "ropeway")
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(source, dest)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
     if errors or MODULE not in sys.modules:

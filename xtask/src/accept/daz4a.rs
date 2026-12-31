@@ -11,7 +11,7 @@
 //! library, never written there; renders go into the run folder. Afterwards, with Daz closed: the scene script cleared
 //! the scene (nothing to save), the real profile is unchanged, and the instance folder and key are gone. Daz's own
 //! welcome (sign-in) wizard, shown when the startup script ends, is left unanswered: daz-run then kills this instance
-//! after 90 s. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in
+//! after 20 s. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in
 //! copy (not for the final acceptance). Writes work/daz-runs/item4a-<time>.json; exit 0 = everything passed, 3 = a Daz
 //! is open.
 //!

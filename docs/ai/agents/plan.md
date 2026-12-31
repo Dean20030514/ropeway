@@ -41,15 +41,6 @@ AI 助手：
 
 验收：每处一个测试；`spec/SERVER.md` 的 B8、B14、S18 跟着改；`cargo xtask accept blender 4b`、`5b` 重跑。
 
-### 163. 开发测试更快（验3）
-
-1. `test_ifacialmocap_synth.py` 的模拟流 60 → 20 秒；`test_rigify_hands_synth.py` 一个姿势同时转两只手；`test_foot_slide.py` 改名 `check_foot_slide.py`，不再跟着整套跑。
-2. `daz-run --prompts` 等 DAZ 自己关的时间 90 → 20 秒。
-3. `accept` 只组装一次扩展交给五个场景脚本，跑验收时改 Rust 源码不再互相影响。
-4. `test_render_child.py` 只在两处真的起子进程，其余比对开关值。
-
-验收：整套 Blender 测试改前改后各计时一次，写进归档；`test_ifacialmocap_synth.py` 的两个反向对照照样变红；断言一条不少。
-
 ### 164. 文档和没用的代码（文4）
 
 1. README（中英文）、《安装与使用》、《参考》、`CHANGELOG.md` 写明“还没有发布，只有源码”，以及不装 DAZ SDK 能编出哪些；`SECURITY.md`、`CONTRIBUTING.md`、问题模板跟着改对。

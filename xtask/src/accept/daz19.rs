@@ -9,8 +9,8 @@
 //! Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
 //! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list
 //! the catalog's tools, which the check asserts), and one that differs from build/ is said, not refused. The transfer's
-//! Daz scripts come from the repository (--transfer-scripts) and the check's Blenders assemble the extension into their
-//! throwaway profiles, never from the Ropeway installed in the user's real setup. The run goes through daz-run
+//! Daz scripts come from the repository (--transfer-scripts) and the check's Blenders copy the assembled extension into
+//! their throwaway profiles, never from the Ropeway installed in the user's real setup. The run goes through daz-run
 //! (instance McItem19, removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which
 //! starts the Blenders (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
 //! Content is read from the user's content library, never written there; every package is in the run folder.

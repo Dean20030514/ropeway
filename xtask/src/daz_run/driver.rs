@@ -19,7 +19,8 @@
 //! seconds); its output goes to then.txt and a non-zero exit code fails the run. Daz is then closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself). The check
 //! runs in a job object: one killed at its time limit takes the programs it started with it. --prompts leaves out
 //! -noPrompt, so dialogs can open; a fresh instance may then show the Improvement Program consent prompt, which is
-//! the user's choice: nothing here answers it, and Daz is closed (or killed after 90 s) with it open.
+//! the user's choice: nothing here answers it, and Daz, which cannot close with it open, is killed after 20 s (without
+//! --prompts after 90 s).
 //!
 //! Everything that touches the real profile runs in a second process of this program started outside the Claude
 //! app's MSIX package (WMI's Win32_Process.Create, called through Windows PowerShell's Invoke-CimMethod: the crates
@@ -453,13 +454,16 @@ fn run_inner(kind: &RunKind, o: &Options, run_dir: &Path) -> Result<(), String> 
     }
     if daz.try_wait().map_err(|e| e.to_string())?.is_none() {
         win::close_main_window(daz.id());
+        // with prompts on, a new instance shows Daz's welcome wizard once the script is done: it blocks the close, and
+        // nothing here answers it (seen 2026-12-06)
+        let seconds = if o.prompts { 20 } else { 90 };
         let mut code = None;
-        if util::wait_for(&mut daz, Duration::from_secs(90), &mut code).map_err(|e| e.to_string())? {
+        if util::wait_for(&mut daz, Duration::from_secs(seconds), &mut code).map_err(|e| e.to_string())? {
             summary.insert("closed".into(), json!("CloseMainWindow"));
         } else {
             let _ = daz.kill();
             let _ = daz.wait();
-            summary.insert("closed".into(), json!("killed after 90 s"));
+            summary.insert("closed".into(), json!(format!("killed after {seconds} s")));
         }
     }
     std::thread::sleep(Duration::from_secs(2));

@@ -5,17 +5,18 @@
 # blender-run: alone
 """Plan item 9.3c, Blender side: iFacialMocap live on the ARKit names (live.py), from `cargo xtask synth phone`.
 
-Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)
+Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 35 s a version)
 No Daz content involved, no phone: the cube figure (crates/dbb-synth, `sliders=True`) gets all 52 ARKit names (on
 its Smile and Happy sliders, by replacing the extension's arkit.TABLES), and the fake phone, bound to 127.0.0.1 in
-a process of its own, answers the receiver's start message with one minute of frames at 60 fps, silent for 3 s
-after 40 s. Everything binds 127.0.0.1. The test calls the receiver's timer callback itself (timers do not run in
-background mode) every 4 ms, as Blender's timer would, and stalls for 50 ms every 2 s (a burst of 3 frames to read):
+a process of its own, answers the receiver's start message with 20 s of frames at 60 fps, silent for 3 s after
+13.3 s (a longer stream: -- --seconds 60). Everything binds 127.0.0.1. The test calls the receiver's timer callback
+itself (timers do not run in background mode) every 4 ms, as Blender's timer would, and stalls for 50 ms every 2 s (a
+burst of 3 frames to read):
   - each tick that read frames: the 52 properties equal the newest frame received, which is one the phone sent, in
     the order sent; frames received = frames sent;
-  - two recordings (5-25 s; 35-53 s across the silence): as many keys per name as frames received meanwhile, the
-    first at the frame the recording started, the values of those frames in order, never closer than 0.4 frames (24 fps
-    scene) and the silence kept as a gap;
+  - two recordings (1.7-8.3 s; 11.7-19.7 s across the silence): as many keys per name as frames received meanwhile,
+    the first at the frame the recording started, the values of those frames in order, never closer than 0.4 frames
+    (24 fps scene) and the silence kept as a gap;
   - a recording with a clock and a socket of the test's own (root plan item 140: how busy the computer is does not
     count), first with frames up to 3 ms late, then with stalls: every key 0.4 frames after the one before;
   - the silence and the end of the stream: a warning after 2 s, no exception, the start message sent again, and
@@ -45,7 +46,7 @@ from dbb_format import arkit, package  # noqa: E402
 
 TABLE = {n: (("Smile" if i % 2 else "Happy", 1.0),) for i, n in enumerate(arkit.NAMES)}
 FPS = 24
-SECONDS = 60.0  # -- --seconds S shortens the stream, and the times below with it
+SECONDS = 20.0  # -- --seconds S makes the stream longer or shorter, and the times below with it
 PAUSE_AT, PAUSE_FOR = 40 / 60, 3.0  # a fraction of the stream; seconds
 RECORDINGS = ((5 / 60, 25 / 60, 100), (35 / 60, 50 / 60, 3000))  # (start, stop: fractions of the stream; scene frame)
 STALL_EVERY_S, STALL_S = 2.0, 0.05  # Blender busy drawing now and then: frames wait in the socket and come in a burst
@@ -216,7 +217,7 @@ def main():
             except RuntimeError as e:  # an operator's ERROR report
                 return {"CANCELLED"}, str(e)
 
-    # ---- one minute from the fake phone
+    # ---- the stream from the fake phone
     pc_port = free_port()
     phone = Phone(port=0, pc_port=pc_port, seconds=seconds, fps=60, pause_at=PAUSE_AT * seconds, pause_for=PAUSE_FOR,
                   wait=10.0)

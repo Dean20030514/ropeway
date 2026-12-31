@@ -6,13 +6,16 @@
 //! run folder (made before it starts: Blender ignores one that does not exist), its own TEMP and TMP (Blender saves
 //! quit.blend and autosaves there, where they would replace the user's own), the run's mailbox and a presence log in
 //! its folder (presence-log.jsonl through ROPEWAY_PRESENCE_LOG: who wrote each presence, when, the errors; plan item
-//! 50). Each one runs in a job object, so a run that ends early leaves none of them, nor what they started, behind.
+//! 50). The extension is assembled once for the run (`blender_ext::build`) and named by ROPEWAY_EXTENSION: the scene
+//! scripts copy it into the profile and start no cargo, so sources may be edited meanwhile (root plan item 163).
+//! Each one runs in a job object, so a run that ends early leaves none of them, nor what they started, behind.
 //! Blenders this run did not start are never touched; those that come or go meanwhile (other sessions) are a note, not
 //! a failure.
 
 use super::client::append;
 use super::{Record, panic_text, read_json, tail, wait_until};
-use crate::util;
+use crate::blender_ext;
+use crate::util::{self, TempDir};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -207,6 +210,8 @@ pub struct Run {
     /// More environment for the Blenders launched from now on (a driver's own, such as the transfer's mailbox).
     pub env: Vec<(String, OsString)>,
     scene: PathBuf,
+    /// The assembled extension and the temporary folder it is in, from the first launch on.
+    extension: Option<(PathBuf, TempDir)>,
     procs: Vec<Arc<Proc>>,
 }
 
@@ -220,11 +225,21 @@ impl Run {
     pub fn at(dir: &Path, scene: &Path) -> Run {
         fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
         Run { dir: dir.to_path_buf(), record: Record::default(), env: Vec::new(), scene: scene.to_path_buf(),
-            procs: Vec::new() }
+            extension: None, procs: Vec::new() }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {
         self.record.check(name, ok, detail)
+    }
+
+    /// The repository's extension, assembled for the first Blender; failing to ends the run.
+    fn extension(&mut self) -> PathBuf {
+        let assemble = || {
+            let folder = TempDir::new("dbb-ext-").unwrap_or_else(|e| panic!("no folder for the extension: {e}"));
+            let path = blender_ext::build(folder.path());
+            (path.unwrap_or_else(|e| panic!("assembling the extension failed: {e}")), folder)
+        };
+        self.extension.get_or_insert_with(assemble).0.clone()
     }
 
     /// Starts Blender `version` in <run>/<tag>/ on the mailbox `root`: with a window placed `place` steps from the
@@ -253,6 +268,7 @@ impl Run {
             .envs(util::mailbox_env(root))
             .env(dazblender_mailbox::listener::PRESENCE_LOG, folder.join("presence-log.jsonl")) // plan item 50
             .env("ROPEWAY_TEST_DIR", &folder)
+            .env("ROPEWAY_EXTENSION", self.extension())
             .env("TEMP", &temp)
             .env("TMP", &temp)
             .envs(self.env.iter().map(|(k, v)| (k, v)))
@@ -376,6 +392,21 @@ mod tests {
     #[test]
     fn the_runs_are_under_work() {
         assert!(runs().ends_with("work/blender-runs"), "{}", runs().display());
+    }
+
+    #[test]
+    fn the_scene_scripts_start_no_cargo() {
+        // it would rebuild this very program while it runs once a Rust source changed: "access denied" (2026-12-17)
+        let mut seen = 0;
+        for file in fs::read_dir(util::root().join("tests").join("blender")).unwrap().flatten().map(|e| e.path()) {
+            if file.file_name().unwrap().to_string_lossy().ends_with("_scene.py") {
+                let text = fs::read_to_string(&file).unwrap();
+                assert!(text.contains("os.environ[\"ROPEWAY_EXTENSION\"]"), "{}", file.display());
+                assert!(!text.contains("\"cargo\""), "{}", file.display());
+                seen += 1;
+            }
+        }
+        assert!(seen >= 5, "{seen}");
     }
 
     #[test]

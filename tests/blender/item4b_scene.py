@@ -16,15 +16,13 @@ Rules: spec/SERVER.md B6 to B12 (named by xtask/src/accept/blender4b.rs, which c
 
 import json
 import os
-import subprocess
+import shutil
 import sys
 import traceback
 
 import addon_utils
 import bmesh
 import bpy
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DIR = os.environ["ROPEWAY_TEST_DIR"]
 MODULE = "bl_ext.user_default.ropeway"
@@ -37,8 +35,10 @@ def install():
     if not throwaway or not user.startswith(os.path.normcase(os.path.abspath(throwaway))):
         raise RuntimeError(f"refusing to install outside a throwaway profile: {user}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
-    # the repository's extension, assembled by cargo xtask (plan item 36)
-    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
+    # the repository's extension, assembled once for the whole run (xtask/src/live/blender.rs)
+    source, dest = os.environ["ROPEWAY_EXTENSION"], os.path.join(repo, "ropeway")
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(source, dest)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
     if errors or MODULE not in sys.modules:

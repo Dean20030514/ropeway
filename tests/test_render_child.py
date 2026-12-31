@@ -180,21 +180,23 @@ class RenderChildTest(unittest.TestCase):
         def driver(kind="SCRIPTED", simple=False, mute=False):
             return types.SimpleNamespace(mute=mute, driver=types.SimpleNamespace(type=kind, is_simple_expression=simple,
                                                                                  is_valid=True))
-        yes, no = ["--enable-autoexec"], ["--disable-autoexec"]
-        for want, given in ((yes, dict(app={"autoexec": True})),
-                            (no, dict(app={"autoexec": False}, trusting=True)),
-                            (no, dict()),
-                            (yes, dict(trusting=True)),
-                            (no, dict(trusting=True, app={"autoexec_fail": True})),
-                            (no, dict(trusting=True, app={"autoexec_fail_quiet": True})),
-                            (yes, dict(app={"autoexec_override": True})),
-                            (no, dict(app={"autoexec_override": False}, trusting=True)),
-                            (yes, dict(drivers=[driver(simple=True), driver()])),  # it ran, and nothing was blocked
-                            (no, dict(drivers=[driver("AVERAGE"), driver(simple=True), driver(mute=True)])),
-                            (no, dict(drivers=[driver()], app={"autoexec_fail": True}))):
+        # a real child for one of each: it is given the switch that says so, and renders
+        for want, switch, given in ((True, "--enable-autoexec", dict(app={"autoexec": True})),
+                                    (False, "--disable-autoexec", dict(app={"autoexec": False}, trusting=True))):
             ns = self.module(**given)
+            self.assertIs(ns["scripts_allowed"](), want, given)
             got = self.render(ns, render_s=0.1)
-            self.assertEqual((ns["switches"], got.file), (want, "full"), given)
+            self.assertEqual((ns["switches"], got.file), ([switch], "full"), given)
+        for want, given in ((False, dict()),
+                            (True, dict(trusting=True)),
+                            (False, dict(trusting=True, app={"autoexec_fail": True})),
+                            (False, dict(trusting=True, app={"autoexec_fail_quiet": True})),
+                            (True, dict(app={"autoexec_override": True})),
+                            (False, dict(app={"autoexec_override": False}, trusting=True)),
+                            (True, dict(drivers=[driver(simple=True), driver()])),  # it ran, and nothing was blocked
+                            (False, dict(drivers=[driver("AVERAGE"), driver(simple=True), driver(mute=True)])),
+                            (False, dict(drivers=[driver()], app={"autoexec_fail": True}))):
+            self.assertIs(self.module(**given)["scripts_allowed"](), want, given)
 
     def test_a_stop_saves_what_was_rendered(self):
         # rules B11 and M17: the marker, 0.5 s into the render, makes the child raise one SIGINT; the render stops at

@@ -773,4 +773,11 @@ the content folders they name are still in `work`.
   `cargo xtask blender-run --version all tests/blender/check_reported.py -- --run work/daz-runs/<run> --case <case>` (4 to 7 minutes each, two at once), then `daz-run` again, `--instance ReportedBack`, job `{"mode": "back", "combos": ["<run>/reported-5.3/scale.json", ...]}` (`scale`, `hands` and `moved` of both versions), last `check_reported.py ... --case shoes --back work/daz-runs/<back run>`
 - Exit: 0 in Blender and back in Daz Studio every vertex as in the other program (limits on top of the script), Daz's Scale as it was, a figure made 120 % in Blender 120 % in Daz; the negative controls red. The numbers: `accuracy.md`
 - Generated data: `test_hd_synth.py` (an update says that the HD detail stays), `test_send_as_shown_synth.py` (one size is Daz's Scale)
-- Recorded, not checked: Genesis 9's elbow at IK, the hand dials past Daz's limits while these are off. The shapes were not rendered: corner by corner numbers are stricter
+- Since item 162 the fingers keep Daz's limits after "Add Rigify", so `hands` checks every dial then too, and since item 161 Genesis 9's elbow at IK. The shapes were not rendered: corner by corner numbers are stricter
+
+## Root plan items 161 and 162, elbows and fingers bend about Daz's axes, fingers stop at Daz's limits
+
+- Run: generated data: `cargo xtask blender-run --version all tests/blender/test_rigify_axes_synth.py`. Real figures: `reported.dsa` with `{"mode": "send"}` as in the section above, then `cargo xtask blender-run --version all tests/blender/check_reported.py -- --run work/daz-runs/<run> --case axes` (4 to 7 minutes)
+- Exit: 0 33 checks for each Blender: elbows at IK as at FK from 135 degrees bent to 10 the other way, with and without the pole, a bent wrist; every finger control turns about Daz's axis and scaling it curls the finger into the hand; the skin follows the control within the limits and stays at them beyond.
+  Limits: 0.03 cm, with the pole of Genesis 8.1, 8 and 3 0.1 at 90 degrees and 0.25 at 135 (their numbers from before the item, inherent: `platform-facts.md`). The numbers: `accuracy.md`
+- A rig of version 2 keeps its axes when its figure is sent again (`test_rigify_axes_synth.py`, with the negative control)

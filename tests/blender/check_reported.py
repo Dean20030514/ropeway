@@ -19,13 +19,15 @@ run of tests/daz/reported.dsa in mode "send". Every vertex against what Daz show
          too; for Daz: the figure moved each way;
   uv     Genesis 8.1 with HD expressions and two UV sets: both maps corner by corner against the library's DSON files,
          which map each material reads, the top Multires level against Daz's points, also after going down to level 0; the
-         figure's shape sent again (the base is Daz's, the HD detail stays and the report says so), and a shell on it.
-
-Known, recorded and not checked: Genesis 9's elbow at IK bends in the plane Rigify finds in the resting arm, 23 degrees
-beside Daz's axis, so a bent arm's upper arm is twisted (Genesis 8 and 3 bend about Daz's: rigify_rig._limb_axes).
+         figure's shape sent again (the base is Daz's, the HD detail stays and the report says so), and a shell on it;
+  axes   root plan items 161 and 162, on the packages of `hands`: both elbows bent as in Daz from -135 to 10 degrees, at IK
+         without and with the pole control (the skin as the Daz bones give it), the wrist bent too (the hand where the
+         control is); every finger's own control turned 40 degrees about its X axis, 5 to the side, and scaled down to 0.7
+         (each segment turns about Daz's bend channel, the way Hand Fist turns it), and the skin the same with and without
+         the limits as long as no segment is past them.
 
 Negative controls: the scale divided out of the armature, the slider constraints muted, a Stretch To from the chest to a
-fixed point, the second UV map deleted.
+fixed point, the second UV map deleted, the rig with the axes from before item 161.
 
 Run: cargo xtask blender-run --version all tests/blender/check_reported.py -- --run work/daz-runs/<send run> --case scale
      [--only g9,g8f]
@@ -51,15 +53,21 @@ from mathutils import Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts tests/ on sys.path)
 from _checks import switch_all  # noqa: E402
-from dbb_format import hd, package, subd  # noqa: E402
+from dbb_format import hd, package, pose, subd  # noqa: E402
 
 TOL_CM = 0.01
+# Hand Grasp at -1 bends the palm bones of Genesis 8.1, 8 and 3 past their limits, which Add Rigify turns off with all but
+# the fingers' (their controls turn about other axes): measured 0.096, 5.5 without the fingers'
+PALM_TOL_CM = {"HandGrasp -1": 0.12}
+# a forearm twisted by 60 degrees and bent by 45: Rigify's hinge leaves 0.086 on Genesis 9 (1.12 before item 161)
+TWISTED_IK_TOL_CM = {"g9": 0.1}
 WRAPPED_TOL_CM = 0.05  # measured: 0.027 on eight vertices of the ring fingers with Hand Fist at 1
 HALF_ROUND = math.radians(150)
 RED_CM = 1.0  # what a negative control is off by at least
 # moved that far (metres), the most a vertex may be off a rigid move. Single precision is 0.0008 cm at 100 m for one
 # number; measured at 100 m: a mesh on one bone 0.0014 cm, the figures, whose bones hang one from the other, 0.013
-MOVED_TOL_CM = {1: 0.001, 10: 0.002, 100: 0.02}
+# single precision, bone upon bone; measured 0.0008, 0.0021 (Genesis 9 with the rig's object moved) and 0.017
+MOVED_TOL_CM = {1: 0.001, 10: 0.003, 100: 0.02}
 LENGTH_TOL = 1e-3  # of a bone's length or scale: 0.04 cm on a thigh; measured 0.0004 at 100 m
 UV_TOL = 1e-6
 SCALES = (100, 110, 90)
@@ -314,8 +322,7 @@ def scale_case(run, keys, back, checks, info):
             off["rigify_next"] = worst(s.off(tag + "-next"))
             switch(rig, s.rr, 0.0)
             told["ik_next_cm"] = round(worst(s.off(tag + "-next")), 5)
-            if key != "g9":
-                checks[f"{tag}_as_daz_at_ik"] = told["ik_next_cm"] <= TOL_CM
+            checks[f"{tag}_as_daz_at_ik"] = told["ik_next_cm"] <= TOL_CM
             told["reach_cm"] = reach(s, rig, factor)
             checks[f"{tag}_ik_reaches"] = max(told["reach_cm"]["control"], told["reach_cm"]["length"]) < TOL_CM
             back.pose(s, key, pct, "posed", told)
@@ -418,10 +425,13 @@ def hands_case(run, keys, back, checks, info):
         told["at_rest_cm"] = round(far(s.seen()[s.record["label"]], rest), 5)
         switch(rig, s.rr, 1.0)
         told["after_rigify_cm"] = every_dial(s)
-        # Add Rigify turns Daz's limits off, which stop a dial that bends a finger too far; on again, as the panel does
-        s.importer.set_limits(s.arm, True)
-        told["with_limits_cm"] = every_dial(s)
+        # Add Rigify leaves the limits of the fingers on, which stop a dial that bends one too far; without them, as before
+        # item 162, only what they stop differs
         s.importer.set_limits(s.arm, False)
+        told["without_limits_cm"] = every_dial(s)
+        s.importer.set_limits(s.arm, True)
+        told["all_limits_cm"] = every_dial(s)
+        s.importer.set_limits(s.arm, False, fingers=False)
         switch(rig, s.rr, 0.0)
         told["after_rigify_ik_cm"] = every_dial(s)
         switch(rig, s.rr, 1.0)
@@ -442,12 +452,11 @@ def hands_case(run, keys, back, checks, info):
             posed[f"rigify {value}"] = worst(s.off(f"{name}-pose@{value}"))
             s.importer.set_limits(s.arm, True)
             posed[f"with limits {value}"] = worst(s.off(f"{name}-pose@{value}"))
-            s.importer.set_limits(s.arm, False)
+            s.importer.set_limits(s.arm, False, fingers=False)
         s.dial(of("HandFist", "l"), 0.5)
         switch(rig, s.rr, 0.0)
         told["posed_ik_cm"] = round(worst(s.off(name + "-pose")), 5)
-        if key != "g9":
-            checks[f"{key}_as_daz_at_ik"] = told["posed_ik_cm"] <= TOL_CM
+        checks[f"{key}_as_daz_at_ik"] = told["posed_ik_cm"] <= TWISTED_IK_TOL_CM.get(key, TOL_CM)
         switch(rig, s.rr, 1.0)
 
         # the palm's own controls: every Daz bone of the palm turns with them
@@ -484,13 +493,160 @@ def hands_case(run, keys, back, checks, info):
         for part in ("posed_cm", "fist_first_cm"):
             told[part] = {k: round(v, 5) for k, v in told[part].items()}
         told["wrapped_cm"] = round(wrapped, 5)
-        within = {k: v for k, v in told["posed_cm"].items() if "rigify" not in k}
-        checks[f"{key}_as_daz"] = max(worst(p) for p in (
-            told["before_rigify_cm"], told["with_limits_cm"], within, told["fist_first_cm"])) <= TOL_CM
+        palm = PALM_TOL_CM if key != "g9" else {}
+        checks[f"{key}_as_daz"] = all(v <= palm.get(k, TOL_CM) for k, v in told["after_rigify_cm"].items()) and max(
+            worst(p) for p in (told["before_rigify_cm"], told["all_limits_cm"], told["posed_cm"],
+                               told["fist_first_cm"])) <= TOL_CM
         checks[f"{key}_wrapped"] = wrapped <= WRAPPED_TOL_CM
-        # off the limits only what they stop differs
-        past = told["past_the_limits"] = sorted(k for k, v in told["after_rigify_cm"].items() if v > TOL_CM)
+        past = told["past_the_limits"] = sorted(k for k, v in told["without_limits_cm"].items() if v > TOL_CM)
         checks[f"{key}_only_past_limits"] = all(k.endswith("-1") or k.startswith("HandGrasp") for k in past)
+
+
+# ---------------------------------------------------------------- the axes of the elbows and fingers
+
+ELBOWS = (-135, -90, -45, -15, 0, 5, 10)
+ELBOW_TOL_CM = {-135: 0.1}  # else 0.03
+# Genesis 8 and 3 with the pole control: it puts the upper arm's X axis square to the plane of the three joints, which the
+# elbow's axis is not quite there, so the further it bends the further the upper arm is twisted (measured 1.1 degrees at -90)
+POLE_TOL_CM = {-135: 0.25, -90: 0.1}
+FINGERS = {"index": "f_index", "mid": "f_middle", "ring": "f_ring", "pinky": "f_pinky", "thumb": "thumb"}
+
+
+def channel(pb, name):
+    """(Euler index, sign) of the bone's Daz rotation channel `name`."""
+    return pose.rest_channel_map([float(v) for v in pb.bone["dbb_orientation"]], pb.bone.matrix_local.to_3x3())[name]
+
+
+def against_parent(pb):
+    """The turn of a Daz bone against its parent, in its own rest axes."""
+    at_rest = pb.parent.bone.matrix_local.inverted() @ pb.bone.matrix_local
+    return (at_rest.inverted() @ pb.parent.matrix.inverted() @ pb.matrix).to_quaternion()
+
+
+def axes_case(run, keys, checks, info):
+    for key in keys:
+        told = info.setdefault(key, {})
+        of = (lambda d, side: f"body_ctrl_{side}{d}") if key == "g9" else (lambda d, side: f"pCTRL{side}{d}")
+
+        def bend(s, deg, wrist=0.0):
+            for p in ("l_", "r_"):
+                for daz, name, value in (("forearm", "y", deg), ("hand", "z", wrist)):
+                    pb = s.arm.pose.bones[s.rr.bone_name(p + daz, s.rr.older(s.arm))]
+                    i, sign = channel(pb, name)
+                    pb.rotation_euler[i] = math.radians(value) * sign * (1.0 if p == "l_" else -1.0)
+            bpy.context.view_layer.update()
+
+        def elbows(s, rig, pole, want):
+            """{bend: how far the skin is at IK from where Daz's bones have it}."""
+            out = {}
+            for pb in rig.pose.bones:
+                if "pole_vector" in pb:
+                    pb["pole_vector"] = pole
+            for deg, (points, wrist) in want.items():
+                bend(s, deg, wrist)
+                s.rr.match_pose(bpy.context, s.arm)
+                switch(rig, s.rr, 0.0)
+                out[deg] = round(far(s.seen()[s.record["label"]], points), 4)
+            return out
+
+        s = Sent(run, key + "-hands")
+        s.at_rest()
+        want = {}
+        for deg in ELBOWS:
+            bend(s, deg)
+            want[deg] = s.seen()[s.record["label"]], 0.0
+        bend(s, -60, 40.0)
+        want["wrist"] = s.seen()[s.record["label"]], 40.0
+        bend(s, 0)
+        want["wrist"], bends = want.pop("wrist"), dict(want)
+
+        # which way Hand Fist turns each segment: Daz's own fist
+        fist = {}
+        for side in "lr":
+            s.dial(of("HandFist", side), 1)
+        for f in FINGERS:
+            for p in ("l_", "r_"):
+                for j in (1, 2, 3):
+                    pb = s.arm.pose.bones[s.rr.bone_name(f"{p}{f}{j}", s.rr.older(s.arm))]
+                    i, _sign = channel(pb, "y" if f == "thumb" else "z")
+                    fist[pb.name] = against_parent(pb).to_euler(pb.rotation_mode)[i]
+        for side in "lr":
+            s.dial(of("HandFist", side), 0)
+
+        rig = s.rigify()
+        checks[f"{key}_only_finger_limits"] = s.importer.limits_state(s.arm) is False and s.importer.limits_state(s.arm, True) is True
+        ik = told["elbow_ik_cm"] = {"no_pole": elbows(s, rig, False, bends), "pole": elbows(s, rig, True, bends)}
+        most = {"no_pole": ELBOW_TOL_CM, "pole": ELBOW_TOL_CM if key == "g9" else POLE_TOL_CM}
+        checks[f"{key}_elbow_as_daz"] = all(v <= most[how].get(deg, 0.03) for how, row in ik.items() for deg, v in row.items())
+        s.arm.pose.bones[s.rr.bone_name("l_forearm", s.rr.older(s.arm))].rotation_euler = (0, 0, 0)
+        points, wrist = want["wrist"]
+        for pole in (False, True):
+            for pb in rig.pose.bones:
+                if "pole_vector" in pb:
+                    pb["pole_vector"] = pole
+            bend(s, -60, wrist)
+            s.rr.match_pose(bpy.context, s.arm)
+            switch(rig, s.rr, 0.0)
+            told[f"wrist_ik_cm_{'pole' if pole else 'no_pole'}"] = round(far(s.seen()[s.record["label"]], points), 4)
+        checks[f"{key}_wrist_as_daz"] = told["wrist_ik_cm_no_pole"] <= 0.03 and told["wrist_ik_cm_pole"] <= (
+            0.03 if key == "g9" else 0.05)
+
+        # the fingers
+        def fingers(s, rig, size, turn=40.0, aside=0.0):
+            """{segment: (degrees turned, degrees off Daz's bend axis, the way of the fist)}, and how much the limits move the
+            skin."""
+            rows = {}
+            bend(s, 0)
+            s.rr.match_pose(bpy.context, s.arm)
+            switch(rig, s.rr, 1.0)
+            masters = [rig.pose.bones[f"{meta}.01_master{side}"] for meta in FINGERS.values() for side in (".L", ".R")]
+            for pb in masters:
+                pb.rotation_mode = "XYZ"
+                pb.scale, pb.rotation_euler = (1.0, size, 1.0), (math.radians(turn), 0.0, math.radians(aside))
+            s.importer.set_limits(s.arm, False)
+            bpy.context.view_layer.update()
+            free = s.seen()[s.record["label"]]
+            for n in fist:
+                pb = s.arm.pose.bones[n]
+                axis, angle = against_parent(pb).to_axis_angle()
+                if angle > math.pi:
+                    axis, angle = -axis, 2 * math.pi - angle
+                i, _sign = channel(pb, "y" if "humb" in n else "z")
+                off = math.degrees(math.acos(min(1.0, abs(axis[i]))))
+                rows[n] = round(math.degrees(angle), 1), round(off, 2), bool(axis[i] * fist[n] > 0.0)
+            s.importer.set_limits(s.arm, True)
+            s.importer.set_limits(s.arm, False, fingers=False)
+            held = s.seen()[s.record["label"]]
+            for pb in masters:
+                pb.scale, pb.rotation_euler = (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)
+            return rows, round(far(held, free), 4)
+
+        rows, moved = fingers(s, rig, 0.7)
+        told["curled"] = {"most_off_axis": max((r[1], n) for n, r in rows.items()), "least_turned": min((r[0], n) for n, r in rows.items()),
+                          "segments": rows, "limits_move_cm": moved}
+        checks[f"{key}_fingers_about_daz_axis"] = len(rows) == 30 and all(r[1] <= 1.0 and r[0] > 1.0 for r in rows.values())
+        checks[f"{key}_fingers_into_the_hand"] = all(r[2] for r in rows.values())
+        # the skin leaves the control only where a segment is past its limit. Rigify's segments run from joint to joint, up to
+        # half a degree beside Daz's: that much the limits of the other two channels take off
+        told["limits_move_cm"] = {f"{size} {turn} {aside}": fingers(s, rig, size, turn, aside)[1] for size, turn, aside in (
+            (1.0, 20.0, 0.0), (1.0, 40.0, 0.0), (1.0, 20.0, 5.0), (1.0, 20.0, -5.0), (0.9, 0.0, 0.0), (0.8, 0.0, 0.0),
+            (0.7, 0.0, 0.0), (0.6, 0.0, 0.0), (0.5, 0.0, 0.0))}
+        checks[f"{key}_skin_on_the_control"] = all(told["limits_move_cm"][k] <= 0.05 for k in ("1.0 20.0 0.0", "0.8 0.0 0.0"))
+
+        # as the rigs were before
+        s.rr.RIG_VERSION, now = 2, s.rr.RIG_VERSION
+        try:
+            s.rr.rebuild(bpy.context, s.arm)
+            rows, _moved = fingers(s, rig, 0.7)
+            told["negative_off_axis"] = max((r[1], n) for n, r in rows.items())
+            checks[f"{key}_negative_axes"] = told["negative_off_axis"][0] > 20
+            before = told["elbow_ik_before_cm"] = {"no_pole": elbows(s, rig, False, bends), "pole": elbows(s, rig, True, bends)}
+            if key == "g9":
+                checks[f"{key}_negative_elbow"] = min(row[-45] for row in before.values()) > 0.5
+            else:  # item 106 gave those Daz's axes: the same as they were
+                checks[f"{key}_elbow_as_before"] = all(abs(before[how][deg] - v) < 0.005 for how in ik for deg, v in ik[how].items())
+        finally:
+            s.rr.RIG_VERSION = now
 
 
 # ---------------------------------------------------------------- the whole figure moved
@@ -755,11 +911,11 @@ def main():
     if case == "shoes":
         shoes_case(run, os.path.abspath(args["back"]), checks, info)
     else:
-        first = {"scale": "-100-bare", "hands": "-hands", "moved": "-100-whole", "uv": "-uv"}[case]
+        first = {"scale": "-100-bare", "hands": "-hands", "axes": "-hands", "moved": "-100-whole", "uv": "-uv"}[case]
         keys = sorted(n[:-len(first)] for n in os.listdir(run) if n.endswith(first) and os.path.isdir(os.path.join(run, n)))
         keys = [k for k in keys if (not args.get("only") or k in args["only"].split(",")) and (case != "moved" or k in ("g9", "g8f"))]
-        if case == "uv":
-            uv_case(run, keys, checks, info)
+        if case in ("uv", "axes"):
+            {"uv": uv_case, "axes": axes_case}[case](run, keys, checks, info)
         else:
             back = Back(run, version, case)
             {"scale": scale_case, "hands": hands_case, "moved": moved_case}[case](run, keys, back, checks, info)

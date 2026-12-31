@@ -8,7 +8,7 @@ Genesis 9's hand bones.
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_hands_synth.py
 No Daz content involved (synth.person_*: the stick person, whose hands have Genesis 9's bones: four
 metacarpals, three segments each, the thumb from the hand).
-- The rig: version 2, the thumbs under ORG-hand, a "DBB finger twist" on the ten first segments.
+- The rig: version 3, the thumbs under ORG-hand, a "DBB finger twist" on the ten first segments.
 - Each hand bone (both hands: the hand, the metacarpals, every segment of the fingers and thumbs) turned by +30 and
   -30 degrees about each of its axes alone, sent as a pose update: the pose goes onto the controls (match_pose) and
   the person shows what its Daz bones show without Rigify's constraints (1e-4 cm, float32 at 1.4 m).
@@ -163,7 +163,7 @@ def main():
         info["added"] = {k: added[k] for k in ("followed", "finger_twist", "daz_limits_off")}
         cons = {pb.name: pb.constraints[rigify_rig.FINGER_TWIST] for pb in rig.pose.bones
                 if rigify_rig.FINGER_TWIST in pb.constraints}
-        checks["rig_version"] = rig.get("dbb_rigify_version") == rigify_rig.RIG_VERSION == 2
+        checks["rig_version"] = rig.get("dbb_rigify_version") == rigify_rig.RIG_VERSION == 3
         checks["thumbs_from_hand"] = all(rig.data.bones["ORG-thumb.01" + s].parent.name == "ORG-hand" + s
                                          for s in (".L", ".R"))
         checks["ten_first_segments"] = added["finger_twist"] == 10 and sorted(cons) == sorted(

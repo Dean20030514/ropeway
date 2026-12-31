@@ -109,10 +109,11 @@ def main():
     limited = importer.limits_state(arm)
     added = rigify_rig.add_rigify(bpy.context, arm)
     rig = bpy.data.objects[added["rig"]]
-    # plan item 17.3: the import put Daz's limits on (a package exported since), Rigify turns them off
-    info["daz_limits"] = [limited, added["daz_limits_off"], importer.limits_state(arm)]
-    checks["rigify_turns_daz_limits_off"] = (limited is True and added["daz_limits_off"] >= 138
-                                             and importer.limits_state(arm) is False)
+    # plan item 17.3: the import put Daz's limits on (a package exported since), Rigify turns them off, but for those of
+    # the 30 finger bones (root plan item 162)
+    info["daz_limits"] = [limited, added["daz_limits_off"], importer.limits_state(arm), importer.limits_state(arm, True)]
+    checks["rigify_turns_daz_limits_off"] = (limited is True and added["daz_limits_off"] >= 108
+                                             and info["daz_limits"][2:] == [False, True])
     switches = [pb for pb in rig.pose.bones if SWITCH in pb]
     info["switches_before"] = {pb.name: pb[SWITCH] for pb in switches}
     t = time.monotonic()

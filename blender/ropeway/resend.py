@@ -634,7 +634,7 @@ class _Rigify:
         Daz bones (`old`, `new`: sent.scales), the controls move and scale by what that takes at rest: right for a
         limb at FK however it is posed; an IK target moves by as much as it does at rest. Returns a summary."""
         rig, control, was = self.rig, self.control, self.was
-        rigify_rig.rebuild(context, rig)
+        rigify_rig.rebuild(context, rig, same_axes=True)  # the controls get their own keys back
         by = {}
         if any(max(abs(a - b) for a, b in zip(old.get(n, (1.0,) * 3), new.get(n, (1.0,) * 3))) > SAME
                for n in set(old) | set(new)):

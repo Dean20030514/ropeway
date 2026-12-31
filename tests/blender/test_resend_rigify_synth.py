@@ -291,7 +291,7 @@ def main():
     checks["one_undo_step"] = moved > RED and back == 0.0 and info["undo"][2][0] < 1e-6
     n = {"arm": arm, "rig": rig}
     real = rigify_rig.rebuild
-    rigify_rig.rebuild = lambda context, daz_rig: {}
+    rigify_rig.rebuild = lambda context, daz_rig, same_axes=False: {}
     try:
         update(v1)
     finally:

@@ -10,6 +10,7 @@ floats (double precision); only finished matrices go to mathutils (single precis
 
 import json
 import math
+import re
 import time
 from collections import Counter, defaultdict
 
@@ -1111,8 +1112,8 @@ def add_limits(rig, rec, names=None):
     each Euler angle as a number, as Daz clamps a channel; the newer one clamps to the nearest limit around the
     circle). Drivers read the bones after it, so correctives see the clamped angle as Daz's do. A bone whose limits
     are gone loses its constraint. Rigify's controls get none. Turned off when the armature's limits are off
-    (`set_limits`). Returns how many bones have limits."""
-    off = limits_state(rig) is False
+    (`set_limits`), the fingers' when theirs are. Returns how many bones have limits."""
+    states = {of: limits_state(rig, of) for of in (True, False)}
     count = 0
     for b in rec["skeleton"]:
         if names is not None and b["name"] not in names:
@@ -1144,15 +1145,30 @@ def add_limits(rig, rec, names=None):
             setattr(c, f"use_limit_{a}", True)
             setattr(c, f"min_{a}", lo / DEG)
             setattr(c, f"max_{a}", hi / DEG)
-        c.mute = off
+        finger = is_finger(b["name"])
+        c.mute = (states[finger] if states[finger] is not None else states[not finger]) is False
         order_constraints(pb, (LIMITS_CONSTRAINT,) if made else ())
         count += 1
     return count
 
 
-def limits_state(rig):
-    """True when the armature's Daz limits are on, False when off, None when it has none."""
-    found = [c for pb in rig.pose.bones for c in pb.constraints if c.name == LIMITS_CONSTRAINT]
+FINGER = re.compile(r"(l_|r_|l|r)(index|mid|ring|pinky|thumb)[123]", re.IGNORECASE)
+
+
+def is_finger(name):
+    """Whether the Daz bone `name` is a segment of a finger or thumb, which with a Rigify rig bends about the axes of Daz's
+    channels: its limits stay on there (`rigify_rig.add_rigify`), those of the other bones do not."""
+    return FINGER.fullmatch(name) is not None
+
+
+def limits_state(rig, fingers=None):
+    """True when the armature's Daz limits are on, False when off, None when it has none: of its fingers with `fingers`
+    true, else of the other bones; None is the armature as a whole, which goes by the other bones when it has both."""
+    if fingers is None:
+        body = limits_state(rig, False)
+        return limits_state(rig, True) if body is None else body
+    found = [c for pb in rig.pose.bones if is_finger(pb.name) is fingers for c in pb.constraints
+             if c.name == LIMITS_CONSTRAINT]
     return None if not found else any(not c.mute for c in found)
 
 
@@ -1197,12 +1213,13 @@ def limits_rig(obj):
     return daz_rig(obj, lambda o: limits_state(o) is not None)
 
 
-def set_limits(rig, on):
-    """Turn the armature's Daz limits on or off (their constraints muted). Returns how many bones have them."""
+def set_limits(rig, on, fingers=True):
+    """Turn the armature's Daz limits on or off (their constraints muted), without `fingers` those of its fingers stay as
+    they are. Returns how many bones it was."""
     n = 0
     for pb in rig.pose.bones:
         c = pb.constraints.get(LIMITS_CONSTRAINT)
-        if c is not None:
+        if c is not None and (fingers or not is_finger(pb.name)):
             c.mute = not on
             n += 1
     return n

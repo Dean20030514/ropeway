@@ -25,9 +25,11 @@ Daz gives it only (`_share_turn`). The Twist bone's axis misses the Bend bone's 
 Daz's elbows, wrists and knees move a little as the limb twists and Rigify's do not: from the upper arm and the thigh
 down the Daz bones take the turn only and keep their own places (user decision 2026-12-29: Daz's pose counts), and a hand
 is off its control by what elbow and wrist move together, up to 0.49 and 0.93 cm at a twist of 90 degrees, a foot by the
-knee's 0.42 (men; women 0.2, 0.43 and 0.03). The limbs' IK bends about Daz's own elbow and knee axes (`_limb_axes`), and
-a leg whose knee rests behind the line from hip to ankle gets a start bend, or IK
-would bend it backwards (`knees_forward`).
+knee's 0.42 (men; women 0.2, 0.43 and 0.03). The limbs' IK bends about Daz's own elbow and knee axes (`_limb_axes`; of
+Genesis 9 the elbows' only: its knees are 3.3 degrees off), and a leg whose knee rests behind the line from hip to ankle
+gets a start bend, or IK would bend it backwards (`knees_forward`). Fingers and thumbs of all of them curl about Daz's
+bend axes when their control is scaled (`_curl_axes`). A rig from before has other axes (RIG_VERSION): made again for an
+update it keeps them, for the keys on its controls.
 
 `transfer_animation` (plan item 10.4) bakes the Daz bones' own keys (an imported Daz animation) onto the controls:
 FK controls frame by frame, the forearm twist controls, the IK controls snapped with Rigify's own IK->FK snap;
@@ -67,9 +69,11 @@ HAND_PARTS = ("palm.", "thumb.", "f_")
 # palm.01 (the index metacarpal), so turning that metacarpal turned the thumb (plan item 17.4; "palm.01" before it)
 THUMB_PARENT = "hand"
 FINGER_TWIST = "DBB finger twist"
-# the rigs add_rigify makes: 2 since plan item 17.4 (thumbs from the hand, the first segments' twist, `finger_twist`);
-# a rig without it was made before and is left as it is
-RIG_VERSION = 2
+# the rigs add_rigify makes ("dbb_rigify_version" on the rig): 2 since plan item 17.4 (thumbs from the hand, the first
+# segments' twist, `finger_twist`; a rig without it was made before and is left as it is), 3 since root plan item 161, when
+# the fingers and Genesis 9's arms got Daz's axes (DAZ_AXES)
+RIG_VERSION = 3
+DAZ_AXES = 3
 POSED = 1e-5  # a bone's own channels further than this (metres, factors) from none are a pose
 # Genesis 9's bone -> the one of Genesis 8, 8.1 and 3 that starts where it does (of a side: without "l_" and "l")
 OLDER = {"spine1": "abdomenLower", "spine2": "abdomenUpper", "spine3": "chestLower", "spine4": "chestUpper",
@@ -226,8 +230,9 @@ def missing_bones(daz_rig):
     return sorted(n for n in names if n not in daz_rig.data.bones)
 
 
-def build_metarig(context, daz_rig, collection):
-    """Rigify's human metarig fitted to the Daz bones of `daz_rig` (same object transform)."""
+def build_metarig(context, daz_rig, collection, version):
+    """Rigify's human metarig fitted to the Daz bones of `daz_rig` (same object transform), with the axes of a rig of
+    `version` (RIG_VERSION)."""
     layout, _ = plan(daz_rig)
     bones = daz_rig.data.bones
     importer.activate(context, daz_rig, "OBJECT")
@@ -287,10 +292,13 @@ def build_metarig(context, daz_rig, collection):
             else:
                 z = t_dir.rotation_difference(tail - head) @ t_z
             eb.align_roll(z)
-        for limb, axis in _limb_axes(daz_rig).items():  # the axis its IK bends about: Daz's own
+        for limb, axis in _limb_axes(daz_rig, version).items():  # the axis its IK bends about: Daz's own
             for name in ("upper_arm", "forearm", "hand") if limb[0] == "upper_arm" else limb[:1] + ("shin",):
                 eb = ebs[name + limb[1]]
                 eb.align_roll((axis if axis.dot(eb.x_axis) >= 0.0 else -axis).cross(eb.y_axis))
+        curls = _curl_axes(daz_rig) if version >= DAZ_AXES else {}
+        for name, axis in curls.items():
+            ebs[name].align_roll(axis.cross(ebs[name].y_axis))
         for name, (_, _, connected) in template.items():
             eb = ebs[name]
             if connected and eb.parent is not None and (eb.head - eb.parent.tail).length < 1e-6:
@@ -301,22 +309,46 @@ def build_metarig(context, daz_rig, collection):
     # poses its four metacarpals one by one, and transfer_animation needs a control for each
     for s in (".L", ".R"):
         meta.pose.bones["palm.01" + s].rigify_parameters.make_extra_control = True
-    for (limb, s) in _limb_axes(daz_rig):
+    for name in curls:
+        if name[:-2].endswith(".01"):  # the finger as one: rolled as above; "automatic" is up to 80 degrees off
+            meta.pose.bones[name].rigify_parameters.primary_rotation_axis = "X"
+    for (limb, s) in _limb_axes(daz_rig, version):
         params = meta.pose.bones[limb + s].rigify_parameters
         params.rotation_axis = "x"  # as rolled above; "automatic" takes the plane the limb rests in, up to 42 degrees off
         params.auto_align_extremity = limb == "thigh"  # the foot and toe rolled as "automatic" rolls them
     return meta
 
 
-def _limb_axes(daz_rig):
-    """(metarig bone, side) -> the axis (armature space) the elbow or the knee of a Genesis 8 or 3 figure bends about in
-    Daz: the X axis of the forearm's Bend bone and of the shin as Blender has them. Empty for Genesis 9, whose limbs
-    keep Rigify's automatic axis."""
-    if not older(daz_rig):
-        return {}
+def _limb_axes(daz_rig, version):
+    """(metarig bone, side) -> the axis (armature space) the elbow or the knee bends about in Daz: the X axis of the
+    forearm (Genesis 8 and 3: its Bend bone) and of the shin as Blender has them. The legs of Genesis 9 keep Rigify's
+    automatic axis, 3.3 degrees off, for the feet; so do its arms in a rig from before DAZ_AXES."""
+    old = older(daz_rig)
+    limbs = (("upper_arm", "forearm"), ("thigh", "shin")) if old else (("upper_arm", "forearm"),) if version >= DAZ_AXES else ()
     bones = daz_rig.data.bones
-    return {(meta, s): bones[p[0] + daz].matrix_local.to_3x3().col[0].normalized()
-            for p, s in SIDES for meta, daz in (("upper_arm", "ForearmBend"), ("thigh", "Shin"))}
+    return {(meta, s): bones[bone_name(p + daz, old)].matrix_local.to_3x3().col[0].normalized()
+            for p, s in SIDES for meta, daz in limbs}
+
+
+def _curl_axes(daz_rig):
+    """Metarig bone -> the axis (armature space) that segment of a finger or thumb curls about in Daz: of its bend channel
+    (fingers Z, thumbs Y), turned so that a positive turn about it goes to the side Daz's limits leave more room on, into
+    the hand. Scaling the finger's control down is such a turn."""
+    out, old = {}, older(daz_rig)
+    for p, s in SIDES:
+        for daz, meta, channel in [(d, m, "z") for d, m in FINGERS] + [("thumb", "thumb", "y")]:
+            for j in (1, 2, 3):
+                name = bone_name(f"{p}{daz}{j}", old)
+                b, limits = daz_rig.data.bones[name], daz_rig.pose.bones[name].constraints.get(importer.LIMITS_CONSTRAINT)
+                frame = b.matrix_local.to_3x3()
+                i, sign = pose.rest_channel_map([float(v) for v in b["dbb_orientation"]], frame)[channel]
+                a = "xyz"[i]
+                if limits is not None and getattr(limits, "use_limit_" + a):
+                    side = getattr(limits, "min_" + a) + getattr(limits, "max_" + a)
+                else:  # as the figures have it
+                    side = sign * (-1.0 if (p == "l_") == (channel == "z") else 1.0)
+                out[f"{meta}.0{j}{s}"] = frame.col[i].normalized() * math.copysign(1.0, side)
+    return out
 
 
 def generate(context, meta):
@@ -561,12 +593,13 @@ def _repeat_channels(daz_rig, rig, name):
 
 
 def knees_forward(context, daz_rig, rig):
-    """Make the IK limbs of a Genesis 8 or 3 figure bend the way Daz's do. Rigify puts the pole control where the elbow
-    or the knee rests off the line through the limb: up to 42 degrees beside the axis the limb bends about, and behind
-    the knee of the male figures, which rests 0.1 cm behind that line. The pole goes in front of the axis (the elbow's
-    side is the one it rests on), and a knee that rests bent less than KNEE_BENT forwards gets a start bend, a Limit
-    Rotation before its IK: Blender's solver bends a chain the way it starts. Returns the legs that got one."""
-    axes = _limb_axes(daz_rig)
+    """Make the IK limbs that bend about Daz's axes (`_limb_axes`) bend the way Daz's do. Rigify puts the pole
+    control where the elbow or the knee rests off the line through the limb: up to 42 degrees beside the axis the
+    limb bends about, and behind the knee of the male figures, which rests 0.1 cm behind that line. The pole goes in
+    front of the axis (the elbow's side is the one it rests on), and a knee that rests bent less than KNEE_BENT
+    forwards gets a start bend, a Limit Rotation before its IK: Blender's solver bends a chain the way it starts.
+    Returns the legs that got one."""
+    axes = _limb_axes(daz_rig, rig["dbb_rigify_version"])
     if not axes:
         return []
     bones, to_rig = daz_rig.data.bones, (rig.matrix_world.inverted() @ daz_rig.matrix_world).to_3x3()
@@ -701,7 +734,9 @@ def _place(rig, daz_rig, meta):
 def add_rigify(context, daz_rig):
     """Metarig, generated rig and constraints for an imported Genesis armature (Rigify enabled first when off).
     The Daz bones' limits are turned off (plan item 17.3): Rigify's controls have none, and a Daz bone held at its limit
-    would leave the mesh behind the control that poses it (the sidebar turns them on again). The rig's thumbs hang from
+    would leave the mesh behind the control that poses it (the sidebar turns them on again). Those of the fingers and
+    thumbs stay (root plan item 162): their controls bend them about Daz's own axes (`_curl_axes`), so what a limit takes
+    off is all on one channel, and a hand slider of the figure stops where it does in Daz. The rig's thumbs hang from
     the hand and its fingers' first segments keep their controls' twist (plan item 17.4, `finger_twist`; the rig's
     "dbb_rigify_version" is RIG_VERSION). Returns a summary dict; "rigify_enabled" says this call enabled Rigify,
     "daz_limits_off" how many bones had their limits turned off, "finger_twist" how many segments got the twist,
@@ -713,7 +748,7 @@ def add_rigify(context, daz_rig):
         raise RigifyError("; ".join(problems))
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
     with _in_place_of_deleted(daz_rig):
-        meta = build_metarig(context, daz_rig, collection)
+        meta = build_metarig(context, daz_rig, collection, RIG_VERSION)
         rig = generate(context, meta)
     _place(rig, daz_rig, meta)
     switches = stretch_off(rig)
@@ -721,7 +756,7 @@ def add_rigify(context, daz_rig):
     rig["dbb_rigify_version"] = RIG_VERSION
     knees = knees_forward(context, daz_rig, rig)
     count = attach(context, daz_rig, rig)
-    limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
+    limits_off = importer.set_limits(daz_rig, False, fingers=False) if importer.limits_state(daz_rig) else 0
     shapes_locked = importer.lock_shapes(daz_rig, rig.name)  # plan item 21.1; 21.2 rebuilds the rig instead
     for fc in _asleep(daz_rig, native_curves(daz_rig)):
         fc.mute = False
@@ -870,7 +905,8 @@ def _put_basis(pb, m, halves=None):
 
 def bake_to_daz(context, daz_rig):
     """Put the pose the Rigify rig of `daz_rig` gives the Daz bones it moves onto those bones' own channels (plan item
-    21.2b), without what the sliders add after it (as they add it after the bones' own pose): keyed at every frame of
+    21.2b), without what the sliders add after it (as they add it after the bones' own pose) and before any limit, which
+    holds the two together: keyed at every frame of
     the Rigify rig's action, or set at the current frame when it has none. Their own F-curves (an imported Daz
     animation the Rigify rig took over, `transfer_animation`) are replaced, their action first kept as it was under
     another name (fake user); with no action on the Rigify rig they are muted instead, so the pose set shows.
@@ -890,7 +926,7 @@ def bake_to_daz(context, daz_rig):
     scene = context.scene
     frame_was = (scene.frame_current, scene.frame_subframe)
     sliders = [c for pb in daz_rig.pose.bones for c in pb.constraints
-               if c.name.startswith(importer.SLIDER_CONSTRAINT) and not c.mute]
+               if c.name.startswith((importer.SLIDER_CONSTRAINT, importer.LIMITS_CONSTRAINT)) and not c.mute]
     meshes = [o for o in context.view_layer.objects if o.type == "MESH" and not o.hide_viewport and any(
         md.type == "ARMATURE" and md.object is daz_rig for md in o.modifiers)]
     taken = []
@@ -946,15 +982,17 @@ def bake_to_daz(context, daz_rig):
     return out
 
 
-def rebuild(context, daz_rig):
+def rebuild(context, daz_rig, same_axes=False):
     """Generate the Rigify rig of `daz_rig` again in place (the same object; Rigify removes its bones and clears its
     animation) from a new metarig fitted to the Daz bones as they rest now, then do what `add_rigify` does after
     generating (plan item 21.2b). The old metarig goes, its widget collection kept; the rig's actions are kept (fake
-    user). The Daz bones' pose and animation go onto the new controls with `transfer_animation` or `match_pose`.
+    user). The Daz bones' pose and animation go onto the new controls with `transfer_animation` or `match_pose`; when the
+    controls get their own back instead, `same_axes`: a rig from before DAZ_AXES keeps the axes it has.
     Returns a summary: "rig", "metarig", "followed", "rigify_enabled", "kept_actions"."""
     rig = control_rig(daz_rig)
     if rig is None:
         raise RigifyError(f"{daz_rig.name} has no Rigify control rig")
+    version = min(RIG_VERSION, max(2, int(rig.get("dbb_rigify_version", 0)))) if same_axes else RIG_VERSION
     enabled = ensure_rigify()
     old = metarig_of(rig)
     widgets = getattr(old.data, "rigify_widgets_collection", None) if old is not None else None
@@ -975,7 +1013,7 @@ def rebuild(context, daz_rig):
         bpy.data.objects.remove(old)
         if data.users == 0:
             bpy.data.armatures.remove(data)
-    meta = build_metarig(context, daz_rig, collection)
+    meta = build_metarig(context, daz_rig, collection, version)
     meta.data.rigify_target_rig = rig
     if widgets is not None:
         meta.data.rigify_widgets_collection = widgets
@@ -983,7 +1021,7 @@ def rebuild(context, daz_rig):
     _place(rig, daz_rig, meta)
     stretch_off(rig)
     finger_twist(rig)
-    rig["dbb_rigify_version"] = RIG_VERSION
+    rig["dbb_rigify_version"] = version
     knees_forward(context, daz_rig, rig)
     count = attach(context, daz_rig, rig)
     meta.hide_set(True)
@@ -1430,10 +1468,11 @@ class _Matcher:
                                  for k in ("ctrl_bones", "tail_bones", "extra_ctrls")
                                  for b in json.loads(p.get(k) or "[]") if b in rig.pose.bones}.values())
         self.switch_was = {pb.name: pb[SWITCH] for pb in self.switches}
-        # the Rigify and slider constraints of the Daz bones, off while their own pose is read: Rigify's pose takes
-        # the place of it, and the sliders' parts come after it as they come after the keys
+        # the Rigify and slider constraints of the Daz bones and their limits, off while their own pose is read: Rigify's
+        # pose takes the place of it, and the sliders' parts and the limits come after it as they come after the keys
         self.daz_cons = [c for pb in daz_rig.pose.bones for c in pb.constraints
-                         if c.name.startswith((CONSTRAINT, importer.SLIDER_CONSTRAINT)) and not c.mute]
+                         if c.name.startswith((CONSTRAINT, importer.SLIDER_CONSTRAINT, importer.LIMITS_CONSTRAINT))
+                         and not c.mute]
         # meshes the armature deforms need no evaluating while matching
         self.meshes = [o for o in context.view_layer.objects if o.type == "MESH" and not o.hide_viewport and any(
             md.type == "ARMATURE" and md.object is daz_rig for md in o.modifiers)]
@@ -1462,7 +1501,7 @@ class _Matcher:
 
     @contextlib.contextmanager
     def own_pose(self):
-        """The Daz bones' Rigify and slider constraints muted: what `wanted` reads is their own pose."""
+        """The Daz bones' Rigify and slider constraints and limits muted: what `wanted` reads is their own pose."""
         for c in self.daz_cons:
             c.mute = True
         try:

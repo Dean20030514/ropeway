@@ -854,8 +854,19 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   they move first, then correct by what is left.
 - Genesis 9's elbow rests bent 13.6 degrees in a plane 23.3 degrees beside the axis its forearm bends about in Daz, the
   knee 1.9 and 3.3 degrees. Rigify's automatic axis is that plane's, so at IK a forearm bent 45 degrees leaves the upper
-  arm twisted by 19.3 degrees and the skin 1.11 cm off, with elbow and hand in place. A trial with `_limb_axes` giving Daz's
-  axes for Genesis 9 too: 0.0012 cm, at rest 0.0003 (root plan item 153, a candidate).
+  arm twisted by 19.3 degrees and the skin 1.11 cm off, with elbow and hand in place (item 153); straighter it was worse,
+  2.8 cm at 10 degrees the other way, and with the pole on 5.8 cm at 90. Since root plan item 161 `_limb_axes` gives its
+  arms Daz's axis too: up to 0.0038 cm from 135 to -10 degrees, 0.008 with the pole. Its legs keep the automatic axis.
+- Genesis 8.1, 8 and 3 at IK: arms up to 0.026 cm off to 90 degrees and 0.08 at 135; with the pole 0.08 and 0.18-0.21. The
+  pole sets the upper arm's X axis square to the plane of the three joints, and Daz's elbow axis is not quite that.
+- Rigify's `super_finger` bends segments 2 and 3 with the Y scale of the master control, about `primary_rotation_axis`;
+  the master's own turn about its X bends the first. "automatic" takes the axis from the bend at rest, which these
+  fingers barely have: 39-67 degrees beside Daz's at the index, 76-80 at the pinky, 79-84 at worst. Since item 161 the
+  metarig's fingers are rolled so that X is Daz's bend channel (z of fingers, y of thumbs, the side with the wider limit)
+  and the parameter is "X": within 0.54 degrees on Genesis 9, 0.70 on the others, all curling into the hand.
+- With Daz's limits left on the finger bones (item 162) the skin stays within 0.028 cm of the control to scale 0.7; the
+  limits hold it back from 0.6 on (0.6 cm there, 1.9 at 0.5). `rigify_rig.bake_to_daz` and `_Matcher.own_pose` mute them
+  while they read.
 - A figure moved 100 m and turned 90 degrees by its armature, hip or Rigify rig changes its shape by up to 0.013 cm, a
   mesh of the same vertices on one bone by 0.0014: single precision, added up along the chain of bones (item 153).
 - Rigify's own IK->FK snap (`pose.rigify_limb_ik2fk`) on Daz animation: arms 2–3.5 cm off, legs 26–52 cm when the

@@ -1610,7 +1610,8 @@ class DBB_OT_toggle_limits(bpy.types.Operator):
 
     def execute(self, context):
         rig = importer.limits_rig(context.active_object)
-        importer.set_limits(rig, not importer.limits_state(rig))
+        on = not importer.limits_state(rig)
+        importer.set_limits(rig, on, fingers=on or rigify_rig.control_rig(rig) is None)  # add_rigify leaves those on
         rig.update_tag()
         return {"FINISHED"}
 

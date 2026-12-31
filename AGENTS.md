@@ -121,9 +121,9 @@ a compaction, which drops it. In all four files paths are from the repository ro
   changes files or an index with work in them that is not yours. Work and commit on `main`.
 - Two sessions here split by plan item, not by folder. Tell the other one before you change a file its item touches, and
   before heavy work.
-- A finished plan item leaves `plan.md` in the commit that finishes it: an entry in the index of `history.md` (number,
-  date, commit, where the facts are now), its whole text in `docs/ai/agents/archive/plan-<N>.md`, the user's answers in
-  `history.md` under the next letter.
+- A finished plan item leaves `plan.md` in the commit that finishes it: an entry in the index of `history.md` (number
+  and outcome, and where the facts are now), its whole text in `docs/ai/agents/archive/plan-<N>.md` with the date in the
+  title, the user's answers in `history.md` under the next letter. `git log --grep "item <N>"` finds the commit.
 - No line of a document is longer than 500 characters: Claude Code's Grep leaves longer ones out. `xtask/src/docs.rs`
   checks that, and that every file, plan item and answer a document or a comment names is there.
 - The users' guides are `docs/安装与使用.md` (how to start, what to do when something fails) and `docs/参考.md` (every

@@ -613,8 +613,6 @@ MESSAGES = {
         "{0} 已经有形态键 {1}；请给 Basis 上的雕刻换个名字",
     "Give the sculpt on the Basis a name": "请给 Basis 上的雕刻起个名字",
     "{}: what was sculpted on the Basis is the shape key {} now": "{0}：Basis 上的雕刻现在是形态键 {1}",
-    "{}: what is sculpted on its Basis is not sent (Send to Daz in Blender's sidebar sends it as a shape key)":
-        "{0}：直接雕在 Basis 上的改动没有发送（用 Blender 侧栏的“发送到 DAZ”会把它作为形态键送出）",
     "shape key {} does not move any vertex: sculpt on it or pick another one":
         "形态键 {0} 没有移动任何顶点：请在它上面雕刻，或者换一个",
     "{} is already a Daz morph of {}; rename the shape key": "{1} 已经有叫 {0} 的 DAZ 形变；请给形态键改名",

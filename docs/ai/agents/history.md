@@ -8,10 +8,11 @@
 
 | 要找的 | 搜什么 |
 |---|---|
-| 一个规划项 | 在本文件搜 `第 104 项**`、`mcp 22**`、`Ferry 21.2**`（两个星号去掉重名的引用），得到日期、提交、现在在哪和归档文件 |
+| 一个规划项 | 在本文件搜 `第 104 项**`、`mcp 22**`、`Ferry 21.2**`（两个星号去掉重名的引用），得到结果、现在在哪和归档文件 |
 | 用户的一条答复 | 在本文件搜 `已答复 AQ：`、`mcp 已答复 K：`、`Ferry 已答复 29：` |
 | 一项的细节、数字、当时的命令 | 读它的归档文件：`archive/plan-104.md`、`archive/mcp-22.md`、`archive/ferry-21.md` |
 | 一个词出现在哪一项 | 在 `docs/ai/agents/archive` 里搜 |
+| 一项的日期和提交 | 第 120 项起：日期在归档文件的标题里，提交用 `git log --oneline --grep "item 124"` 找（搜到几个时，看哪个写着这一项）。更早的、mcp 和 Ferry 的，大多写在条目里 |
 | 一项的代码 | `git show <提交>`；文件挪过位置，用 `git log --follow -- <路径>` |
 
 编号有三套，各管各的：
@@ -26,12 +27,12 @@
 - 代码里的 `history.md "已答复" N` 都是 Ferry 已答复 N。归档里的“见‘已答复’第 N 条”指它自己那一套的。
 - 一项分成几个子项时（`Ferry 8.2`、`mcp 5a`），原文在上一级的文件里，在文件里再搜 `8.2`。
 - 归档里的产品名和路径是当时的：Ferry 就是 DazBlenderBridge（互传），DazBlenderMCP 是 AI 助手；`mcp\`、`bridge\` 是第 73 项之前的两个子目录（文件后来去了哪里：`git log --follow`，或看提交 `14999d4`）；“本文件”“本规划”“本仓库”指当时那一份。旧名 → 新名的表在 `archive/plan-66.md`。
-- 不属于某一项的：各轮的来由和引言在 `archive/rounds-plan.md`、`archive/rounds-mcp.md`、`archive/rounds-ferry.md`；用户真实环境里装过的构建在 `archive/real-setup.md`；当时本机的程序和素材库（旧的“现状”）在 `archive/machine.md`；当时没选的候选和拆分时从旧状态里留下的几条在 `archive/kept-notes.md`；调研的归档以 `research-` 开头，索引在 [`docs/调研.md`](../../调研.md)。
-- 新做完一项时：在下面的索引加一条，原文从 `plan.md` 挪进 `archive/plan-N.md`，用户的答复加进“用户的答复”。一行不超过 500 个字符：Claude Code 的 Grep 不显示更长的行。
+- 不属于某一项的：各轮的来由和引言在 `archive/rounds-plan.md`、`archive/rounds-mcp.md`、`archive/rounds-ferry.md`；用户真实环境里装过的构建在 `archive/real-setup.md`；当时本机的程序和素材库（旧的“现状”）在 `archive/machine.md`；当时没选的候选和拆分时从旧状态里留下的几条在 `archive/kept-notes.md`；从现行文档里挪出来的旧情况（旧提交里的路径、装过的 Blender、DazScriptServer 等）在 `archive/old-state.md`；调研的归档以 `research-` 开头，索引在 [`docs/调研.md`](../../调研.md)。
+- 新做完一项时：在下面的索引加一条（编号和结果，不写日期和提交），原文从 `plan.md` 挪进 `archive/plan-N.md`，标题里写完成日期，用户的答复加进“用户的答复”。一行不超过 500 个字符：Claude Code 的 Grep 不显示更长的行。
 
 ## 索引：每个做完的规划项
 
-每条：编号、名称（日期，提交），量到的或值得知道的结果，“现在”是今天写着这件事的地方，最后是原文所在的归档文件。
+每条：编号、名称，量到的或值得知道的结果，“现在”是今天写着这件事的地方（不是每条都有），最后是原文所在的归档文件。第 119 项及以前的、mcp 和 Ferry 的，大多在名称或子项后面还写着日期和提交。
 
 ### 共用（第一部分：合成一个仓库和一个产品，第 55 项起）
 
@@ -106,16 +107,16 @@
 - **第 117 项** 带 Rigify 控制骨架的人物：第二次搬动画、删掉再加、改名和复制、改缩放都对（2026-12-29，`6e1ac3b`）。控制骨架和人物顺着约束互找，只在场景里的才算。现在：`blender/ropeway/rig_pair.py`、`rigify_rig.py`。全文 `archive/plan-117.md`
 - **第 118 项** DAZ 没开或场景不对时，Blender 发来的包不丢，由 Load from Blender 再给；同名人物不覆盖、不认错（2026-12-29，`01e7330`；并入审5）。现在：`spec/MAILBOX.md` M14、M19、M20，`blender/ropeway/daz.py`，`daz/scripts/dbb_link.js`。全文 `archive/plan-118.md`
 - **第 119 项** 导出给 Unity、Unreal：场景一定复原，文件和看到的一样，带不出去的都点名（2026-12-29，`09dd85d`；审7）。形态键在文件里从 0 开始（以前是 100%）。现在：`spec/ENGINE.md`、`blender/ropeway/engine.py`、`engine_textures.py`、`measure.py`。全文 `archive/plan-119.md`
-- **第 120 项** 删掉从 Ferry、DazBlenderMCP 换过来的代码：安装程序不再找旧产品，环境变量只剩一个名字，`accept install` 只剩 fresh、window；净删约 1,100 行全文 `archive/plan-120.md`
-- **第 121 项** AI 存姿势、挂到手上：写明是哪个人物，PowerPose 的表情不再丢，可以不带表情，旧文件先挪开再换；锁着、限着的道具不再悄悄跳开；从一只手直接换到另一只手留在原地全文 `archive/plan-121.md`
-- **第 122 项** 一个勾出图像 DAZ：灯光、相机、环境、曝光和正在看的视角一起带；第一次发到新建的 Blender 文件时藏起自带的方块、灯和相机；渲染引擎不是 Cycles 时给一个按钮全文 `archive/plan-122.md`
-- **第 123 项** Blender 侧栏重新排过：发送、连接状态在最上面，面部捕捉单独一个面板；消息分成警告和说明，能展开、能关掉；手动导入和一键发送同一条规则；菜单和提示换成看得懂的话全文 `archive/plan-123.md`
-- **第 124 项** 安装程序把发布包里的文件留在自己旁边：以后换 Blender 版本、补装某一步都不用再找下载的包全文 `archive/plan-124.md`
-- **第 125 项** 同一个人物送了两次时问要不要更新原来那个；发送时的选择记在人物身上；人物摆着姿势也能一键发送衣服全文 `archive/plan-125.md`
-- **第 126 项** 检查从 68 秒降到 46 秒，删掉再也跑不了的验收步骤和没人调用的函数，补“改了哪个工具、跑哪项验收”的表全文 `archive/plan-126.md`
+- **第 120 项** 删掉从 Ferry、DazBlenderMCP 换过来的代码：安装程序不再找旧产品，环境变量只剩一个名字，`accept install` 只剩 fresh、window；净删约 1,100 行。全文 `archive/plan-120.md`
+- **第 121 项** AI 存姿势、挂到手上：写明是哪个人物，PowerPose 的表情不再丢，可以不带表情，旧文件先挪开再换；锁着、限着的道具不再悄悄跳开；从一只手直接换到另一只手留在原地。全文 `archive/plan-121.md`
+- **第 122 项** 一个勾出图像 DAZ：灯光、相机、环境、曝光和正在看的视角一起带；第一次发到新建的 Blender 文件时藏起自带的方块、灯和相机；渲染引擎不是 Cycles 时给一个按钮。全文 `archive/plan-122.md`
+- **第 123 项** Blender 侧栏重新排过：发送、连接状态在最上面，面部捕捉单独一个面板；消息分成警告和说明，能展开、能关掉；手动导入和一键发送同一条规则；菜单和提示换成看得懂的话。全文 `archive/plan-123.md`
+- **第 124 项** 安装程序把发布包里的文件留在自己旁边：以后换 Blender 版本、补装某一步都不用再找下载的包。全文 `archive/plan-124.md`
+- **第 125 项** 同一个人物送了两次时问要不要更新原来那个；发送时的选择记在人物身上；人物摆着姿势也能一键发送衣服。全文 `archive/plan-125.md`
+- **第 126 项** 检查从 68 秒降到 46 秒，删掉再也跑不了的验收步骤和没人调用的函数，补“改了哪个工具、跑哪项验收”的表。全文 `archive/plan-126.md`
 - **第 127 项** 给 agent 看的文档瘦身（2026-12-29；文2）：做完的项一项一个文件放进 `archive/`，每行不超过 500 个字符，出处能不能找到由 `xtask/src/docs.rs` 的测试看着。全文 `archive/plan-127.md`
-- **第 128 项** 删掉没有文件再提到的 103 次隔离 DAZ 测试输出（5.1 GB），`target\debug` 没有动全文 `archive/plan-128.md`
-- **第 129 项** 说明书分成两份：《安装与使用》（上手，17 KB）和《参考》（细节，93 KB）；测试核对「」里的名字全文 `archive/plan-129.md`
+- **第 128 项** 删掉没有文件再提到的 103 次隔离 DAZ 测试输出（5.1 GB），`target\debug` 没有动。全文 `archive/plan-128.md`
+- **第 129 项** 说明书分成两份：《安装与使用》（上手，17 KB）和《参考》（细节，93 KB）；测试核对「」里的名字。全文 `archive/plan-129.md`
 - **第 130 项** 旧版导入的人物用一句话拒绝（`importer.OLDER`），为它留的兼容代码删掉；`accept blender 11-claude` 删掉。全文 `archive/plan-130.md`
 - **第 131 项** 每个包各在自己的文件夹里（`link.free_folder`，规则 M20），`Load from Blender` 一次全部载入；内容库里别人的同名文件不覆盖（`ropeway_owner`，`FORMAT.md` "Names in the content library"）；衣服再发一次换掉旧的。全文 `archive/plan-131.md`
 - **第 132 项** 发回 DAZ 的形变、姿势、相机、凹多边形和 Blender 里看到的一样；形变的滑块范围跟着换；整个人物挪过，只送姿势时也跟着挪。全文 `archive/plan-132.md`
@@ -150,6 +151,7 @@
 - **第 161 项** Rigify 骨架照 DAZ 的轴弯：Genesis 9 的手肘从差 1.1 cm 到 0.004 cm，各代手指离 DAZ 的轴 0.7° 以内；以前加的骨架不变。改了用户 2026-12-07 的“自转按 Rigify 的铰链”和第 106 项的“Genesis 9 不动”。现在：`accuracy.md`“手肘和手指的轴”。全文 `archive/plan-161.md`
 - **第 162 项** 加了 Rigify 以后手指停在 DAZ 的限位，其余骨头的照旧关。现在：`importer.set_limits`、《参考》7.1。全文 `archive/plan-162.md`
 - **第 163 项** 开发测试更快：整套 Blender 测试从 420–490 秒降到 348 秒；`accept` 只组装一次扩展，跑验收时改 Rust 源码不再互相影响。现在：`acceptance-transfer.md`。全文 `archive/plan-163.md`
+- **第 164 项** 说明书、README 写明还没有发布、只有源码，以及不装 DAZ SDK 能编出哪些；11 处过时说法改对，约 50 行旧情况挪进 `archive/old-state.md`。全文 `archive/plan-164.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`
@@ -329,7 +331,7 @@
 - **Ferry 33** 登记 `motion` 公共接口（2026-12-17，`d5c8de4`）。全文 `archive/ferry-33.md`
 - **Ferry 34** DAZ Script 的重复合成一份（2026-12-18，`887a7ad`、`332ba55`；Ferry 已答复 55）。现在：`daz/scripts/dbb_util.js`。全文 `archive/ferry-34.md`
 - **Ferry 35** 套用动作的脚步锁定，全文 `archive/ferry-35.md`：
-  - **Ferry 35.0** 量脚步滑动（2026-12-23，`dd08a85`）：最差 2.16 cm。现在：`tests/blender/test_foot_slide.py`
+  - **Ferry 35.0** 量脚步滑动（2026-12-23，`dd08a85`）：最差 2.16 cm。现在：`tests/blender/check_foot_slide.py`
   - **Ferry 35.1** 脚步锁定的草稿：搁着，在 `plan.md` 的“搁着的”表里
 - **Ferry 36** 导入时无符号属性用 `'I'`（2026-12-17，`3b921db`）：没变快，代码撤回，格式表用进了 29.2。全文 `archive/ferry-36.md`
 - **Ferry 37** 并入 DazBlenderMCP：按第 55–58、66–74 项做。`archive/ferry-37.md`
@@ -1439,7 +1441,7 @@ DAZ 导出控件和形变阶段提速（2026-12-08，用户在对话里选“好
 
 ## 已知局限
 
-这里按功能列出各项做完时留下、现在仍成立的局限和没测过的情形，每条后面是写着原话和数字的归档文件。给用户看的那份在使用说明的“已知局限”一节（搜 `已知局限`），量到的平台行为在 `platform-facts.md`。归档里还有当时的局限后来已经解决的，以这里和规格为准。
+这里按功能列出各项做完时留下、现在仍成立的局限和没测过的情形，每条后面是写着原话和数字的归档文件。给用户看的那份在《参考》7.1 节（`docs/参考.md`，搜 `已知局限`），量到的平台行为在 `platform-facts.md`。归档里还有当时的局限后来已经解决的，以这里和规格为准。
 
 **滑块、身材、表情**
 
@@ -1477,7 +1479,7 @@ DAZ 导出控件和形变阶段提速（2026-12-08，用户在对话里选“好
 - 衣服推出皮肤只推点：细分后落在两点之间的面仍可能碰到皮肤；带模拟结果的、碰撞对象没一起发送的不推：`archive/plan-85.md`
 - 裙子在腿抬得很高时平滑推不出来，用户接受（Ferry 已答复 29）：`archive/ferry-20.md`
 - Transfer Utility 之后肚脐附近差约 0.16 cm；投影模板只实测过人物本身和 G9 Dress Loose：`archive/ferry-8.md`（8.4）
-- 载入衣服不能撤销，撤销后贴合的衣服留在场景里（用户接受）：`archive/ferry-8.md`、`archive/mcp-5.md`（5b）
+- 没有存进内容库的衣服，或存的文件夹没有登记在 DAZ 里时，撤销后贴合的衣服留在场景里（用户接受）；存进内容库的可以撤销：`archive/ferry-8.md`、`archive/mcp-5.md`（5b）、`archive/plan-131.md`
 - 外壳里 push 修正器做的描边不导出，只提示；HD 形状只核对过多级精度最高的一级：`archive/ferry-8.md`
 - 烘焙只烘选中的角色网格，不烘 Geograft 和跟随物体；只写置换贴图，不写法线贴图：`archive/ferry-8.md`（8.3）
 - 用户自己的形变放在分组 `/Morphs/DazBlenderBridge`、URI 又不是 `.dsf` 时，会被当成 Ropeway 送的：`archive/ferry-39.md`
@@ -1511,7 +1513,7 @@ DAZ 导出控件和形变阶段提速（2026-12-08，用户在对话里选“好
 
 **没测过的平台**
 
-- Linux 的 `.abi3.so` 没在本机编过，CI 一次也没跑过（没有 Git remote）；Smart App Control 开着时没测：`archive/ferry-29.md`、`archive/ferry-28.md`
+- Linux 的 `.abi3.so` 没在本机编过，CI 一次也没跑过（2026-12-30 起有公开的远端，Actions 关着）；Smart App Control 开着时没测：`archive/ferry-29.md`、`archive/ferry-28.md`
 
 ## 合并之前的历史（2026-12-25 从根 `AGENTS.md` 挪来）
 

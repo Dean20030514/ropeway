@@ -10,17 +10,15 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 | What | Command | Exit code |
 |---|---|---|
 | Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py or folder>... [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
-| Daz, isolated instance | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
+| Daz, isolated instance | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check>] [--then-timeout <s>] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 
 The commands for each plan item's acceptance, the probes and the tests on generated data are in
 `acceptance-transfer.md` (Ferry's plan items) and `acceptance-ai.md` (mcp's).
 
 - `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets the mailbox to a temporary folder
-  (`ROPEWAY_MAILBOX`): Export to
-  Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
-  requests in the user's shared mailbox (then `%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the
-  same day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
+  (`ROPEWAY_MAILBOX`), because Export to Daz sends by default; `tests/blender/test_link_synth.py` fails when the default
+  mailbox is the shared one.
 - `daz-run` (options of `ai` only: `--prompts`, `--no-listen`, `--repo-scripts`,
   `--transfer-scripts`) copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `--job` file's fields). The script finds that folder with
@@ -30,7 +28,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   `require(<run folder> + "/harness.js")`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
   profile files and removes the instance folder and key (`--keep` leaves them). `summary.json` records all of it.
 - `--then-check <check>` runs `cargo xtask accept daz-check <check> <run folder>` after `done.json`, while Daz is still
-  open and idle (at most 120 s; output in `then.txt`). The checks are Rust, `xtask\src\accept\transfer\`
+  open and idle (at most 120 s for `transfer`, 300 s for `ai`, or `--then-timeout`; output in `then.txt`). The checks are Rust, `xtask\src\accept\transfer\`
   (root plan item 68.3); `cargo xtask accept` lists them.
 - `daz-run` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
 - A run of `probe_api.dsa` takes about 25 s of script time (Genesis 9 loads in 9 to 13 s); the whole round about 40 s.
@@ -93,11 +91,9 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 
 ## Blender
 
-- Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.6 LTS since 2026-12-16 and
-  5.3.1 since 2026-12-08, both with Python 3.13.13; earlier rounds ran 5.2.3 or 5.2.5 and 5.3.0). 5.2 is unpacked from
-  the official zip (no MSI record; the 5.2.5 backup `Blender 5.2.5-old` was removed on 2026-12-17 with the user's
-  approval, and `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has
-  profiles for 5.2 and 5.3 (both have the Ropeway extension 0.5.0 since 2026-12-24, plan item 74).
+- Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.6 LTS and 5.3.1, both with
+  Python 3.13.13; 5.2 unpacked from the official zip, 5.3 the MSI). The user has profiles for both, with the Ropeway
+  extension 0.5.0. Earlier versions: `archive/old-state.md`.
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
 - The extension under test: `cargo xtask blender-run` assembles `blender/ropeway` (at the repository root) plus the compiled module

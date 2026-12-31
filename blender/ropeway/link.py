@@ -339,7 +339,7 @@ def parts(result):
                      | {("camera", c.get("owner") or c["id"], c["animated"]) for c in result.get("cameras", ())})
 
 
-def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, marks=None, parts=frozenset()):
+def send_to_daz(root, manifest, claim_wait_s=mailbox.CLAIM_WAIT_S, marks=None, parts=frozenset()):
     """Ask Daz Studio to load the package at `manifest`. Returns (state, text) for the user, at once: "pending" (no Daz
     listens: it is set aside for Load from Blender, rule M20) or "waiting".
 
@@ -349,7 +349,7 @@ def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S,
     noted as being in Daz (sent.marks before and after it), which goes back when Daz does not get it. An earlier package
     all of whose `parts` are in this one waits no longer.
     """
-    request = mailbox.send_request(root, "daz", manifest, sender(), options)
+    request = mailbox.send_request(root, "daz", manifest, sender())
     rid, manifest = request["id"], request["manifest"]
     marks = [marks] if marks else []
     for old, w in list(_waits.items()):

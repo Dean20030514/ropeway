@@ -5,7 +5,9 @@ DAZ Studio 6 和 Blender 5.2+ 之间的索道，一个发布包，两样用处�
 - **互传**：来回传人物、形变、姿势、动画、相机和灯光；两个程序都开着时，一键就能送到对面。
 - **AI 助手**：让 Claude Code、Claude 桌面版、Codex、Cursor、dsh 等支持 MCP 的客户端操作 DAZ Studio 和 Blender。
 
-> **English:** Ropeway for Daz Studio and Blender: move figures, morphs, poses, animation, cameras and lights between Daz Studio 6.26+ and Blender 5.2+, and let AI assistants operate both over MCP (two servers, `daz` and `blender`, through a local mailbox, without DazScriptServer). Windows only. To install, unblock and unzip `Ropeway-<version>.zip`, close Daz Studio and Blender, and double-click `ropeway.exe`. The documentation is in Chinese.
+> **English:** Ropeway for Daz Studio and Blender: move figures, morphs, poses, animation, cameras and lights between Daz Studio 6.26+ and Blender 5.2+, and let AI assistants operate both over MCP (two servers, `daz` and `blender`, through a local mailbox, without DazScriptServer). Windows only. The documentation is in Chinese.
+>
+> **No release yet: source only, there is nothing to download and install.** Once there is one: unblock and unzip `Ropeway-<version>.zip`, close Daz Studio and Blender, and double-click `ropeway.exe`. What can be built without the Daz Studio SDK is under [开发](#开发).
 
 > DAZ Studio 是 DAZ 3D 的商标，Blender 是 Blender 基金会的商标。Ropeway 是独立项目，与它们没有关系。
 
@@ -18,13 +20,15 @@ DAZ Studio 6 和 Blender 5.2+ 之间的索道，一个发布包，两样用处�
 
 ## 安装、使用和卸载
 
+**还没有发布，现在只有源码**，下面说的 zip 还下载不到；自己能编出什么见[开发](#开发)一节。
+
 解除 `Ropeway-<版本>.zip` 的锁定再解压，关掉 DAZ Studio 和 Blender，双击 `ropeway.exe`：直接按回车全装，选 2 只装互传，选 3 检查哪里不对，选 4 卸载。怎么装、怎么开始、出了问题怎么办，见[《安装与使用》](docs/安装与使用.md)；每个选项的细节、已知局限和手动安装见[《参考》](docs/参考.md)。两份发布包里都有。
 
 DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码签名：Windows 11 的 Smart App Control（智能应用控制）开着时会拦下它们，见《安装与使用》5.1 节。
 
 ## 互传
 
-Genesis 9、8.1、8、3 的男女人物都支持，个别功能在 8 和 3 上差一些，见[《参考》](docs/参考.md) 7.3 节；Genesis 2 和更早的没有试过。
+Genesis 9、8.1、8、3 的男女人物都支持，个别功能在 8 和 3 上差一些，见[《参考》](docs/参考.md) 7.3 节；Genesis 2 和更早的、Genesis 以外的都没有试过。
 
 **DAZ → Blender**（DAZ 里 `File > Send To > Send to Blender...`）
 
@@ -88,6 +92,8 @@ cargo xtask check
 | `cargo xtask build-blender-ext --zip` | 组装 Blender 扩展，用 Blender 5.3 校验、试装到临时配置并打包到 `dist/`。 |
 | `cargo xtask build-release` | 生成发布包到 `release/`（先编好 DAZ 端插件）。 |
 | `cargo xtask claude-code-check` | 用 Claude Code 端到端试一次（会用掉一点 Claude 额度；只用临时配置）。 |
+
+没有 DS6 SDK（要用你自己的 DAZ 账号下载）也能编出互传用的两样：`cargo xtask build-blender-ext --zip` 打包的 Blender 扩展（要装着 Blender 5.3），和不用编译的 `daz/scripts`（里面的文件复制到 DAZ 内容目录的 `Scripts\Ropeway`）。装法见[《参考》](docs/参考.md) 1.4 节。少了 DAZ 插件，DAZ 里没有菜单项，也不会自动载入，要在内容库里双击脚本；AI 助手操作不了 DAZ Studio。
 
 | 文件夹 | 内容 |
 |---|---|

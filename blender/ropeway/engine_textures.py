@@ -22,7 +22,6 @@ from . import sculpts, shading
 from .dbb_format import engine
 from .language import some
 
-SIZES = (2048, 4096)
 PLAIN = 8  # pixels across a picture of one value
 SEVERAL = 512  # ... and of a few values side by side
 PIXELS = 4096 * 4096  # painted at once at most: Blender needs some 50 bytes for each meanwhile

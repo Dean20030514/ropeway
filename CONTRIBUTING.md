@@ -15,7 +15,7 @@ Ropeway 按 GPL-3.0-or-later（`LICENSE`）发布，另加一条 GPLv3 第 7 节
 ## 开发
 
 - 规则、命令和测试：`AGENTS.md`；规划：`docs/ai/agents/plan.md`；规格都在 `spec/`：交换格式 `FORMAT.md`、信箱 `MAILBOX.md`、AI 助手的服务器和工具 `SERVER.md`，改行为要同时改它们。
-- 提交前运行 `cargo xtask check`（要装 Rust 工具链；先跑 `cargo test`，再用本机 Python 和 Blender 5.2、5.3 自带的 Python 各跑一遍单元测试）。
+- 提交前运行 `cargo xtask check`（编译并跑全部单元测试；要装 Rust 工具链和 Python 3.13 或更新版本）。
 - DAZ 端界面文字（对话框、按钮、提示）写英文，中文用户经 DAZ汉化 看到译文；Blender 端界面文字也写英文，中文译文放进扩展自带的翻译表。
 - 面向用户的文档（`README.md`、`CHANGELOG.md`、`docs/`）用简体中文；代码、注释和提交信息用英文。
 

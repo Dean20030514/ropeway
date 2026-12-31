@@ -183,8 +183,6 @@ TRANSLATIONS = {
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
      "Blender, instead of importing them again (only Materials matters then)"):
         "把场景里已有人物的体形换成这个包里的，保留在 Blender 里做过的改动，不再导入一份（这时别的选项里只有“材质”起作用）",
-    "Update the figure although what was sculpted on its Basis is lost; shape keys, materials and animation stay":
-        "照样更新人物，直接雕在基型上的改动会丢；形态键、材质和动画都保留",
     "Import the last package Daz Studio sent while this Blender was closed, busy or not listening":
         "导入 DAZ Studio 最近一次发来、而当时 Blender 没开、正忙或没在接收的交换包",
     "Send with Options...": "带选项发送...",

@@ -6,13 +6,10 @@ Exit code 0 = pass; each driver writes its record under `work/`. One section per
 `cargo xtask accept blender|daz ...` builds `ropeway.exe` first (root plan item 152: an old one once failed item 2 for a
 message changed since), unless `ROPEWAY_EXE` names another one.
 
-While `cargo xtask accept` runs, leave the sources of xtask and of the crates it is built from alone: the drivers run
-`cargo xtask` for the extension, `synth` and `validate`, which then tries to rebuild the `xtask.exe` that is running the acceptance and fails
-with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
-setup).
-The Blender side is the extension `ropeway`, assembled into throwaway profiles. The Daz drivers take the transfer's Daz
-scripts from `daz\scripts`; the tools refuse scripts of another version than the plugin's, so the installed DLL has to be
-of the repository's version.
+The Blender side is the extension `ropeway`, assembled once at the first Blender of a run and copied into throwaway
+profiles: sources may be edited while an acceptance runs. The Daz drivers take the transfer's Daz scripts from
+`daz\scripts`; the tools refuse scripts of another version than the plugin's, so the installed DLL has to be of the
+repository's version.
 
 The Daz checks that start one Blender (items 12, 25, 33, 34) end with "Blenders this run did not start are still
 running, untouched": a Blender of another session that runs when the check starts and ends on its own during it
@@ -78,7 +75,7 @@ The first is the one to run, the others look at part of it. Tests without either
 
 ## Plan item 4a acceptance (heavy, one Daz run with Genesis 9 and Iray)
 
-- Run: `cargo xtask accept daz 4a [--repo-scripts]` (same install check; runs `accept daz-check 4a` inside daz-run; Daz's prompts are on, its own welcome wizard is left unanswered and the instance killed after 90 s; reads the user's content library, renders into the run folder)
+- Run: `cargo xtask accept daz 4a [--repo-scripts]` (same install check; runs `accept daz-check 4a` inside daz-run; Daz's prompts are on, its own welcome wizard is left unanswered and the instance killed after 20 s; reads the user's content library, renders into the run folder)
 
 ## Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s)
 
@@ -95,7 +92,7 @@ The first is the one to run, the others look at part of it. Tests without either
 
 ## Plan item 5b acceptance, Blender side (heavy, same Blenders)
 
-- Run: `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side, plan item 31's clothing options among it: smoothing off and the item's own face group). Do not edit files under `spec\` or `crates\` while it runs: each Blender builds the extension with `cargo xtask`, which cannot replace its own running program
+- Run: `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side, plan item 31's clothing options among it: smoothing off and the item's own face group)
 - Root plan item 148, a call that names nothing: the step "nothing named" of that run, on Genesis 9 from Sculpt Mode; on generated data `cargo xtask blender-run --version all tests/blender/test_ai_send_changes_synth.py`
 
 ## Plan item 5b acceptance, Daz side (heavy, two Daz runs, one with Genesis 9)
@@ -177,7 +174,7 @@ The first is the one to run, the others look at part of it. Tests without either
 ## Plan item 22 acceptance, Daz side
 
 - About: find_properties, its addresses in set_properties and set_keyframes, set_surface; heavy: one Daz run with Genesis 9 and the G9 Base Shirt
-- Run: `cargo xtask accept daz 22 [--repo-scripts]` (same install check; runs `accept daz-check 22` inside daz-run; Daz's prompts on, so a missing map's dialog would be met for real, its welcome wizard left unanswered and the instance killed after 90 s;
+- Run: `cargo xtask accept daz 22 [--repo-scripts]` (same install check; runs `accept daz-check 22` inside daz-run; Daz's prompts on, so a missing map's dialog would be met for real, its welcome wizard left unanswered and the instance killed after 20 s;
   compares every tool result with what `tests/daz/item22_scene.dsa` reads in Daz Studio; the map PNG is written into the run folder; checks nothing was written into the mapped content directories; record `work\daz-runs\item22-<time>.json`)
 
 ## Plan item 29 acceptance, Blender side
@@ -214,7 +211,7 @@ The first is the one to run, the others look at part of it. Tests without either
 
 ## Root plan item 104, set_parent and save_pose
 
-- About: rules D20 and D21): places, angles, frames and what a second Genesis 9 gets; also T3 of root plan item 108, and root plan item 121 (locked channels, PowerPose, without the expression, two Genesis 8 Female; heavy: one isolated Daz, about a minute
+- About (rules D20 and D21): places, angles, frames and what a second Genesis 9 gets; also T3 of root plan item 108, and root plan item 121 (locked channels, PowerPose, without the expression, two Genesis 8 Female); heavy: one isolated Daz, about a minute
 - Run: `cargo xtask daz-run transfer --script tests\daz\hand_and_pose.dsa --instance HandPose --timeout 900` (runs the repository's `dbmcp_tools.dsa`, no plugin needed)
 
 ## Root plan item 104, the same two tools from the server through the plugin

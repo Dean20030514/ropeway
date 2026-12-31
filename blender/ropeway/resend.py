@@ -413,7 +413,7 @@ def _rescale(rig, old, new):
     return out
 
 
-def _left_out(rig, left, by_id, shape, new, owner):
+def _left_out(left, by_id, shape, new, owner):
     """Clothing `left` ([(object, kept formulas)]) that is not in the package takes what the shape sliders do to it at
     `shape` (slider id -> value), as shapes.apply_shape. `by_id`: every member's new formulas; `new`, `owner`: as
     shapes.move_skeleton takes them."""
@@ -473,7 +473,7 @@ def _apply(context, p, report):
 
     by_id = {m["formulas"]["id"]: m["formulas"] for m in p["meshes"]}
     by_id.update({k["id"]: k for _o, k in p["left"]})
-    _left_out(rig, p["left"], by_id, p["shape"], bones, owner)
+    _left_out(p["left"], by_id, p["shape"], bones, owner)
     members = [(m["object"], m["formulas"]) for m in p["meshes"]] + p["left"]
     recs = [k for _o, k in members]
     added = update._add_new_sliders(rig, recs)
@@ -711,9 +711,9 @@ def _wearing(rec, objects):
     return found
 
 
-def _object_of(rec, rig, mesh_obj, made, pool):
-    """The object in the scene that the record `rec` of something on the figure `mesh_obj` (armature `rig`) is of, or
-    None. `made`: record id -> object, of what was found already; `pool`: every object that may be on the figure."""
+def _object_of(rec, rig, made, pool):
+    """The object in the scene that the record `rec` of something on the figure with the armature `rig` is of, or None.
+    `made`: record id -> object, of what was found already; `pool`: every object that may be on the figure."""
     if rec["type"] == "figure":
         return update._member_mesh(rig, rec)
     if rec.get("strands") is not None:  # hair keeps no name of its own: by its materials
@@ -737,7 +737,7 @@ def _materials(context, rec, objects, report, onto):
     pool = [o for o in bpy.data.objects if o == mesh_obj or o.get("dbb_strand_surface") or o.get("dbb_shell_target")
             or rig in _above(o)]
     for r in _wearing(rec, objects):
-        obj = mesh_obj if r is rec else _object_of(r, rig, mesh_obj, made, pool)
+        obj = mesh_obj if r is rec else _object_of(r, rig, made, pool)
         if obj is None:
             missing.append(r)
             continue

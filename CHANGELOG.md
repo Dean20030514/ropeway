@@ -1,5 +1,7 @@
 # 更新日志
 
+**还没有公开发布过任何版本，现在只有源码。** 下面是历次改动的记录；Ropeway 现在能做什么，看 README。
+
 版本号同时适用于 `ropeway.exe`、DAZ 插件、DAZ 脚本和 Blender 扩展：都用同一个发布包安装。交换包格式有自己的版本号（`spec/FORMAT.md`“Versions”）。
 
 0.5.0 是合成一个产品之后的第一个版本。之前是两个项目：互传叫 Ferry（更早叫 DazBlenderBridge），AI 助手叫 DazBlenderMCP，它们各自的版本列在后面。

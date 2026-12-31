@@ -12,24 +12,54 @@ Grep does not show longer ones.
 Plan items here are Ferry's (the transfer's plan from before the two projects were one) unless a section says root or the
 number is 55 or more: those are the shared plan's.
 
-Git on old commits (`history.md`, "合并之前的历史"): commits up to `acc4bf8` have `daz/` etc. at
-their root, those from 2026-12-18 to `14999d4^` under `bridge/`. `<rev>:<path>` is relative to the tree root: `git
-cat-file blob <commit>:daz/...` works as written for the first kind, the second needs
-`<commit>:bridge/daz/...`. Run `git archive` from the root, with the paths that commit has.
+Git on old commits (`history.md`, "合并之前的历史"): commits up to `acc4bf8` have `daz/` etc. at their root, those from
+2026-12-18 to `14999d4^` under `bridge/`. Run `git archive` from the root, with the paths that commit has.
 
-Old Daz scripts for a comparison (`oldScripts`): since plan item 34 `dbb_export.js` and `dbb_link.js` load
-`dbb_util.js` from their own folder, so take the whole folder. Only an exporter of today's format can be compared:
-`package.rs` refuses an older one's packages. The folder is `daz/scripts` since root
-plan item 70 (`git archive <commit> daz/scripts | tar -x -C work/old-<sha>`); before it `bridge/daz/Scripts/DazBlenderBridge`,
-and in commits up to `acc4bf8` `daz/Scripts/DazBlenderBridge`.
+Old Daz scripts for a comparison (`oldScripts`): take the whole folder `daz/scripts` of a commit whose exporter writes
+today's format (`git archive <commit> daz/scripts | tar -x -C work/old-<sha>`); `package.rs` refuses an older one's packages.
 
-Packages and combination files written before 2026-12-18 name the old folder
-(`C:/Users/16097/Desktop/DAZ/DazBlenderBridge/...`), those from then to 2026-12-23 `.../DazBlender/bridge/work/...` or
-`.../DazBlender/mcp/work/...` (also with `\\`), so loading them fails with "cannot read". Copy the package folders and
-the combination file and rewrite the paths in the copies (plan item 34 did, `work/item34-pkgs`, `work/item34-combos`);
-the content folders they name are still in `work`.
+Packages and combination files written before 2026-12-23 name folders that are gone, so loading them fails with "cannot
+read": rewrite the paths in copies of them. More on these three, with the old folders: `archive/old-state.md`.
 
-## Every test on generated data (no Daz content; about 9 minutes)
+## Which tests to run after a change
+
+`cargo xtask check` first, always. Then the tests on generated data: `<name>` in the second column is
+`tests/blender/test_<name>_synth.py`, run with `cargo xtask blender-run --version all <file>...`. Then, when what the two
+programs hand each other changed or only a real figure shows it, the live sections below: a number in the third column is
+the item in their titles (search for `item 9.1`; a side for Daz and one for Blender belong together). The first is the one
+to run, the others look at part of it. Several rows changed, or none fits: all tests on generated data (next section).
+The AI tools have a table of their own in `acceptance-ai.md`.
+
+| Changed | On generated data | Live |
+|---|---|---|
+| `dbb_export.js`, `dbb_util.js` | `node tests/daz_transfer.js` | 34 (the scripts before and after a change), 3; then that of the area below |
+| `dbb_dialog.js` | `node tests/daz_transfer.js` | 80, 122 |
+| `dbb_simulate.js` | `node tests/daz_simulate.js`, `cargo test -p ropeway --test daz_simulate`, `vertex_cache` | 84, 88, 10.3, 99 |
+| `dbb_import.js` | `node tests/daz_transfer.js` | 4, 75, 39, 131 (its script tests item 160 too), "Undo after loading clothing", "Undo after loading an animated package" |
+| `dbb_link.js`, `link.py`, `listen.py`, `crates/mailbox*` | `cargo test -p dazblender-mailbox -p dazblender-mailbox-c`, `node tests/daz_transfer.js`, `link` | 12.1, 7 |
+| `daz/plugin` | `cargo xtask build-daz-plugin` (runs its C++ tests) | 11.1, 7 ("with the plugin"), 12.1 |
+| `importer.py` | `import`, `failed_import`, `hard_edges`, `limits` | 3, 105, 138 |
+| sliders and correctives (`importer.py`, `formula.rs`, `sliders.rs`) | `sliders`, `slider_export`, `driver_reads`, `tests/blender/test_driver_euler.py` | 9.1, 6, 9.2, 142 |
+| `shapes.py` | `shape_sliders`, `shape_apply`, `shape_preset`, `shape_rigify` | 21.1, 21.2 |
+| `update.py` | `pose_update`, `slider_update` | 14.2, 14.3, 111 |
+| `resend.py`, `looks.py`, `sent.py`, `again.py`, `dbb_sent.js` | `undo`, `link`, `send_again`, `library_names`, `resend`, `resend_rigify`, `looks`, `figure_again`, `node tests/daz_transfer.js` | 83, 100, 125 |
+| `rigify_rig.py`, `rig_pair.py` | `rigify_axes`, `rigify_ik`, `rigify_hands`, `rigify_older`, `rigify_attach`, `rigify_again`, `resend_rigify`, `shape_rigify` | 161, 153 (`hands`), 10.4, 106, 90 ("on a posed figure"), 14.2, 12.3 |
+| `animation.py` | `animation`, `animation_export`, `vertex_cache` | 10.1, 10.2, 10.3, 116 |
+| `motion.py` | `retarget` | 27, 105 ("a motion with a pose slider on") |
+| `capture.py`, `live.py`, `arkit.rs` | `arkit`, `facecap`, `ifacialmocap` | 9.3a, 9.3b, 107 |
+| `exporter.py`, `sculpts.py` | `export`, `send_as_shown`, `send_details`, `sculpts`, `library_names`, `content_dirs`, `long_names` | 4, 96, 132, 142 |
+| `clothing.py`, `collide.py` | `clothing`, `attach`, `send_again`, `collide` | 8.4, 131, 12.4, 85, 147 |
+| `props.py`, `uber.py` | `props`, `clothing`, `send_again` | 101, 149, 8.4 |
+| `cameras.py`, `lighting.py`, `picture.py` | `camera`, `camera_export`, `lights`, `colors`, `same_picture` | 19.1, 19.2, 19.3, 113, 122 |
+| `shading.py`, `material.rs` | `materials`, `uvsets` | 18, 5, 17.1, 133 |
+| Geografts, shells, `hair.py` | `graft`, `shell`, `strands` | 8.1, 31, 112; `tests/blender/check_shell.py`, `check_strands.py` (the run is at their top) |
+| `hdshape.py`, `bake.py` | `hd`, `bake` | 8.3; `tests/blender/check_hd.py` (the run is at its top) |
+| `groups.py`, `hidden.py`, what a hand holds | `groups`, `hidden`, `held` | 98, 97, 90, 95 |
+| `engine.py`, `engine_textures.py`, `measure.py` | `cargo test -p dbb-format --lib engine`, `engine`, `engine_edges`, `engine_textures` | 114, 115, 145 |
+| `daz.py`, `language.py` | `sidebar`, `fewer_clicks`, `language` | none; 123, 109 and 147 say what the tests look at |
+| `crates/dbb-format*`, `blender_ext.rs` | `cargo test -p dbb-format`, `tests/blender/test_core_load.py`, `update` | 29, 29.1 |
+
+## Every test on generated data (no Daz content; about 6 minutes)
 
 - Run: `cargo xtask blender-run --version all tests/blender`, or some of them: `tests/blender/test_<name>.py ...`. What each checks, its limits, negative controls and options are at the top of its file. After a change to `rigify_rig.attach` or `_Matcher` also rerun 10.4, 14.1 and 14.2 on Genesis 9 (sections below)
 - Exit: 0 every test passed in 5.2 and 5.3; the last line names those that failed
@@ -121,7 +151,7 @@ the content folders they name are still in `work`.
 
 ## Plan items 19.1 and 19.2, cameras or lights alone, one click
 
-- Run: `cargo xtask accept link-camera` (Daz and Blender together; about two minutes; needs no content and no plugin, so it runs while Ferry is installed for real)
+- Run: `cargo xtask accept link-camera` (Daz and Blender together; about two minutes; needs no content and no plugin, so it runs whatever is installed for real)
 - Exit: 0 through a test mailbox the plugin's one-click way in four rounds, what is selected and nothing else of the scene's two cameras, two lights and a node: to 5.2 one camera, to 5.3 both, to 5.2 one light, to 5.3 both lights
   (since item 150; until then two rounds went with the dialog's ticks for every camera and every light, which are gone; the test still saves both as on, and they count no more): Blender holds the package's cameras and lights and nothing else, with cameras the active (else first) one is the scene camera at Daz's render size, Daz's log holds the four status lines and no message box
 
@@ -156,7 +186,7 @@ the content folders they name are still in `work`.
 
 ## Plan item 29.1, the Python binding
 
-- Run: `cargo xtask pymodule`, then `python -I -m unittest discover -s tests -p test_core.py` (part of `cargo xtask check`, with the three Pythons)
+- Run: `cargo xtask pymodule`, then `python -I -m unittest discover -s tests -p test_core.py` (part of `cargo xtask check`, once per Python version)
 - Exit: 0 `dbb_format` is the one file in `build/python/`, its submodules are in `sys.modules` under the Python modules' old names, with Python's types and exceptions; since root plan item 77 every name it has is used by the extension or `tests/blender`, and the other way round.
   Negative controls: without the `sys.modules` registration in `crates/dbb-format-py/src/lib.rs` the tests fail; with a name nobody uses `NamesTest` fails
 
@@ -297,7 +327,7 @@ the content folders they name are still in `work`.
 
 ## Plan item 12.1, the one-click menu item
 
-- Run: `cargo xtask daz-run transfer --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>` with `{"plugin": true}` (needs no content directory, so it runs while Ferry is installed for real)
+- Run: `cargo xtask daz-run transfer --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>` with `{"plugin": true}` (needs no content directory, so it runs whatever is installed for real)
 - Exit: 0 and by hand: `result.json` lists `DbbQuickSendToBlenderAction` ("Send to Blender", group Bridges, `&File/Send To`) and, since plan item 14.2, `DbbQuickSendPoseToBlenderAction` ("Send Pose to Blender") in the one File > Send To submenu, `DbbNoSuchAction` null;
   `daz-log.txt` has "Send to Blender: prompts are off (-noPrompt), so <repo>/.../Send to Blender.dsa was not run" (without the job: "... was not found")
 

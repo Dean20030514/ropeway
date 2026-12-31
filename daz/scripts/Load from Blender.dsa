@@ -121,6 +121,12 @@
             return "Package " + (i + 1) + " of " + results.length + ":\n" + told(r);
         }).join("\n\n");
         const more = results.some(function (r) { return r.ok; }) ? link.offers(rootPath).length : 0;
+        const quiet = link.quietLoad(results, more);
+        if (quiet) {
+            print(caption + ": " + text); // for the log
+            App.statusLine(quiet, true);
+            return;
+        }
         if (more) {
             text += "\n\nPackages from Blender still waiting: " + more + ". Run Load from Blender again for the next.";
         }

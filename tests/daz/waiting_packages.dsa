@@ -13,12 +13,12 @@
 //   label      in a new scene the garment has another label by now, and is the selected node, when it comes again. Daz
 //              has read the package's file and those in the content directory before: the garment has its mesh all the same.
 //   figures    two Genesis 9 of different names, the first one selected: Load All gives each the garment sent for it (root
-//              plan item 143);
+//              plan item 143), and as all is well only the status bar says so, with how many (root plan item 160);
 //   hung       what the user hung on the garment (on a bone, on it itself, with a locked channel, with limits, with keys),
 //              an instance of it, a garment fitted to it and one that keeps off it, when it comes again while the figure
 //              moves: all of it stays where it is, on the new one; undo, redo, undo (root plan item 143).
 // Self-checking: result.json's ok is the verdict, its failed lists the checks that failed. What the script says in the
-// end is in Daz's log ("MessageBox::... :: Load from Blender").
+// end is in Daz's log ("MessageBox::... :: Load from Blender"), and with the way it says it in result.json (`said`).
 // Run: cargo xtask accept make-job undo work/undo-job, then
 //      cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600
 (function () {
@@ -147,12 +147,13 @@
             sleep(1100); // oldest first goes by the second
             return id;
         });
-        const asked = answered();
+        const asked = answered(), box_ = said();
         const replies = sent.map(function (id) { return link.readReply(box, id, true); });
         const loaded = now();
         const u1 = undo(), u2 = undo(), u3 = undo(), r1 = redo(), r2 = redo(), r3 = redo();
         const waits = link.offers(box).map(function (o) { return o.request.manifest; });
         const c = out.checks;
+        c.a_window_says_what_did_not_load = box_.indexOf("warning\nPackage 1 of 4:") === 0 && box_.indexOf("Another Figure") > 0;
         c.asked_once_for_all = asked.indexOf("&Load All") === 0 && asked.split("Blender sent a package at").length === 5;
         c.each_answered = replies.map(function (r) { return !!r && r.ok; }).join() === "true,true,false,true";
         c.the_one_without_its_figure_waits = waits.length === 1 && waits[0] === others
@@ -168,7 +169,7 @@
         c.redo_all = isLonger(r3.tall, r1.tall) && r1.skirts === 1 && far(r1.points, u2.points) < FAR && r2.skirts === 1
             && far(r2.points, u1.points) < FAR && r3.skirts === 1 && far(r3.points, loaded.points) < FAR && r3.undo === 3;
         link.offers(box).forEach(function (o) { link.claim(o.path); });
-        return { waits: waits, replies: replies.map(link.replyText), differ: differ,
+        return { said: box_, waits: waits, replies: replies.map(link.replyText), differ: differ,
             states: [loaded, u1, u2, u3, r1, r2, r3].map(function (x) { return told(x, loaded.points); }), fig: String(fig.getLabel()) };
     });
     step("unsaved", function () {
@@ -195,18 +196,29 @@
         return { warnings: r.warnings, now: told(s, s.points) };
     });
 
-    // a copy of Load from Blender.dsa whose question is answered with its first button
+    // a copy of Load from Blender.dsa whose question is answered with its first button; what it says in the end goes to
+    // said.txt too: the kind of window or "status", then the text
     function answered() {
         const code = dbb.readText(scripts + "/Load from Blender.dsa").split("MessageBox.question(");
         const here = code[0].split("new DzFileInfo(getScriptFileName()).path()");
         if (code.length !== 2 || here.length !== 2) { throw new Error("Load from Blender.dsa is not as this test knows it"); }
         const s = new DzScript();
-        s.setCode(here.join(JSON.stringify(scripts)) + "(function (text, title, first) { "
-            + "const f = new DzFile(" + JSON.stringify(dir + "/question.txt") + "); f.open(DzFile.WriteOnly); "
-            + "f.write(first + String.fromCharCode(10) + text); f.close(); return 0; })(" + code[1]);
+        function noted(file, first, then) { // a function that writes its text into `file`, and then does `then`
+            return "(function (text, title, button) { const f = new DzFile(" + JSON.stringify(dir + "/" + file)
+                + "); f.open(DzFile.WriteOnly); f.write(" + first + " + String.fromCharCode(10) + text); f.close(); " + then + " })(";
+        }
+        const parts = code[1].split(/(MessageBox\.information\(|MessageBox\.warning\(|App\.statusLine\()/);
+        if (parts.length !== 7) { throw new Error("Load from Blender.dsa says more than this test knows"); }
+        const end = parts.map(function (p, i) {
+            const kind = ["MessageBox.information(", "MessageBox.warning(", "App.statusLine("].indexOf(p);
+            return i % 2 ? noted("said.txt", JSON.stringify(["information", "warning", "status"][kind]), "") : p;
+        }).join("");
+        s.setCode(here.join(JSON.stringify(scripts)) + noted("question.txt", "button", "return 0;") + end);
+        dbb.writeText(dir + "/said.txt", "");
         if (!s.execute([])) { throw new Error("Load from Blender.dsa did not run: " + s.errorMessage()); }
         return dbb.readText(dir + "/question.txt");
     }
+    function said() { return dbb.readText(dir + "/said.txt"); }
 
     step("figures", function () {
         const one = scene();
@@ -228,7 +240,16 @@
             return skirts().filter(function (s) { return s.getFollowTarget().elementID === f.elementID; }).length;
         });
         out.checks.each_figure_gets_its_own = worn.join() === "1,1";
-        return { worn: worn };
+        const warned = said(); // Daz's Transfer Utility is a millimetre off: a warning
+        select(one);
+        link.sendRequest(box, "daz", pack("pose", function (a) { a.target_label = "Ann"; }), {});
+        sleep(1100);
+        answered();
+        const quiet = said(), arm = one.findBone(job.bones[0].bone).getZRotControl().getValue();
+        out.checks.a_window_for_a_warning = warned.indexOf("information\nPackage 1 of 2:") === 0 && warned.indexOf("Warnings:") > 0;
+        out.checks.all_well_in_the_status_bar = Math.abs(arm - job.bones[0].rotation[2]) < 0.01
+            && /^status\nLoad from Blender: loaded in \d+\.\d s \(poses: 1\)$/.test(quiet);
+        return { worn: worn, warned: warned, said: quiet, arm: arm };
     });
     step("hung", function () {
         const FRAME = Scene.getTimeStep();
@@ -340,6 +361,6 @@
     });
 
     out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
-    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 20 && out.failed.length === 0;
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length === 23 && out.failed.length === 0;
     h.finish(dbb, dir, out);
 })();

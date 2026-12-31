@@ -399,6 +399,26 @@ function quietSend(r) {
         && !(l.reply.warnings || []).length && !(l.otherVersions || []).length);
 }
 
+// What Load from Blender puts into the status bar when it can end without its report dialog (root plan item 160), "" when
+// it cannot: one of the packages `results` tell of was not loaded or warns of something, `more` packages still wait, or a
+// morph has the value 0, so nothing of it is to be seen. Its parts are "<kind>: <how many>" with "; " between them, which
+// DAZ汉化 can translate one by one.
+function quietLoad(results, more) {
+    const all = results.every(function (r) {
+        return r.ok && !r.warnings.length && r.morphs.every(function (m) { return Math.abs(m.value) > 1e-6; });
+    });
+    if (more || !all) {
+        return "";
+    }
+    const kinds = [["morphs", "morphs"], ["shapes", "body shapes"], ["poses", "poses"], ["maps", "detail maps"],
+        ["clothing", "clothing"], ["props", "props"], ["cameras", "cameras"]];
+    const seconds = results.reduce(function (t, r) { return t + r.timings.total; }, 0) / 1000;
+    return "Load from Blender: loaded in " + seconds.toFixed(1) + " s (" + kinds.map(function (k) {
+        const n = results.reduce(function (t, r) { return t + (r[k[0]] || []).length; }, 0);
+        return n ? k[1] + ": " + n : "";
+    }).filter(function (t) { return t; }).join("; ") + ")";
+}
+
 // ---------------------------------------------------------------- receiving
 
 // Unclaimed requests (no marker) in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
@@ -627,6 +647,7 @@ module.exports = {
     unsentPath: unsentPath,
     busyText: busyText,
     quietSend: quietSend,
+    quietLoad: quietLoad,
     warningLines: warningLines,
     realWarnings: realWarnings,
     pending: pending,

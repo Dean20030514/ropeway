@@ -49,12 +49,6 @@ AI 助手：
 
 验收：`cargo test -p dazblender-installer` 里各一个测试，旧代码上变红；`cargo xtask accept install --only fresh`。
 
-### 160. 「Load from Blender」全部顺利时不弹确定框（简19）
-
-每个包都载入成功、没有提醒、没有还在等的：只写状态栏和日志，状态栏带数量（几个形变、姿势、道具）。载入了但滑块停在 0 的形变也算提醒，照旧弹；其余也照旧。
-
-验收：隔离 DAZ 里 `waiting_packages.dsa` 两种情形都量到；把去掉的和留下的英文句子告诉 `DAZ汉化`。
-
 ### 161. Rigify 骨架照 DAZ 的轴弯：Genesis 9 的手肘、各代的手指（控1，加上调查时发现的手指）
 
 改两条以前的决定：用户 2026-12-07 的“IK 只对齐关节位置，自转按 Rigify 的铰链”，和第 106 项的“Genesis 9 不动”。

@@ -298,7 +298,7 @@ const manager = { getActiveSimulationEngine: () => ({ inherits: (c) => c === "Dz
 const appSettings = {};
 
 Object.assign(globalThis, {
-    DzFile, DzFileInfo, DzDir,
+    DzFile, DzFileInfo, DzDir, print: () => {},
     Scene: { getTime: () => scene.time, setTime: (t) => { scene.time = t; }, getTimeStep: () => STEP, setTimeStep: () => {},
         getPlayRange: () => ({ start: 0, end: 2 * STEP }), setPlayRange: () => {}, getAnimRange: () => ({ start: 0, end: 2 * STEP }),
         setAnimRange: () => {}, getNumNodes: () => scene.nodes.length, getNode: (i) => scene.nodes[i],
@@ -795,6 +795,28 @@ const cases = {
         assert.deepEqual(sent.map((p) => p.reply().ok), [true, false, true]);
         assert.match(box().join("\n"), /several figures match Genesis 8 Female[^]*waiting: 1\. Run Load from Blender again/);
         assert.deepEqual(link.offers(mail.root).map((o) => o.request.manifest), [sent[1].manifest]);
+    },
+    // root plan item 160
+    "Load from Blender says in the status bar that all went well, and in a window what is left to see"() {
+        const r = (change) => Object.assign({ ok: true, warnings: [], morphs: [], poses: [], timings: { total: 1230 } }, change);
+        const smile = { label: "Smile", value: 0.5 };
+        const all = r({ morphs: [smile, smile], shapes: [{}], poses: [{}], maps: [{}, {}], clothing: [{}], props: [{}, {}], cameras: [{}] });
+        assert.equal(link.quietLoad([all], 0), "Load from Blender: loaded in 1.2 s (morphs: 2; body shapes: 1; poses: 1; "
+            + "detail maps: 2; clothing: 1; props: 2; cameras: 1)");
+        assert.equal(link.quietLoad([r({ props: [{}] }), r({ props: [{}] })], 0), "Load from Blender: loaded in 2.5 s (props: 2)");
+        const still = [[[all], 1], [[all, r({ ok: false })], 0], [[r({ poses: [{}], warnings: ["odd"] })], 0],
+            [[r({ morphs: [smile, { label: "Frown", value: 0 }] })], 0]];
+        assert.deepEqual(still.map((s) => link.quietLoad(s[0], s[1])), ["", "", "", ""]);
+        const mail = mailbox();
+        const undo = loads();
+        try {
+            mail.send("one");
+            run("Load from Blender.dsa");
+            assert.deepEqual(scene.shown, []);
+            assert.match(scene.status.join("\n"), /^Load from Blender: loaded in \d+\.\d s \(morphs: 1\)$/);
+        } finally {
+            undo();
+        }
     },
     "a package picked by hand that was waiting waits no longer"() {
         const undo = loads();

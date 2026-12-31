@@ -513,8 +513,8 @@ the content folders they name are still in `work`.
 
 ## Root plan item 131, several packages, a garment sent again
 
-- Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 20 checks, under two minutes)
-- Exit: 0 Load All loads what waits, each as an undo step and (root plan item 143) on the figure of its name; a garment sent again takes the older one's place with its new mesh (item 147: measured by its height), what hung on that stays within 0.001 cm on the new one, one undo swaps them back, redo too; an automatic load prefers the label. Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
+- Run: `cargo xtask accept make-job undo work/undo-job`, then `cargo xtask daz-run transfer --script tests\daz\waiting_packages.dsa --instance Waiting --job work\undo-job\job.json --timeout 600` (self-checking, 23 checks, under two minutes)
+- Exit: 0 Load All loads what waits, each as an undo step and (item 143) on the figure of its name; a garment sent again takes the older one's place with its new mesh (item 147: measured by its height), what hung on that stays within 0.001 cm on the new one, one undo swaps them back, redo too; an automatic load prefers the label; when all is well the status bar says it and no window comes, a warning brings one (item 160). Blender's side: `test_library_names_synth.py`, `test_link_synth.py`
 
 ## Root plan item 132, what goes to Daz is what Blender shows
 

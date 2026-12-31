@@ -16,6 +16,10 @@ generated data.
 5. It works in every mode, as the sidebar's button does; a call that names something needs Object Mode.
 6. With a camera active the selected cameras go, as from the sidebar. What was made in Blender, a light or nothing at all
    is no guess: the refusal says what to name.
+7. A package that Daz Studio did not load counts as not sent once the server says so (rule S18, root plan item 157): the
+   next call sends the same again, a sculpt that was there before counts with the shape it has there, and only packages
+   written since the file was opened are known.
+8. What stays because of Dynamic Topology, which only Sculpt Mode tells of, is said with that reason.
 
 Run: cargo xtask blender-run --version all tests/blender/test_ai_send_changes_synth.py
 No Daz content involved (crates/dbb-synth); the content directories are temporary folders.
@@ -370,11 +374,84 @@ def not_guessed(tmp, checks, info):
     checks["the_figure_by_name"] = kinds(call(object=d.arm.name)) == [POSE]
 
 
+def not_loaded(tmp, checks, info):
+    sent, transfer = module("sent"), module("ai.transfer")
+
+    def told(result):
+        try:
+            return json.loads(transfer.package_not_loaded(SimpleNamespace(arguments={
+                "manifest": os.path.normpath(result["manifest"])}))[0]["text"])  # the same file, written another way
+        except module("ai").ToolError as e:
+            return e.code
+
+    d = Daz(tmp)
+    key_of(d.mesh, "Smile", value=0.5)
+    before = sent.marks(bpy.data.objects)
+    first = call()
+    noted = sent.marks(bpy.data.objects)
+    said = [told(first)]
+    checks["what_did_not_arrive_is_not_noted"] = noted != before and said[0]["taken_back"] >= 1 and \
+        sent.marks(bpy.data.objects) == before
+    said.append(told(first))
+    checks["once"] = said[1] == "invalid_arguments"
+    checks["and_goes_again"] = kinds(call()) == [("morph", "Smile"), POSE]
+
+    # that one arrived; the sculpt changed since does not
+    before = sent.marks(bpy.data.objects)
+    d.mesh.data.shape_keys.key_blocks["Smile"].points[8].co.z += 0.01
+    said.append(told(call()))
+    checks["what_was_there_before_still_is"] = said[2]["taken_back"] >= 1 and sent.marks(bpy.data.objects) == before
+    checks["the_change_goes_again"] = kinds(call()) == [("morph", "Smile"), POSE] and kinds(call()) == [POSE]
+
+    # a prop is noted too, clothing is not
+    d.arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    for name in ("Skirt", "Crate"):
+        _props.block(name, (0.1, 0.1, 0.1), (), (0,) * 6)
+    crate = bpy.data.objects["Crate"]
+    prop = call(props=["Crate"], folder=os.path.join(d.home, "prop"))
+    was = module("props").sent_before([crate])
+    said += [told(prop), told(call(object="Skirt", figure=d.arm.name))]
+    checks["a_prop_too"] = was != [] and said[3] == {"taken_back": 1} and module("props").sent_before([crate]) == []
+    checks["nothing_noted_nothing_taken_back"] = said[4] == {"taken_back": 0}
+
+    d.arm.data.pose_position = "POSE"
+    activate(d.mesh)
+    last = call()
+    path = os.path.join(d.home, "scene.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    said.append(told(last))
+    checks["another_file_knows_none"] = said[5] == "invalid_arguments"
+    info["not_loaded"] = said
+
+
+def dynamic_topology(tmp, checks, info):
+    d = Daz(tmp)
+    key_of(d.mesh, "Smile")
+    d.mesh.active_shape_key_index = 0
+    bpy.ops.object.mode_set(mode="SCULPT")
+    without = call()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    d.mesh.data.shape_keys.key_blocks["Smile"].points[8].co.z += 0.01
+    bpy.ops.object.mode_set(mode="SCULPT")
+    bpy.ops.sculpt.dynamic_topology_toggle()
+    on = d.mesh.use_dynamic_topology_sculpting
+    got = call()
+    info["dynamic_topology"] = on, without["not_sent"], got["not_sent"], got["assets"], bpy.context.mode
+    checks["the_sculpt_stays_and_the_pose_goes"] = on and kinds(without) == [("morph", "Smile"), POSE] and \
+        kinds(got) == [POSE] and bpy.context.mode == "SCULPT"
+    checks["dynamic_topology_is_named"] = f"{d.mesh.name} uses Dynamic Topology sculpting" in " ".join(got["not_sent"])
+    checks["only_when_it_is_on"] = "Dynamic Topology" not in " ".join(without["not_sent"])
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def main():
     args = _ext.script_args()
     checks, info = {}, {}
     with tempfile.TemporaryDirectory() as tmp:
-        for step in (nothing_named, others, basis, detail, animated, in_every_mode, folders, not_guessed):
+        for step in (nothing_named, others, basis, detail, animated, in_every_mode, folders, not_guessed, not_loaded,
+                     dynamic_topology):
             try:
                 step(tmp, checks, info)
             except Exception:

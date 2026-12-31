@@ -62,7 +62,8 @@ Name what to send for only a part of it, for what "not_sent" lists, and for mesh
   when they ask for it.
 - A prop sent again takes the place of the older one in Daz Studio, with Blender's shape and materials. Where the user moved
   it there, it stays there. With copies of it in the scene, it is added and a warning says so.
-- A call that names something needs `replace` to overwrite what an earlier round saved: ask before you use it.
+- A call that names something needs `replace` to overwrite what an earlier round saved: ask before you use it. In
+  `send_to_daz` it goes into `export` and counts for both programs.
 
 ## 5. Check
 

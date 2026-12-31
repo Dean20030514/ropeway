@@ -18,6 +18,7 @@ it was an extension of its own, looked up by name):
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
   Clothing's smoothing, face_groups and content_type go to plan_clothing only when given (clothing_options).
   Told to send nothing in particular, it sends what Send to Daz in the sidebar would (own_changes, root plan item 148).
+  What it notes as being in Daz Studio, package_not_loaded takes back when the server says that Daz did not load it.
 - apply_motion (rule B22, plan item 51) keys a .bvh or .fbx motion onto an imported figure with motion.py: load_motion,
   match_bones and mapping_of, the call's `bones` over the matches, then its apply_motion; the motion's armature and
   whatever else the file brought are removed afterwards, and a failure at any step puts back the keys of the figure and
@@ -31,7 +32,7 @@ import time
 import bpy
 
 from . import ToolError, anim, edit, tools
-from .. import clothing, exporter, link, motion, props, rollback, sculpts
+from .. import clothing, exporter, link, motion, props, rollback, sculpts, sent
 from ..dbb_format import calls, dson, schema
 from ..language import some
 from ..rigify_rig import channelbag
@@ -56,6 +57,8 @@ FACE_GROUPS = ("figure", "blender")
 # the importer's, each default true
 IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world", "match_colors")
 UPDATE_OPTIONS = ("update_figure", "update_materials")  # default false (root plan items 83, 100 and 102)
+
+_exports = {}  # the manifest of each export since the file was opened -> what it changed of the marks: (before, noted)
 
 
 def package_folder(path):
@@ -368,9 +371,9 @@ def shape_sent(obj, report):
     shape = report.get("shape") or {}
     if not shape.get("sliders"):
         return None, []
-    sent = shape.get("sent") or {}
+    went = shape.get("sent") or {}
     out = {"sliders": shape["sliders"],
-           "sent": {str(k): round(float(v), 4) for k, v in sorted(sent.items())[:MAX_ROWS]}}
+           "sent": {str(k): round(float(v), 4) for k, v in sorted(went.items())[:MAX_ROWS]}}
     try:
         exporter.shape_sent(obj, report)
     except Exception as e:
@@ -400,21 +403,55 @@ def changed_kind(context, obj):
     return "figure"
 
 
-def own_changes(context, obj, content_dir):
+def _manifest_key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def note_export(manifest, before):
+    """B14: keep what noting this export changed of the marks (sent.marks; `before`: as they were) for as long as the file
+    is open, under its manifest."""
+    noted = sent.marks(bpy.data.objects)
+    changed = [uid for uid in {**before, **noted} if before.get(uid) != noted.get(uid)]
+    _exports[_manifest_key(manifest)] = tuple({uid: m[uid] for uid in changed if uid in m} for m in (before, noted))
+
+
+def package_not_loaded(call):
+    """B14 with S18, asked by the server and offered to no client: Daz Studio did not load the package `manifest`, so what
+    its export noted as being there goes back (sent.take_back), and the next export sends the same again."""
+    noted = _exports.pop(_manifest_key(call.arguments["manifest"]), None)
+    if noted is None:
+        raise invalid("no export of this session wrote that package, or another file was opened since")
+    sent.take_back(bpy.data.objects, *noted)
+    return tools.reply({"taken_back": len({**noted[0], **noted[1]})})
+
+
+@bpy.app.handlers.persistent
+def forget(*_args):
+    """Another file is opened (panel.py has it called): its objects have numbers of their own."""
+    _exports.clear()
+
+
+def own_changes(context, obj, content_dir, topology=None):
     """B14 (root plan item 148): what Send to Daz in the sidebar would send of the figure `obj` is of: (its options for
-    plan_export, the name for a sculpt on the Basis or "", sentences on what stays in Blender and how to send it)."""
+    plan_export, the name for a sculpt on the Basis or "", sentences on what stays in Blender and how to send it).
+    `topology`: the mesh that is sculpted with Dynamic Topology and what exporter.check_topology_mode says of it."""
     from .. import daz  # it imports the tools
 
     mesh, arm = exporter.figure_parts(obj)
     welded = exporter.welded_group(mesh)
     d = daz.export_defaults(context, mesh, None)
-    keys, left = exporter.keys_at_once(mesh, "", d["bake_detail"])
+    unsent = exporter.unsent_keys(mesh)
+    keys, left = exporter.keys_at_once(mesh, "", d["bake_detail"], unsent)
     basis_name = sculpts.free_name(welded, content_dir, dson.DEFAULT_AUTHOR) if d["basis_name"] else ""
     cams = daz._selected_cameras(context)
+    if topology is not None and topology[0] in welded:
+        try:
+            exporter.check_mesh(topology[0], d["bake_detail"])
+        except dson.MorphMismatch:  # what is sculpted there stays, also what is no shape key: this is why
+            left.append(topology[1])
     if not (keys or basis_name or d["export_pose"] or d["bake_detail"] or cams):
         raise invalid("; ".join([f"there is nothing of {mesh.name!r} to send", *left]))
-    unsent = exporter.unsent_keys(mesh)
-    had = [note["key"] for o in welded if o.data.shape_keys for note in exporter.sent.sculpts(o).values()
+    had = [note["key"] for o in welded if o.data.shape_keys for note in sent.sculpts(o).values()
            if note["key"] in o.data.shape_keys.key_blocks and note["key"] not in unsent]
     if had:
         left.append(f"Sent before and not changed since: {some(dict.fromkeys(had))} (name them in shape_keys to send them "
@@ -433,7 +470,7 @@ def own_changes(context, obj, content_dir):
         basis_name, left
 
 
-def export_to_daz(call):
+def export_to_daz(call, topology=None):
     a = call.arguments
     t0 = time.monotonic()
     context = bpy.context
@@ -442,8 +479,12 @@ def export_to_daz(call):
     unnamed = kind == "changes"  # root plan item 148: what the sidebar's Send to Daz would send
     active = context.view_layer.objects.active
     if unnamed and active is not None and active.mode in ("EDIT", "SCULPT"):
+        try:
+            exporter.check_topology_mode(active)  # known in Sculpt Mode only
+        except dson.MorphMismatch as e:
+            topology = active, str(e)
         with exporter.edits_in_mesh(context):  # what the user sculpts or edits just now is not in the mesh before
-            return export_to_daz(call)
+            return export_to_daz(call, topology)
     wear = kind == "clothing"
     cams = camera_objects(scene, a["cameras"]) if "cameras" in a else []
     chosen = prop_objects(scene, a["props"]) if kind == "props" else []
@@ -483,7 +524,7 @@ def export_to_daz(call):
         obj, not_sent = None, [f"Only cameras went; {figures_here(context)}"] if clothing.figures(context) else []
     elif unnamed:
         try:
-            picked, basis_name, not_sent = own_changes(context, obj, content_dir)
+            picked, basis_name, not_sent = own_changes(context, obj, content_dir, topology)
         except expected as e:
             raise invalid(f"Ropeway refused: {tools.clip(e, 1000)}; nothing was written") from None
         cams = picked.pop("cameras")
@@ -566,11 +607,13 @@ def export_to_daz(call):
             raise ToolError("failed", f"Ropeway could not write the package: {type(e).__name__}: "
                                       f"{tools.clip(e, 1000)} (files it wrote may be in {folder}" +
                                       (f" and in {content_dir})" if content_dir is not None else ")")) from None
+    before = sent.marks(bpy.data.objects)
     shape, more = shape_sent(obj, report) if kind == "figure" else (None, [])
     warnings += more
     if kind == "figure":
         exporter.note_sent(report)
     props.note_sent(chosen)
+    note_export(os.path.join(folder, "manifest.json"), before)
     if moved.objects:
         tools.push_undo(EXPORT_UNDO)
 
@@ -599,9 +642,9 @@ def export_to_daz(call):
             out["sent"]["cameras"] = [o.name for o in cams[:MAX_ROWS]]
         out["not_sent"] = [tools.clip(t, 500) for t in not_sent]
     if cams:  # B14 (plan item 34): the cameras that went, by the package id Daz Studio's result names them by
-        sent = report.get("cameras") or []
-        out["cameras"] = [{k: c.get(k) for k in ("id", "name", "label", "animated")} for c in sent[:MAX_ROWS]]
-        out["cameras_total"] = len(sent)
+        went = report.get("cameras") or []
+        out["cameras"] = [{k: c.get(k) for k in ("id", "name", "label", "animated")} for c in went[:MAX_ROWS]]
+        out["cameras_total"] = len(went)
     if "bake" in report:
         bake = report["bake"]
         out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),

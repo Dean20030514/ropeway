@@ -303,6 +303,12 @@ def put_placement(obj, kept):
     values.put_rotations(obj, kept[1])
 
 
+def near(a, b):
+    """Whether two matrices are the same but for rounding: 0.1 mm for what is up to a metre away, more beyond."""
+    pairs = [(x, y) for row, other in zip(a, b) for x, y in zip(row, other)]
+    return max(abs(x - y) for x, y in pairs) <= 1e-4 * max(1.0, *(abs(y) for _, y in pairs))
+
+
 class Change:
     """One checked change of set_properties: reads, applies and takes back its value. `modes`: the rotation modes the
     changes before it set, by the pointer of the object or bone. A value of set_keyframes (`keying`) is one too:
@@ -395,15 +401,45 @@ class Change:
             self.owner.hide_set(self.value)
         elif self.special == "parent":
             bpy.context.view_layer.update()  # world matrices of what earlier changes moved
-            world = self.owner.matrix_world.copy()
-            self.owner.parent = self.target
-            self.owner.matrix_world = world  # the object stays where it is
+            world, held = self.owner.matrix_world.copy(), values.placed_by(self.owner)
+            if held:
+                self._parent_beneath(held, world)
+            else:
+                self.owner.parent = self.target
+                self.owner.matrix_world = world  # the object stays where it is
         elif self.slider:
             self.slider.set(self.value)
         elif self.index is not None:
             getattr(self.struct, self.name)[self.index] = self.value
         else:
             setattr(self.struct, self.name, self.value)
+
+    def _parent_beneath(self, held, world):
+        """B8: `parent` for an object whose place an animation or a driver writes (`held` says which), so that a place
+        set here would be gone at the next change of frame. All it has stays as it is, and the matrix between the parent
+        and the object (matrix_parent_inverse) takes up the difference, which holds at every frame when neither the
+        parent it has nor the new one moves; else refused. Without a parent Blender ignores that matrix."""
+        obj, old, new = self.owner, self.owner.parent, self.target
+        if new == old:
+            return
+        why = values.carried(obj) or (values.carries(new) if new is not None else None)
+        if why is None:
+            above = old.matrix_world @ obj.matrix_parent_inverse if old is not None else mathutils.Matrix.Identity(4)
+            if new is not None:
+                try:
+                    above = new.matrix_world.inverted() @ above
+                except ValueError:
+                    raise self.fail(f"{new.name!r} is scaled to nothing, so nothing on it can stay in place") from None
+            obj.parent = new
+            obj.matrix_parent_inverse = above  # after the parent, which resets it
+            bpy.context.view_layer.update()
+            if not near(obj.matrix_world, world):
+                self.restore()
+                why = f"{'without a parent' if new is None else 'there'} it would stand somewhere else"
+        if why:
+            raise self.fail(f"{held}, so {obj.name!r} cannot get another parent and stay in place at every frame: {why}. "
+                            "That takes parents that stay where they are, or an object without animation of its own "
+                            "(set_keyframes removes keys)")
 
     def restore(self):
         if self.special == "hide":
@@ -623,13 +659,19 @@ def change_inputs(material, settings, notes, undo):
     {before, after}}."""
     changed = {}
     node = principled(material)
-    if "emission_color" in settings and "emission_strength" not in settings \
-            and node.inputs["Emission Strength"].default_value == 0.0:
-        settings["emission_strength"] = 1.0
-        notes.append("Emission Strength was 0, so it was set to 1 for the emission colour to show")
+    strength = node.inputs["Emission Strength"]
+    if "emission_color" in settings and "emission_strength" not in settings and strength.default_value == 0.0 \
+            and not strength.is_linked:
+        held = values.holder(strength, "default_value")
+        if held:
+            notes.append(f"Emission Strength is 0 and {held}, so it was left alone: the emission colour does not show at "
+                         "this frame")
+        else:
+            settings["emission_strength"] = 1.0
+            notes.append("Emission Strength was 0, so it was set to 1 for the emission colour to show")
     for key in settings:
         where = f"material {material.name!r}, {SOCKETS[key]}"
-        note = values.check_free(where, node.inputs[SOCKETS[key]], "default_value")
+        note = values.check_free(where, node.inputs[SOCKETS[key]], "default_value", material=material)
         if note:
             notes.append(f"{where}: {note}")
     for key, value in settings.items():

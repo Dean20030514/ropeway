@@ -61,6 +61,9 @@ const BUSY_POLL_S: f64 = 0.25; // M13: a busy program writes its presence once a
 const NOT_RUN: &str = "没有执行。"; // how a call ends that no app got
 const AGAIN: &str = "之后可以原样再调用一次。"; // what follows it where nothing of the call has run yet
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// S18, B14: what the server asks Blender itself and offers no client: Daz Studio did not get this package
+const NOT_LOADED: &str = "_package_not_loaded";
+const NOT_LOADED_S: f64 = 30.0; // Blender only changes its notes on the objects
 const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what crates/ropeway/tests/server.rs sets on the server
 
 /// rule S18: the composite tool -> (the first step here, the second in the other app, the argument choosing the other)
@@ -72,17 +75,24 @@ fn sends(name: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// S18: `export` for the pose updates that may follow a whole send with `sent` as its `export`. Blender finds the figure
-/// by the shape it came with, which the sliders and morphs of that send decided. None when there were none to repeat.
-fn pose_update(tool: &str, sent: &Value) -> Option<Value> {
+/// S18: `export` for the pose updates that may follow a whole send with `sent` as its `export` and `made` as its result.
+/// Blender finds the figure by the shape it came with, which the sliders and morphs of that send decided. None when there
+/// were none to repeat. Without `nodes` the send took what was selected then, which may be something else later: the
+/// figure that went is named (the exporter lists a figure before what it wears).
+fn pose_update(tool: &str, sent: &Value, made: &Value) -> Option<Value> {
     let given = |key: &str| sent.get(key).filter(|v| truthy(v));
     let shaping = ["sliders", "morphs", "active_morphs"];
     if tool != "export_to_blender" || given("update").is_some() || !shaping.iter().any(|k| given(k).is_some()) {
         return None;
     }
     let mut export = Map::new();
+    let mut note = "以后只更新姿势时，export 照这样填：sliders 和形态要和这次一样，否则 Blender 认不出这个人物。".to_string();
+    let mut went = made["objects"].as_array().into_iter().flatten().filter(|o| o["type"] == "figure");
     if let Some(nodes) = given("nodes") {
         export.insert("nodes".into(), nodes.clone());
+    } else if let Some(label) = went.next().and_then(|o| o["label"].as_str()) {
+        export.insert("nodes".into(), json!([label]));
+        note += "nodes 是这次发过去的第一个人物；这次还发了别的人物的话，把它们也加进去。";
     }
     export.insert("update".into(), json!("pose"));
     for key in shaping {
@@ -90,7 +100,6 @@ fn pose_update(tool: &str, sent: &Value) -> Option<Value> {
             export.insert(key.into(), value.clone());
         }
     }
-    let note = "以后只更新姿势时，export 照这样填：sliders 和形态要和这次一样，否则 Blender 认不出这个人物。";
     Some(json!({"export": export, "note": note}))
 }
 
@@ -1726,17 +1735,22 @@ impl Server {
         let retry = format!(
             "第一步 {first} 已完成，交换包在 {manifest}。可以用 {other_name} 服务器的 {second} 单独重试，manifest 填这个路径。"
         );
+        // Blender noted what went when it wrote the package (B14)
+        let take_back = || if first == "export_to_daz" { self.take_back(call, &manifest) } else { "" };
         if call.cancel.is_set() {
-            return Ok(failure(format!("已取消，没有发给 {other_name}。{retry}")));
+            return Ok(failure(format!("已取消，没有发给 {other_name}。{retry}{}", take_back())));
         }
         let mut import_args = Map::new();
         import_args.insert("manifest".into(), json!(manifest));
+        if first == "export_to_daz" && export_args["replace"] == json!(true) {
+            import_args.insert("replace".into(), json!(true)); // unless `import` says otherwise
+        }
         import_args.extend(arguments.get("import").and_then(Value::as_object).cloned().unwrap_or_default());
         let peer_pid = peer["pid"].as_i64();
         let loaded =
             match failed(self.call_app(call, &second_def, &Value::Object(import_args), peer_pid, None, Some(other)))? {
                 Ok(r) => r,
-                Err(e) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}"))),
+                Err(e) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}{}", take_back()))),
             };
         let loaded_text = text_of(&loaded);
         let import_data: Value = serde_json::from_str(&loaded_text).unwrap_or(Value::String(loaded_text));
@@ -1744,7 +1758,7 @@ impl Server {
         out.insert("export".into(), export_data.clone());
         out.insert("import".into(), import_data.clone());
         out.insert(pid_key.into(), peer["pid"].clone());
-        if let Some(later) = pose_update(first, &export_args) {
+        if let Some(later) = pose_update(first, &export_args, &export_data) {
             out.insert("pose_update".into(), later);
         }
         let here = export_data.get("bridge_version").cloned().unwrap_or(Value::Null);
@@ -1756,6 +1770,36 @@ impl Server {
             )));
         }
         Ok(json_result(&Value::Object(out)))
+    }
+
+    /// S18: Daz Studio did not get the package `manifest`: Blender is asked to count what went into it as not sent again
+    /// (B14), also when the call was cancelled. What the answer says of that, or nothing for a package that Blender notes
+    /// nothing of (clothing, cameras).
+    fn take_back(&self, call: &Call, manifest: &str) -> &'static str {
+        let ask = || -> Result<Fate, Fail> {
+            let blender = self.ready(self.instance(&call.lease)?, &self.app, NOT_LOADED, "", "", &Event::new())?;
+            let (pid, package) = (blender["pid"].as_i64().unwrap_or(0), json!({"manifest": manifest}));
+            let request = mailbox::send(&self.root, &self.app, pid, NOT_LOADED, &package, &self.sender, NOT_LOADED_S)?;
+            let id = request["id"].as_str().unwrap_or_default();
+            let never = || false;
+            let claim = self.claim_timeout;
+            Ok(mailbox::wait(&self.root, &self.app, pid, id, NOT_LOADED_S, claim, &never, self.poll)?)
+        };
+        let answer: Option<Value> = match ask() {
+            Ok(Fate::Replied(r)) if r["ok"] == json!(true) => {
+                r["content"][0]["text"].as_str().and_then(|t| serde_json::from_str(t).ok())
+            }
+            _ => None,
+        };
+        match answer.and_then(|a| a["taken_back"].as_i64()) {
+            Some(0) => "",
+            Some(_) => {
+                "Blender 已经把这些内容改回没有发过：下次 send_to_daz 会再发一遍；单独重试成功以后也会再发一遍，内容相同。"
+            }
+            None => {
+                "没能让 Blender 把这些内容改回没有发过，它可能认为已经发过了，下次不会自动再发：请用上面的办法重试，或在 export 里写明要发的内容再发。"
+            }
+        }
     }
 
     // ------------------------------------------------------------ local tools (rule S15)

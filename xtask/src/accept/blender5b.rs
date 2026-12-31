@@ -140,7 +140,6 @@ pub fn state5b() -> String {
     format!("{STATE}{STATE5B}")
 }
 
-// A tube around the torso at rest, 0.8 cm off the body (after tests/blender/make_clothing_g9.py)
 // The package names the content directories of the Daz that wrote it, the user's: nothing of this run may go there.
 const OWN_FOLDER: &str = r#"
 _prefs = C.preferences.addons[_EXTENSION].preferences
@@ -182,6 +181,7 @@ _fig.shape_key_remove(_fig.data.shape_keys.key_blocks["McNew"])
 {"mode": _mode, "keys": _keys}
 "#;
 
+// A tube around the torso at rest, 0.8 cm off the body (after tests/blender/make_clothing_g9.py)
 const MAKE_TOP: &str = r#"
 import math, re
 _fig = D.objects[_MESH]

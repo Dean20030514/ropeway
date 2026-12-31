@@ -3,8 +3,9 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The AI tools in Blender when a call fails part-way, and values that would not stay (rules B6, B8, B10 and B19 to B21
-of spec/SERVER.md, root plan item 144): a failed call leaves curves, rotations, what was not keyed and the timeline as
-they were; a value under a driver or an animation is refused, one beside a driver that fails is set.
+of spec/SERVER.md, root plan items 144 and 157): a failed call leaves curves, rotations, what was not keyed and the
+timeline as they were; a value under a driver or an animation is refused with what to give set_keyframes, one beside a
+driver that fails is set; an animated object stays in place at every frame under another parent, or is refused one.
 
 Run: cargo xtask blender-run --version all tests/blender/test_ai_rollback_synth.py
 No Daz content and no window needed. The first step measures how Blender behaves where the tools rely on it. A call is
@@ -17,6 +18,7 @@ import importlib
 import json
 import math
 import os
+import re
 import sys
 import traceback
 from types import SimpleNamespace
@@ -452,12 +454,181 @@ def main():
         checks["a_driver_that_fails_is_noted"] = len(said) == 6 and all(note in text for text in said.values())
         checks["and_the_values_are_set"] = abs(inputs["Roughness"].default_value - 0.75) < 1e-6 and smooth.levels == 3
 
+    def keyed_instead():
+        """Rules B8, B10, B20 and B21 with B19: what refuses a value under an animation names the object and the path by
+        which set_keyframes changes that very animation."""
+        nodes, inputs = nodes_of("Keyed")
+        inputs["Roughness"].keyframe_insert("default_value", frame=1)
+        smooth = body.modifiers.new("Keyed", "SUBSURF")
+        smooth.keyframe_insert("levels", frame=1)
+        camera = link("Keyed Camera", bpy.data.cameras.new("Keyed Lens"))
+        camera.location = (0.0, -10.0, 0.0)
+        layer.update()
+        camera.keyframe_insert("rotation_euler", index=2, frame=1)
+        calls = set_all("Keyed", "Keyed Camera", "Keyed")
+        said = {name: refusal(call) for name, call in calls.items()}
+        camera.animation_data_clear()  # its rotation would be refused first
+        camera.data.type = "ORTHO"
+        camera.data.keyframe_insert("ortho_scale", frame=1)
+        said["ortho_scale"] = refusal(lambda: tool("edit", "frame_camera", camera="Keyed Camera", objects=["Body"]))
+        info["keyed_instead"] = said
+        found = {name: re.search(r"use set_keyframes \(object '([^']+)', path (.+); the current frame is 1\)", text)
+                 for name, text in said.items()}
+        checks["says_what_to_key"] = all(found.values()) and [found[n][1] for n in (
+            "set_material", "edit_shader", "set_modifiers", "frame_camera", "ortho_scale")] == [
+            "Body", "Body", "Body", "Keyed Camera", "Keyed Camera"] and \
+            found["set_modifiers"][2] == 'modifiers["Keyed"].levels' and \
+            found["frame_camera"][2] == "rotation_euler" and found["ortho_scale"][2] == "data.ortho_scale"
+        got = {}
+        for name, value, block, read in (
+                ("set_material", 0.25, inputs["Roughness"].id_data, lambda: inputs["Roughness"].default_value),
+                ("edit_shader", 0.125, inputs["Roughness"].id_data, lambda: inputs["Roughness"].default_value),
+                ("set_modifiers", 2, body, lambda: smooth.levels),
+                ("ortho_scale", 3.5, camera.data, lambda: camera.data.ortho_scale)):
+            if found[name] is None:
+                continue
+            had = len(channelbag(block).fcurves)
+            tool("anim", "set_keyframes", keys=[
+                {"object": found[name][1], "path": found[name][2], "frames": [1], "values": [value]}])
+            scene.frame_set(1)
+            got[name] = [read(), len(channelbag(block).fcurves) - had]
+        info["keyed_by_it"] = got
+        checks["and_that_changes_it"] = got == {"set_material": [0.25, 0], "edit_shader": [0.125, 0],
+                                                "set_modifiers": [2, 0], "ortho_scale": [3.5, 0]}
+        checks["a_path_of_the_call_is_the_one"] = "use set_keyframes (the same object and path; " in refusal(
+            lambda: put("Body", 'modifiers["Keyed"].levels', 3))
+        body.material_slots[0].material = None  # on no object: there is no path to give yet
+        checks["a_material_nobody_has"] = "(an object with the material, path material_slots[n].material.node_tree." in \
+            refusal(calls["set_material"])
+
+    def emission():
+        """Rule B10: set_material turns Emission Strength up from 0 for a colour only where nothing else sets it."""
+        said = {}
+        for kind in ("free", "keyed", "driven", "linked"):
+            nodes, inputs = nodes_of(f"Glow {kind}")
+            strength = inputs["Emission Strength"]
+            strength.default_value = 0.0
+            if kind == "keyed":
+                strength.keyframe_insert("default_value", frame=1)
+            elif kind == "driven":
+                drive(strength, "default_value").driver.expression = "0.0"
+            elif kind == "linked":
+                strength.id_data.links.new(nodes.new("ShaderNodeValue").outputs[0], strength)
+            layer.update()
+            try:
+                r = tool("edit", "set_material", material=f"Glow {kind}", emission_color=[1.0, 0.5, 0.25])
+                said[kind] = [sorted(r["changed"]), rounded(inputs["Emission Color"].default_value), r.get("notes", [])]
+            except refused as e:
+                said[kind] = str(e)
+        info["emission"] = said
+        color = [1.0, 0.5, 0.25, 1.0]
+        checks["the_strength_goes_along"] = said["free"][:2] == [["emission_color", "emission_strength"], color] and \
+            "it was set to 1" in " ".join(said["free"][2])
+        checks["but_not_over_what_sets_it"] = all(said[k][:2] == [["emission_color"], color] for k in (
+            "keyed", "driven", "linked"))
+        checks["and_that_is_said"] = "is animated (action " in " ".join(said["keyed"][2]) and \
+            "is set by a driver" in " ".join(said["driven"][2]) and said["linked"][2] == []
+
+    def parents():
+        """Rule B8: an object whose place is keyed or driven stays where it is at every frame under a parent that does
+        not move, its channels untouched; where the parent it has or the new one may move, it is refused."""
+        def worlds(obj):
+            """Its world matrix at some frames, the scene at frame 1 again."""
+            out = []
+            for frame in (1, 4, 10):
+                scene.frame_set(frame)
+                out.append([x for row in obj.matrix_world for x in row])
+            scene.frame_set(1)
+            return out
+
+        def stays(obj, was):
+            return max(abs(a - b) for one, two in zip(worlds(obj), was) for a, b in zip(one, two)) < 1e-4
+
+        def state(obj):
+            return [obj.parent.name if obj.parent else None, rounded(x for row in obj.matrix_parent_inverse for x in row),
+                    place(obj), animation(obj)]
+
+        rest, base, second = link("Rest"), link("Base"), link("Second")
+        rest.location, rest.rotation_euler, rest.scale = (2.0, 1.0, 0.0), (0.0, 0.3, 0.7), (1.0, 2.0, 3.0)
+        base.location, base.rotation_euler = (-3.0, 0.0, 5.0), (0.5, 0.0, 0.0)
+        second.parent, second.location = base, (0.0, 0.0, 1.0)
+
+        walker, driven = mover("Walker"), link("Driven Walker")
+        walker.rotation_euler = (0.1, 0.2, 0.3)
+        driven.location = (0.0, 4.0, 0.0)
+        drive(driven, "location", 0)
+        layer.update()
+        for obj in (walker, driven):
+            was, had = worlds(obj), state(obj)[2:]
+            seen = []
+            for target in ("Rest", "Second", None):  # the second time from under a parent, at last back from under both
+                try:
+                    r = put(obj.name, "parent", target)
+                    seen.append([r["after"], stays(obj, was), state(obj)[2:] == had])
+                except refused as e:
+                    seen.append(str(e))
+            info[f"parents_{obj.name}"] = seen
+            checks[f"{obj.name.split()[0].lower()}_stays_at_every_frame"] = seen == [
+                [name, True, True] for name in ("Rest", "Second", None)]
+
+        # what stood under a parent without the matrix between them would jump when that parent goes
+        under = mover("Under")
+        under.parent = rest
+        was = worlds(under)
+        before = state(under)
+        no = {"nothing": refusal(lambda: put("Under", "parent", None))}
+        checks["no_parent_no_matrix"] = "would stand somewhere else" in no["nothing"] and state(under) == before
+        put("Under", "parent", "Second")
+        checks["an_earlier_parent_counts"] = under.parent == second and stays(under, was)
+
+        # parents that move, or may
+        rig = link("Posed Rig", bpy.data.armatures.new("Posed Rig"))
+        layer.objects.active = rig
+        bpy.ops.object.mode_set(mode="EDIT")
+        bone = rig.data.edit_bones.new("hand")
+        bone.head, bone.tail = (0.0, 0.0, 1.0), (0.0, 0.0, 2.0)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        rig.pose.bones["hand"].keyframe_insert("location", frame=1)
+        held = link("On Bone")
+        held.parent, held.parent_type, held.parent_bone = rig, "BONE", "hand"
+        going, on_going, bound, wheel = mover("Going"), link("On Going"), link("Bound"), link("Wheel")
+        on_going.parent = going
+        bound.constraints.new("COPY_LOCATION").target = rest
+        drive(wheel, "rotation_euler", 2)
+        track = link("Track", bpy.data.curves.new("Track", "CURVE"))
+        track.data.use_path = True
+        layer.update()
+        was = worlds(walker)
+        before = state(walker)
+        reasons = {"Going": "location of 'Going' is animated (action ", "On Going": "location of 'Going' is animated",
+                   "Bound": "'Bound' has constraints", "Wheel": "rotation_euler of 'Wheel' is set by a driver",
+                   "On Bone": "'On Bone' hangs on 'hand' of 'Posed Rig'", "Track": "'Track' has Path Animation"}
+        no.update((name, refusal(lambda n=name: put("Walker", "parent", n))) for name in reasons)
+        info["parents_refused"] = no
+        checks["refused_where_the_parent_moves"] = all(
+            why in no[name] and "location of 'Walker' is animated (action " in no[name] for name, why in reasons.items())
+        checks["and_nothing_changed"] = state(walker) == before and stays(walker, was)
+        put("Walker", "parent", "Posed Rig")  # its bones move, itself it does not
+        checks["a_posed_figure_stands_still"] = walker.parent == rig and stays(walker, was)
+        # from under one that moves: where it is now is known, where it will be is not kept
+        walker.parent = going
+        layer.update()
+        checks["nor_from_under_one_that_moves"] = reasons["Going"] in refusal(lambda: put("Walker", "parent", "Rest"))
+        # an object nothing holds goes under any parent, in place at this frame
+        free = link("Free")
+        free.location = (7.0, 0.0, 0.0)
+        layer.update()
+        put("Free", "parent", "Going")
+        checks["what_nothing_holds_as_before"] = free.parent == going and rounded(
+            free.matrix_world.translation) == [7.0, 0.0, 0.0]
+
     mesh = bpy.data.meshes.new("Body")
     mesh.from_pydata([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], [], [
         (0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
     body = link("Body", mesh)
     layer.update()
-    for step in (facts, keys, keys_replaced, bare_action, rotations, held_values, strips, failing_drivers):
+    for step in (facts, keys, keys_replaced, bare_action, rotations, held_values, strips, failing_drivers, keyed_instead,
+                 emission, parents):
         try:
             step()
         except Exception:

@@ -566,8 +566,8 @@ MESSAGES = {
     "{} uses Dynamic Topology sculpting, which adds and removes vertices. Turn it off and sculpt on a shape key of the "
     "original mesh": "{0} 开着动态拓扑雕刻，会增删顶点。请关掉它，在原网格的形态键上雕刻",
     "{} has {#} vertices but the Daz figure has {#}: {*}": "{0} 有 {1} 个顶点，而 DAZ 人物有 {2} 个：{3}",
-    "something added or removed vertices (edit-mode changes, an applied modifier, Remesh)":
-        "有操作增删了顶点（编辑模式的改动、应用了修改器、重构网格）",
+    "something added or removed vertices (edit-mode changes, an applied modifier, Remesh, Dynamic Topology)":
+        "有操作增删了顶点（编辑模式的改动、应用了修改器、重构网格、动态拓扑雕刻）",
     "it looks like {#} applied Subdivision level(s); undo it and sculpt on a shape key at the base level (an unapplied "
     "Subdivision Surface modifier is fine)":
         "看起来应用了 {0} 级细分；请撤销，在基础级别的形态键上雕刻（细分修改器不应用就没有问题）",

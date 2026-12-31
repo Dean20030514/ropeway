@@ -172,12 +172,17 @@ fn a_whole_send_says_what_a_pose_update_needs() {
     // rule S18: Blender knows a figure by the shape it was sent with, so the sliders and morphs of a whole send go
     // with every pose update after it; the result repeats them (root plan item 148)
     let mut t = Send::new();
-    t.apps(Some(vec![("export_to_blender", exported())]), Some(vec![("import_daz_package", imported())]), None);
+    // what Daz Studio lists as sent: a figure stands before what it wears, which has a skeleton of its own too
+    let made = json!({"manifest": MANIFEST, "objects": [{"id": "chair", "type": "prop", "label": "Chair"},
+        {"id": "genesis9", "type": "figure", "label": "Genesis 9"}, {"id": "shirt", "type": "figure", "label": "Shirt"}]});
+    t.apps(Some(vec![("export_to_blender", handler(move |_| text(made.to_string())))]),
+        Some(vec![("import_daz_package", imported())]), None);
     for (key, export, later) in [
         ("sliders", json!({"nodes": ["Genesis 9"], "sliders": ["all"], "folder": "C:/exports/G9-1", "animation": true}),
             json!({"nodes": ["Genesis 9"], "update": "pose", "sliders": ["all"]})),
         ("morphs", json!({"morphs": ["Belly"], "active_morphs": true, "hd": true}),
-            json!({"update": "pose", "morphs": ["Belly"], "active_morphs": true})),
+            // without nodes it took what was selected then, which may be something else by the next update
+            json!({"nodes": ["Genesis 9"], "update": "pose", "morphs": ["Belly"], "active_morphs": true})),
     ] {
         let r = t.daz.tool("send_to_blender", json!({"export": export}), key);
         assert!(ok(&r), "{}", text_of(&r));
@@ -185,6 +190,7 @@ fn a_whole_send_says_what_a_pose_update_needs() {
         assert_eq!(data["pose_update"]["export"], later, "{key}");
         let said = data["pose_update"]["note"].as_str().unwrap();
         assert!(said.contains("sliders") && said.contains("Blender"), "{said}");
+        assert_eq!(said.contains("nodes"), key == "morphs", "{said}"); // where they were not the call's own
     }
     // nothing to repeat: a send without any, the defaults written out, and an update itself
     for (key, export) in [
@@ -335,6 +341,115 @@ fn a_failed_step() {
     for words in ["第二步", "not in Object Mode", MANIFEST, "import_daz_package"] {
         assert!(text_of(&r).contains(words), "{words}: {}", text_of(&r));
     }
+}
+
+/// Blender's answer to the request that a package's contents count as not sent again: how many objects had a note of it.
+fn taken_back(objects: usize) -> Handler {
+    handler(move |_| text(json!({"taken_back": objects}).to_string()))
+}
+
+const NOT_LOADED: &str = "_package_not_loaded";
+
+#[test]
+fn a_package_daz_did_not_load_counts_as_not_sent() {
+    // rule S18 with B14: Blender noted what went when it wrote the package. When Daz Studio does not load it, the server
+    // asks Blender to take that back, and says what the next send does; a send that arrives leaves the notes alone
+    let mut t = Send::new();
+    t.daz.app(AppOpts { pid: DAZ_PID, tools: Some(vec![("load_from_blender", imported())]), ..Default::default() });
+    t.daz.app(AppOpts { pid: 4343, tools: Some(vec![("load_from_blender", failing("failed", "the figure is not there"))]),
+        ..Default::default() });
+    let mut send = |pid: i64, tools: Vec<(&'static str, Handler)>, daz: i64| {
+        let mut tools = tools;
+        tools.push(("export_to_daz", exported()));
+        t.blender_app(pid, tools);
+        assert!(ok(&t.blender.tool("use_instance", json!({"pid": pid}), format!("use {pid} {daz}"))));
+        t.blender.tool("send_to_daz", json!({"daz_pid": daz}), format!("send {pid} {daz}"))
+    };
+    let (back, asked) = recorder(taken_back(2));
+    let r = send(1, vec![(NOT_LOADED, back)], DAZ_PID);
+    assert!(ok(&r), "{}", text_of(&r));
+    assert_eq!(seen(&asked), Vec::<Value>::new());
+
+    let (back, asked) = recorder(taken_back(2));
+    let r = send(2, vec![(NOT_LOADED, back)], 4343);
+    let asked = seen(&asked);
+    assert_eq!(asked.iter().map(|r| &r["arguments"]).collect::<Vec<_>>(), [&json!({"manifest": MANIFEST})]);
+    assert!(is_error(&r));
+    let said = text_of(&r);
+    for words in ["第二步 load_from_blender 失败", "the figure is not there", MANIFEST, "改回没有发过", "下次 send_to_daz 会再发一遍",
+        "单独重试成功以后也会再发一遍"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+
+    // a package that leaves no note (clothing): nothing to say of it
+    let said = text_of(&send(3, vec![(NOT_LOADED, taken_back(0))], 4343));
+    assert!(said.contains(MANIFEST) && !said.contains("没有发过"), "{said}");
+    // Blender does not know the package any more (another file is open), or is an older version without that request
+    let unknown = failing("invalid_arguments", "not a package written since this file was opened");
+    for (pid, tools) in [(4, vec![(NOT_LOADED, unknown)]), (5, vec![])] {
+        let said = text_of(&send(pid, tools, 4343));
+        for words in [MANIFEST, "没能让 Blender", "可能认为已经发过了", "下次不会自动再发"] {
+            assert!(said.contains(words), "{pid}, {words}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_send_counts_as_not_sent() {
+    // rule S18 with B14: cancelled while Daz Studio loads, the call is not answered, and Blender is asked all the same
+    let mut t = Send::new();
+    let loading = Arc::new(Mutex::new(false));
+    let (l, slow) = (Arc::clone(&loading), imported());
+    let load = handler(move |call| {
+        *l.lock().unwrap() = true;
+        std::thread::sleep(Duration::from_millis(500));
+        slow(call)
+    });
+    t.daz.app(AppOpts { pid: DAZ_PID, tools: Some(vec![("load_from_blender", load)]), ..Default::default() });
+    let (back, asked) = recorder(taken_back(1));
+    t.blender_app(BLENDER_PID, vec![("export_to_daz", exported()), (NOT_LOADED, back)]);
+    t.blender.server.handle_message(&json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+        "params": {"name": "send_to_daz", "arguments": {}}}));
+    assert!(wait_for(Duration::from_secs(5), || *loading.lock().unwrap()));
+    assert_eq!(seen(&asked), Vec::<Value>::new());
+    t.blender.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 8}}));
+    assert!(wait_for(Duration::from_secs(5), || !seen(&asked).is_empty()));
+    assert_eq!(seen(&asked)[0]["arguments"], json!({"manifest": MANIFEST}));
+    assert!(t.blender.maybe_response(&json!(8), Duration::from_millis(200)).is_none());
+}
+
+#[test]
+fn what_the_server_asks_itself_is_no_tool() {
+    // rule S18: clients are not offered the request, and cannot make it
+    let mut t = Send::new();
+    let (back, asked) = recorder(taken_back(1));
+    t.blender_app(BLENDER_PID, vec![(NOT_LOADED, back)]);
+    let listed = t.blender.call("tools/list", json!({}), 1);
+    assert!(listed["result"]["tools"].as_array().unwrap().iter().all(|t| t["name"] != NOT_LOADED));
+    let r = t.blender.call("tools/call", json!({"name": NOT_LOADED, "arguments": {"manifest": MANIFEST}}), 2);
+    assert!(r.get("error").is_some(), "{r}");
+    assert_eq!(seen(&asked), Vec::<Value>::new());
+}
+
+#[test]
+fn replace_counts_for_both_steps() {
+    // rule S18: `replace` allows overwriting what an earlier round saved: Blender's files, and the clothing Daz Studio
+    // saved. Given for the first step alone, it is meant for the second too; what `import` says goes first
+    let mut t = Send::new();
+    let (load, got) = recorder(imported());
+    t.daz.app(AppOpts { pid: DAZ_PID, tools: Some(vec![("load_from_blender", load)]), ..Default::default() });
+    t.blender_app(BLENDER_PID, vec![("export_to_daz", exported())]);
+    for (i, arguments) in [
+        json!({"export": {"object": "Shirt", "figure": "Genesis 9", "replace": true}}),
+        json!({"export": {"object": "Shirt", "figure": "Genesis 9", "replace": true}, "import": {"replace": false}}),
+        json!({"export": {"object": "Shirt", "figure": "Genesis 9", "replace": false}}),
+    ].into_iter().enumerate() {
+        let r = t.blender.tool("send_to_daz", arguments, i as i64);
+        assert!(ok(&r), "{}", text_of(&r));
+    }
+    let got: Vec<Value> = seen(&got).into_iter().map(|r| r["arguments"].clone()).collect();
+    assert_eq!(got, [json!({"manifest": MANIFEST, "replace": true}), json!({"manifest": MANIFEST, "replace": false}),
+        json!({"manifest": MANIFEST})]);
 }
 
 #[test]

@@ -176,16 +176,29 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   problems named `export.<key>` and `import.<key>` (S10). The other app's instance is `blender_pid` or `daz_pid`, else
   its only fresh presence (`use_instance` chooses this server's own instance only); before the first step it must be
   listening, not busy (M13) and list the second tool, or nothing runs and the result says why. Each step sends the
-  request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program. A failed
+  request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program;
+  `send_to_daz` alone adds to that: `replace` true in `export` counts for `load_from_blender` too, unless `import` has a
+  `replace` of its own (root plan item 157: both programs refuse the same saved file, D12 and B14). A failed
   first step sends nothing to the other app; a failed second step (the other program may have become busy meanwhile)
   gives an `isError` result with the package's
   manifest and how to retry the second tool alone, never that the whole call can be made again, which would export a
-  second time. The result is one text block, a JSON object: `export` (the first
+  second time. Blender notes what a package holds as being in Daz Studio when it writes it (B14). So when the second step
+  of `send_to_daz` fails, or the call is cancelled before it, the server asks Blender to take those notes back (root plan
+  item 157), with a request of its own, `_package_not_loaded` and `{"manifest": <the package's>}`: it is no tool, is not
+  in `tools-blender.json` and is offered to no client. It has 30 s, and cancelling the call does not stop it. Blender
+  answers `{"taken_back": <how many objects had notes of that export>}`, and the failure says that the next `send_to_daz`
+  sends the same again, also when the second tool alone has loaded the package by then: the same content then takes its own
+  place in Daz Studio. For 0 (clothing, cameras) it says nothing of that. When Blender cannot be asked, is busy or does
+  not know the package, it says that Blender may count this as sent, and to name it in `export` to send it again. A call
+  that is cancelled or runs out of time in its first step asks nothing: the server knows no package then.
+  The result is one text block, a JSON object: `export` (the first
   result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`).
   `send_to_daz` without `export` sends what the user changed (B14). A `send_to_blender` whose `export` gave `sliders`,
   `morphs` or `active_morphs`, and was no update, adds `pose_update` (root plan item 148): its `export` is what a later pose update takes,
   `update` `pose` with the same nodes, sliders and morphs, since Blender knows the figure by the shape they left it with,
-  and `note` says so in Chinese. When
+  and `note` says so in Chinese. A call without `nodes` sent what was selected, which may be something else later: `nodes`
+  is then the label of the first object of type `figure` in the first result (Daz Studio lists a figure before what it
+  wears), and `note` says to add the others when more figures went. When
   both results name the transfer's version (`bridge_version`) and the two differ, also `note`, telling the user to
   install both ends from one release. A call still running after 50 s becomes a job (S17).
 - **S19 Connection leases.** Codex (from 0.173) shares one server process between its chats once `server/discover`
@@ -711,7 +724,8 @@ B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12
 102` B23 and B13's updates; both also by `tests/blender/test_ai_sliders_synth.py`); what takes effect and what is
 refused in B3, B7, B8, B10, B18, B19 and B21 also by `tests/blender/test_ai_edit_synth.py` and, against stand-ins,
 `tests/test_ai_edit.py`; what a failed call puts back (B6) and what drivers and animations hold (B8, B10, B19 to B21) by
-`tests/blender/test_ai_rollback_synth.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B11's child by
+`tests/blender/test_ai_rollback_synth.py`; B14's calls that name nothing and its notes by
+`tests/blender/test_ai_send_changes_synth.py`; B20 to B22 also by `tests/test_blender_ext.py` against stand-ins; B11's child by
 `tests/test_render_child.py`; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
@@ -826,14 +840,24 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `rotation_mode`, as the changes before it leave it, does not use (`QUATERNION` uses `rotation_quaternion`,
   `AXIS_ANGLE` `rotation_axis_angle`, every other `rotation_euler`; their `delta_` forms alike); a property a driver
   sets, on any item written (its expression and what it reads are given); and one that an animation puts back at the
-  next change of frame, held by an F-curve of its action or of an NLA strip (`set_keyframes` changes it). A driver or
+  next change of frame, held by an F-curve of its action or of an NLA strip. That refusal gives what `set_keyframes`
+  takes for it (B19): the same object and path, or for a tool that takes no path (B10, B20, B21) an object of the scene
+  and the whole path, such as `modifiers["Subdivision"].levels`, `data.ortho_scale` or
+  `material_slots[0].material.node_tree.nodes["Principled BSDF"].inputs[2].default_value`. A driver or
   F-curve the user muted holds nothing (a driver's group does not count), nor does a muted NLA track or an NLA
   that is switched off; a muted strip on a track that plays does, since Blender writes the property's default there,
   and an NLA strip with one item of a quaternion holds all four. A driver that fails (what it reads is not there, an
   error in its expression) sets nothing after its first try: the value beside it is set, with a `note` that it may
   change when the file is loaded again, which has the driver tried again. Blender itself checks an enum's identifier when it
   is set (items may depend on the context: `render.engine` lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
-  transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). All changes are checked
+  transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). An object whose location,
+  scale or rotation in use (their `delta_` forms alike) an animation or a driver holds would lose a transform that is
+  written into them (root plan item 157): its channels and keys stay, and the matrix between parent and object
+  (`matrix_parent_inverse`, set after `parent`) takes up the difference, for the parent it had too, so that it stays in
+  place at every frame. That holds only between parents that do not move. The call is refused, and says why, when the new
+  parent or the one it has, or a parent of theirs, is itself held like this, has a constraint that is not muted, hangs on
+  a bone or on points of a mesh, or is a curve with Path Animation; when the new one has no inverse (scaled to nothing);
+  and when the object would stand somewhere else all the same, as with `null` for one whose keys count from its parent. All changes are checked
   first, then applied in order; one that Blender refuses takes back those before it. Each change reports `before`,
   `after`, the property's `unit`, `after_degrees` for rotations, `requested`, `clamped`, `min` and `max` when Blender's
   limits changed the value, and `shared` when the data it changed (a mesh, a light) has other users, who change too.
@@ -850,7 +874,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   sets inputs of the Principled BSDF on the active
   output's Surface: `base_color` and `emission_color` (linear `[r, g, b]`, or `#rrggbb` as sRGB, converted), `metallic`,
   `roughness`, `alpha` (also as a fourth item of `base_color`) and `emission_strength` (set to 1, with a note, when an
-  emission colour comes with a strength of 0). The material's viewport display colour, metallic and roughness follow.
+  emission colour comes with a strength of 0; where a driver or an animation holds that strength it stays, and a note says
+  so, and where another node feeds it, it stays). The material's viewport display colour, metallic and roughness follow.
   When there is something to set, a material with a setup of its own (no Principled BSDF there) or an input fed by
   another node is refused, and so is an input that a driver or an animation holds (B8; `notes` name a driver that
   fails). Each of `objects` gets the material in a new slot when it has none, in its one slot, or in
@@ -998,7 +1023,11 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   armature). Once the package is written its `shape_sent` notes on the armature that Daz Studio has that shape, so the
   next call does not send it again and Daz Studio's pose updates for it are not refused; when noting fails, a warning
   says the shape goes again. Its `note_sent` likewise notes the shape keys that went, their morph names and values
-  (`FORMAT.md` "Sculpts"), so later packages from Daz Studio know them. A figure sculpted on its Basis gets a warning:
+  (`FORMAT.md` "Sculpts"), so later packages from Daz Studio know them. What noting an export changed is kept under its
+  manifest until another file is opened (root plan item 157): when Daz Studio did not load that package, the server asks
+  for `_package_not_loaded` (S18), which gives each of those objects the notes it had before, unless one has changed since
+  (`sent.take_back`, as after a send from the sidebar that failed), so that the next call sends the same again. It works
+  once for an export; for a manifest that is not known it is `invalid_arguments`. A figure sculpted on its Basis gets a warning:
   that sculpt is not sent (a call that names nothing sends it). `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
@@ -1014,7 +1043,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   Such a call replaces the files this figure saved before without `replace` and lists them; another figure's or project's
   stay as they are. It works in every mode, which stays as it is, where a call that names something needs Object Mode.
   The result adds `sent` (the shape keys, whether the pose and sculpted detail went, the cameras) and `not_sent`:
-  sentences on the muted shape keys and those Daz would refuse, those sent before and not changed since, an animation of
+  sentences on the muted shape keys and those Daz would refuse (with Dynamic Topology as the reason when the mesh is sculpted
+  with it, which Blender tells in Sculpt Mode only, so before the call leaves that mode), those sent before and not changed since, an animation of
   which only this frame went, the scene's other figures and fitted meshes with changes, and visible meshes made in Blender.
   `frame_start` or `frame_end` without `animation`, and `animation` without
   `pose`, are `invalid_arguments`. An option of another kind is refused unless it

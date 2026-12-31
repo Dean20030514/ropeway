@@ -19,6 +19,7 @@ PATH_SUBTYPES = ("FILE_PATH", "DIR_PATH", "FILE_NAME", "BYTE_STRING", "PASSWORD"
 ROTATIONS = {"rotation_euler": "[x, y, z] in radians", "rotation_quaternion": "[w, x, y, z]",
              "rotation_axis_angle": "[angle, x, y, z]"}
 SHOWN_ROTATION = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}  # else rotation_euler
+OBJECT_PARENTS = ("OBJECT", "ARMATURE", "LATTICE")  # the kinds of parent that carry an object by their own place alone
 MAX_READ = 5  # what a driver reads, at most, in a refusal
 
 
@@ -171,6 +172,22 @@ def _reads(driver):
     return ", ".join(dict.fromkeys(found[:MAX_READ]))
 
 
+def _items(struct, name):
+    return range(length(struct, struct.bl_rna.properties.get(name)) or 1)
+
+
+def _drivers(struct, name, indexes):
+    """The drivers of the property's items `indexes` that the user did not mute, each with its item and whether it works:
+    one that failed sets nothing."""
+    path, ad = path_of(struct, name), getattr(struct.id_data, "animation_data", None)
+    if path is None or ad is None:
+        return
+    for i in indexes:
+        found = ad.drivers.find(path, index=i)  # item 0 when no index is given
+        if found is not None and not found.mute:
+            yield i, found.driver, found.is_valid and found.driver.is_valid
+
+
 def check_effect(where, struct, name, indexes, mode=None):
     """Refuses a value (for the items `indexes`) that would show nowhere, and names what to change instead: a rotation
     that the object's or bone's rotation mode does not use (`mode`: the one it will have by then), a property a driver
@@ -184,17 +201,10 @@ def check_effect(where, struct, name, indexes, mode=None):
             shown = f"delta_{used}" if delta and mode != "AXIS_ANGLE" else used  # an axis and angle has no delta
             raise invalid(f"{where}: {struct.name!r} is in rotation mode {mode}, where {name} shows nowhere: use "
                           f"{shown} ({ROTATIONS[used]})")
-    path, ad = path_of(struct, name), getattr(struct.id_data, "animation_data", None)
-    if path is None or ad is None:
-        return None
     note = None
-    for i in indexes:
-        found = ad.drivers.find(path, index=i)  # item 0 when no index is given
-        if found is None or found.mute:
-            continue
+    for i, driver, works in _drivers(struct, name, indexes):
         item = f"{name}[{i}]" if length(struct, struct.bl_rna.properties.get(name)) else name
-        driver = found.driver
-        if not (found.is_valid and driver.is_valid):
+        if not works:
             note = (f"the driver on {item} fails and sets nothing now, so this value stays, but may change when the "
                     "file is loaded again")
             continue
@@ -243,18 +253,83 @@ def held_by(struct, name, indexes):
     return None
 
 
-def check_free(where, struct, name, indexes=None, path=None, mode=None):
+def holder(struct, name):
+    """What writes its own value over the property's, or over one of its items', as words; None when a value set here
+    stays."""
+    indexes = _items(struct, name)
+    if any(works for _, _, works in _drivers(struct, name, indexes)):
+        return "is set by a driver"
+    held = held_by(struct, name, indexes)
+    return f"is animated ({held})" if held else None
+
+
+def _keyed_as(struct, name, material):
+    """The object and path by which set_keyframes finds the property, as words. `material`: the one whose nodes `struct`
+    belongs to (or a copy of them), None for what is no node."""
+    path, objects = path_of(struct, name), bpy.context.scene.objects
+    if isinstance(struct.id_data, bpy.types.Object):
+        return f"object {struct.id_data.name!r}, path {path}"
+    if material is None:  # a camera's lens
+        users = [o for o in objects if o.data == struct.id_data]
+        return f"object {users[0].name!r}, path data.{path}" if users else f"path {path}"
+    path = f"].material.node_tree.{path}"
+    for obj in objects:
+        for i, slot in enumerate(obj.material_slots):
+            if slot.material == material:
+                return f"object {obj.name!r}, path material_slots[{i}{path}"
+    return f"an object with the material, path material_slots[n{path}"
+
+
+def check_free(where, struct, name, indexes=None, path=None, mode=None, material=None):
     """check_effect for a value that is to stay (B8, B10, B20, B21): one an animation would put its own over is refused
-    too. `indexes`: all items when not given; `path`: the call's word for the property. Returns check_effect's note."""
+    too, with what to give set_keyframes instead. `indexes`: all items when not given; `path`: the call's own for the
+    property, which set_keyframes takes too; `material`: as _keyed_as. Returns check_effect's note."""
     if indexes is None:
-        indexes = range(length(struct, struct.bl_rna.properties.get(name)) or 1)
+        indexes = _items(struct, name)
     note = check_effect(where, struct, name, indexes, mode)
     held = held_by(struct, name, indexes)
     if held:
+        keyed = "the same object and path" if path else _keyed_as(struct, name, material)
         raise invalid(f"{where}: {path or name} is animated ({held}): the next change of frame would put the "
-                      "animation's value back, so use set_keyframes (the current frame is "
+                      f"animation's value back, so use set_keyframes ({keyed}; the current frame is "
                       f"{bpy.context.scene.frame_current})")
     return note
+
+
+def placed_by(obj):
+    """What holds one of the channels that place `obj` in the world, as words, or None: its location, scale and the
+    rotation in use, and what is added to them (B8)."""
+    used = shown_rotation(obj.rotation_mode)
+    turned = (used,) if obj.rotation_mode == "AXIS_ANGLE" else (used, f"delta_{used}")  # an axis and angle has no delta
+    for name in ("location", "rotation_mode", *turned, "scale", "delta_location", "delta_scale"):
+        held = holder(obj, name)
+        if held:
+            return f"{name} of {obj.name!r} {held}"
+    return None
+
+
+def moves(obj):
+    """Why `obj` may not stay where it is, or None: what places it, its constraints, or the parents that carry it."""
+    held = placed_by(obj)
+    if held or any(not c.mute for c in obj.constraints):
+        return held or f"{obj.name!r} has constraints"
+    return carried(obj)
+
+
+def carried(obj):
+    """Why its parents may move `obj`, or None when all of them stay where they are."""
+    if obj.parent is None:
+        return None
+    if obj.parent_type not in OBJECT_PARENTS:  # a bone, which a pose moves, or points of a mesh
+        return f"{obj.name!r} hangs on {repr(obj.parent_bone) if obj.parent_bone else 'points'} of {obj.parent.name!r}"
+    return carries(obj.parent)
+
+
+def carries(parent):
+    """Why what hangs on the object `parent` may move with it, or None."""
+    if parent.type == "CURVE" and parent.data.use_path:
+        return f"{parent.name!r} has Path Animation"
+    return moves(parent)
 
 
 # ---------------------------------------------------------------- put back after a failure (B6)

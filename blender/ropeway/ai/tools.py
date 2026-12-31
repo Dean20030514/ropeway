@@ -603,4 +603,5 @@ def handlers():
             "export_to_daz": in_context(transfer.export_to_daz),
             "apply_motion": in_context(transfer.apply_motion),
             "set_world": in_context(world.set_world), "export_file": in_context(files.export_file),
-            "save_file": in_context(files.save_file), "delete_objects": in_context(files.delete_objects)}
+            "save_file": in_context(files.save_file), "delete_objects": in_context(files.delete_objects),
+            "_package_not_loaded": transfer.package_not_loaded}  # the server's own request (S18)

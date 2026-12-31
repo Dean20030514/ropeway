@@ -113,7 +113,7 @@ def check_mesh(obj, bake_detail=False):
     want = int(obj["dbb_vertex_count"])
     have = len(me.vertices)
     if have != want:
-        hint = "something added or removed vertices (edit-mode changes, an applied modifier, Remesh)"
+        hint = "something added or removed vertices (edit-mode changes, an applied modifier, Remesh, Dynamic Topology)"
         counts = [obj.get(k) for k in ("dbb_edge_count", "dbb_face_count", "dbb_loop_count")]
         if have > want and all(c is not None for c in counts):
             # Catmull-Clark: each level adds a vertex per edge and face; edges become 2E + corners, faces the
@@ -227,13 +227,14 @@ def key_trouble(welded, key_name, names):
     return ""
 
 
-def keys_at_once(mesh, active="", bake_detail=False):
+def keys_at_once(mesh, active="", bake_detail=False, unsent=None):
     """What a send without questions does with the shape keys of `mesh`: (the names of those that go: `active`, and those
     Daz Studio does not have as they are now; a sentence on every reason why some stay). Muted ones stay, and so does one
-    that plan_export would refuse, for the pose to go nevertheless; `active` is the user's choice and is refused there."""
+    that plan_export would refuse, for the pose to go nevertheless; `active` is the user's choice and is refused there.
+    `unsent`: unsent_keys(mesh), where the caller has it."""
     welded = welded_group(mesh)
     names = [active] if active else []
-    names += [n for n in unsent_keys(mesh) if n != active]
+    names += [n for n in (unsent_keys(mesh) if unsent is None else unsent) if n != active]
     shown = {kb.name for o in welded if o.data.shape_keys for kb in o.data.shape_keys.key_blocks if not kb.mute}
     muted = [n for n in names if n not in shown]
     left = [f"Not sent, as they are muted: {some(muted, 3)}"] if muted else []

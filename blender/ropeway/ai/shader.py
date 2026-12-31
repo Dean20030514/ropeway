@@ -302,10 +302,11 @@ def twin_of(image, data):
 # ---------------------------------------------------------------- patching (B21)
 
 class Patch:
-    """B21: makes the ops on one node tree and keeps what takes each back."""
+    """B21: makes the ops on one node tree and keeps what takes each back. `material`: the one the tree is of, or a copy
+    of its tree."""
 
-    def __init__(self, tree, images):
-        self.tree, self.images = tree, images
+    def __init__(self, tree, images, material):
+        self.tree, self.images, self.material = tree, images, material
         self.journal = []  # what takes each change back, in the order they were made
         self.pending = []  # removed nodes, unlinked: removed for good when every op worked
         self.added = 0
@@ -329,7 +330,7 @@ class Patch:
 
     def check_free(self, where, struct, name):
         """B8: refuses a value of `struct` that a driver or an animation holds, and notes a driver that fails."""
-        note = values.check_free(where, struct, name)
+        note = values.check_free(where, struct, name, material=self.material)
         if note:
             self.notes.append(f"{where}: {note}")
 
@@ -571,14 +572,14 @@ def edit_shader(call):
     try:  # B21: every op on a copy first; the material is touched only when all of them worked there
         trial = material.copy()
         try:
-            Patch(trial.node_tree, images).run(ops)
+            Patch(trial.node_tree, images, material).run(ops)
         finally:
             bpy.data.materials.remove(trial)
     except Exception:
         for image in made:
             bpy.data.images.remove(image)
         raise
-    patch = Patch(material.node_tree, images)
+    patch = Patch(material.node_tree, images, material)
     try:
         results = patch.run(ops)
         notes = patch.read_images(made)

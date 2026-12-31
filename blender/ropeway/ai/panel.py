@@ -8,6 +8,7 @@ and the switch for running AI-written Python, off at every start (rule B5)."""
 import bpy
 
 from .. import listen
+from . import transfer
 
 # names, descriptions and fixed labels in Simplified Chinese (language.py)
 TRANSLATIONS = {
@@ -63,8 +64,11 @@ CLASSES = (DBMCP_OT_allow_python, DBMCP_PT_panel)
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.app.handlers.load_pre.append(transfer.forget)
 
 
 def unregister():
+    if transfer.forget in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.remove(transfer.forget)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

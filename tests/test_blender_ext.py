@@ -133,9 +133,14 @@ class BlenderExtensionTest(unittest.TestCase):
         # tool is destructive, the tools that change the file are not read-only, and check_scene is read-only
         tools = {t["name"]: t for t in tooldefs.tools("blender")}
         app_tools = sorted(n for n, t in tools.items() if t["_runs"] == "app")
-        self.assertEqual(app_tools, handler_names(source("tools.py")))
+        # rules S18 and B14: beside them it answers what the server itself asks, which no client is offered
+        with open(os.path.join(_mailbox.ROOT, "crates", "ropeway", "src", "server.rs"), encoding="utf-8") as f:
+            asked = re.search(r'const NOT_LOADED: &str = "(\w+)";', f.read()).group(1)
+        self.assertNotIn(asked, tools)
+        self.assertEqual(sorted([*app_tools, asked]), handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
-        self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
+        self.assertNotEqual(sorted([*app_tools, asked]),
+                            handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
         self.assertEqual(len(tools), 26)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
         for name, t in tools.items():
             raw = name == "run_blender_python"
@@ -1320,7 +1325,7 @@ MODIFIERS_APPLY_CHECK = '''    if mesh.shape_keys is not None:
                       "from Daz Studio always do): Blender cannot apply modifiers to a mesh with shape keys, so "
                       "nothing was changed")
 '''
-SHADER_TRIAL = "            Patch(trial.node_tree, images).run(ops)\n"
+SHADER_TRIAL = "            Patch(trial.node_tree, images, material).run(ops)\n"
 
 
 class ModifierToolTest(unittest.TestCase):

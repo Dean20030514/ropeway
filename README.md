@@ -9,7 +9,7 @@ DAZ Studio 6 和 Blender 5.2+ 之间的索道，一个发布包，两样用处�
 
 > DAZ Studio 是 DAZ 3D 的商标，Blender 是 Blender 基金会的商标。Ropeway 是独立项目，与它们没有关系。
 
-它由 Ferry（原 DazBlenderBridge）和 DazBlenderMCP 两个项目合成，版本号从 0.5.0 接着数，还没有公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)。
+它由 Ferry（原 DazBlenderBridge）和 DazBlenderMCP 两个项目合成，版本号从 0.5.0 接着数，还没有发布版：现在只有源码，构建发布包的命令见 [`AGENTS.md`](AGENTS.md) 的 Commands。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 要求
 

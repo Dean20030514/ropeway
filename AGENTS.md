@@ -162,7 +162,8 @@ a compaction, which drops it. In all four files paths are from the repository ro
   table, Daz's through DAZ汉化.
 - Commit messages: imperative subject; the body lists the changes, the tests and any live check, and names the plan item.
 - Line endings: LF everywhere, CRLF for `*.ps1` and `*.cmd` (`.gitattributes`).
-- There is no Git remote. Creating the GitHub repository, pushing, tagging and publishing each need the user's
+- The remote `origin` is the public `Dean20030514/ropeway` (since 2026-12-30, Actions off): what is committed here will
+  be read by strangers. Pushing, tagging, publishing and changing the repository's settings each need the user's
   explicit approval, and pushes happen only on push days (global rules).
 
 ## Human decisions (those of one area are in its AGENTS.md)
@@ -172,8 +173,9 @@ a compaction, which drops it. In all four files paths are from the repository ro
   its SDK (`LICENSE-EXCEPTION.txt`); the release ships the prebuilt DLL.
 - 2026-12-05: own implementation without any third-party bridge; the programs talk through a local mailbox folder, not
   under `%TEMP%` or `%APPDATA%` (MSIX clients may redirect those).
-- 2026-12-16: no release work (release notes, version bumps, the GitHub repository, tags, code signing, public CI) until
-  the user asks for a release; what is settled about it is in the plan's section 第一次公开发布.
+- 2026-12-16: no release work (release notes, version bumps, tags, code signing, public CI) until the user asks for a
+  release; what is settled about it is in the plan's section 第一次公开发布. 2026-12-30 (answer BL): only the source is
+  public.
 - 2026-12-18: commits carry the global git name (no local `user.name`); sessions keep starting in the parent folder.
 - 2026-12-18, 2026-12-23 (plan items 66-74, answers AQ to AT): one product, named Ropeway, with one of everything:
   package, installer, plugin, extension, mailbox (the old folders are not read), plan, version number (0.5.0, which

@@ -146,6 +146,15 @@ def main():
         link.send_to_daz(root, third, marks=noted("third"), parts={"pose", "camera"})
         checks["all_of_it_sent_again_it_gives_way"] = aside() == sorted((morph, last()[0])) and crate[notes.PROP] == "third"
 
+        # what a package has of props and cameras goes by their ids, not by names one of them may have given up since
+        def held(name, owner):
+            return link.parts({"assets": [{"type": "prop", "name": name, "path": "", "target_geometry_url": None,
+                                           "target_label": name, "owner": owner}],
+                               "cameras": [{"id": name, "name": name, "label": name, "owner": owner, "animated": False}]})
+        checks["another_of_that_name_is_another"] = not held("Cube", "1") <= held("Cube", "2")
+        checks["the_same_renamed_is_the_same"] = held("Cube", "1") == held("Table", "1")
+        checks["one_from_daz_goes_by_its_name"] = held("Cam", None) == held("Cam", None) != held("Cam 2", None)
+
         # a .blend saved now does not say that Daz Studio has any of it: nobody waits for the answer when it is opened
         saved = os.path.join(work, "saved.blend")
         bpy.ops.wm.save_as_mainfile(filepath=saved, copy=True)

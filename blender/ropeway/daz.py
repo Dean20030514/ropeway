@@ -2125,8 +2125,13 @@ def _after_save(*_args):
     link.saving(True)
 
 
+@bpy.app.handlers.persistent
+def _after_undo(*_args):
+    sent.after_undo(bpy.data.objects)
+
+
 HANDLERS = (("load_pre", _another_file), ("save_pre", _before_save), ("save_post", _after_save),
-            ("save_post_fail", _after_save))
+            ("save_post_fail", _after_save), ("undo_post", _after_undo), ("redo_post", _after_undo))
 
 
 def register():

@@ -252,12 +252,15 @@ def _plan(context, rec, family, report, onto):
         except rigify_rig.RigifyError as e:
             refuse(str(e))
     daz = importer.daz_shape(rig)
+    here = {**daz, **sent.undone(rig)}
     now = {str(s["id"]): float(rig.get(s["prop"], s["value"])) for s in rig.get("dbb_sliders", [])}
     return {"rig": rig, "control": control, "meshes": meshes, "family": [m["record"] for m in meshes],
             "left": [m for m in members if m[0] not in {p[1] for p in pairs}], "alone": alone, "scales": noted,
             "shape": {cid: float(controls[cid]["value"]) for cid in daz},
-            "yours": {cid: now[cid] for cid, v in daz.items() if abs(now[cid] - v) > shapes.TOLERANCE},
-            "applied": importer.DAZ_SHAPE in rig}
+            "yours": {cid: now[cid] for cid in daz
+                      if min(abs(now[cid] - daz[cid]), abs(now[cid] - here[cid])) > shapes.TOLERANCE},
+            "applied": any(abs(here[str(s["id"])] - float(s["value"])) > shapes.TOLERANCE
+                           for s in rig.get("dbb_sliders", []) if str(s["id"]) in daz)}
 
 
 # ------------------------------------------------------------------ then changed
@@ -489,8 +492,7 @@ def _apply(context, p, report):
                 rig[s["prop"]] = s["value"]
     if meta:
         rig["dbb_sliders"] = meta
-    if importer.DAZ_SHAPE in rig:
-        del rig[importer.DAZ_SHAPE]
+    importer.set_daz_shape(rig, p["shape"])
 
     meshes = {k["id"]: o for o, k in members}
     for obj, k in members:

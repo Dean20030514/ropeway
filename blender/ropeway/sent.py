@@ -17,11 +17,16 @@ the figure since can be told from it:
 
 A figure without them came in with an older version of Ropeway: it can be neither updated nor sent back
 (importer.OLDER).
+
+An undo in Blender changes nothing in Daz Studio, but takes these properties back with the rest: `keep` holds, for as long
+as the file is open, what was last known of an object in Daz Studio, and `after_undo` puts it back (root plan item 155).
+What it replaces is noted in UNDONE.
 """
 
 import functools
 import json
 import math
+import os
 import re
 import uuid
 
@@ -39,9 +44,16 @@ PLACE = "dbb_sent_place"  # on an armature: JSON, importer.place_of
 KEYS = "dbb_sent_keys"
 DAZ_SHAPE = "dbb_daz_shape"  # on an armature: the shape slider values the figure has in Daz (importer.daz_shape)
 PROP = "dbb_prop_sent"  # on an object: the name it went to Daz under (a copy of it has the original's, and is new)
+PROP_SAVED = "dbb_prop_saved"  # with it: whether it was to be saved in the content library too (props.note_sent)
 CLOTHING = "dbb_clothing_sent"  # on an object, JSON: how it went to Daz as clothing the last time (clothing.note_sent)
 OWNER = "dbb_owner"  # on a figure's armature (its mesh when it has none) or a prop: "<id> <name of the object>" (owner)
+# on an armature or a mesh object, JSON {slider id or name of a sculpt: its value}: what Blender has instead of DAZ_SHAPE
+# or KEYS, since an undo took back what Daz Studio sent (undone)
+UNDONE = "dbb_undone"
 SUMS = 32  # how many numbers `sums` gives
+
+
+_known = {}  # session_uid -> {a mark: its value or None (none), DAZ_SHAPE: daz_shape(), OWNER: the id} (keep)
 
 
 def put_rest(me, points):
@@ -143,16 +155,103 @@ def put_sculpt(obj, name, key, value, as_now=False, group=None):
     obj[KEYS] = [{"name": n, **v} for n, v in notes.items()]
 
 
+def daz_shape(rig):
+    """Shape slider id -> the value the figure has in Daz: the shape it was sent with, or once a shape was applied in
+    Blender (plan item 21.2, `shapes.apply_shape`) or sent back to Daz (21.2c) the one Daz was last known to have."""
+    raw = rig.get(DAZ_SHAPE)
+    known = json.loads(raw) if raw else {}
+    return {str(s["id"]): float(known.get(str(s["id"]), s["value"])) for s in rig.get("dbb_sliders", [])
+            if s.get("shape")}
+
+
+def set_daz_shape(rig, values):
+    """Note that the figure has the shape slider values `values` (slider id -> value; the others stay as `daz_shape`
+    gives them) in Daz: a shape preset was sent (plan item 21.2c), or a shape applied in Blender keeps what Daz had
+    (`shapes.apply_shape`). Kept on `rig` only where it differs from the rest shape (the values sent)."""
+    known = daz_shape(rig)
+    known.update({str(k): float(v) for k, v in values.items() if str(k) in known})
+    rest = {str(s["id"]): float(s["value"]) for s in rig.get("dbb_sliders", []) if s.get("shape")}
+    if any(abs(v - rest[k]) > 1e-6 for k, v in known.items()):
+        rig[DAZ_SHAPE] = json.dumps(known, separators=(",", ":"))
+    elif DAZ_SHAPE in rig:
+        del rig[DAZ_SHAPE]
+    keep(rig, DAZ_SHAPE)
+
+
 def marks(objects):
     """What the marks of the exports say on each of `objects`: {session_uid: {mark: its value}} (a name may change while
     Daz Studio has not answered); each sculpt is a mark of its own, (KEYS, its name)."""
     out = {}
     for obj in objects:
         found = {(KEYS, n): v for n, v in sculpts(obj).items()}
-        found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP, CLOTHING) if key in obj)
+        found.update((key, obj[key]) for key in (DAZ_SHAPE, PLACE, PROP, PROP_SAVED, CLOTHING) if key in obj)
         if found:
             out[obj.session_uid] = found
     return out
+
+
+def _put(obj, now, values):
+    """Give `obj`, whose marks are `now`, those of `values` ({mark: its value or None}); the others stay."""
+    now = {**now, **values}
+    for key in {KEYS if isinstance(k, tuple) else k for k in values}:
+        value = now.get(key) if key != KEYS else [{"name": k[1], **v} for k, v in now.items()
+                                                  if isinstance(k, tuple) and v is not None]
+        if value is not None and value != []:
+            obj[key] = value
+        elif key in obj:
+            del obj[key]
+
+
+def keep(obj, *keys):
+    """What the marks `keys` of `obj` say now is what Daz Studio has, whatever is undone in Blender from here on. Each
+    time one is written that way: by a send, one that came to nothing (take_back), what Daz Studio sent."""
+    now = marks([obj]).get(obj.session_uid, {})
+    _known.setdefault(obj.session_uid, {}).update(
+        (key, daz_shape(obj) if key == DAZ_SHAPE else now.get(key)) for key in keys)
+    if UNDONE in obj:
+        names = {key[1] for key in keys if isinstance(key, tuple)}
+        _put_undone(obj, {k: v for k, v in undone(obj).items() if DAZ_SHAPE not in keys and k not in names})
+
+
+def undone(obj):
+    """{shape slider id or name of a sculpt: the value it had here before what Daz Studio sent last} where an undo took
+    that back. The same sent again is to come in: such a value is not one the user set."""
+    return json.loads(obj.get(UNDONE, "{}"))
+
+
+def _put_undone(obj, values):
+    if values:
+        obj[UNDONE] = json.dumps(values, separators=(",", ":"))
+    elif UNDONE in obj:
+        del obj[UNDONE]
+
+
+def after_undo(objects):
+    """Blender has undone or redone something: the marks of `objects` say again what Daz Studio has (`keep`), and UNDONE
+    what they said. What was never kept stays as the undo left it. Changes nothing else, and only what differs."""
+    for obj in objects:
+        known = dict(_known.get(obj.session_uid, {}))
+        if not known or obj.library is not None:
+            continue
+        value, shape = known.pop(OWNER, None), known.pop(DAZ_SHAPE, None)
+        if value and str(obj.get(OWNER, "")).partition(" ")[0] != value:
+            obj[OWNER] = f"{value} {obj.name}"
+        left, had = undone(obj), daz_shape(obj)
+        if shape is not None and any(shape.get(k, v) != v for k, v in had.items()):
+            set_daz_shape(obj, shape)
+            _known[obj.session_uid][DAZ_SHAPE] = shape  # with the sliders it does not have now: a redo brings them
+            left = {**had, **left}
+        now = marks([obj]).get(obj.session_uid, {})
+        other = {k: v for k, v in known.items() if now.get(k) != v}
+        _put(obj, now, other)
+        left = {**{k[1]: now[k]["value"] for k in other if isinstance(k, tuple) and k in now}, **left}
+        if left != undone(obj):
+            _put_undone(obj, left)
+
+
+def forget():
+    """Another file is opened: its objects have numbers of their own."""
+    _known.clear()
 
 
 def take_back(objects, before, noted):
@@ -162,29 +261,18 @@ def take_back(objects, before, noted):
     for obj in objects:
         old, new, is_now = (m.get(obj.session_uid, {}) for m in (before, noted, now))
         keys = [k for k in {**old, **new} if old.get(k) != new.get(k) and is_now.get(k) == new.get(k)]
-        if not keys or obj.library is not None:
-            continue
-        for key in keys:
-            if key in old:
-                is_now[key] = old[key]
-            else:
-                is_now.pop(key, None)
-        for key in {KEYS if isinstance(k, tuple) else k for k in keys}:
-            value = is_now.get(key) if key != KEYS else [{"name": k[1], **v} for k, v in is_now.items()
-                                                         if isinstance(k, tuple)]
-            if value:
-                obj[key] = value
-            elif key in obj:
-                del obj[key]
+        if keys and obj.library is None:
+            _put(obj, is_now, {key: old.get(key) for key in keys})
+            keep(obj, *keys)
 
 
 def _named(obj):
     """(the id noted on `obj` or "", whether `obj` is a copy of the object that got it): of all with that id, the one it
     was noted for is no copy; where that has another name since, the one that is not called as Blender calls a copy of it
     (the name with another number), or has the shortest name."""
-    has = {o.name: str(o[OWNER]).partition(" ") for o in bpy.data.objects if OWNER in o}
-    value, _, name = has.get(obj.name, ("", "", ""))
-    same = [n for n, other in has.items() if other[0] == value]
+    value, _, name = str(obj.get(OWNER, "")).partition(" ")
+    # a list, not by name: one linked from another file may be called as one of this file
+    same = [o.name for o in bpy.data.objects if str(o.get(OWNER, "")).partition(" ")[0] == value] if value else []
     numbered = re.compile(re.escape(re.sub(r"\.\d{3,}$", "", name)) + r"\.\d{3,}")
     first = name if name in same else min(same, key=lambda n: (bool(numbered.fullmatch(n)), len(n), n), default="")
     return value, bool(value) and first != obj.name
@@ -198,12 +286,17 @@ def is_copy(obj):
 def owner(obj):
     """The id that tells the files `obj` saves in a Daz content directory from those of other figures and of other
     projects (exporter.library_name). The import gives it, so it is in the .blend from the first save on; a copy of an
-    object gets one of its own."""
+    object gets one of its own. One linked from another file, where nothing can be noted, has it from there or by that
+    file's path and its name."""
     value, copy = _named(obj)
-    if copy or not value:
+    made = copy or not value
+    if obj.library is not None:
+        path = os.path.normcase(os.path.normpath(bpy.path.abspath(obj.library.filepath)))
+        return uuid.uuid5(uuid.NAMESPACE_URL, f"{path}\n{obj.name}").hex if made else value
+    if made:
         value = uuid.uuid4().hex
-    if obj.library is None:
-        obj[OWNER] = f"{value} {obj.name}"
+        _known.setdefault(obj.session_uid, {})[OWNER] = value
+    obj[OWNER] = f"{value} {obj.name}"
     return value
 
 

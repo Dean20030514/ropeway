@@ -20,7 +20,7 @@ from mathutils import Matrix
 from . import clothing, collide, exporter, sent, uber
 from .dbb_format import axes, dson, package, schema
 
-SENT = sent.PROP
+SENT, SAVED = sent.PROP, sent.PROP_SAVED
 
 
 class PropError(Exception):
@@ -176,6 +176,7 @@ def note_sent(objects):
         if can_go(obj) and obj.library is None:
             obj[SENT] = obj.name
             obj.pop(sent.CLOTHING, None)  # not the way it went the last time any more
+            sent.keep(obj, SENT, SAVED, sent.CLOTHING)
 
 
 def export_props(context, objects, content_dir, package_dir, **options):

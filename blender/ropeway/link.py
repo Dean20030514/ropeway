@@ -141,6 +141,7 @@ def forget():
     dismiss()
     _sent.clear()
     _waits.clear()
+    sent.forget()
 
 
 # ---------------------------------------------------------------- receiving
@@ -333,9 +334,9 @@ def parts(result):
 
     def what(a):
         return {"pose": animated, "shape": a["path"], "displacement": a.get("material"),
-                "prop": a["target_label"]}.get(a["type"], a["name"])
+                "prop": a.get("owner") or a["target_label"]}.get(a["type"], a["name"])
     return frozenset({(a["type"], who, a["target_geometry_url"], what(a)) for a in result["assets"]}
-                     | {("camera", c["id"], c["animated"]) for c in result.get("cameras", ())})
+                     | {("camera", c.get("owner") or c["id"], c["animated"]) for c in result.get("cameras", ())})
 
 
 def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S, marks=None, parts=frozenset()):

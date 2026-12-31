@@ -304,6 +304,8 @@ def note_sent(obj, owner, **how):
     """Remember how `obj` went, for the next time: to the figure with the id `owner` (sent.owner), as `how` says."""
     if obj.library is None:
         obj[sent.CLOTHING] = json.dumps({"name": obj.name, "figure": owner, "how": how})
+        obj.pop(sent.PROP_SAVED, None)  # not the way it went the last time any more
+        sent.keep(obj, sent.CLOTHING, sent.PROP_SAVED)
 
 
 def last_sent(context, obj):

@@ -170,6 +170,44 @@ def main():
         mesh, arm = project(src)
         checks["given_by_the_import"] = arm.get(sent.OWNER, "").endswith(" " + was)
 
+        # linked from another file (plan item 156): one of this file's with the same name is another one, and one that was
+        # never sent there is the same one each time, by its file and its name
+        stock = os.path.join(tmp, "stock.blend")
+        mesh, arm = project(src)
+        _props.block("Barrel", (0.1, 0.1, 0.1), (), (0,) * 6)
+        names, theirs = (mesh.name, arm.name), sent.owner(arm)
+        bpy.ops.wm.save_as_mainfile(filepath=stock)
+        for order in ("linked last", "linked first"):
+            if order == "linked last":
+                mesh, arm = project(src)
+            else:
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                _ext.install()
+            with bpy.data.libraries.load(stock, link=True) as (_there, here):
+                here.objects = [*names, "Barrel"]
+            linked = here.objects[1]
+            if order == "linked first":
+                report = _ext.install().import_package(src, bpy.context)
+                arm = bpy.data.objects[report["armatures"]["CubeFigure"]]
+                arm.name = names[1]
+            sent = module("sent")
+            was = sent.owner(arm)
+            info[order] = [(o.name, o.library is not None, str(o.get(sent.OWNER))) for o in (arm, linked)]
+            checks[f"one_of_the_same_name_{order}"] = arm.name == linked.name and was != theirs and \
+                [sent.owner(o) for o in (arm, linked, arm)] == [was, theirs, was] and not sent.is_copy(arm)
+        barrel = here.objects[2]
+        bpy.context.scene.collection.objects.link(barrel)
+        shelf = os.path.join(tmp, "shelf 2")
+        os.makedirs(shelf)
+        sends = [module("props").export_props(bpy.context, [barrel], shelf, os.path.join(tmp, f"barrel {i}"),
+                                              save_asset=True) for i in range(2)]
+        ids = {a["owner"] for r in sends for a in r["assets"]}
+        info["barrel"] = sorted(ids), sorted(files_under(shelf)), [r["warnings"] for r in sends]
+        checks["a_linked_prop_is_the_same_one"] = len(ids) == 1 and len(files_under(shelf)) == 1 and \
+            {module("exporter").signer(os.path.join(shelf, p)) for p in files_under(shelf)} == ids
+        bpy.context.scene.collection.objects.unlink(barrel)
+        mesh, arm = project(src)
+
         # what a waiting package needs stays: an animation does not write over its pose
         exporter = module("exporter")
         r = exporter.export_to_daz(bpy.context, mesh, lib, os.path.join(tmp, "pose"), pose_name="Walk")

@@ -452,9 +452,11 @@ def note_sent(report):
     the figure stands ("place")."""
     for obj_name, name, key_name, value, group in (report or {}).get("sent_keys", []):
         sent.put_sculpt(bpy.data.objects[obj_name], name, key_name, value, True, group)
+        sent.keep(bpy.data.objects[obj_name], (sent.KEYS, name))
     if (report or {}).get("place"):
         arm_name, place = report["place"]
         bpy.data.objects[arm_name][sent.PLACE] = place
+        sent.keep(bpy.data.objects[arm_name], sent.PLACE)
 
 
 def figure_formulas(arm):
@@ -782,8 +784,8 @@ def _add_cameras(context, manifest, cameras, frames, report):
         manifest["cameras"] = recs
     if report is not None:
         report["camera_warnings"] = warnings
-        report["cameras"] = [{"id": r["id"], "name": r["name"], "label": r["label"], "animated": "animation" in r}
-                             for r in recs]
+        report["cameras"] = [{"id": r["id"], "name": r["name"], "label": r["label"], "owner": r.get("owner"),
+                              "animated": "animation" in r} for r in recs]
     return len(recs)
 
 

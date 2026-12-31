@@ -720,19 +720,28 @@ def main():
                 info[name] = str(e)
             checks[name] = info[name] == "Shape Figure: " + importer.OLDER and everything() == state
 
-    # -- H: one undo step
+    # -- H: one undo step, but Daz Studio still has the shape it sent: the note of that stays (root plan item 155)
     fresh_file()
     f = load(None)
     make_mine(f)
     names = {"arm": f["arm"].name, "meshes": {oid: o.name for oid, o in f["meshes"].items()}}
     bpy.ops.ed.undo_push(message="before")
-    state = everything()
+
+    def but_the_note():
+        out = everything()
+        props = out["object " + f["arm"].name][3]
+        props[:] = [(k, v) for k, v in props if k not in (sent.DAZ_SHAPE, sent.UNDONE)]
+        return out
+
+    state, had = but_the_note(), sent.daz_shape(f["arm"])
     update(v1)
+    has = sent.daz_shape(f["arm"])
     bpy.ops.ed.undo_push(message="Update")
-    changed = everything() != state
+    changed = but_the_note() != state and has != had
     bpy.ops.ed.undo()
     f = found()
-    again = everything()
+    again = but_the_note()
+    checks["the_note_stays"] = sent.daz_shape(f["arm"]) == has
     info["undo_differs"] = [k for k in state if again.get(k) != state[k]][:5]
     checks["one_undo_step"] = changed and not info["undo_differs"]
 

@@ -217,6 +217,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
             entry["updated"]["rigify"] = _onto_controls(context, rig, control, animated, frames, report)
         context.view_layer.update()
         rig[sent.PLACE] = importer.place_of(context, rig)
+        sent.keep(rig, sent.PLACE)
         importer.warn_drapes(rig, rec["label"], report)
         out[rec["id"]] = entry
     report.timings["pose"] = round(time.monotonic() - t, 3)

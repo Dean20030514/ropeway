@@ -49,21 +49,23 @@ def follow(obj, rec):
         return []
     ad = obj.data.shape_keys.animation_data
     driven = {fc.data_path for fc in ad.drivers} if ad is not None else set()
-    notes, kept, now = sent.sculpts(obj), [], {}
+    notes, undone, kept, now = sent.sculpts(obj), sent.undone(obj), [], {}
     for s in sculpts:
         name, value = s["name"], float(s["value"])
         kb = shape_key(obj, name)
         if kb is None:
             continue
         was = notes[name]["value"] if name in notes else None
-        if kb.path_from_id("value") not in driven and (was is None or abs(value - was) > SAME) \
-                and abs(kb.value - value) > SAME:
-            if was is not None and abs(kb.value - was) <= SAME:
+        new = was is None or abs(value - was) > SAME or name in undone
+        if kb.path_from_id("value") not in driven and new and abs(kb.value - value) > SAME:
+            if was is not None and min(abs(kb.value - was), abs(kb.value - undone.get(name, was))) <= SAME:
                 kb.slider_min, kb.slider_max = min(kb.slider_min, value), max(kb.slider_max, value)
                 kb.value = value
             else:
                 kept.append(kb.name)
         sent.put_sculpt(obj, name, kb.name, value)
+        if was is not None:
+            sent.keep(obj, (sent.KEYS, name))
         now[name] = value
     meta = importer.records(obj, "dbb_morphs")
     if any(str(m["name"]) in now for m in meta):  # one that came in from Daz Studio

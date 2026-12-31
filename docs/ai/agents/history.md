@@ -143,6 +143,7 @@
 - **第 154 项** 删掉没有文件再提到的 115 次隔离 DAZ 测试输出（3.32 GB，2026-12-29 删的，2026-12-30 核对后归档）。全文 `archive/plan-154.md`
 - **第 155 项** 在 Blender 里按过撤销再发，DAZ 里也对：“DAZ 已经有它”的记号另记一份，撤销、重做以后写回去；从 DAZ 来的更新撤销后再发一次，也收得进来。现在：`blender/ropeway/sent.py`、《参考》3.3。全文 `archive/plan-155.md`
 - **第 156 项** 同名的链接物体和本地物体、中间改了名的道具、链接物体重开文件以后，都不再认错。现在：`blender/ropeway/sent.py`、`link.py`、《参考》3.7。全文 `archive/plan-156.md`
+- **第 159 项** 发过的道具再发时直接送，用上次的“存进内容库”选择，结果写明换掉了哪几个；改了第 101、148 项的弹框。现在：《参考》3.2、3.7。全文 `archive/plan-159.md`
 - **逆6** 形态键整块读写（2026-12-23，`bc2acb5`、`d859cbd`）：导入、导出按整块字节。现在：`platform-facts.md`“Package reading and import speed”。全文 `archive/plan-逆6.md`
 - **逆7** 后台模式下看 3D 视口（2026-12-23，`5a8594b`）：离屏画视口。现在：`blender/ropeway/ai/offscreen.py`，`spec/SERVER.md` B4。全文 `archive/plan-逆7.md`
 - **逆8** Blender 的 `--disable-depsgraph-on-file-load`（2026-12-23，`fa2895b`）：量过，不用。全文 `archive/plan-逆8.md`

@@ -723,6 +723,9 @@ MESSAGES = {
     "{}: the instances its geometry nodes make are not sent; add a Realize Instances node to send them":
         "{0}：几何节点生成的实例没有发送；要发送请加一个“实现实例”节点",
     "To send: {}": "要发送：{0}",
+    "In Daz it takes the place of what was sent before: {}": "在 DAZ 里换掉上次发的：{0}",
+    "saved in the content library too, as last time": "和上次一样，也存进内容库",
+    "not saved in the content library, as last time": "和上次一样，不存进内容库",
     "Sent before: {}. The new one takes its place in Daz; one that you moved there stays where you put it":
         "以前发送过：{0}。新的会换掉 DAZ 里那个；你在 DAZ 里挪过的，位置照 DAZ 的",
     "prop {}": "道具 {0}",

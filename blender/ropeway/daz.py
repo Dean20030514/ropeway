@@ -48,6 +48,8 @@ TRANSLATIONS = {
     "Keep Both": "两个都留",
     "Leave both figures in the scene as they are": "两个人物都留在场景里，什么都不改",
     "Send at Rest Pose": "切到静止姿势发送",
+    "Show the figure at its rest pose while the clothing is sent, and as before afterwards":
+        "发送衣服时让人物先摆成静止姿势，发完照原来的样子",
     ("Send the clothing with the figure shown at its rest pose, and show it as before afterwards. No pose is cleared. "
      "The clothing has to fit the figure there"):
         "发送时让人物显示为静止姿势，发完换回原来的显示，不清除姿势。服装要在静止姿势下合身",
@@ -1029,6 +1031,21 @@ def _last_clothing(context):
     return last if last and not several and last[1].keys() == {"at_rest", *CHOICES} else None
 
 
+def _last_props(context):
+    """props.last_saved of what is selected for Send to Daz, None when that button opens the dialog: also when something
+    else is selected with them."""
+    chosen = _chosen(context)
+    return props.last_saved(chosen) if all(props.can_go(o) for o in chosen) else None
+
+
+def _own_target(context, prefs, last, saved):
+    """(the content directory for the active mesh made in Blender, the figure's mesh it is for or None) as Send to Daz takes
+    them, None for the directory when nothing is saved. `last`: _last_clothing(); `saved`: _last_props()."""
+    fig = last[0] if last else clothing.default_figure(context, context.active_object)
+    mesh = clothing.figure_of(fig)[0] if fig is not None else None
+    return content_target(prefs, mesh)[0] if last or saved else None, mesh
+
+
 class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     """Send the mesh to Daz Studio as clothing, fitted to a figure there, or the selected meshes as props"""
 
@@ -1039,6 +1056,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     kind: EnumProperty(name="Send As", default="clothing", options={"SKIP_SAVE"}, items=[
         ("clothing", "Clothing", "Daz fits the active mesh to a figure, and it moves with the figure"),
         ("prop", "Prop", "The selected meshes, each an object of its own where it is now")])
+    note: StringProperty(options={"SKIP_SAVE", "HIDDEN"})  # what Send to Daz adds to the result
     save_prop: BoolProperty(
         name="Save in the Content Library", default=False, options={"SKIP_SAVE"},
         description="Also write the props into the content directory (Props/DazBlenderBridge), to load them from Daz's "
@@ -1078,7 +1096,10 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     send: BoolProperty(
         name="Send to Daz Studio", default=True, options={"SKIP_SAVE"},
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
-    at_rest: BoolProperty(options={"SKIP_SAVE", "HIDDEN"})  # show the figure at its rest pose meanwhile, as was asked for before
+    at_rest: BoolProperty(  # asked for in the sidebar (Send at Rest Pose) and noted; the dialog shows it only then
+        name="Send at Rest Pose", options={"SKIP_SAVE"},
+        description="Show the figure at its rest pose while the clothing is sent, and as before afterwards")
+    _went_at_rest = False
 
     @classmethod
     def poll(cls, context):
@@ -1090,7 +1111,9 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
         fig = last[0] if last else clothing.default_figure(context, obj)
         self.start_from({"figure": fig.name if fig is not None else ""})
         if last:
-            self.start_from({"kind": "clothing", **{name: last[1][name] for name in CHOICES}})
+            self.start_from({"kind": "clothing", **last[1]})
+            self._went_at_rest = last[1]["at_rest"]
+        self.start_from({"save_prop": bool(_last_props(context))})
         if not self.figures:
             for o in clothing.figures(context):
                 self.figures.add().name = o.name
@@ -1117,6 +1140,8 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
             draw_text(layout, context, "No figure from Daz Studio is in this scene: send it as a prop", "ERROR")
         layout.prop(self, "content_type")
         layout.prop(self, "save_asset")
+        if self._went_at_rest:
+            layout.prop(self, "at_rest")
         more = self.draw_advanced(layout, "dbb_clothing_advanced")
         if more is None:
             return
@@ -1155,7 +1180,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
             if self.save_prop:
                 self.keep_dir(context, content_dir)
             return result
-        return _send(self, export, self.package_dir, self.send, content_dir if self.save_prop else None)
+        return _send(self, export, self.package_dir, self.send, content_dir if self.save_prop else None, self.note)
 
 
 class DBB_OT_clothing_at_rest(_StartsFresh, bpy.types.Operator):
@@ -1259,6 +1284,8 @@ def _run(op, export, *how, **options):
     return {"CANCELLED"} if "CANCELLED" in done else {"FINISHED"}
 
 
+REPLACES = {True: "In Daz it takes the place of what was sent before: {}; saved in the content library too, as last time",
+            False: "In Daz it takes the place of what was sent before: {}; not saved in the content library, as last time"}
 STILL = "Only this frame went; for the animation: Send with Options... > Animation"
 
 
@@ -1287,11 +1314,15 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
     def execute(self, context):
         prefs = _prefs(context)
         if _is_own_mesh(context.active_object):  # made in Blender: clothing or a prop, which the dialog asks the first time
-            last = _last_clothing(context)
-            mesh = clothing.figure_of(last[0])[0] if last else None
-            content_dir = content_target(prefs, mesh)[0]
-            if last is None or content_trouble(content_dir):
+            last, saved = _last_clothing(context), _last_props(context)
+            content_dir, mesh = _own_target(context, prefs, last, saved)
+            if last is None and saved is None or content_dir is not None and content_trouble(content_dir):
                 return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "INVOKE_DEFAULT", True)
+            if last is None:
+                names = some([o.name for o in _chosen(context)])
+                return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "EXEC_DEFAULT", kind="prop", save_prop=saved,
+                            content_dir=content_dir or "", package_dir=props_package_dir(), send=True,
+                            note=REPLACES[saved].format(names))
             return _run(self, bpy.ops.export_scene.dbb_clothing_to_daz, "EXEC_DEFAULT", kind="clothing", figure=last[0].name,
                         content_dir=content_dir, package_dir=figure_package_dir(mesh), send=True, **last[1])
         if context.active_object.type == "CAMERA":  # cameras alone: at the current frame (the dialog keys them)
@@ -1320,22 +1351,23 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
 
 def _options_dialog(context):
     """The operator whose dialog has the options of what Send to Daz would send now, None when that button opens the
-    dialog itself (props, and clothing that did not go before) or can send nothing."""
+    dialog itself (a prop or clothing that did not go before) or can send nothing."""
     obj = context.active_object
     if _is_own_mesh(obj):
-        return DBB_OT_export_clothing.bl_idname if _last_clothing(context) else None
+        known = _last_clothing(context) or _last_props(context) is not None
+        return DBB_OT_export_clothing.bl_idname if known else None
     if cannot_send(context):
         return None
     return DBB_OT_cameras_to_daz.bl_idname if obj.type == "CAMERA" else DBB_OT_export_to_daz.bl_idname
 
 
 def _send_target(context, prefs):
-    """The content directory Send to Daz would save the active figure into, or clothing that goes without asking; "" when it
+    """The content directory Send to Daz would save the active figure into, or what else goes without asking; "" when it
     would ask, None when nothing is saved or it is not known what."""
     obj = context.active_object
     if _is_own_mesh(obj):
         last = _last_clothing(context)
-        return content_target(prefs, clothing.figure_of(last[0])[0])[0] if last and last[1]["save_asset"] else None
+        return _own_target(context, prefs, last, _last_props(context))[0] if not last or last[1]["save_asset"] else None
     if obj is None or not any(o.get("dbb_id") or o.get("dbb_figure") for o in (obj, obj.parent) if o):
         return None
     try:

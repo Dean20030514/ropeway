@@ -32,6 +32,13 @@ def sent_before(objects):
     return [o for o in objects if o.get(SENT) == o.name]
 
 
+def last_saved(objects):
+    """Whether `objects` were saved in the content library as well the last time, None when that is no answer for the
+    next: one of them never went as a prop or was something else since, or not all went the same way."""
+    choices = {bool(o[SAVED]) if SAVED in o else None for o in objects}
+    return choices.pop() if len(choices) == 1 and sent_before(objects) == list(objects) else None
+
+
 def can_go(obj):
     """Whether `obj` is a mesh made in Blender."""
     return obj.type == "MESH" and not exporter.from_daz(obj)
@@ -170,19 +177,24 @@ def plan_props(context, objects, content_dir, package_dir, save_asset=False, aut
     return list(files.items()), manifest, warnings
 
 
-def note_sent(objects):
-    """Remember that they went, for the next time."""
+def note_sent(objects, saved=None):
+    """Remember that they went, for the next time. `saved`: the user's choice whether they are saved in the content library
+    as well (None: nobody was asked, one made before stays)."""
     for obj in objects:
         if can_go(obj) and obj.library is None:
+            if saved is not None:
+                obj[SAVED] = saved
+            elif obj.get(SENT) != obj.name:  # a copy has the one of its original
+                obj.pop(SAVED, None)
             obj[SENT] = obj.name
             obj.pop(sent.CLOTHING, None)  # not the way it went the last time any more
             sent.keep(obj, SENT, SAVED, sent.CLOTHING)
 
 
-def export_props(context, objects, content_dir, package_dir, **options):
+def export_props(context, objects, content_dir, package_dir, save_asset=False, **options):
     """Write the props and the package. Returns a report dict."""
     with exporter.edits_in_mesh(context):
-        files, manifest, warnings = plan_props(context, objects, content_dir, package_dir, **options)
+        files, manifest, warnings = plan_props(context, objects, content_dir, package_dir, save_asset, **options)
     exporter.write_export(files, manifest, package_dir)
-    note_sent(objects)
+    note_sent(objects, save_asset)
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings}

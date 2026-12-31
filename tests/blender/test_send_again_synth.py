@@ -2,15 +2,18 @@
 # Copyright (C) 2026 Dean20030514 and Ropeway contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Fewer steps to send something again (root plan item 147), on generated data.
+"""Fewer steps to send something again (root plan items 147, 159), on generated data.
 
 1. Clothing that went to Daz Studio once goes at the next click without the dialog, the way it went the last time; the
    dialog moves to "Send with Options..." and starts from those choices. It is asked again where the last choices may not
-   be meant: for a copy of the mesh, for another figure, when the figure is gone, with several meshes selected, when it
-   went as a prop since, when there is no folder to save in, and when it never reached Daz Studio.
-2. Sent at the figure's rest pose, it goes so again, and the figure is shown as before.
+   be meant: for a copy of the mesh, for another figure, when the figure is gone, with several meshes selected, when there
+   is no folder to save in, and when it never reached Daz Studio.
+2. Sent at the figure's rest pose, it goes so again, and the figure is shown as before; the dialog knows it too.
 3. One click sends the current frame only: where the figure, its Rigify rig or a camera that goes along moves between the
    scene's first and last frame, the result says so, and nowhere else.
+4. The same for props: they go again with the last choice (saved in the content library or not), which the result says with
+   their names. The dialog again when one of the selected never went, is a copy, went another way or is no prop, and when
+   the folder to save in is gone. What goes is what it was last: a prop, or clothing.
 
 Run: cargo xtask blender-run --version all tests/blender/test_send_again_synth.py
 No Daz content involved (crates/dbb-synth); the mailbox is a temporary folder.
@@ -29,7 +32,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
-from _layout import dialog_of, drawn  # noqa: E402
+from _layout import Layout, dialog_of, drawn  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 SEND, CLOTHING, AT_REST = ("export_scene.dbb_send_to_daz", "export_scene.dbb_clothing_to_daz",
@@ -229,8 +232,9 @@ def asks_again(tmp, checks, info):
     click(CLOTHING, kind="prop", package_dir=os.path.join(tmp, "prop"), answer=OSError("planted"))
     checks["a_prop_that_did_not_go_changes_nothing"] = click()["asked"] == []
     went = click(CLOTHING, kind="prop", package_dir=os.path.join(tmp, "prop"))
-    info["as_a_prop"] = went
-    asks("after_it_went_as_a_prop")
+    since = click()
+    info["as_a_prop"] = went, since
+    checks["a_prop_since_goes_as_one"] = since["asked"] == [] and [a["type"] for a in since["assets"]] == ["prop"]
     accept(tmp, arm)
     checks["and_as_clothing_since"] = click()["asked"] == []
     for o in [*arm.children, arm]:
@@ -266,14 +270,108 @@ def at_rest_again(tmp, checks, info):
     info["at_rest"] = [posed, went, again, states]
     checks["at_rest_again_with_one_click"] = again["asked"] == [] and again["done"] == "FINISHED" and \
         how_it_went(again) == how_it_went(went) != {}
+    cls, op = dialog_of(module("daz").DBB_OT_export_clothing)
+    op.layout = Layout()
+    cls.draw(op, bpy.context)
+    checks["the_dialog_knows_it"] = op.at_rest and "at_rest" in op.layout.props
+    checks["and_sends_it_so"] = how_it_went(accept(tmp, arm, at_rest=True)) == how_it_went(went)
     checks["the_figure_is_shown_as_before"] = states == ["REST"] and arm.data.pose_position == "POSE" and \
         abs(bone.rotation_euler.x - 0.9) < 1e-6
     # sent from the dialog while the figure stands at rest, the next pose is refused as ever
     bone.rotation_euler.x = 0.0
     accept(tmp, arm)
+    cls, op = dialog_of(module("daz").DBB_OT_export_clothing)
+    op.layout = Layout()
+    cls.draw(op, bpy.context)
+    checks["the_dialog_shows_it_only_then"] = "at_rest" not in op.layout.props
     bone.rotation_euler.x = 0.9
     checks["not_at_rest_unless_it_was"] = "is posed" in click()["text"]
     checks["and_the_button_is_there"] = AT_REST in panel().buttons
+
+
+def props_again(tmp, checks, info):
+    importer = fresh(tmp)
+    _body, arm = imported(importer, tmp, synth.cube_figure_package())
+    arm.data.pose_position = "REST"
+    crate, lid = scarf("Crate"), scarf("Lid")
+    link, prefs_dir = module("link"), prefs().content_dir
+    seen = info["props"] = {}
+
+    def as_prop(saved, **more):
+        return click(CLOTHING, kind="prop", save_prop=saved, content_dir=prefs_dir,
+                     package_dir=os.path.join(tmp, "a prop"), **more)
+
+    def asks(name, *objs):
+        activate(*objs)
+        got = seen[name] = click()["asked"], CLOTHING in panel().buttons
+        checks[f"prop_asks_{name}"] = got == (ASKS, False)
+
+    def goes(name, saved, *objs):
+        activate(*objs)
+        went, shown = click(), panel()
+        text = went["text"]
+        seen[name] = went["asked"], text, module("language").chinese(text)
+        end = ("; saved in the content library too, as last time" if saved else
+               "; not saved in the content library, as last time")
+        checks[f"prop_goes_{name}"] = went["asked"] == [] and went["done"] == "FINISHED" and \
+            [(a["type"], a["target_label"], a["saved_path"] is not None) for a in went["assets"]] == [
+                ("prop", o.name, saved) for o in objs] and \
+            f"In Daz it takes the place of what was sent before: {', '.join(o.name for o in objs)}{end}" in text and \
+            "和上次一样" in seen[name][2] and "In Daz" not in seen[name][2] and \
+            shown.buttons.get(CLOTHING) == "Send with Options..." and \
+            (f"Saves into {prefs_dir}" in shown.labels) == saved
+        return went
+
+    asks("the_first_time", crate)
+    as_prop(True, answer=OSError("planted"))
+    asks("after_a_send_that_failed", crate)
+    link.show_message("")
+    first = as_prop(True)
+    again = goes("the_second_time", True, crate)
+    checks["the_same_prop_and_file"] = [[a[k] for k in ("owner", "saved_path")] for a in first["assets"]] == [
+        [a[k] for k in ("owner", "saved_path")] for a in again["assets"]]
+    _cls, op = dialog_of(module("daz").DBB_OT_export_clothing)
+    checks["the_prop_dialog_starts_from_it"] = op.kind == "prop" and op.save_prop
+    # with others: all have to have gone, the same way
+    asks("with_one_that_never_went", crate, lid)
+    activate(lid)
+    as_prop(False)
+    goes("unsaved", False, lid)
+    asks("when_they_went_differently", crate, lid)
+    activate(crate, lid)
+    as_prop(False)
+    goes("two_at_once", False, crate, lid)
+    asks("with_a_figure", crate, arm)
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    bpy.context.scene.collection.objects.link(cam)
+    asks("with_a_camera", crate, cam)
+    copy = crate.copy()
+    bpy.context.scene.collection.objects.link(copy)
+    asks("for_a_copy", copy)
+    # the folder matters only when something is saved
+    prefs().content_dir = os.path.join(tmp, "gone")
+    goes("unsaved_without_the_folder", False, crate)
+    prefs().content_dir = prefs_dir
+    activate(crate)
+    as_prop(True)
+    prefs().content_dir = os.path.join(tmp, "gone")
+    checks["prop_asks_without_the_folder"] = click()["asked"] == ASKS
+    prefs().content_dir = prefs_dir
+    # clothing since: that is what goes, and it is no prop when that cannot be
+    accept(tmp, arm)
+    since = click()
+    checks["clothing_since_goes_as_that"] = since["asked"] == [] and [a["type"] for a in since["assets"]] == ["clothing"]
+    # opened again, the file still knows it
+    activate(lid)
+    path, name = os.path.join(tmp, "saved props.blend"), arm.name
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    prefs().content_dir = prefs_dir
+    crate, lid, arm = (bpy.data.objects[n] for n in ("Crate", "Lid", name))
+    goes("after_opening_the_file", False, lid)
+    for o in [*arm.children, arm]:
+        bpy.data.objects.remove(o)
+    asks("when_it_was_clothing_of_a_figure_that_is_gone", crate)
 
 
 def key(obj, path, values, index=-1):
@@ -378,7 +476,7 @@ def main():
     checks, info = {}, {}
     with tempfile.TemporaryDirectory(prefix="dbb-again-", ignore_cleanup_errors=True) as tmp:
         os.environ["ROPEWAY_MAILBOX"] = os.path.join(tmp, "mailbox")
-        for step in (goes_again, asks_again, at_rest_again, stayed_behind):
+        for step in (goes_again, asks_again, at_rest_again, props_again, stayed_behind):
             try:
                 step(tmp, checks, info)
             except Exception:
